@@ -1,4 +1,5 @@
-"""The trade-off arithmetic: gains, margins, the curve, the balance score, the area.
+"""The trade-off arithmetic: gains, margins, the curve, the balance score, the area,
+rankings, the suggested points and the document.
 
 Numbers are derived by hand where a hand can; the rates are derived in closed
 form and measured by a seeded simulation (every band is 4 SE of the simulation).
@@ -9,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import itertools
+import json
 import math
 import random
 from statistics import NormalDist, fmean, stdev
@@ -17,11 +19,16 @@ from types import SimpleNamespace
 import pytest
 
 from evolvekit.evaluate import tradeoff
+from evolvekit.config import LevelConfig
 from evolvekit.evaluate.cascade import Cascade
+from evolvekit.evaluate.levels import level_score, make_anchor
 from evolvekit.evaluate.stages import _cv
 from evolvekit.evaluate.tradeoff import (
+    Goal,
+    Level,
     Measure,
     MeasureNoise,
+    Row,
     Start,
     area,
     area_share,
@@ -29,12 +36,15 @@ from evolvekit.evaluate.tradeoff import (
     beats,
     corner,
     curve,
+    document,
     gain_of,
     gains,
     margin_of,
     measure_noise,
     noise_from_rows,
+    rank,
     ranges,
+    suggested,
     unit_of,
 )
 
@@ -54,7 +64,7 @@ def flat(**margins):
 # -- the module ------------------------------------------------------------
 
 
-def test_the_module_imports_only_the_standard_library_s_arithmetic_and_stats():
+def test_the_module_imports_only_the_standard_library_s_arithmetic_stats_and_the_levels_rule():
     with open(tradeoff.__file__, encoding="utf-8") as handle:
         tree = ast.parse(handle.read())
     named = set()
@@ -63,7 +73,10 @@ def test_the_module_imports_only_the_standard_library_s_arithmetic_and_stats():
             named |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
             named.add(node.module)
-    assert named <= {"__future__", "math", "dataclasses", "typing", "statistics", "evolvekit.stats"}
+    assert named <= {
+        "__future__", "math", "dataclasses", "typing", "statistics",
+        "evolvekit.config", "evolvekit.evaluate.levels", "evolvekit.stats",
+    }
 
 
 # -- gains -----------------------------------------------------------------
@@ -88,7 +101,8 @@ def test_gain_by_hand_in_both_units_and_both_directions():
     assert gain_of(LATE, START, 3.0) == -3.0
     assert gain_of(Measure("cost", "lower"), START, 90.0) == 10.0
     for measure in (COST, SPEED, DRIFT, LATE):
-        assert gain_of(measure, START, START.values[measure.kpi]) == 0.0
+        same = gain_of(measure, START, START.values[measure.kpi])
+        assert same == 0.0 and math.copysign(1, same) == 1.0  # never -0.0
 
 
 @pytest.mark.parametrize("value", [None, math.nan, math.inf, -math.inf, "12", True])
@@ -178,6 +192,7 @@ def test_measure_noise_is_the_sd_in_the_gain_s_unit():
     assert noise["drift"] == MeasureNoise(4.0, 5.0)  # absolute: as it is, whatever the start's sign
     assert noise["late"] == MeasureNoise(2.0, 5.0)
     assert measure_noise([COST], START, sd=lambda kpi: math.nan, df=lambda kpi: 5.0)["cost"].sigma == 0.0
+    assert measure_noise([COST], START, sd=lambda kpi: -4.0, df=lambda kpi: 5.0)["cost"].sigma == 0.0
 
 
 def test_noise_from_rows_by_hand():
@@ -254,7 +269,7 @@ def test_beats_is_false_when_either_lacks_a_measure():
     assert beats({**whole, "z": None}, {"x": 0.0, "y": 0.0, "z": 5.0}, none)  # z is not traded
 
 
-def test_two_equal_combinations_beat_each_other_at_the_derived_rates_whether_the_noise_is_known_or_estimated_at_2_df():
+def test_one_of_two_equal_combinations_beats_the_other_7_9_7_2_and_5_0_pct_of_the_time_on_1_2_and_3_measures_also_at_2_df():
     """Two equal combinations, K measures with independent noise: one given
     one beats the other when every difference is at least 0 and not all lie in
     [0, margin], so with q = 1 - Phi(sqrt 2) = 7.86 % the chance is
@@ -452,6 +467,23 @@ def test_balance_score_reaches_an_inward_bend_that_no_weighted_sum_ranks_first()
     assert first(lambda g: balance_score(g, {"x": (-0.1, 1.0), "y": (-0.1, 1.0)}, {"x": 0.95, "y": 0.05}, PAIR)) == "right"
 
 
+@pytest.mark.parametrize("weight", [0.0, -0.2, math.nan, math.inf, None, "0.5"])
+@pytest.mark.parametrize("gain", [-0.5, 0.0, 0.5])
+def test_balance_score_refuses_a_weight_that_is_no_number_above_0(weight, gain):
+    unit = {"x": (0.0, 1.0), "y": (0.0, 1.0)}
+    with pytest.raises(ValueError, match="y: the weight of a measure must be above 0"):
+        balance_score({"x": 0.5, "y": gain}, unit, {"x": 0.8, "y": weight}, PAIR)
+    with pytest.raises(ValueError, match="y: the weight of a measure must be above 0"):
+        balance_score({"x": 0.5, "y": gain}, unit, {"x": 0.8}, PAIR)
+
+
+def test_balance_score_refuses_a_missing_gain():
+    unit, even = {"x": (0.0, 1.0), "y": (0.0, 1.0)}, {"x": 0.5, "y": 0.5}
+    for part in ({"x": 0.5}, {"x": 0.5, "y": None}, {"x": 0.5, "y": math.nan}):
+        with pytest.raises(ValueError, match="y: no gain"):
+            balance_score(part, unit, even, PAIR)
+
+
 def test_the_sum_term_breaks_a_tie_of_the_worst_off_measure():
     unit = {"x": (0.0, 1.0), "y": (0.0, 1.0)}
     even = {"x": 0.5, "y": 0.5}
@@ -576,3 +608,595 @@ def test_the_two_corners_of_the_yardstick_count_what_they_should():
     at_start, below = corner([COST, SPEED], START, 0), corner([COST, SPEED], START, 10)
     assert area([points["swap"]], at_start) == 0.0 < area([points["swap"]], below)
     assert area(points.values(), at_start) == area([points["up"]], at_start) > 0
+
+
+# -- ranking ---------------------------------------------------------------
+
+
+def a_row(name, *, full=True, broke=None, runs=1, number=1, shown=None, settings=None, **kpis):
+    return Row(
+        id=name, round=number, settings=settings or {}, kpis=kpis, shown=kpis if shown is None else {**kpis, **shown},
+        full_data=full, broke=broke, runs=runs,
+    )
+
+
+def twelve():
+    """Nine combinations to compare beside the start, one only the screen saw
+    and one that breaks a limit: either of the last two would lead everything."""
+    rng = random.Random(12)
+    rows = [a_row("s0", number=0, cost=100.0, speed=50.0, drift=-20.0, late=0.0)]
+    for i in range(9):
+        rows.append(a_row(
+            f"c{i}", cost=round(rng.uniform(80, 120), 2), speed=round(rng.uniform(40, 60), 2),
+            drift=round(rng.uniform(-30, -10), 2), late=float(rng.randint(0, 3)),
+        ))
+    rows.append(a_row("screen", full=False, cost=1.0, speed=900.0, drift=90.0, late=0.0))
+    rows.append(a_row("over", broke="breaks a limit", cost=1.0, speed=900.0, drift=90.0, late=0.0))
+    return rows
+
+
+def ordered(scores):
+    """The ids, highest score first, ties in the order given."""
+    return [name for name, _ in sorted(scores, key=lambda pair: -pair[1])]
+
+
+def test_rank_of_one_measure_is_the_order_by_gain():
+    rows = twelve()
+    for measure, key in ((COST, lambda r: -r.kpis["cost"]), (DRIFT, lambda r: r.kpis["drift"])):
+        found = rank(rows, Goal((measure,)), START, noise={})
+        assert [i for i, _ in found] == ordered([(r.id, key(r)) for r in rows[:10]])
+        assert dict(found)["s0"] == 0.0
+        one_level = Goal((measure,), levels=(Level(measure.kpi, measure.direction),))
+        assert rank(rows, one_level, START, noise={}) == found
+    assert dict(rank(rows, Goal((COST,)), START, noise={}))["c3"] == pytest.approx(math.log(100 / rows[4].kpis["cost"]))
+
+
+def test_rank_ties_keep_the_rows_order():
+    rows = [a_row("s0", cost=100.0), a_row("b", cost=90.0), a_row("a", cost=90.0), a_row("z", cost=100.0)]
+    assert [i for i, _ in rank(rows, Goal((COST,)), START, noise={})] == ["b", "a", "s0", "z"]
+
+
+def test_rank_of_levels_is_the_levels_score_anchored_at_the_start():
+    rows = twelve()
+    levels = (
+        Level("late", "lower", (1.0, False)), Level("speed", "higher", (0.05, True)),
+        Level("drift", "higher", (0.2, True)), Level("cost", "lower"),
+    )
+    configs = [
+        LevelConfig("late", "minimize", 1.0, False), LevelConfig("speed", "maximize", 0.05, True),
+        LevelConfig("drift", "maximize", 0.2, True), LevelConfig("cost", "minimize"),
+    ]
+    of = {"late": LATE, "speed": SPEED, "drift": DRIFT, "cost": COST}
+    per_case = {"cost": [40.0, 160.0]}
+    for count in (2, 3, 4):  # the last levels of the four: "cost" decides last
+        chosen = levels[-count:]
+        goal = Goal(tuple(of[level.kpi] for level in chosen[:3]), levels=chosen)
+        for spread in (None, per_case):
+            anchor = make_anchor(configs[-count:], START.values, spread)
+            assert anchor.scale == (10.0 if spread is None else 120.0)
+            scores = [(r.id, level_score(configs[-count:], anchor, r.kpis)) for r in rows[:10]]
+            found = rank(rows, goal, START, noise={}, per_case=spread)
+            assert [i for i, _ in found] == ordered(scores)
+            assert dict(found) == dict(scores) and dict(found)["s0"] == 0.0
+
+
+def test_rank_of_levels_reads_a_row_that_has_every_level_even_where_the_log_unit_has_no_gain():
+    goal = Goal((COST, SPEED), levels=(Level("cost", "lower", (0.01, True)), Level("speed", "higher")))
+    rows = [a_row("s0", cost=100.0, speed=50.0), a_row("free", cost=0.0, speed=50.0), a_row("part", cost=90.0)]
+    assert [i for i, _ in rank(rows, goal, START, noise={})] == ["free", "s0"]
+    assert rank(rows, goal, Start("s0", {"cost": 100.0}), noise={}) == []  # nothing to measure from
+
+
+def test_rank_under_a_balance_is_the_balance_score_over_the_curve_s_ranges():
+    rows = twelve()
+    noise = {"cost": MeasureNoise(0.004, 6.0), "drift": MeasureNoise(0.5)}
+    sign = {"cost": -1, "speed": 1}
+    for measures, raw in (
+        ((COST, DRIFT), {"cost": 3, "drift": 1}),
+        ((COST, SPEED, DRIFT), {"cost": 0.2, "drift": 0.3, "speed": 0.5}),
+    ):
+        fresh = {}
+        for r in rows[:10]:
+            fresh[r.id] = {k: sign[k] * math.log(r.kpis[k] / START.values[k]) for k in raw if k != "drift"}
+            fresh[r.id]["drift"] = r.kpis["drift"] + 20.0
+        margin = {k: margin_of(noise[k], 1) if k in noise else 0.0 for k in raw}
+        front = [
+            a for a in fresh
+            if not any(
+                all(fresh[b][k] >= fresh[a][k] for k in raw) and any(fresh[b][k] > fresh[a][k] + margin[k] for k in raw)
+                for b in fresh if b != a
+            )
+        ]
+        assert 2 <= len(front) < 10
+        span = {k: (min([0.0] + [fresh[i][k] for i in front]), max([0.0] + [fresh[i][k] for i in front])) for k in raw}
+        total = sum(raw.values())
+
+        def score(gain, span=span, raw=raw, total=total):
+            f = {k: (gain[k] - span[k][0]) / (span[k][1] - span[k][0]) for k in raw}
+            w = {k: raw[k] / total for k in raw}
+            return min(f[k] / w[k] if f[k] >= 0 else f[k] * w[k] for k in raw) + 0.05 * sum(f.values())
+
+        found = rank(rows, Goal(measures, balance=raw), START, noise=noise)
+        fresh_scores = {i: score(gain) for i, gain in fresh.items()}
+        assert [i for i, _ in found] == ordered(fresh_scores.items())
+        assert dict(found) == pytest.approx(fresh_scores)
+
+
+def test_measures_without_a_balance_have_no_ranking():
+    assert rank(twelve(), Goal((COST, SPEED)), START, noise={}) == []
+
+
+def test_rank_leaves_out_a_row_that_lacks_a_measure():
+    rows = [a_row("s0", cost=100.0, speed=50.0), a_row("a", cost=90.0), a_row("b", cost=95.0, speed=math.nan)]
+    even = Goal((COST, SPEED), balance={"cost": 1, "speed": 1})
+    assert [i for i, _ in rank(rows, even, START, noise={})] == ["s0"]
+    assert [i for i, _ in rank(rows, Goal((COST,)), START, noise={})] == ["a", "b", "s0"]
+    assert rank([], even, START, noise={}) == []
+    assert rank(rows, Goal((Measure("absent", "lower"),)), START, noise={}) == []
+
+
+@pytest.mark.parametrize("balance, says", [
+    ({"cost": 0.96, "speed": 0.04}, "speed: its share of the balance is 4 %"),
+    ({"cost": 1.0}, "balance: give each measure of the goal one weight"),
+    ({"cost": 1.0, "speed": 1.0, "drift": 1.0}, "balance: give each measure of the goal one weight"),
+    ({"cost": 1.0, "speed": 0.0}, "speed: the weight of a measure must be above 0"),
+    ({"cost": 1.0, "speed": -1.0}, "speed: the weight of a measure must be above 0"),
+    ({"cost": math.nan, "speed": 1.0}, "cost: the weight of a measure must be above 0"),
+])
+def test_a_balance_that_cannot_be_read_is_refused_in_a_sentence(balance, says):
+    with pytest.raises(ValueError, match=says):
+        rank(twelve(), Goal((COST, SPEED), balance=balance), START, noise={})
+
+
+def test_a_balance_of_exactly_5_pct_is_allowed():
+    assert len(rank(twelve(), Goal((COST, SPEED), balance={"cost": 19, "speed": 1}), START, noise={})) == 10
+    assert len(rank(twelve(), Goal((COST, SPEED), balance={"cost": 0.95, "speed": 0.05}), START, noise={})) == 10
+
+
+@pytest.mark.parametrize("goal, says", [
+    (Goal(()), "1 to 3 measures"),
+    (Goal((COST, SPEED, DRIFT, LATE)), "1 to 3 measures"),
+    (Goal((COST, COST)), "cost: named twice"),
+    (Goal((COST, SPEED), levels=(Level("cost", "lower", (1.0, False)), Level("speed", "higher")),
+          balance={"cost": 1, "speed": 1}), "balance: .* levels"),
+    (Goal((COST,), levels=tuple(Level(k, "lower", (1.0, False)) for k in "abcde")), "1 to 4 levels"),
+    (Goal((COST, SPEED), levels=(Level("cost", "lower"), Level("speed", "higher"))),
+     "cost: say when two results count as equal"),
+    (Goal((COST, SPEED), levels=(Level("speed", "higher", (1.0, False)), Level("cost", "lower"))), "first three levels"),
+    (Goal((COST,), levels=(Level("cost", "higher"),)), "first three levels"),
+    (Goal((COST, SPEED, DRIFT), levels=tuple(Level(m.kpi, m.direction, (1.0, False)) for m in (COST, SPEED, DRIFT))
+          + (Level("late", "minimize"),)), "late: direction"),
+])
+def test_a_goal_that_cannot_be_ranked_is_refused_in_a_sentence(goal, says):
+    with pytest.raises(ValueError, match=says):
+        rank(twelve(), goal, START, noise={})
+
+
+# -- the suggested points --------------------------------------------------
+
+TRIO = (*PAIR, Measure("z", "lower"))
+SAYS = {"x": "deliveries", "y": "speed", "z": "cost"}
+
+
+def whys(points, measures, spans=None):
+    """`suggested` on points in `f` units (the ranges are 0 to 1)."""
+    pool = {i: dict(zip("xyz", p)) for i, p in points.items()}
+    spans = spans or {m.kpi: (0.0, 1.0) for m in measures}
+    return [(s["id"], s["why"]) for s in suggested(list(pool), pool, Goal(measures), spans, SAYS)]
+
+
+def test_the_bend_of_two_measures_lies_farthest_on_the_better_side_of_the_line():
+    outward = {"a": (0.0, 1.0), "b": (0.6, 0.6), "c": (0.8, 0.5), "d": (1.0, 0.0)}
+    assert whys(outward, PAIR) == [("d", "best deliveries"), ("a", "best speed"), ("c", "the bend")]
+    inward = {"a": (0.0, 1.0), "b": (0.3, 0.3), "d": (1.0, 0.0)}  # nothing on the better side
+    assert whys(inward, PAIR) == [("d", "best deliveries"), ("a", "best speed")]
+    both = {**inward, "e": (0.45, 0.56)}  # one inward and farther, one outward
+    assert whys(both, PAIR)[2:] == [("e", "the bend")]
+
+
+def test_the_bend_is_measured_in_units_of_the_ranges():
+    points = {"a": (0.0, 1.0), "b": (0.5, 0.8), "c": (0.9, 0.3), "d": (1.0, 0.0)}
+    assert whys(points, PAIR)[-1] == ("b", "the bend")  # 0.3 over the line against 0.2
+    wide = {i: (100 * x, y - 7) for i, (x, y) in points.items()}
+    assert whys(wide, PAIR, {"x": (0.0, 100.0), "y": (-7.0, -6.0)})[-1] == ("b", "the bend")
+    # a line of another slope: a straight curve has no bend
+    assert len(whys({"a": (0.0, 1.0), "m": (0.5, 0.75), "d": (1.0, 0.5)}, PAIR)) == 2
+    # where one gain is worth more of its range, another point is the farthest
+    pool = {"a": (0.0, 1.0), "b": (0.4, 0.9), "c": (0.9, 0.5), "d": (1.0, 0.0)}
+    assert whys(pool, PAIR)[-1] == ("c", "the bend")
+
+
+def test_the_bend_of_three_measures_lies_farthest_on_the_better_side_of_the_plane():
+    ends = {"a": (1.0, 0.0, 0.0), "b": (0.0, 1.0, 0.0), "c": (0.0, 0.0, 1.0)}
+    best = [("a", "best deliveries"), ("b", "best speed"), ("c", "lowest cost")]
+    assert whys({**ends, "o": (0.5, 0.5, 0.5), "p": (0.8, 0.3, 0.3)}, TRIO) == [*best, ("o", "the bend")]
+    assert whys({**ends, "i": (0.2, 0.2, 0.2)}, TRIO) == best
+    assert whys({**ends, "i": (0.01, 0.01, 0.01), "o": (0.4, 0.4, 0.3)}, TRIO) == [*best, ("o", "the bend")]
+    assert whys({**ends, "flat": (0.25, 0.25, 0.5)}, TRIO) == best
+    swapped = {"c": ends["c"], "b": ends["b"], "a": ends["a"], "o": (0.5, 0.5, 0.5)}  # whatever the order
+    assert whys(swapped, TRIO) == [*best, ("o", "the bend")]
+
+
+def test_no_bend_when_the_ends_coincide():
+    assert whys({"a": (1.0, 1.0), "b": (0.9, 0.2)}, PAIR) == [("a", "best deliveries"), ("a", "best speed")]
+    one = {"a": (1.0, 1.0, 1.0), "b": (0.2, 0.3, 0.4)}
+    assert whys(one, TRIO) == [("a", "best deliveries"), ("a", "best speed"), ("a", "lowest cost")]
+    two = {"a": (1.0, 1.0, 0.0), "c": (0.0, 0.0, 1.0), "o": (0.9, 0.9, 0.9)}
+    assert whys(two, TRIO) == [("a", "best deliveries"), ("a", "best speed"), ("c", "lowest cost")]
+    assert whys({}, PAIR) == []
+
+
+def test_no_bend_when_the_plane_s_normal_does_not_point_up_on_every_measure():
+    """The plane through these three ends has the normal (0.54, 0.14, -0.10):
+    farther along it can mean less on the third measure."""
+    ends = {"a": (1.0, 0.2, 0.7), "b": (0.7, 1.0, 0.2), "c": (0.9, 0.8, 1.0)}
+    point = (0.98, 0.95, 0.9)
+    assert sum(n * (p - a) for n, p, a in zip((0.54, 0.14, -0.10), point, ends["a"])) > 0.05  # it does lie beyond it
+    assert "the bend" not in [w for _, w in whys({**ends, "o": point}, TRIO)]
+    # parallel to one axis: a component of exactly 0
+    flat = {"a": (1.0, 0.0, 0.0), "b": (0.0, 1.0, 0.0), "c": (0.5, 0.5, 1.0), "o": (0.8, 0.8, 0.2)}
+    assert "the bend" not in [w for _, w in whys(flat, TRIO)]
+
+
+def test_ties_for_the_best_go_to_the_better_on_the_next_measure_then_the_first():
+    assert whys({"a": (1.0, 0.2), "b": (1.0, 0.5), "c": (0.0, 0.5)}, PAIR) == [
+        ("b", "best deliveries"), ("b", "best speed")]
+    assert whys({"b": (1.0, 0.5), "a": (1.0, 0.5)}, PAIR) == [("b", "best deliveries"), ("b", "best speed")]
+    # the measure after the last is the first
+    assert whys({"a": (0.1, 0.5, 1.0), "b": (0.2, 0.4, 1.0)}, TRIO)[2] == ("b", "lowest cost")
+
+
+def test_one_measure_has_a_best_and_no_bend_and_a_why_is_said_once():
+    assert whys({"a": (0.1,), "b": (0.4,)}, PAIR[:1]) == [("b", "best deliveries")]
+    spans = {"x": (0.0, 1.0), "y": (0.0, 1.0)}
+    same = suggested(["a"], {"a": {"x": 1.0, "y": 1.0}}, Goal(PAIR), spans, {"x": "good", "y": "good"})
+    assert same == [{"id": "a", "why": "best good"}]
+
+
+def test_the_bend_of_random_curves_is_the_farthest_point_by_brute_force():
+    rng = random.Random(9)
+    bends = 0
+    for size, measures in ((2, PAIR), (3, TRIO)):
+        for _ in range(40):
+            points = {f"e{i}": tuple(1.0 if k == i else 0.0 for k in range(size)) for i in range(size)}
+            for i in range(4):
+                raw = [abs(rng.gauss(0, 1)) for _ in range(size)]
+                length = rng.uniform(0.4, 0.9) / math.hypot(*raw)
+                points[f"p{i}"] = tuple(v * length for v in raw)
+            over = {i: sum(p) for i, p in points.items()}  # the distance from the plane is (sum - 1) / root n
+            top = max(over, key=over.get)
+            found = [i for i, w in whys(points, measures) if w == "the bend"]
+            assert found == ([top] if over[top] > 1 + 1e-6 else [])
+            bends += len(found)
+    assert 20 < bends < 80
+
+
+# -- the document ----------------------------------------------------------
+
+RULES = {
+    "cost": COST, "speed": SPEED, "drift": DRIFT, "late": LATE,
+    "picked": Measure("picked", "higher", says="orders picked", unit="orders", positive=True),
+}
+
+
+def strict(doc):
+    """The document as JSON and back, with no number JSON does not have."""
+    return json.loads(json.dumps(doc, allow_nan=False))
+
+
+def test_the_document_by_hand():
+    cost = Measure("cost", "lower", says="cost", unit="EUR", positive=True, at_worst=(0.1, True))
+    start = Start("s0", {"cost": 100.0, "drift": -20.0, "picked": 8.0, "score_extra": 1.0})
+    rows = [
+        a_row("s0", number=0, settings={"n": 1}, cost=100.0, drift=-20.0, picked=8.0, score_extra=1.0),
+        a_row("a", settings={"n": 2}, runs=4, cost=80.0, drift=-20.0, picked=10.0, score_extra=2.0),
+        a_row("b", settings={"n": 3}, cost=105.0, drift=-10.0),
+        a_row("c", settings={"n": 4}, number=2, cost=101.0, drift=-21.0, picked=8.0),
+        a_row("d", settings={"n": 5}, number=2, cost=130.0, drift=0.0, picked=8.0),
+        a_row("e", settings={"n": 6}, number=2, full=False, cost=1.0, drift=9.0, picked=8.0),
+        a_row("f", settings={"n": 7}, number=2, broke="late stops = 4 on case-1 (limit: at most 3)",
+              cost=1.0, drift=9.0, picked=8.0),
+    ]
+    noise = {"cost": MeasureNoise(0.01), "drift": MeasureNoise(0.2)}
+    rules = {name: RULES[name] for name in ("cost", "drift", "picked")}
+    doc = document(study="study-1", goal=Goal((cost, DRIFT)), start=start, rows=rows, noise=noise, rules=rules,
+                   notes=["it ran nothing"])
+    assert list(doc) == ["schema", "study", "goal", "start", "points", "suggested", "picks", "notes"]
+    assert strict(doc) == doc
+    assert doc["schema"] == 1 and doc["study"] == "study-1"
+    assert doc["goal"] == {"measures": [
+        {"kpi": "cost", "says": "cost", "direction": "lower", "unit": "%", "compared": "log",
+         "at_worst": {"value": 0.1, "relative": True}},
+        {"kpi": "drift", "says": "drift", "direction": "higher", "unit": "", "compared": "absolute", "at_worst": None},
+    ]}
+    assert doc["start"] == {"id": "s0", "values": {"cost": 100.0, "drift": -20.0, "picked": 8.0}}
+    assert [p["id"] for p in doc["points"]] == ["s0", "a", "b", "c", "d", "e", "f"]
+    points = {p["id"]: p for p in doc["points"]}
+    assert points["a"] == {
+        "id": "a", "settings": {"n": 2}, "round": 1, "values": {"cost": 80.0, "drift": -20.0, "picked": 10.0},
+        "gain_pct": {"cost": pytest.approx(20.0), "drift": 0.0, "picked": pytest.approx(25.0)},
+        # two sd of one run over root 4 runs: 0.01 and 0.2
+        "noise_pct": {"cost": pytest.approx(100 * (1 - math.exp(-0.01))), "drift": pytest.approx(1.0), "picked": None},
+        "full_data": True, "on_curve": True, "beaten_by": None, "broke": None, "rank": None,
+    }
+    assert points["b"]["values"] == {"cost": 105.0, "drift": -10.0}
+    assert points["b"]["gain_pct"] == {"cost": pytest.approx(-5.0), "drift": 50.0, "picked": None}
+    assert points["b"]["noise_pct"] == {
+        "cost": pytest.approx(100 * (1 - math.exp(-0.02))), "drift": pytest.approx(2.0), "picked": None}
+    assert points["s0"]["gain_pct"] == {"cost": 0.0, "drift": 0.0, "picked": 0.0}
+    assert {i for i, p in points.items() if p["on_curve"]} == {"a", "b"}
+    assert {i: p["beaten_by"] for i, p in points.items() if p["beaten_by"]} == {"s0": "a", "c": "a"}
+    assert points["d"]["broke"] == "gives up more than 10 % on cost"
+    assert points["d"]["values"] == {"cost": 130.0, "drift": 0.0, "picked": 8.0}
+    assert points["f"]["broke"] == "late stops = 4 on case-1 (limit: at most 3)"
+    assert points["e"] == {
+        "id": "e", "settings": {"n": 6}, "round": 2, "values": {}, "gain_pct": {}, "noise_pct": {},
+        "full_data": False, "on_curve": False, "beaten_by": None, "broke": None, "rank": None}
+    assert doc["suggested"] == [{"id": "a", "why": "lowest cost"}, {"id": "b", "why": "best drift"}]
+    assert doc["picks"] == {"allowed": 3, "used": []}
+    assert doc["notes"] == [
+        "6 of 7 combinations reached the full cases",
+        "2 of 6 combinations with full-case results are on the curve",
+        "a combination is off the curve only when another is ahead of it by more than the noise on a measure",
+        "5 of 6 combinations have orders picked",
+        "it ran nothing",
+    ]
+
+
+def test_noise_pct_in_the_log_unit_is_on_the_scale_of_gain_pct_in_both_directions():
+    """A gain of exactly the margin reads as `noise_pct`."""
+    noise = {"cost": MeasureNoise(0.05, 4.0), "speed": MeasureNoise(0.05, 4.0)}
+    margin = margin_of(noise["cost"], 3)
+    rows = [a_row("s0", cost=100.0, speed=50.0),
+            a_row("a", runs=3, cost=100.0 * math.exp(-margin), speed=50.0 * math.exp(margin))]
+    point = document(study="s", goal=Goal((COST, SPEED)), start=START, rows=rows, noise=noise, rules={})["points"][1]
+    assert point["noise_pct"] == pytest.approx(point["gain_pct"])
+    assert point["noise_pct"]["cost"] < 100 * margin < point["noise_pct"]["speed"]
+
+
+def test_the_document_says_the_ranking_and_the_goal_s_balance_or_levels():
+    rows = twelve()
+    goal = Goal((COST, SPEED), balance={"cost": 3.0, "speed": 1.0})
+    doc = strict(document(study="s", goal=goal, start=START, rows=rows, noise={}, rules=RULES))
+    assert doc["goal"]["balance"] == {"cost": 0.75, "speed": 0.25} and "levels" not in doc["goal"]
+    ranked = {p["id"]: p["rank"] for p in doc["points"]}
+    assert [i for i, _ in rank(rows, goal, START, noise={})] == sorted((i for i in ranked if ranked[i]), key=ranked.get)
+    assert sorted(v for v in ranked.values() if v) == list(range(1, 11))
+    assert ranked["screen"] is None and ranked["over"] is None
+    levels = (Level("cost", "lower", (0.01, True)), Level("speed", "higher", (2.0, False)),
+              Level("drift", "lower", (1.0, False)), Level("late", "higher"))
+    goal = Goal((COST, SPEED, Measure("drift", "lower", says="drift")), levels=levels)
+    per_case = {"late": [0.0, 5.0]}
+    doc = strict(document(study="s", goal=goal, start=START, rows=rows, noise={}, rules=RULES, per_case=per_case,
+                          picks={"allowed": 3, "used": [{"id": "c1"}]}))
+    assert doc["goal"]["levels"] == [
+        {"kpi": "cost", "says": "cost", "direction": "lower", "equal_within": {"value": 0.01, "relative": True}},
+        {"kpi": "speed", "says": "deliveries per hour", "direction": "higher",
+         "equal_within": {"value": 2.0, "relative": False}},
+        {"kpi": "drift", "says": "drift", "direction": "lower", "equal_within": {"value": 1.0, "relative": False}},
+        {"kpi": "late", "says": "late stops", "direction": "higher", "equal_within": None}]
+    assert "balance" not in doc["goal"] and doc["picks"] == {"allowed": 3, "used": [{"id": "c1"}]}
+    ranked = {p["id"]: p["rank"] for p in doc["points"]}
+    found = rank(rows, goal, START, noise={}, per_case=per_case)
+    assert [i for i, _ in found] == sorted((i for i in ranked if ranked[i]), key=ranked.get)
+    # the goal's direction holds, whatever the harness says
+    one = next(p for p in doc["points"] if p["id"] == "c0")
+    assert one["gain_pct"]["drift"] == pytest.approx(100 * (-20.0 - rows[1].kpis["drift"]) / 20.0)
+    assert {p["id"] for p in doc["points"] if p["on_curve"]}.isdisjoint({"screen", "over"})
+    assert {s["id"] for s in doc["suggested"]}.isdisjoint({"screen", "over"})
+
+
+def test_the_document_ranks_the_fourth_level_in_the_goal_s_direction_and_on_the_start_s_spread():
+    levels = (Level("late", "lower", (1.0, False)), Level("speed", "higher", (0.05, True)),
+              Level("drift", "higher", (0.2, True)), Level("cost", "higher"))
+    goal = Goal((LATE, SPEED, DRIFT), levels=levels)
+    rows = [a_row("s0", **START.values), a_row("a", **{**START.values, "cost": 1000.0}),
+            a_row("b", **{**START.values, "cost": 2000.0})]
+    ranks = []
+    for per_case in (None, {"cost": [0.0, 5000.0]}):  # on a tenth of the start's value both are past counting
+        doc = document(study="s", goal=goal, start=START, rows=rows, noise={}, rules=RULES, per_case=per_case)
+        ranks.append([p["rank"] for p in doc["points"]])
+        assert doc["points"][1]["gain_pct"]["cost"] == pytest.approx(900.0)  # higher is the goal's way here
+    assert ranks == [[3, 1, 2], [3, 2, 1]]
+
+
+def test_a_screen_row_is_never_on_the_curve_ranked_or_suggested_under_any_goal():
+    rows = twelve()
+    for goal in (
+        Goal((COST,)), Goal((COST, SPEED)), Goal((COST, SPEED, DRIFT)),
+        Goal((COST, SPEED), balance={"cost": 1, "speed": 1}),
+        Goal((COST, SPEED), levels=(Level("cost", "lower", (0.01, True)), Level("speed", "higher"))),
+    ):
+        doc = document(study="s", goal=goal, start=START, rows=rows, noise={}, rules=RULES)
+        for point in doc["points"]:
+            if point["id"] in ("screen", "over"):
+                assert not point["on_curve"] and point["rank"] is None
+            assert point["beaten_by"] not in ("screen", "over")
+        assert {s["id"] for s in doc["suggested"]}.isdisjoint({"screen", "over"})
+        assert any(p["on_curve"] for p in doc["points"]) and doc["suggested"]
+        assert [p["settings"] for p in doc["points"]] == [{}] * 12
+
+
+def test_the_document_says_the_curve_s_size_and_nothing_of_noise_when_there_is_none():
+    doc = document(study="s", goal=Goal((COST, SPEED)), start=START, rows=twelve(), noise={"cost": EXACT}, rules=RULES)
+    on = sum(p["on_curve"] for p in doc["points"])
+    assert doc["notes"] == [
+        "11 of 12 combinations reached the full cases",
+        f"{on} of 11 combinations with full-case results are on the curve",
+        "0 of 11 combinations have orders picked",
+    ]
+
+
+def test_the_document_holds_copies():
+    rows = twelve()
+    picks = {"allowed": 3, "used": []}
+    doc = document(study="s", goal=Goal((COST,)), start=START, rows=rows, noise={}, rules=RULES, picks=picks)
+    doc["points"][0]["values"]["cost"] = doc["points"][0]["settings"]["n"] = -1.0
+    doc["start"]["values"]["cost"] = doc["picks"]["allowed"] = -1.0
+    assert rows[0].kpis["cost"] == START.values["cost"] == 100.0 and rows[0].settings == {} and picks["allowed"] == 3
+
+
+def test_an_incomplete_row_with_the_id_of_a_full_one_takes_nothing_from_it():
+    rows = [a_row("s0", cost=100.0), a_row("a", cost=90.0), a_row("a", full=False, cost=1.0, number=2),
+            a_row("s0", full=False, cost=7.0)]
+    doc = document(study="s", goal=Goal((COST,)), start=START, rows=rows, noise={}, rules=RULES)
+    assert [(p["on_curve"], p["rank"], p["beaten_by"]) for p in doc["points"]] == [
+        (False, 2, "a"), (True, 1, None), (False, None, None), (False, None, None)]
+    assert rank(rows, Goal((COST,)), START, noise={}) == [("a", pytest.approx(math.log(100 / 90))), ("s0", 0.0)]
+
+
+def test_a_normalised_measure_is_compared_in_percent_and_shown_as_it_is():
+    start = Start("s0", {"cost": 100.0, "speed": 50.0})
+    rows = [a_row("s0", cost=100.0, speed=50.0, shown={"cost": 4000.0}),
+            a_row("a", cost=95.0, speed=50.0, shown={"cost": 4100.0})]  # more in total, less case by case
+    rules = {"cost": COST, "speed": SPEED}
+    doc = document(study="s", goal=Goal((COST,)), start=start, rows=rows, noise={}, rules=rules)
+    assert doc["start"]["values"] == {"cost": 4000.0, "speed": 50.0}
+    a = doc["points"][1]
+    assert a["values"]["cost"] == 4100.0 and a["gain_pct"]["cost"] == pytest.approx(5.0) and a["rank"] == 1
+    assert "cost is compared per case, each case counting the same" in doc["notes"]
+    assert not any("deliveries per hour" in note for note in doc["notes"])
+
+
+def test_an_absolute_at_worst_on_a_normalised_measure_is_read_at_the_start_s_shown_value():
+    cost = Measure("cost", "lower", says="cost", positive=True, at_worst=(200.0, False))  # 5 % of 4000
+    start = Start("s0", {"cost": 100.0})
+    rows = [a_row("s0", cost=100.0, shown={"cost": 4000.0}),
+            a_row("in", cost=104.9, shown={"cost": 4196.0}), a_row("out", cost=105.1, shown={"cost": 4204.0})]
+    doc = document(study="s", goal=Goal((cost,)), start=start, rows=rows, noise={}, rules={})
+    assert [p["broke"] for p in doc["points"]] == [None, None, "gives up more than 200 on cost"]
+
+
+def test_a_starting_value_of_0_gives_no_percentages():
+    start = Start("s0", {"cost": 100.0, "late": 0.0})
+    rows = [a_row("s0", cost=100.0, late=0.0), a_row("a", cost=120.0, late=-3.0), a_row("b", cost=99.0, late=2.0)]
+    late = Measure("late", "lower", says="late stops", unit="stops", positive=True, at_worst=(0.1, True))
+    noise = {"late": MeasureNoise(0.5)}
+    doc = strict(document(study="s", goal=Goal((COST, late)), start=start, rows=rows, noise=noise, rules=RULES))
+    for point in doc["points"]:
+        assert point["gain_pct"]["late"] is None and point["noise_pct"]["late"] is None
+        assert point["broke"] is None  # a share of 0 is no limit
+    assert doc["goal"]["measures"][1]["unit"] == "stops" and doc["goal"]["measures"][1]["compared"] == "absolute"
+    assert {p["id"] for p in doc["points"] if p["on_curve"]} == {"s0", "a", "b"}
+    note = "the limit on late stops could not be read because the starting point has the value 0"
+    assert note in doc["notes"]
+    plain = Measure("late", "lower", says="late stops", at_worst=(1.0, False))  # a number can be read
+    doc = document(study="s", goal=Goal((COST, plain)), start=start, rows=rows, noise={}, rules=RULES)
+    assert [p["broke"] for p in doc["points"]] == [None, None, "gives up more than 1 on late stops"]
+    assert note not in doc["notes"]
+
+
+def test_a_measure_no_combination_has_gives_an_empty_curve_and_says_so():
+    picked = RULES["picked"]
+    rows = twelve()
+    even = Goal((COST, picked), balance={"cost": 1, "picked": 1})
+    start = Start("s0", {**START.values, "picked": 8.0})
+    doc = strict(document(study="s", goal=even, start=start, rows=rows, noise={}, rules=RULES))
+    assert "0 of 11 combinations have orders picked" in doc["notes"]
+    assert "0 of 11 combinations with full-case results are on the curve" in doc["notes"]
+    assert doc["suggested"] == [] and not any(p["on_curve"] or p["rank"] or p["beaten_by"] for p in doc["points"])
+    doc = strict(document(study="s", goal=Goal((COST, picked)), start=START, rows=rows, noise={}, rules=RULES))
+    assert "the starting point has no orders picked, so nothing can be compared with it on that" in doc["notes"]
+    doc = strict(document(study="s", goal=Goal((picked,)), start=Start("s0", {}), rows=[], noise={}, rules={}))
+    assert doc["points"] == [] and doc["notes"][0] == "0 of 0 combinations reached the full cases"
+
+
+def test_the_document_has_no_number_json_does_not_have():
+    start = Start("s0", {"cost": 5e-324, "drift": -5e-324, "speed": math.nan})
+    rows = [a_row("s0", cost=5e-324, drift=-5e-324, speed=math.nan),
+            a_row("a", cost=1.7e308, drift=1.7e308, speed=math.inf),
+            a_row("b", cost=-1.0, drift=math.nan, speed=1.0)]
+    noise = {"cost": MeasureNoise(1e4), "drift": MeasureNoise(1.0)}
+    for direction in ("higher", "lower"):
+        goal = Goal((Measure("cost", direction, positive=True), Measure("drift", direction)))
+        doc = document(study="s", goal=goal, start=start, rows=rows, noise=noise, rules={"speed": SPEED})
+        assert strict(doc) == doc
+        assert doc["start"]["values"] == {"cost": 5e-324, "drift": -5e-324}
+        assert doc["points"][1]["values"] == {"cost": 1.7e308, "drift": 1.7e308}
+        assert doc["points"][1]["gain_pct"]["drift"] is None  # infinitely many percent
+        assert doc["points"][2]["gain_pct"]["cost"] is None
+
+
+# -- what may be given up --------------------------------------------------
+
+AT_WORST = [
+    # measure, at_worst, a value just inside, one just outside, the sentence
+    (COST, (0.1, True), 109.99, 110.01, "gives up more than 10 % on cost"),
+    (SPEED, (0.1, True), 45.01, 44.99, "gives up more than 10 % on deliveries per hour"),
+    (DRIFT, (0.07, True), -21.39, -21.41, "gives up more than 7 % on drift"),
+    (LATE, (2.5, False), 2.49, 2.51, "gives up more than 2.5 on late stops"),
+    (DRIFT, (3.0, False), -22.99, -23.01, "gives up more than 3 on drift"),
+    (COST, (25.0, False), 124.99, 125.01, "gives up more than 25 on cost"),
+    (SPEED, (20.0, False), 30.01, 29.99, "gives up more than 20 on deliveries per hour"),
+]
+
+
+def limited(measure, at_worst):
+    return Measure(measure.kpi, measure.direction, measure.says, measure.unit, measure.positive, at_worst)
+
+
+@pytest.mark.parametrize("measure, at_worst, inside, outside, says", AT_WORST)
+def test_at_worst_in_both_units_and_both_forms(measure, at_worst, inside, outside, says):
+    rows = [a_row("s0", **START.values)]
+    for name, value in (("in", inside), ("out", outside)):
+        rows.append(a_row(name, **{**START.values, measure.kpi: value}))
+    goal = Goal((limited(measure, at_worst),))
+    doc = document(study="s", goal=goal, start=START, rows=rows, noise={}, rules=RULES)
+    assert [p["broke"] for p in doc["points"]] == [None, None, says]
+    assert doc["points"][2]["beaten_by"] is None and doc["points"][2]["rank"] is None
+    assert [i for i, _ in rank(rows, goal, START, noise={})] == ["s0", "in"]
+    # a loss beyond it by less than the noise margin breaks nothing
+    noise = {measure.kpi: MeasureNoise(0.02 * abs(gain_of(measure, START, outside)))}
+    doc = document(study="s", goal=goal, start=START, rows=rows, noise=noise, rules=RULES)
+    assert [p["broke"] for p in doc["points"]] == [None, None, None]
+
+
+def test_at_worst_reads_the_margin_of_the_smaller_run_count_of_the_combination_and_the_start():
+    goal = Goal((limited(COST, (0.1, True)),))
+    noise = {"cost": MeasureNoise(0.02)}  # a margin of 4 % at one run, 2 % at four
+    value = 100.0 * math.exp(math.log(1.1) + 0.03)
+    for mine, theirs, broke in ((1, 1, False), (4, 4, True), (4, 1, False), (1, 4, False)):
+        rows = [a_row("s0", runs=theirs, cost=100.0), a_row("a", runs=mine, cost=value)]
+        doc = document(study="s", goal=goal, start=START, rows=rows, noise=noise, rules={})
+        assert bool(doc["points"][1]["broke"]) is broke, (mine, theirs)
+
+
+@pytest.mark.parametrize("at_worst", [(1.0, True), (3.0, True), (50.0, False), (80.0, False)])
+def test_allowing_to_give_up_everything_never_breaks_at_worst_on_a_positive_measure(at_worst):
+    rows = [a_row("s0", speed=50.0), a_row("a", speed=1e-9)]
+    doc = document(study="s", goal=Goal((limited(SPEED, at_worst),)), start=START, rows=rows, noise={}, rules={})
+    assert [p["broke"] for p in doc["points"]] == [None, None]
+
+
+def test_the_start_never_breaks_at_worst_and_what_breaks_it_beats_nobody():
+    goal = Goal((limited(COST, (0.1, True)), SPEED))
+    rows = [a_row("s0", cost=150.0, speed=50.0),  # its row may read differently from its values (a pooled one)
+            a_row("a", cost=140.0, speed=70.0), a_row("b", cost=109.0, speed=60.0)]
+    doc = document(study="s", goal=goal, start=START, rows=rows, noise={}, rules={})
+    points = {p["id"]: p for p in doc["points"]}
+    assert points["s0"]["broke"] is None and points["s0"]["beaten_by"] == "b"
+    assert points["a"]["broke"] and not points["a"]["on_curve"]
+    assert points["b"]["on_curve"]
+    # a limit the start breaks is another thing
+    rows[0] = a_row("s0", broke="breaks a limit", cost=100.0, speed=50.0)
+    doc = document(study="s", goal=goal, start=START, rows=rows, noise={}, rules={})
+    assert doc["points"][0]["broke"] == "breaks a limit" and not doc["points"][0]["on_curve"]
+
+
+def test_what_breaks_at_worst_does_not_stretch_the_balance_s_ranges():
+    rows = [a_row("s0", cost=100.0, speed=50.0), a_row("a", cost=90.0, speed=49.0), a_row("b", cost=95.0, speed=51.0)]
+    goal = Goal((COST, limited(SPEED, (0.1, True))), balance={"cost": 1, "speed": 1})
+    wild = [*rows, a_row("out", cost=1.0, speed=2.0)]
+    assert rank(wild, goal, START, noise={}) == rank(rows, goal, START, noise={})
+    assert len(rank(rows, goal, START, noise={})) == 3
+
+
+def test_nothing_in_the_document_says_better_or_use():
+    goal = Goal((limited(COST, (0.1, True)), SPEED, limited(LATE, (0.1, True))), balance={"cost": 1, "speed": 1, "late": 1})
+    rows = [*twelve(), a_row("x", cost=300.0, speed=1.0), a_row("y", cost=90.0, shown={"cost": 5.0})]
+    doc = document(study="s", goal=goal, start=START, rows=rows, noise={"cost": MeasureNoise(0.01)}, rules=RULES)
+    said = [*doc["notes"], *(s["why"] for s in doc["suggested"]), *(p["broke"] or "" for p in doc["points"])]
+    assert len(doc["notes"]) >= 5 and any("gives up" in line for line in said)
+    words = " ".join(said).lower().replace(",", " ").split()
+    for word in ("better", "use", "kpi", "seed", "generation", "instance", "baseline", "config", "candidate"):
+        assert word not in words

@@ -15,26 +15,35 @@ with `v` the combination's value, `b` the starting point's and `s` = +1 for
   that measure's noise margin (`margin_of`); `curve`: what no other beats;
 * `balance_score`: one number per combination under a balance of weights, in
   units of the curve's own ranges (`ranges`);
+* `rank`: the order of a pool under one measure, levels or a balance;
+  `suggested`: the ends of the curve and its bend;
 * `area`: how much of the trade-off a set of combinations covers, from a
-  reference corner (`corner`).
+  reference corner (`corner`);
+* `document`: all of it as one JSON-ready document, `tradeoff.json`.
 """
 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
-from evolvekit.stats import margin_log, t_scale
+from evolvekit.config import LevelConfig
+from evolvekit.evaluate.levels import level_score, make_anchor
+from evolvekit.stats import margin_log, pct_from_log, t_scale
 
 __all__ = [
     "Measure", "Start", "MeasureNoise", "unit_of", "gain_of", "gains", "margin_of", "measure_noise",
     "noise_from_rows", "beats", "curve", "ranges", "balance_score", "area", "area_share", "corner",
+    "Level", "Goal", "Row", "rank", "suggested", "document",
 ]
 
 SUM_SHARE = 0.05
 """The weight of the sum term of `balance_score`: enough to break ties of the
 worst-off measure, too little to choose against it."""
+
+LEAST_SHARE = 0.05
+"""The least share of a balance a measure may have."""
 
 
 @dataclass(frozen=True)
@@ -114,8 +123,8 @@ def gain_of(m: Measure, start: Start, value: float | None) -> float | None:
     if base is None or number is None:
         return None
     if unit_of(m, start) == "absolute":
-        return _number(sign * (number - base))
-    return sign * (math.log(number) - math.log(base)) if number > 0 else None
+        return _number(sign * (number - base) + 0.0)  # + 0.0: never -0.0
+    return sign * (math.log(number) - math.log(base)) + 0.0 if number > 0 else None
 
 
 def gains(rows: Iterable[Any], measures: Sequence[Measure], start: Start) -> dict[str, dict[str, float | None]]:
@@ -135,8 +144,9 @@ def margin_of(noise: MeasureNoise, runs: int) -> float:
     degrees of freedom: two equal combinations' means over `runs` runs differ
     with an sd of `sqrt 2 * sigma / sqrt(runs)`, so the margin is `z = sqrt 2`
     sd of the difference -- the form of `Cascade._noise_margin` -- and one
-    given one of them is ahead by more than it 7.9 % of the time. 0 without
-    noise."""
+    given one of them is ahead by more than it 7.9 % of the time. With unequal
+    run counts and the margin of the smaller, as a pair is compared, at most
+    that often (3.4 % at 1 run against 5). 0 without noise."""
     if not noise.sigma > 0:
         return 0.0
     return 2.0 * noise.sigma / math.sqrt(max(1, runs)) * t_scale(math.sqrt(2.0), noise.df)
@@ -178,10 +188,14 @@ def noise_from_rows(
     the starting point's value. The degrees of freedom are `(seeds - 1) * rows
     * cases`, those of a pooled variance; an estimate from sds has a little
     less. It assumes cases of similar size (one that dominates the mean makes
-    the noise larger than this) and the same relative noise on each. No noise
-    is claimed (`MeasureNoise()`) with fewer than two runs per case, without a
-    cv, or at a starting value of 0, which a relative spread says nothing
-    about."""
+    the noise larger than this), and it ASSUMES that their spread is about
+    equal: cases that differ much, or that always give the same value (a cv of
+    0), make it too small, e.g. 0.71 times the sd when half the cases are
+    exact. `kpi_cv` is a mean over cases only for a stage that runs per case
+    (a stage of one command has one value per run: `cases` must be 1 for it),
+    and `fanout._combine` drops a case whose cv is None. No noise is claimed
+    (`MeasureNoise()`) with fewer than two runs per case, without a cv, or at
+    a starting value of 0, which a relative spread says nothing about."""
     rows = list(rows)
     found = {}
     for m in measures:
@@ -291,6 +305,13 @@ def ranges(
     return found
 
 
+def _weight(weights: Mapping[str, float], kpi: str) -> float:
+    weight = _number(weights.get(kpi))
+    if weight is None or not weight > 0:
+        raise ValueError(f"{kpi}: the weight of a measure must be above 0, got {weights.get(kpi)!r}")
+    return weight
+
+
 def balance_score(
     gain: Mapping[str, float],
     ranges: Mapping[str, tuple[float, float]],
@@ -307,11 +328,15 @@ def balance_score(
     which no weighted sum does; the sum breaks ties towards better on every
     measure. Below the range a division would make a loss on the *least*
     important measure count most; the product keeps the score continuous at 0
-    and increasing in every gain. Needs a gain on every measure."""
+    and increasing in every gain. A `ValueError` without a gain on every
+    measure, or with a weight that is no number above 0."""
     parts = []
     for m in measures:
+        weight, mine = _weight(weights, m.kpi), _number(gain.get(m.kpi))
+        if mine is None:
+            raise ValueError(f"{m.kpi}: no gain, so there is no score under a balance")
         low, high = ranges[m.kpi]
-        parts.append(((gain[m.kpi] - low) / (high - low), weights[m.kpi]))
+        parts.append(((mine - low) / (high - low), weight))
     worst = min(f / w if f >= 0 else f * w for f, w in parts)
     return worst + SUM_SHARE * math.fsum(f for f, _ in parts)
 
@@ -383,3 +408,418 @@ def corner(measures: Sequence[Measure], start: Start, pct: float) -> tuple[float
             low = -pct / 100.0 * abs(_base(m, start) or 0.0)
         found.append(low + 0.0)  # never -0.0
     return tuple(found)
+
+
+# -- the goal and the pool -------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Level:
+    """One goal of several in order of importance; two values within
+    `equal_within` (`(value, relative)`, as `study.parse_within` reads it)
+    count as equal on it. The last level needs none."""
+
+    kpi: str
+    direction: str
+    equal_within: tuple[float, bool] | None = None
+
+
+@dataclass(frozen=True)
+class Goal:
+    """What a pool is ranked under: one to three traded `measures`, with a
+    `balance` (a weight per measure) or with `levels` (one to four, in order
+    of importance; `measures` are then the first three levels', in their
+    order). A field left empty is not part of the goal."""
+
+    measures: tuple[Measure, ...]
+    levels: tuple[Level, ...] = ()
+    balance: dict[str, float] | None = None
+
+
+@dataclass(frozen=True)
+class Row:
+    """A combination as the caller reads it from its row: `kpis` are what
+    gains are read from, `shown` what a person reads. They differ only for a
+    normalised measure, which is compared in percent of the starting point's
+    value case by case and shown in its own units. `broke` is the limit it
+    breaks, in words for people; `runs` the runs per case behind its means."""
+
+    id: str
+    round: int
+    settings: dict[str, Any]
+    kpis: dict[str, float]
+    shown: dict[str, float]
+    full_data: bool
+    broke: str | None
+    runs: int
+
+
+_STATS_DIRECTION = {"higher": "maximize", "lower": "minimize"}
+
+
+def _check(goal: Goal) -> None:
+    """A goal nothing can be ranked under, as a `ValueError` in a sentence."""
+    if not 1 <= len(goal.measures) <= 3:
+        raise ValueError(f"a goal trades 1 to 3 measures, got {len(goal.measures)}")
+    for names in ([m.kpi for m in goal.measures], [level.kpi for level in goal.levels]):
+        for kpi in names:
+            if names.count(kpi) > 1:
+                raise ValueError(f"{kpi}: named twice in the goal")
+    if goal.levels:
+        if goal.balance is not None:
+            raise ValueError("balance: cannot be given together with levels; keep one of them")
+        if len(goal.levels) > 4:
+            raise ValueError(f"a goal in order of importance has 1 to 4 levels, got {len(goal.levels)}")
+        for level in goal.levels:
+            if level.direction not in _STATS_DIRECTION:
+                raise ValueError(f"{level.kpi}: direction must be 'higher' or 'lower', got {level.direction!r}")
+        if [(m.kpi, m.direction) for m in goal.measures] != [(v.kpi, v.direction) for v in goal.levels[:3]]:
+            raise ValueError("the measures of a goal with levels are its first three levels, in their order")
+        for level in goal.levels[:-1]:
+            if level.equal_within is None:
+                raise ValueError(f"{level.kpi}: say when two results count as equal, so that the next level can decide")
+
+
+def _weights(goal: Goal) -> dict[str, float]:
+    """The balance, summing to 1."""
+    given = goal.balance or {}
+    if set(given) != {m.kpi for m in goal.measures}:
+        raise ValueError("balance: give each measure of the goal one weight, and no other")
+    weights = {m.kpi: _weight(given, m.kpi) for m in goal.measures}
+    total = math.fsum(weights.values())
+    shares = {kpi: weight / total for kpi, weight in weights.items()}
+    for kpi, share in shares.items():
+        if share < LEAST_SHARE - 1e-12:
+            raise ValueError(
+                f"{kpi}: its share of the balance is {100 * share:.3g} %, and each measure's must be at least "
+                f"{100 * LEAST_SHARE:g} %"
+            )
+    return shares
+
+
+def _margins(goal: Goal, noise: Mapping[str, MeasureNoise]) -> Callable[[int], dict[str, float]]:
+    return lambda runs: {m.kpi: margin_of(noise.get(m.kpi, MeasureNoise()), runs) for m in goal.measures}
+
+
+def _start_row(rows: Sequence[Row], start: Start) -> Row | None:
+    return next((row for row in rows if row.id == start.id and row.full_data), None)
+
+
+# -- what may be given up --------------------------------------------------
+
+
+def _lowest_gain(m: Measure, start: Start, shown: float | None) -> float | None:
+    """The gain at which a combination has given up exactly `m.at_worst`;
+    None when there is no limit, when a share of a starting value of 0 is
+    asked for, or when all of a positive measure may be given up. `shown` is
+    the starting point's value in the measure's own units, which an absolute
+    `at_worst` is in (it differs from `start`'s for a normalised measure)."""
+    base = _base(m, start)
+    if m.at_worst is None or base is None:
+        return None
+    value, relative = m.at_worst
+    if unit_of(m, start) == "absolute":
+        if not relative:
+            return -value
+        return -value * abs(base) if base != 0 else None
+    if not relative:
+        value /= shown if shown is not None and shown > 0 else base
+    if _sign(m) > 0 and value >= 1:
+        return None
+    return margin_log(100.0 * value, _STATS_DIRECTION[m.direction])
+
+
+def _gives_up(m: Measure) -> str:
+    """The sentence of a combination beyond `m.at_worst`."""
+    value, relative = m.at_worst or (0.0, False)
+    allowed = f"{100 * value:.10g} %" if relative else f"{value:.10g}"
+    return f"gives up more than {allowed} on {m.says or m.kpi}"
+
+
+def _broken(rows: Sequence[Row], goal: Goal, start: Start, noise: Mapping[str, MeasureNoise]) -> list[str | None]:
+    """Per row the limit it breaks, in words, else None: the row's own
+    (`Row.broke`), else the first measure of the goal on which a row with full
+    data loses more than `at_worst` by more than the noise margin (at the
+    smaller of its and the starting point's run counts, as in `curve`). The
+    starting point never breaks an `at_worst`."""
+    first = _start_row(rows, start)
+    lowest = {}
+    for m in goal.measures:
+        shown = _number(first.shown.get(m.kpi)) if first else None
+        lowest[m.kpi] = _lowest_gain(m, start, _base(m, start) if shown is None else shown)
+    found = []
+    for row in rows:
+        broke = row.broke
+        if broke is None and row.full_data and row.id != start.id:
+            margins = _margins(goal, noise)(min(row.runs, first.runs) if first else row.runs)
+            for m in goal.measures:
+                gain, low = gain_of(m, start, row.kpis.get(m.kpi)), lowest[m.kpi]
+                if gain is not None and low is not None and gain < low - margins[m.kpi]:
+                    broke = _gives_up(m)
+                    break
+        found.append(broke)
+    return found
+
+
+# -- ranking ---------------------------------------------------------------
+
+
+def rank(
+    rows: Iterable[Row],
+    goal: Goal,
+    start: Start,
+    *,
+    noise: Mapping[str, MeasureNoise],
+    per_case: Mapping[str, Sequence[float]] | None = None,
+) -> list[tuple[str, float]]:
+    """The pool under `goal`: `(id, score)`, highest first, ties in the rows'
+    order. One measure (or one level) is ranked by gain; two to four levels by
+    `levels.level_score`, anchored at `start.values` (`per_case`: the starting
+    point's values per case, in the units of `start.values`, for the last
+    level's scale); measures with a balance by `balance_score` over the
+    curve's `ranges`; measures without one have no ranking.
+
+    Not ranked: a row without full data, one that breaks a limit or an
+    `at_worst`, and one that lacks a measure. `start` is the starting point's
+    row as written, not pooled with later runs of it: it is what the search
+    was anchored at. A goal that cannot be read is a `ValueError` in a
+    sentence."""
+    _check(goal)
+    rows = list(rows)
+    standing = [row for row, broke in zip(rows, _broken(rows, goal, start, noise)) if row.full_data and broke is None]
+    if len(goal.levels) > 1:
+        scores = _level_scores(standing, goal.levels, start, per_case)
+    else:
+        kpis = [m.kpi for m in goal.measures]
+        found = gains(standing, goal.measures, start)
+        whole = {i: gain for i, gain in found.items() if _whole(gain, kpis)}
+        if goal.balance is not None:
+            weights = _weights(goal)
+            on, _ = curve(found, _margins(goal, noise), runs={row.id: row.runs for row in standing})
+            spans = ranges([found[i] for i in on], noise, goal.measures, start)
+            scores = [(i, balance_score(gain, spans, weights, goal.measures)) for i, gain in whole.items()]
+        elif len(kpis) == 1:
+            scores = [(i, gain[kpis[0]]) for i, gain in whole.items()]
+        else:
+            scores = []
+    return sorted(scores, key=lambda pair: -pair[1])
+
+
+def _level_scores(
+    rows: Sequence[Row], levels: Sequence[Level], start: Start, per_case: Mapping[str, Sequence[float]] | None
+) -> list[tuple[str, float]]:
+    kpis = [level.kpi for level in levels]
+    if not _whole(start.values, kpis):
+        return []
+    configs = []
+    for level in levels:
+        value, relative = level.equal_within or (None, False)
+        configs.append(LevelConfig(level.kpi, _STATS_DIRECTION[level.direction], value, relative))
+    anchor = make_anchor(configs, start.values, per_case)
+    return [(row.id, level_score(configs, anchor, row.kpis)) for row in rows if _whole(row.kpis, kpis)]
+
+
+# -- the suggested points --------------------------------------------------
+
+
+def suggested(
+    curve_ids: Sequence[str],
+    gains: Mapping[str, Mapping[str, float]],
+    goal: Goal,
+    ranges: Mapping[str, tuple[float, float]],
+    says: Mapping[str, str],
+) -> list[dict[str, str]]:
+    """The points of the curve worth a look, `{"id", "why"}`: the best on each
+    measure by gain (ties: the one ahead on the next measure, after the last
+    the first; then the order), and the bend. Nothing is chosen by it."""
+    if not curve_ids:
+        return []
+    kpis = [m.kpi for m in goal.measures]
+    found, ends = [], []
+    for k, m in enumerate(goal.measures):
+        order = kpis[k:] + kpis[:k]
+        end = max(curve_ids, key=lambda i: tuple(gains[i][kpi] for kpi in order))  # the first of equal ones
+        ends.append(end)
+        found.append({"id": end, "why": f"{'best' if m.direction == 'higher' else 'lowest'} {says.get(m.kpi) or m.kpi}"})
+    places = {i: tuple((gains[i][k] - ranges[k][0]) / (ranges[k][1] - ranges[k][0]) for k in kpis) for i in curve_ids}
+    bend = _bend(places, [places[end] for end in ends])
+    if bend is not None:
+        found.append({"id": bend, "why": "the bend"})
+    return [entry for n, entry in enumerate(found) if entry not in found[:n]]
+
+
+def _bend(places: Mapping[str, tuple[float, ...]], ends: Sequence[tuple[float, ...]]) -> str | None:
+    """The point farthest on the better side from the line (two measures) or
+    the plane (three) through `ends`; None when there is no such line or
+    plane, when its normal, turned towards better, does not point up on every
+    measure, or when no point lies beyond it."""
+    if len(ends) == 2:
+        (ax, ay), (bx, by) = ends
+        normal = (ay - by, bx - ax)
+    elif len(ends) == 3:
+        (ax, ay, az), (bx, by, bz) = (tuple(q - p for p, q in zip(ends[0], end)) for end in ends[1:])
+        normal = (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
+    else:
+        return None
+    length = math.hypot(*normal)
+    if not length > 1e-12:
+        return None
+    if math.fsum(normal) < 0:
+        length = -length
+    unit = [n / length for n in normal]
+    if not min(unit) > 1e-12:
+        return None
+    best, farthest = None, 1e-9
+    for i, place in places.items():
+        distance = math.fsum(n * (p - e) for n, p, e in zip(unit, place, ends[0]))
+        if distance > farthest:
+            best, farthest = i, distance
+    return best
+
+
+# -- the document ----------------------------------------------------------
+
+
+def _pct(gain: float | None, m: Measure, start: Start) -> float | None:
+    """A gain (or a margin) in percent of the starting point's value; None
+    where that says nothing (a starting value of 0) or is no finite number."""
+    if gain is None:
+        return None
+    if unit_of(m, start) == "absolute":
+        base = _base(m, start)
+        return _number(100.0 * gain / abs(base)) if base else None
+    try:
+        return _number(pct_from_log(gain, _STATS_DIRECTION[m.direction]))
+    except OverflowError:
+        return None
+
+
+def _within(pair: tuple[float, bool] | None) -> dict[str, Any] | None:
+    return None if pair is None else {"value": pair[0], "relative": pair[1]}
+
+
+def _readings(goal: Goal, rules: Mapping[str, Measure]) -> dict[str, Measure]:
+    """How each measure of the document is read: the goal's as the goal says,
+    the others as declared (`rules`)."""
+    found = {m.kpi: m for m in goal.measures}
+    for level in goal.levels[3:]:
+        found[level.kpi] = replace(rules.get(level.kpi) or Measure(level.kpi, level.direction), direction=level.direction)
+    for kpi, m in rules.items():
+        found.setdefault(kpi, m)
+    return found
+
+
+def _values(shown: Mapping[str, Any], kpis: Mapping[str, Any], reading: Iterable[str]) -> dict[str, float]:
+    numbers = {kpi: _number(shown.get(kpi, kpis.get(kpi))) for kpi in reading}
+    return {kpi: number for kpi, number in numbers.items() if number is not None}
+
+
+def document(
+    *,
+    study: str,
+    goal: Goal,
+    start: Start,
+    rows: Iterable[Row],
+    noise: Mapping[str, MeasureNoise],
+    rules: Mapping[str, Measure],
+    per_case: Mapping[str, Sequence[float]] | None = None,
+    picks: Mapping[str, Any] | None = None,
+    notes: Iterable[str] = (),
+) -> dict[str, Any]:
+    """The trade-off document, schema 1: JSON-ready, without a NaN or an
+    infinity. Every row is a point, the starting point's included (one row per
+    id; that row as written, like `start`). `rules` says how each measure the
+    study and the harness declare is read, by name: a point with full data
+    holds exactly those and the goal's. One without has no values: its cases
+    and time limit were others. It is never on the curve, ranked or suggested,
+    nor is one that breaks a limit or an `at_worst`."""
+    rows = list(rows)
+    reading = _readings(goal, rules)
+    says = {kpi: m.says or kpi for kpi, m in reading.items()}
+    broken = _broken(rows, goal, start, noise)
+    full = [row for row in rows if row.full_data]
+    standing = [row for row, broke in zip(rows, broken) if row.full_data and broke is None]
+    ranked = {i: n for n, (i, _) in enumerate(rank(rows, goal, start, noise=noise, per_case=per_case), start=1)}
+    found = gains(standing, goal.measures, start)
+    on, beaten = curve(found, _margins(goal, noise), runs={row.id: row.runs for row in standing})
+    members = set(on)
+    spans = ranges([found[i] for i in on], noise, goal.measures, start)
+
+    points = []
+    for row, broke in zip(rows, broken):
+        gain_pct: dict[str, float | None] = {}
+        noise_pct: dict[str, float | None] = {}
+        for kpi, m in reading.items() if row.full_data else ():
+            gain = gain_of(m, start, row.kpis.get(kpi))
+            margin = margin_of(noise[kpi], row.runs) if gain is not None and kpi in noise else None
+            gain_pct[kpi], noise_pct[kpi] = _pct(gain, m, start), _pct(margin, m, start)
+        stands = row.full_data and broke is None
+        points.append({
+            "id": row.id,
+            "settings": dict(row.settings),
+            "round": row.round,
+            "values": _values(row.shown, row.kpis, reading) if row.full_data else {},
+            "gain_pct": gain_pct,
+            "noise_pct": noise_pct,
+            "full_data": row.full_data,
+            "on_curve": stands and row.id in members,
+            "beaten_by": beaten.get(row.id) if stands else None,
+            "broke": broke,
+            "rank": ranked.get(row.id) if stands else None,
+        })
+
+    said: dict[str, Any] = {"measures": [
+        {
+            "kpi": m.kpi, "says": says[m.kpi], "direction": m.direction,
+            "unit": "%" if unit_of(m, start) == "log" else m.unit,
+            "compared": unit_of(m, start), "at_worst": _within(m.at_worst),
+        }
+        for m in goal.measures
+    ]}
+    if goal.levels:
+        said["levels"] = [
+            {"kpi": v.kpi, "says": says[v.kpi], "direction": v.direction, "equal_within": _within(v.equal_within)}
+            for v in goal.levels
+        ]
+    if goal.balance is not None:
+        said["balance"] = _weights(goal)
+
+    first = _start_row(rows, start)
+    return {
+        "schema": 1,
+        "study": study,
+        "goal": said,
+        "start": {"id": start.id, "values": _values(first.shown if first else {}, start.values, reading)},
+        "points": points,
+        "suggested": suggested(on, found, goal, spans, says),
+        "picks": {"allowed": 3, "used": []} if picks is None else dict(picks),
+        "notes": [*_notes(goal, start, rows, full, reading, says, noise, len(on)), *notes],
+    }
+
+
+def _notes(
+    goal: Goal, start: Start, rows: Sequence[Row], full: Sequence[Row], reading: Mapping[str, Measure],
+    says: Mapping[str, str], noise: Mapping[str, MeasureNoise], on_curve: int,
+) -> list[str]:
+    """What a reader of the document must know, in sentences."""
+    found = [
+        f"{len(full)} of {len(rows)} combinations reached the full cases",
+        f"{on_curve} of {len(full)} combinations with full-case results are on the curve",
+    ]
+    if any(noise.get(m.kpi, MeasureNoise()).sigma > 0 for m in goal.measures):
+        found.append("a combination is off the curve only when another is ahead of it by more than the noise on a measure")
+    asked = {m.kpi for m in goal.measures} | {level.kpi for level in goal.levels}
+    for kpi in reading:
+        if kpi in asked and _number(start.values.get(kpi)) is None:
+            found.append(f"the starting point has no {says[kpi]}, so nothing can be compared with it on that")
+        having = sum(_number(row.kpis.get(kpi)) is not None for row in full)
+        if having < len(full):
+            found.append(f"{having} of {len(full)} combinations have {says[kpi]}")
+        pairs = ((_number(row.kpis.get(kpi)), _number(row.shown.get(kpi))) for row in full)
+        if any(compared is not None and shown is not None and compared != shown for compared, shown in pairs):
+            found.append(f"{says[kpi]} is compared per case, each case counting the same")
+    for m in goal.measures:
+        if m.at_worst is not None and m.at_worst[1] and _base(m, start) == 0:
+            found.append(
+                f"the limit on {says[m.kpi]} could not be read because the starting point has the value 0")
+    return found
