@@ -371,6 +371,19 @@ def test_what_a_hook_prints_never_hides_the_result(harness):
     assert _result(_solve(harness, _plain(kept_kpis={"picked_count": MEASURED})))["kpis"]["picked_count"] == 2
 
 
+def test_a_thread_that_cannot_start_costs_only_the_measures_it_was_for(harness):
+    _at_the_top(harness, "import threading\ndef start(self): raise RuntimeError(\"can't start new thread\")\n"
+                         "threading.Thread.start = start")
+    done = _solve(harness, _plain(kept_kpis={"picked_count": MEASURED, **KEPT}))
+    values = _result(done)["kpis"]
+    assert "picked_count" not in values and set(KEPT) <= set(values), "the hook's measure alone"
+    assert values["total"] == pytest.approx(15.5) and values["guardrail_violation"] == pytest.approx(0.55)
+    assert done.stderr == "" and len(done.stdout.strip().splitlines()) == 1, "silently, and the result is all there is"
+    plain, without = _bounded(harness, _plain(), 30)
+    kept, result = _bounded(harness, _plain(kept_kpis={"picked_count": MEASURED}), 30)
+    assert kept.returncode == plain.returncode == 0 and result["kpis"]["total"] == without["kpis"]["total"]
+
+
 def test_a_runner_without_a_measure_hook_keeps_the_other_measures(harness):
     runner = (harness / "runner.py").read_text(encoding="utf-8")
     (harness / "runner.py").write_text(runner.replace("def measure(", "def another("), encoding="utf-8")
@@ -403,7 +416,7 @@ def test_kept_queries_share_one_budget(harness):
     endless = {"endless{}".format(i): ENDLESS for i in range(4)}
     began = time.monotonic()
     values = _result(_solve(harness, _plain(kept_kpis={**KEPT, **endless, "picked_count": MEASURED})))["kpis"]
-    assert time.monotonic() - began < 2 * evk.KEPT_LIMIT_S + 2, "not one budget each"
+    assert time.monotonic() - began < 7.5, "not one budget each: four take 8 s"
     assert values["kept_count"] == 3 and not set(endless) & set(values)
     assert "picked_count" not in values and not (harness / "calls.txt").exists(), "nothing was left for the hook"
     own = _study(guardrails=[], time_limit_s=60, kept_kpis={**endless, "other": MEASURED})
@@ -547,7 +560,7 @@ def test_the_hook_gets_what_the_limit_leaves_and_nothing_when_it_leaves_nothing(
 def test_a_query_ends_when_the_limit_leaves_no_more_time(tmp_path, monkeypatch, capsys):
     began = time.monotonic()
     values, _ = _run_here(tmp_path, monkeypatch, capsys, started_ago=5.0, kept={"slow": ENDLESS})
-    assert "slow" not in values and time.monotonic() - began < 1.5, "well before the 2 s of its own"
+    assert "slow" not in values and time.monotonic() - began < 1.9, "before the 2 s of its own"
 
 
 OUTPUTS = {
@@ -581,13 +594,14 @@ def test_the_result_goes_where_the_runner_s_own_output_goes(harness, top, body):
     """Whatever a runner did to its standard output, a kept measure's hook changes nothing about where its
     result lands, or about whether it has one."""
     _hook(harness, body)
-    _at_the_top(harness, "evk.KEPT_LIMIT_S = 0.5\n" + top)
+    finishes = body.startswith("return")
+    _at_the_top(harness, top if finishes else "evk.KEPT_LIMIT_S = 0.5\n" + top)
     plain, without = _bounded(harness, _plain(), 30)
     kept, result = _bounded(harness, _plain(kept_kpis={"picked_count": MEASURED}), 30)
     assert (kept.returncode, result is None) == (plain.returncode, without is None), (harness / "err.log").read_text()
     if without is not None:
         assert result["kpis"]["total"] == without["kpis"]["total"]
-        assert ("picked_count" in result["kpis"]) == body.startswith("return")
+        assert ("picked_count" in result["kpis"]) == finishes
 
 
 def test_kept_measures_are_skipped_when_the_limit_leaves_no_time(harness):

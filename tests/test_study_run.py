@@ -1232,3 +1232,30 @@ def test_a_kept_measure_that_breaks_on_some_runs_is_absent_there_and_costs_nothi
     assert all("picked_count" in row["kpis"] and "value_moved" not in row["kpis"] for row in rows)
     evaluations = [e for e in read_jsonl(run_dir / "events.jsonl") if e["type"] == "eval_finished"]
     assert {("value_moved" in e["kpis"]) for e in evaluations} == {True, False}
+
+
+def test_a_study_whose_sdk_copy_is_from_before_kept_measures_runs_and_has_none(tmp_path):
+    """Review focus 1: they travel under a key the old SDK never reads."""
+    from evolvekit.config import load_config
+    from evolvekit.harness.compile import write_run
+    from evolvekit.harness.execute import study_harness
+    from evolvekit.search.driver import Driver
+
+    folder = _toy_study(tmp_path)
+    sdk = folder / "harness" / "evk_harness.py"
+    said = sdk.read_text(encoding="utf-8")
+    block = ('        if study.get("kept_kpis"):\n'
+             "            for name, value in _kept_kpis(study, db, clock, measured_once, _stopped_after(study, args)).items():\n"
+             "                values_out.setdefault(name, value)\n")
+    assert said.count(block) == 1
+    sdk.write_text(said.replace(block, ""), encoding="utf-8")
+    run_dir = write_run(load_study(folder), study_harness(folder), Plan.fixed(children=2, generations=1), folder, "r1")
+    assert set(json.loads((run_dir / "study-run.json").read_text(encoding="utf-8"))["kept_kpis"]) == set(KEPT)
+    config = load_config(run_dir / "evolvekit.yaml")
+    assert config.evaluate.kept_kpis == KEPT
+    Driver(config, run_dir=run_dir, log=lambda _m: None).run()
+    rows = list(read_jsonl(run_dir / "runs.jsonl"))
+    assert rows and all("full" in row["stages_reached"] and not row["last_failure"] for row in rows)
+    assert all("total" in row["kpis"] and not set(KEPT) & set(row["kpis"]) for row in rows)
+    evaluations = [e for e in read_jsonl(run_dir / "events.jsonl") if e["type"] == "eval_finished"]
+    assert evaluations and all(e["ok"] and not set(KEPT) & set(e["kpis"]) for e in evaluations)
