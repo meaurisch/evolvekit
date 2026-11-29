@@ -566,6 +566,9 @@ OUTPUTS = {
         "class Out:\n    def write(self, s): return real.write(s)\n    def flush(self): real.flush()\nsys.stdout = Out()",
     "keeps its output and closes the descriptor":
         "import os, sys\nreal = os.dup(1); os.close(1); sys.stdout = os.fdopen(real, 'w')",
+    "has a tee with no descriptor to give":
+        "import sys\nclass Tee:\n    def write(self, s): return sys.__stdout__.write(s)\n"
+        "    def flush(self): sys.__stdout__.flush()\n    def fileno(self): return -1\nsys.stdout = Tee()",
     "closed its descriptor": "import os\nos.close(1)",
     "has no output": "import sys\nsys.stdout = None",
 }

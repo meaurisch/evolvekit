@@ -681,17 +681,28 @@ class _Aside:
                 raise
         sink = self._sink = open(os.devnull, "w", encoding="utf-8", errors="replace")
         os.dup2(sink.fileno(), 1)  # a closed one stays so: nothing else may become 1
-        if under not in (None, 1):
-            held[under] = os.dup(under)
-            os.dup2(sink.fileno(), under)
-        self._stream = stream
-        self._fd = held.get(under)
-        _ASIDE.append(self)
-        sys.stdout = sink
+        try:
+            if under not in (None, 1):
+                try:
+                    held[under] = os.dup(under)
+                except Exception:  # noqa: BLE001 - no descriptor after all: -1, or one long closed
+                    under = None
+                else:
+                    os.dup2(sink.fileno(), under)
+            self._stream = stream
+            self._fd = held.get(under)
+            _ASIDE.append(self)
+            sys.stdout = sink
+            self._call(hook, (case, solution, tables), limit_s, stream, under, held, running)
+        except BaseException:
+            if 1 in held:
+                os.dup2(held[1], 1)
+            raise
 
+    def _call(self, hook, given, limit_s, stream, under, held, running):
         def call():
             try:
-                self.measured = hook(case, solution, tables) or {}
+                self.measured = hook(*given) or {}
             except (Exception, SystemExit):  # noqa: BLE001 - a kept measure never fails the run
                 pass
 
