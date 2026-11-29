@@ -2631,11 +2631,11 @@ Unknown keys are refused by name.
   run's own estimate per measure at the final stage (`work/noise.json`); a run
   without one is read from the spread its rows record. With one run per case,
   where the same combination gave the same numbers again, the study's own
-  measures have none; the harness's others were not part of that check and are
-  read from the starting point's extra runs. A measure nothing was estimated of
-  counts as having none: its `noise_pct` is `null`, and a note says so when it
-  is in the goal. A combination run again counts the runs of the measure that
-  has the fewest.
+  measures have none; the harness's others were not part of that check, and have
+  none when the starting point's extra runs say they repeat too, else what
+  those runs spread. A measure nothing was estimated of counts as having none:
+  its `noise_pct` is `null`, and a note says so when it is in the goal. A
+  combination run again counts the runs of the measure that has the fewest.
 - **Changed limits** are judged on every run of every case the run's events
   have: a combination that breaks one says `Late stops = 3 on depot-7 (limit:
   at most 0)`, and one whose runs lack the measure says `Late stops was not

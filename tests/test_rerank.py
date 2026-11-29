@@ -919,7 +919,10 @@ def test_a_kept_measure_s_noise_on_a_repeatable_stage_is_the_calibration_s(home,
     assert next(p for p in doc["points"] if p["id"] == doc["start"]["id"])["noise_pct"]["picked_count"] > 0
     assert not any("is not known" in note for note in doc["notes"])
     assert read([5.0, 5.0, 5.0])["picked_count"] == tradeoff.MeasureNoise(0.0, math.inf)
-    assert read([5.0, 5.0 + 1e-11, 5.0])["picked_count"] == tradeoff.MeasureNoise(0.0, math.inf), "to nine digits"
+    assert read([5.0, 5.0, 7.0])["picked_count"] == tradeoff.MeasureNoise(0.0, math.inf), "the third is another run number"
+    assert read([5.0, 5.0 + 1e-11, 7.0])["picked_count"] == tradeoff.MeasureNoise(0.0, math.inf), "to nine digits"
+    found = read([5.0, 5.01, 5.0])["picked_count"]
+    assert found.sigma == pytest.approx(0.01 / math.sqrt(3)) and found.df == 2.0, "the same number gave another value"
     assert read([5.0, 5.0 + 1e-6, 5.0])["picked_count"].sigma > 0
 
     raw = json.loads(work.read_text(encoding="utf-8"))

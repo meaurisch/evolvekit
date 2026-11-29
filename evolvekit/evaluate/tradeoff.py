@@ -863,7 +863,7 @@ def _notes(
             "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
             "when another is at least as good on every measure and ahead of it by more than the noise on one")
     for m in goal.measures:
-        if m.kpi not in noise:
+        if m.kpi not in noise and any(_number(row.kpis.get(m.kpi)) is not None for row in full):
             found.append(f"the noise of {says[m.kpi]} is not known, so any difference in it counts")
     asked = {m.kpi for m in goal.measures} | {level.kpi for level in goal.levels}
     lacking: dict[int, list[str]] = {}  # how many combinations have it: the measures outside the goal

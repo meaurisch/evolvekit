@@ -1103,6 +1103,7 @@ def test_a_goal_measure_s_unknown_noise_is_said_and_a_known_one_or_another_measu
     assert notes({"speed": MeasureNoise(0.01)}) == [said.format("cost")]
     assert notes({"cost": EXACT, "speed": EXACT}) == []
     assert notes({"cost": EXACT}, Goal((COST,))) == []
+    assert notes({"cost": EXACT}, Goal((COST, RULES["picked"]))) == [], "no combination has it: its own note says so"
 
 
 def test_the_measures_outside_the_goal_that_some_lack_are_one_note_and_the_goal_s_one_each():

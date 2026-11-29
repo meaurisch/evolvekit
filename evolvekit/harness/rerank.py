@@ -377,14 +377,16 @@ def _broken(runs: _Runs, limits: Iterable[Guardrail], rules: Mapping[str, Measur
 
 def _calibrated(estimate: Noise, stage: str, kpi: str, digits: int) -> tuple[float, float] | None:
     """The sd and the degrees of freedom of a kept measure on a repeatable
-    stage, from the starting point's extra runs: 0 when they agree (to the
-    digits the repeatability check compares), None when there are none."""
+    stage, from the starting point's extra runs: 0 when the first two, of the
+    same run number, agree to the digits the repeatability check compares (as
+    for the study's own measures there: every combination runs on the same
+    numbers, whatever another one gives), None when there are none."""
     found = estimate.calibration(stage, kpi)
     if found is None:
         return None
     sd, df, values = found
-    agree = bool(values) and len({round_significant(value, digits) for value in values}) == 1
-    return (0.0, math.inf) if agree else (sd, df)
+    repeats = len(values) >= 2 and round_significant(values[0], digits) == round_significant(values[1], digits)
+    return (0.0, math.inf) if repeats else (sd, df)
 
 
 def _noise(run_dir: Path, final: StageConfig, evaluate: EvaluateConfig, measures: Sequence[Measure], start: Start,
