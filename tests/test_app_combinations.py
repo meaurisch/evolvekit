@@ -826,6 +826,21 @@ def test_the_run_is_read_once_until_a_file_changes(tmp_path, monkeypatch):
     assert by_number(combinations.document(root, RUN))[20]["change_pct"] == pytest.approx(2.5), "pooled: 195 of 200"
 
 
+def test_the_sixteen_runs_read_last_are_kept(tmp_path, monkeypatch):
+    built = []
+    monkeypatch.setattr(combinations, "_cache", {})
+    monkeypatch.setattr(combinations, "_build", lambda root, run_dir, *rest: built.append(run_dir.name) or {"rows": []})
+    dirs = [tmp_path / f"r{n}" for n in range(17)]
+    for run_dir in dirs[:16]:
+        combinations.core(tmp_path, run_dir, {"phase": "done"})
+    combinations.core(tmp_path, dirs[0], {"phase": "done"})  # read again: no longer the one read longest ago
+    combinations.core(tmp_path, dirs[16], {"phase": "done"})
+    combinations.core(tmp_path, dirs[0], {"phase": "done"})
+    assert built == [f"r{n}" for n in range(17)]
+    combinations.core(tmp_path, dirs[1], {"phase": "done"})
+    assert built[-1] == "r1", "dropped for the seventeenth"
+
+
 def test_settings_are_never_read_per_row_from_the_disk(tmp_path, monkeypatch):
     root = a_study(tmp_path)
     run_dir = a_run(root)

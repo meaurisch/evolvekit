@@ -107,6 +107,10 @@ _STAYED_BEST = "starting point stayed the best"
 """What `execute._final_check` records when no combination beat the start."""
 _NOT_RUN = "the search did not run"
 """What `execute._final_check` records when the search stopped before its first round (`execute.NOT_RUN`)."""
+OUTCOMES = ("better", "worse", "same", "failed")
+"""What a held-back case came to (`_outcome`), and `held_back`'s counts of them."""
+SAME_PCT = 0.05
+"""A case or a measure that moved by less than this many percent counts as `same`."""
 DOWNLOADS = "downloads"
 VALUES = "values.json"
 """The values the exports in `downloads/` were written from: an input, not an export."""
@@ -602,7 +606,7 @@ def _outcome(row: dict[str, Any]) -> str:
     if not row.get("runs"):
         return "failed"
     change = row.get("change_pct")
-    if change is None or abs(change) < 0.05:
+    if change is None or abs(change) < SAME_PCT:
         return "same"
     return "better" if change > 0 else "worse"
 
@@ -671,9 +675,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     document["rule"] = words.get("rule") or RULE_WORDS
     document["by_case"] = _held_rows(result, held)
     live = job.get("phase") in jobs.ACTIVE
-    if document["by_case"] and named and not live:
-        outcomes = [row["outcome"] for row in document["by_case"]]
-        document["held_back"].update({name: outcomes.count(name) for name in OUTCOMES})
+    if named and not live:
+        document["held_back"].update(_counts(document["by_case"]))
     # Not with goals in order of importance: the range is the level the answer is read on, but the
     # held-back rows are the first measure's, so "every case improved" would not be the level read.
     why = (why_keep(document["decision"], words, document["by_case"], goal["direction"])
@@ -764,21 +767,26 @@ def why_keep(decision: str, words: dict[str, Any], rows: list[dict[str, Any]], d
             "hold back more cases for a firmer answer.")
 
 
-OUTCOMES = ("better", "worse", "same", "failed")
-"""What a held-back case came to (`_outcome`), and `held_back`'s counts of them."""
 RANGE_KEYS = ("low", "high", "choices")
 WITHHELD = ("near", "measures", "why_not_search", "check")
 """The keys a kind of case has not while the run holds its answer back (`withhold`)."""
 
 
+def _counts(rows: list[dict[str, Any]]) -> dict[str, int]:
+    """How many of a document's `by_case` rows came to each outcome; nothing without rows."""
+    outcomes = [row["outcome"] for row in rows]
+    return {name: outcomes.count(name) for name in OUTCOMES} if rows else {}
+
+
 def why_not_search(document: dict[str, Any], goal: dict[str, Any]) -> str:
-    """On a `keep` whose search showed a gain, one sentence that says which of the two figures is the answer, in
-    the document's own (`learned_from.pct` and `mean_pct`): "The search showed 3.8 % on the cases it learned from,
-    and it picked the best of many tries there; the held-back cases, which it never saw, are the answer: 1.2 %." A
-    loss has the goal's word ("0.4 % higher"). Empty on every other decision, without a figure, without a gain,
-    and with goals in order of importance read on another level than the first, whose figure is not the search's."""
+    """On a `keep` whose search showed more than the held-back cases did, one sentence that says which of the two
+    figures is the answer, in the document's own (`learned_from.pct` and `mean_pct`): "The search showed 3.8 % on
+    the cases it learned from, and it picked the best of many tries there; the held-back cases, which it never saw,
+    are the answer: 1.2 %." A loss has the goal's word ("0.4 % higher"). Empty on every other decision, without a
+    figure, when the search showed no gain, when the two read the same or the held-back figure is the larger, and
+    with goals in order of importance read on another level than the first, whose figure is not the search's."""
     learned, mean = document["learned_from"]["pct"], document.get("mean_pct")
-    if document["decision"] != "keep" or mean is None or learned is None or not round(learned, 1) > 0:
+    if document["decision"] != "keep" or mean is None or learned is None or not round(learned, 1) > max(0.0, round(mean, 1)):
         return ""
     if document.get("levels") and (document.get("numbers_from") or {}).get("level") != 1:
         return ""
@@ -851,9 +859,10 @@ def measures_of(study: Any, harness: Any, goal: dict[str, Any], document: dict[s
                 check_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every measure of the study on the held-back cases, the goal first: `{"name", "label", "unit", "direction",
     "goal", "start", "best", "outcome"}`, `start` and `best` the averages over the final check's runs both sides
-    finished, `outcome` `better`, `worse` or `same` (less than 0.05 % apart) by the measure's own direction -- the
-    goal's is the study's -- and None without both. Empty without figures: the document has none (no answer, a
-    change no run told from today's, a bake-off with no branch named), or the check's runs are gone."""
+    finished, `outcome` `better`, `worse` or `same` (less than `SAME_PCT` apart) by its `direction`, and None without
+    both. `direction` is the one the study gives a goal, every one of them, else the measure's own. Empty without
+    figures: the document has none (no answer, a change no run told from today's, a bake-off with no branch named),
+    or the check's runs are gone."""
     from evolvekit.app import jobs
     from evolvekit.harness.study import resolve_kpi
 
@@ -861,16 +870,16 @@ def measures_of(study: Any, harness: Any, goal: dict[str, Any], document: dict[s
     start, best = jobs._means(jobs._paired(check_runs, BASELINE, str(candidate))) if figures and candidate else ({}, {})
     if not start:
         return []
+    chosen = {level.kpi: level.direction for level in reversed(study.goal)}
     out = []
     for name in study.kpis:
         try:
             resolved = resolve_kpi(study, harness, name)
         except KeyError:
             continue
-        first = name == goal["kpi"]
-        direction = goal["direction"] if first else resolved.get("direction", "lower")
+        direction = chosen.get(name) or resolved.get("direction", "lower")
         out.append({"name": name, "label": resolved.get("says") or name, "unit": resolved.get("unit") or "",
-                    "direction": direction, "goal": first, "start": start.get(name), "best": best.get(name),
+                    "direction": direction, "goal": name == goal["kpi"], "start": start.get(name), "best": best.get(name),
                     "outcome": _measure_outcome(start.get(name), best.get(name), direction)})
     return sorted(out, key=lambda m: not m["goal"])
 
@@ -879,7 +888,7 @@ def _measure_outcome(start: float | None, best: float | None, direction: str) ->
     if start is None or best is None:
         return None
     gain = best - start if direction == "higher" else start - best
-    if gain == 0 or (start != 0 and abs(gain / start) * 100.0 < 0.05):
+    if gain == 0 or (start != 0 and abs(gain / start) * 100.0 < SAME_PCT):
         return "same"
     return "better" if gain > 0 else "worse"
 
@@ -1475,6 +1484,8 @@ def _per_group_verdict(root: Path, run_dir: Path, study: Any, harness: Any, job:
         "files": _files(root, run_dir),
         "started_at": job.get("started_at"), "finished_at": job.get("finished_at"),
     }
+    if not held and job.get("phase") not in jobs.ACTIVE:
+        document["held_back"].update(_counts(document["by_case"]))
     if getattr(study.budget, "ai_enabled", False):
         spent = [d["spent"] for d in docs.values() if d.get("spent")]
         counts = {key: sum(s.get(key) or 0 for s in spent) for key in ("requests", "tokens_in", "tokens_out")}

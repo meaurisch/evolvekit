@@ -1483,6 +1483,24 @@ def test_without_held_back_rows_no_outcome_is_counted(decision, run_of):
     assert not set(COUNTS) & set(build_verdict(*run_of(decision))["held_back"])
 
 
+@pytest.mark.parametrize("phase, spec, said", [
+    ("done", ("use", "keep"), True), ("stopped", ("keep", "worse"), True),
+    ("check", ("use", "keep"), False), ("failed", ("use", "keep"), False),  # an answer is held back
+    ("check", ("keep", "worse"), False),  # none is held back, but the run is live
+])
+def test_a_run_per_kind_of_case_counts_its_held_back_cases_once_no_answer_is_held(tmp_path, monkeypatch, phase, spec, said):
+    from test_per_group import _run_phase, per_group_run
+
+    monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: True)  # the run's process lives
+    root, run_dir = per_group_run(tmp_path, {"small": (spec[0], 2), "large": (spec[1], 2)})
+    _run_phase(run_dir, phase)
+    v = build_verdict(root, "r1")
+    outcomes = [row["outcome"] for row in v["by_case"]]
+    assert v["held_back"] == {"cases": 4, "runs_per_case": 3,
+                              **({name: outcomes.count(name) for name in COUNTS} if said else {})}
+    assert v["held_back"]["cases"] == len(outcomes) == 4
+
+
 def _tuned(root: Path) -> dict[str, dict]:
     from evolvekit.harness.manifest import load_harness
 
@@ -1547,6 +1565,13 @@ def test_why_not_search_is_never_on_a_use(tmp_path, decision):
     assert v["decision"] == decision and "why_not_search" not in v
 
 
+@pytest.mark.parametrize("mean", [2.34, 2.5, 5.0])
+def test_why_not_search_needs_a_held_back_figure_below_the_searchs(tmp_path, mean):
+    """A keep whose held-back figure is the search's 2.3 % or more: there is no difference to explain."""
+    v = build_verdict(*_searched(tmp_path, mean=mean))
+    assert v["decision"] == "keep" and "why_not_search" not in v
+
+
 @pytest.mark.parametrize("values", [(101, 202, 303), (100, 200, 300), (100, 200, 299.94)])
 def test_why_not_search_needs_a_gain_on_the_cases_learned_from(tmp_path, values):
     from test_app_combinations import cid_of, row
@@ -1604,6 +1629,24 @@ def test_every_measure_is_compared_on_the_held_back_cases_the_goal_first(tmp_pat
 def test_a_measures_outcome_is_by_its_own_direction(tmp_path, legs, outcome):
     v = build_verdict(*_searched(tmp_path, legs=legs))
     assert next(m for m in v["measures"] if m["name"] == "longest_leg")["outcome"] == outcome
+
+
+@pytest.mark.parametrize("direction, outcome", [("higher", "better"), ("lower", "worse")])
+def test_a_second_goals_measure_follows_the_studys_direction_not_the_harnesss(tmp_path, direction, outcome):
+    """The study chooses each goal's direction; the harness says lower for the longest leg."""
+    import yaml
+
+    root, run = _searched(tmp_path)  # the longest leg rises from 3.0 to 3.1
+    copy = root / "runs" / run / "study.yaml"
+    data = yaml.safe_load(copy.read_text(encoding="utf-8"))
+    data["goal"] = {"levels": [{"kpi": "tour_length", "direction": "lower", "equal_within": "1%"},
+                               {"kpi": "longest_leg", "direction": direction}]}
+    copy.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    v, page = build_verdict(root, run), jobs.results(root, run, _document_of)
+    leg = next(m for m in v["measures"] if m["name"] == "longest_leg")
+    assert (leg["direction"], leg["outcome"], leg["goal"]) == (direction, outcome, False)
+    row = next(k for k in page["kpis"] if k["name"] == "longest_leg")
+    assert (row["direction"], row["outcome"]) == ("lower", outcome), "the old key as it was, the outcome the study's"
 
 
 def test_a_goal_to_raise_is_better_when_it_rises(tmp_path):
@@ -1691,9 +1734,13 @@ def test_the_new_keys_never_change_the_decision_the_line_or_the_advice(tmp_path,
         assert {"near", "check", "found", "measures"} <= set(with_them)
 
 
-def test_a_legacy_run_has_none_of_the_new_keys_and_still_a_document(use_run):
-    """No rounds on its rows, no noise, no runs of the check and no count of its reads."""
+def test_a_legacy_run_has_only_the_keys_its_files_say_and_still_a_document(use_run):
+    """No rounds on its rows, no noise and no count of the check's reads: what is left is read from the check's
+    runs. Without those too there is none of the new keys."""
     root, run = use_run
+    v = build_verdict(root, run)
+    assert NEW_KEYS & set(v) == {"measures"} == NEW_KEYS & set(jobs.results(root, run, document_of))
+    assert v["held_back"] == {"cases": 1, "runs_per_case": 3, "better": 1, "worse": 0, "same": 0, "failed": 0}
     (root / "runs" / run / "confirm" / "final" / "results.json").unlink()
     v = build_verdict(root, run)
     assert v["decision"] == "use" and v["line"].startswith("Probably better")

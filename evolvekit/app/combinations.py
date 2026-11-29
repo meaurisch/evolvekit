@@ -84,13 +84,12 @@ __all__ = ["core", "declared", "document", "failed_runs", "reasons", "to_csv"]
 STATES = ("running", "full", "quick", "failed", "out")
 DECIDED = ("use", "keep", "worse", "single")
 """The verdict's decisions a checked row carries: an answer, not the lack of one."""
-SAME_PCT = 0.05
-"""A case whose goal moved by less than this many percent counts as `same`."""
 ERROR_CHARS = 120
 ERROR = "_error"
 """A row's failure as data, `{message, ran}`, on the core's rows of `why_kind` `error`, for `reasons`; not served."""
 FILES = (*tries.READ_FILES, "job.json", "plan.json", CONFIG, STUDY_RUN, "study.yaml")
-MAX_CACHED = 4
+MAX_CACHED = 16
+"""The cores kept, the one read longest ago dropped first: the verdict of every finished run on Home reads one."""
 _CONSTRAINT = re.compile(
     r'breaks? the constraint (?:"(.+?)"(?=\r?$| \(`)|`(.+?)`(?=\r?$| \())'
     r'|cannot check the constraint (?:"(.+?)"(?=: )|`(.+?)`(?= \())', re.M)
@@ -508,7 +507,7 @@ def declared(root: Path, study: Any, harness: Any, reading: tries.Reading) -> di
 def _outcome(start: float, value: float) -> str:
     if start == 0:
         return "same" if value == 0 else "lower" if value < 0 else "higher"
-    if abs(value - start) / abs(start) * 100.0 < SAME_PCT:
+    if abs(value - start) / abs(start) * 100.0 < verdict.SAME_PCT:
         return "same"
     return "lower" if value < start else "higher"
 
@@ -544,6 +543,7 @@ def core(root: Path, run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
     with _guard:
         hit = _cache.get(key)
         if hit and hit[0] == stamp:
+            _cache[key] = _cache.pop(key)  # the last one read
             return hit[1]
     built = _build(root, run_dir, job, live, searching)
     with _guard:
