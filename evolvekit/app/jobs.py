@@ -180,9 +180,6 @@ def run_folder(root: Path, run: str) -> Path:
     return root / "runs" / run
 
 
-_run_dir = run_folder
-
-
 def phase(run_dir: Path) -> dict[str, Any]:
     """`job.json`, with the phase corrected for a process that is gone."""
     job = read_job(run_dir)
@@ -520,7 +517,7 @@ def continue_run(home: Any, root: Path, run: str, hours: float | None = None) ->
     """A finished run searched on for `hours` more (the study's hours when not
     said), then checked again (`job.py --continue --hours H`). Launched at
     once, so not while any study's run has the computer."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is already running", 409)
     if is_per_group(run_dir):
@@ -644,7 +641,7 @@ def start(home: Any, root: Path, *, resume: str | None = None, bakeoff: list[str
     if bakeoff is not None:
         return _start_bakeoff(home, root, bakeoff)
     if resume is not None:
-        run_dir = _run_dir(root, resume)
+        run_dir = run_folder(root, resume)
         if not can_resume(run_dir, phase(run_dir)):
             raise AppError("this run cannot be continued: start the study again", 409)
         with _launch_guard:
@@ -731,7 +728,7 @@ def launch_queued(home: Any) -> str | None:
 
 
 def stop(root: Path, run: str) -> dict[str, Any]:
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     state = phase(run_dir).get("phase")
     if state == "queued":
         # It never started: nothing to keep. The dequeue claims the run as a
@@ -755,7 +752,7 @@ def stop(root: Path, run: str) -> dict[str, Any]:
 
 
 def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None) -> dict[str, Any]:
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is running", 409)
     job = phase(run_dir)
@@ -1021,7 +1018,7 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     from one group's folder (`group`, else the current one while it runs,
     else the first: `_group_folder`), with the run's own phase, a `group`
     (`_group_words`), and no check again, resume or continuation (D37)."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     job = phase(run_dir)
     if not is_per_group(run_dir, job):
         return _status_at(root, run, run_dir, job, document_of, now=now)
@@ -1475,7 +1472,7 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
     first: `_group_folder`), with `per_group`: the group shown, the run's
     order, its own decision, line, advice and rule, and each group's name,
     cases, decision and line (the verdict document's)."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     job = phase(run_dir)
     if not is_per_group(run_dir, job):
         return _results_at(root, run, run_dir, job, document_of)
@@ -1681,7 +1678,7 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     `settings_by_group` and `rule` are the run's own (written now when they
     are missing); its other downloads are one group's (`group`, as `results`
     reads it)."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     slug = root.name
     harness = load_harness(root / "harness")
     job = phase(run_dir)
@@ -2378,7 +2375,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
 
     from evolvekit.status import build_status
 
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     study = load_study(root)
     _, best = _seed_and_best(run_dir, build_status(run_dir))
     if best is None:

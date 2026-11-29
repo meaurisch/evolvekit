@@ -1518,7 +1518,7 @@ def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.
         if (scheduler.read_campaign(root) or {}).get("state") == "armed":
             return _wait_campaign(home, slug, root, study, timeout, as_json, args)
     run = _run_of(root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+    run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     deadline = None if timeout is None else time.monotonic() + timeout
     said = None
     try:
@@ -1575,7 +1575,7 @@ def _watch(home, slug: str, every: float, as_json: bool) -> int:
 
     root, study, _ = home.load(slug)
     run = _run_of(root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+    run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     said = None
     try:
         while True:
@@ -1722,7 +1722,7 @@ def _wait_campaign(home, slug: str, root: Path, study, timeout: float | None, as
         print(f"stopped waiting; the campaign of {slug} goes on", file=sys.stderr)
         return 130
     run = scheduler.campaign_run(root)  # the campaign's own: a new campaign's, not the last one's
-    job = jobs.phase(jobs._run_dir(root, run)) if run else {}  # noqa: SLF001 - the one check of a run's name
+    job = jobs.phase(jobs.run_folder(root, run)) if run else {}  # the one check of a run's name
     state = job.get("phase")
     campaign = scheduler.campaign_state(root, study, now=scheduler.clock_of(home).now())
     if campaign is None:  # the schedule was taken out while it waited: the tick paused the campaign
@@ -1807,7 +1807,7 @@ def _study_run_command(command: str, args: argparse.Namespace) -> int:
             document["campaign"] = campaign
         print(json.dumps(document))
     else:
-        card = (jobs.run_line(root, study, jobs._run_dir(root, args.run), build_status) if args.run  # noqa: SLF001
+        card = (jobs.run_line(root, study, jobs.run_folder(root, args.run), build_status) if args.run
                 else jobs.state_line(root, study, build_status))
         print(card["line"])
         if campaign is not None and card.get("kind") != "campaign":

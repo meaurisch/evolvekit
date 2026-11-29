@@ -733,7 +733,7 @@ def stop(req: Request) -> dict[str, Any]:
     if (scheduler.read_campaign(root) or {}).get("state") == "armed":
         run = req.query.get("run") or jobs.latest_run(root)
         if run is not None:
-            jobs._run_dir(root, run)  # noqa: SLF001 - a name that is no run is refused before anything is paused
+            jobs.run_folder(root, run)  # a name that is no run is refused before anything is paused
         return scheduler.stop_by_person(req.home, root, run)
     return jobs.stop(root, _run(req, root))
 
@@ -775,7 +775,7 @@ def _run_folder(req: Request, root: Path) -> tuple[str, Path]:
     """`(run, folder)` of `?run=`: the run's folder, or for a per-group run the
     folder of `?group=` (else the current group while it runs, else the first)."""
     run = _run(req, root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the run's folder, judged by name
+    run_dir = jobs.run_folder(root, run)  # the run's folder, judged by name
     picked = jobs._group_folder(run_dir, jobs.phase(run_dir), _group(req))  # noqa: SLF001
     return run, picked[1] if picked is not None else run_dir
 
