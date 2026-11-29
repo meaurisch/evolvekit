@@ -86,9 +86,10 @@ def why_not(run_dir: Path) -> str | None:
     return None
 
 
-def replay(run_dir: Path, scratch: Path) -> list[Boundary]:
-    """What was said at the end of every round from the second on, against the true end. `scratch` is an empty
-    folder, used for the run as it was."""
+def replay(run_dir: Path, scratch: Path) -> tuple[list[Boundary], int]:
+    """What was said at the end of every round from the second on, against the true end, and at how many of them
+    there was nothing to hold against it (no end, or no range). `scratch` is an empty folder, used for the run as it
+    was."""
     job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
     plan = job.get("plan") or json.loads((run_dir / "plan.json").read_text(encoding="utf-8"))
     plan = {key: value for key, value in plan.items() if key not in LIVE_PLAN}
@@ -101,7 +102,7 @@ def replay(run_dir: Path, scratch: Path) -> list[Boundary]:
     state = {"phase": "search", "started_at": job["started_at"], "plan": plan}
     (folder / "job.json").write_text(json.dumps(state), encoding="utf-8")
     (folder / ".lock").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
-    events, out = _lines(run_dir / "events.jsonl"), []
+    events, out, skipped = _lines(run_dir / "events.jsonl"), [], 0
     for index, event in enumerate(events):
         number = event.get("generation")
         if event.get("type") != "generation_finished" or not isinstance(number, int) or number < 2:
@@ -113,9 +114,12 @@ def replay(run_dir: Path, scratch: Path) -> list[Boundary]:
         eta = progress.end_of(
             root, folder, state, study=study, plan=plan, document=build_status(folder, now=now),
             document_of=lambda _folder: {}, rounds={"done": number, "planned": int(plan.get("rounds") or 0)})
+        if eta["at"] is None or eta["spread_s"] is None:
+            skipped += 1
+            continue
         at = datetime.fromisoformat(eta["at"])
         out.append(Boundary(number, (at - now).total_seconds(), float(eta["spread_s"]), (at - end).total_seconds()))
-    return out
+    return out, skipped
 
 
 def summary(name: str, boundaries: list[Boundary]) -> str:
@@ -139,8 +143,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{name:<32} left out: {reason}")
             continue
         with tempfile.TemporaryDirectory() as scratch:
-            found = replay(run_dir, Path(scratch))
-        print(summary(name, found))
+            found, skipped = replay(run_dir, Path(scratch))
+        note = f"  ({skipped} round end{'s' if skipped != 1 else ''} without an end or a range, left out)" if skipped else ""
+        print(summary(name, found) + note)
         every += found
     print(summary("all", every))
     return 0

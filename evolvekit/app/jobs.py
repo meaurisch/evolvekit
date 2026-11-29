@@ -616,6 +616,14 @@ def bakeoff_refs_of(run_dir: Path, job: dict[str, Any]) -> list[str] | None:
     return [str(r) for r in refs] if isinstance(refs, list) and refs else None
 
 
+def in_check(run_dir: Path, state: str | None) -> bool:
+    """Whether a run in the phase `state` is in its final check, or launched for one and not yet saying so (`--check`)."""
+    if state == "check":
+        return True
+    argv = (_read(run_dir / LAUNCH) or {}).get("argv")
+    return state == "starting" and isinstance(argv, list) and "--check" in argv
+
+
 def _launch_args(run_dir: Path) -> list[str]:
     """What `job.py` is told for a run launched from the queue: a bake-off compares its branches."""
     return ["--bakeoff"] if (run_dir / BAKEOFF).is_file() else []
@@ -2230,8 +2238,9 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     if state in ACTIVE:
         started, hours = _window(job, run_dir, float(plan.get("hours")
                                                       or (study.budget.hours if study is not None else 0)))
-        if document and study is not None:
-            # The end the Study page says, from the same function.
+        if document_of is not None and study is not None:
+            # The end the Study page says, from the same function -- as there, also before the run's first event
+            # and for a bake-off, which has no event log of its own.
             from evolvekit.app import progress as progress_now
 
             left, finish_at = progress_now.left_of(progress_now.end_of(
