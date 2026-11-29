@@ -30,9 +30,10 @@ from typing import Any, Iterable, Mapping, Sequence
 import yaml
 
 from evolvekit.candidate import SEED_OPERATOR
-from evolvekit.config import MAX_LEVELS, ConfigError, StageConfig, load_config, reserved_kpi
+from evolvekit.config import MAX_LEVELS, ConfigError, EvaluateConfig, StageConfig, load_config, reserved_kpi
 from evolvekit.evaluate import tradeoff
 from evolvekit.evaluate.noise import NOISE_FILE, Noise
+from evolvekit.evaluate.signature import round_significant
 from evolvekit.evaluate.tradeoff import Goal, Level, Measure, MeasureNoise, Row, Start
 from evolvekit.events import read_events
 from evolvekit.harness import HarnessError
@@ -374,7 +375,19 @@ def _broken(runs: _Runs, limits: Iterable[Guardrail], rules: Mapping[str, Measur
     return None, missing
 
 
-def _noise(run_dir: Path, final: StageConfig, measures: Sequence[Measure], start: Start,
+def _calibrated(estimate: Noise, stage: str, kpi: str, digits: int) -> tuple[float, float] | None:
+    """The sd and the degrees of freedom of a kept measure on a repeatable
+    stage, from the starting point's extra runs: 0 when they agree (to the
+    digits the repeatability check compares), None when there are none."""
+    found = estimate.calibration(stage, kpi)
+    if found is None:
+        return None
+    sd, df, values = found
+    agree = bool(values) and len({round_significant(value, digits) for value in values}) == 1
+    return (0.0, math.inf) if agree else (sd, df)
+
+
+def _noise(run_dir: Path, final: StageConfig, evaluate: EvaluateConfig, measures: Sequence[Measure], start: Start,
            rows: Sequence[Mapping[str, Any]]) -> dict[str, MeasureNoise]:
     """The noise of every measure something was estimated of; one that is not
     in it is unknown (its `noise_pct` is null), not 0.
@@ -386,16 +399,30 @@ def _noise(run_dir: Path, final: StageConfig, measures: Sequence[Measure], start
     same combination gives the same numbers). With `read_known` such a run
     would be read from its rows, whose spread between a case's runs is not
     what two combinations differ by when they share the runs. Off a repeatable
-    stage, infinite degrees of freedom say that nothing was estimated."""
+    stage, infinite degrees of freedom say that nothing was estimated.
+
+    A kept measure takes no part in the check that made the stage repeatable
+    (`noise.record_check`), so that 0 is not its: without a paired estimate it
+    has what the calibration says of it (`_calibrated`), or is unknown."""
     estimate = Noise.load(run_dir / "work" / NOISE_FILE)
     repeatable = estimate.repeatable(final.id) is True
-    if estimate.known(final.id) or repeatable:
-        found = tradeoff.measure_noise(measures, start, sd=lambda kpi: estimate.sd(final.id, kpi),
-                                       df=lambda kpi: estimate.df(final.id, kpi))
-    else:
+    if not (estimate.known(final.id) or repeatable):
         found = tradeoff.noise_from_rows(rows, measures, start, cases=len(final.instances) if final.fans_out else 1,
                                          seeds=final.seeds)
-    return {kpi: noise for kpi, noise in found.items() if repeatable or math.isfinite(noise.df)}
+        return {kpi: noise for kpi, noise in found.items() if math.isfinite(noise.df)}
+    said: dict[str, tuple[float, float]] = {}
+    for m in measures:
+        sd, df = estimate.sd(final.id, m.kpi), estimate.df(final.id, m.kpi)
+        own: tuple[float, float] | None = (sd, df)
+        if not math.isfinite(df):
+            if not repeatable:
+                own = None
+            elif m.kpi in evaluate.kept_kpis:
+                own = _calibrated(estimate, final.id, m.kpi, evaluate.signature_digits)
+        if own is not None:
+            said[m.kpi] = own
+    return tradeoff.measure_noise([m for m in measures if m.kpi in said], start, sd=lambda kpi: said[kpi][0],
+                                  df=lambda kpi: said[kpi][1])
 
 
 def _study(root: Path, run_dir: Path) -> Study:
@@ -493,7 +520,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
         ))
 
     start, measures = Start(start_id, numbers(first)), list(rules.values())
-    noise = _noise(run_dir, final, measures, start, counted)
+    noise = _noise(run_dir, final, config.evaluate, measures, start, counted)
     per_case: dict[str, list[float]] = {}
     for kpi in rules if final.fans_out else ():
         values = [_finite(runs.get(start_id, {}).get(key, {}).get(kpi)) for key in asked]
@@ -529,6 +556,23 @@ def _run_dir(root: Path, run: str) -> Path:
     return run_dir
 
 
+def _unguarded(goal: Goal, limits: Sequence[Guardrail], study: Study, harness: Harness,
+               rules: Mapping[str, Measure]) -> list[str]:
+    """A note per measure of the goal that, as its harness says (`Kpi.guard`),
+    does not count broken rules, when no limit in force is on the measure that
+    does: combinations that break rules would be on the curve unsaid."""
+    limited, found = {limit.kpi for limit in limits}, []
+    for name in dict.fromkeys([*(m.kpi for m in goal.measures), *(level.kpi for level in goal.levels)]):
+        own, kpi = study.kpis.get(name), harness.kpis.get(name)
+        guard = kpi.guard if kpi is not None and (own is None or own.kind == "harness") else None
+        if guard is None or guard["kpi"] in limited:
+            continue
+        says = rules[guard["kpi"]].says if guard["kpi"] in rules else harness.kpis[guard["kpi"]].label
+        bound = f"at least {_said(guard['min'])}" if "min" in guard else f"at most {_said(guard['max'])}"
+        found.append(f"{kpi.label} does not count broken rules: add a limit on {says} ({bound})")
+    return found
+
+
 def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     """The run `run_id` of the study in `root` under the goal of `goal_file`:
     the document's path and the document. The path is
@@ -539,9 +583,10 @@ def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     raw = _goal_file(goal_file)
     goal, limits = parse_goal(raw, _study(root, run_dir), _harness(root, run_dir))
     found = pool(run_dir, limits=limits)
+    notes = _unguarded(goal, found.study.guardrails if limits is None else limits, found.study, found.harness, found.rules)
     try:
         document = tradeoff.document(study=root.name, goal=goal, start=found.start, rows=found.rows, noise=found.noise,
-                                     rules=found.rules, per_case=found.per_case)
+                                     rules=found.rules, per_case=found.per_case, notes=notes)
     except ValueError as exc:
         raise HarnessError(str(exc)) from None
     stem = re.sub(r"[^A-Za-z0-9_-]", "", goal_file.stem) or "goal"

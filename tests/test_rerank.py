@@ -454,6 +454,49 @@ def test_a_gated_combination_of_the_screen_keeps_the_study_s_limit_under_other_l
     assert point["broke"] == "breaks a limit of the study" and not point["full_data"]
 
 
+def _guarded(home: Path, **guards: dict) -> None:
+    path = home / "studies" / SLUG / "harness" / "harness.yaml"
+    manifest = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for name, guard in guards.items():
+        manifest["kpis"][name]["guard"] = guard
+    path.write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
+
+
+def test_a_goal_measure_that_does_not_count_broken_rules_asks_for_its_limit(home, capsys):
+    def notes(raw) -> list[str]:
+        return [note for note in _document(home, raw, capsys)["notes"] if "broken rules" in note]
+
+    assert notes(TWO) == []
+    _guarded(home, total={"kpi": "picked_count", "min": 1}, picked_count={"kpi": "total", "max": 30.5})
+    said = "Total does not count broken rules: add a limit on Items picked (at least 1)"
+    other = "Items picked does not count broken rules: add a limit on Total (at most 30.5)"
+    assert notes(TWO) == [said], "the study's own limit is on the total"
+    assert notes(LEVELS) == [said]
+    assert notes({**TWO, "guardrails": []}) == [said, other], "the goal file's limits are in the study's place"
+    assert notes({**TWO, "guardrails": [{"kpi": "picked_count", "max": 99}]}) == [other]
+    assert notes({**TWO, "guardrails": [{"kpi": "picked_count", "min": 2}, {"kpi": "total", "max": 1000}]}) == []
+    assert notes(ONE) == []
+    assert _cli(home, _goal(home, TWO)) == 0
+    assert said in capsys.readouterr().out.splitlines()
+
+
+def test_a_measure_of_the_study_s_own_has_no_guard_of_the_harness(home):
+    from evolvekit.harness.rerank import _unguarded, measures_of
+    from evolvekit.harness.study import StudyKpi
+
+    _guarded(home, total={"kpi": "picked_count", "min": 1}, value_moved={"kpi": "picked_count", "min": 1})
+    folder = home / "studies" / SLUG
+    study, harness = load_study(folder), load_harness(folder / "harness")
+    goal = Goal((TOTAL, PICKED, MOVED))
+    assert len(_unguarded(goal, [], study, harness, measures_of(study, harness))) == 2
+    study.kpis["total"] = StudyKpi("sql", says="Own total", direction="lower", sql="SELECT 1")
+    assert _unguarded(goal, [], study, harness, measures_of(study, harness)) == [
+        "Value moved does not count broken rules: add a limit on Items picked (at least 1)"]
+    four = (Level("picked_count", "higher", (1.0, False)), Level("total", "lower", (1.0, False)),
+            Level("other", "lower", (1.0, False)), Level("value_moved", "lower"))
+    assert len(_unguarded(Goal((PICKED, TOTAL), four), [], study, harness, RULES)) == 1, "the fourth level too"
+
+
 # -- a measure the rows do not have -------------------------------------------------------
 
 
@@ -844,18 +887,57 @@ def test_a_measure_nothing_was_estimated_of_has_no_noise_rather_than_0(home, cap
         doc = _document(home, TWO, capsys)
         return next(p for p in doc["points"] if p["id"] == doc["start"]["id"])["noise_pct"]
 
-    assert noise()["picked_count"] == 0.0 == noise()["total"], "a repeatable stage: a measured 0"
+    assert noise()["total"] == 0.0, "a repeatable stage: a measured 0"
     kept["stages"]["full"]["repeatable"] = False
     del kept["stages"]["full"]["kpis"]["picked_count"]
     work.write_text(json.dumps(kept), encoding="utf-8")
     assert noise()["picked_count"] is None and noise()["total"] is not None
     kept["stages"]["full"].update(repeatable=True, kpis={}, vectors={})
     work.write_text(json.dumps(kept), encoding="utf-8")
-    assert noise()["total"] == 0.0
+    assert noise()["total"] == 0.0 and noise()["picked_count"] is None, "the check says nothing about a kept measure"
     work.unlink()
     assert noise() == {"total": None, "picked_count": None, "value_moved": None}
     doc = _document(home, TWO, capsys)
     assert any(p["on_curve"] for p in doc["points"])
+
+
+def test_a_kept_measure_s_noise_on_a_repeatable_stage_is_the_calibration_s(home, capsys):
+    """Decision 8: a kept measure takes no part in the repeatability check, so the 0 of a repeatable stage is not its."""
+    work = _run_dir(home) / "work" / "noise.json"
+
+    def read(values: list[float]) -> dict:
+        estimate = Noise.load(work)
+        assert estimate.repeatable("full") is True
+        estimate.calibrate("full", {"picked_count": values}, instance=None, instances=1)
+        estimate.save()
+        return pool(_run_dir(home), limits=None).noise
+
+    found = read([5.0, 9.0, 7.0])
+    assert found["picked_count"] == tradeoff.MeasureNoise(2.0, 2.0)
+    assert found["total"] == tradeoff.MeasureNoise(0.0, math.inf), "the study's own: a measured 0"
+    doc = _document(home, TWO, capsys)
+    assert next(p for p in doc["points"] if p["id"] == doc["start"]["id"])["noise_pct"]["picked_count"] > 0
+    assert not any("is not known" in note for note in doc["notes"])
+    assert read([5.0, 5.0, 5.0])["picked_count"] == tradeoff.MeasureNoise(0.0, math.inf)
+    assert read([5.0, 5.0 + 1e-11, 5.0])["picked_count"] == tradeoff.MeasureNoise(0.0, math.inf), "to nine digits"
+    assert read([5.0, 5.0 + 1e-6, 5.0])["picked_count"].sigma > 0
+
+    raw = json.loads(work.read_text(encoding="utf-8"))
+    del raw["stages"]["full"]["kpis"]["picked_count"]
+    work.write_text(json.dumps(raw), encoding="utf-8")
+    found = pool(_run_dir(home), limits=None).noise
+    assert "picked_count" not in found and found["total"] == tradeoff.MeasureNoise(0.0, math.inf)
+    doc = _document(home, TWO, capsys)
+    said = "the noise of Items picked is not known, so any difference in it counts"
+    assert said in doc["notes"] and not any("noise of Total" in note for note in doc["notes"])
+    assert _cli(home, home.parent / "goal.yaml") == 0
+    assert said in capsys.readouterr().out.splitlines()
+
+    # two runs per case: the paired estimate is the measure's own, whatever the check compared
+    raw["stages"]["full"]["kpis"]["picked_count"] = {"across": {}, "runs": {
+        "a": {"seeds": [0, 1], "values": [1.0, 2.0]}, "b": {"seeds": [0, 1], "values": [4.0, 3.0]}}}
+    work.write_text(json.dumps(raw), encoding="utf-8")
+    assert pool(_run_dir(home), limits=None).noise["picked_count"] == tradeoff.MeasureNoise(1.0, 1.0)
 
 
 def test_two_runs_per_case_are_judged_one_by_one_and_averaged_per_case(home, capsys):

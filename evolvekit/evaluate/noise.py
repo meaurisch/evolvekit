@@ -593,6 +593,17 @@ class Noise:
         value = self._kpi_pool(key, kpi).across()
         return math.sqrt(value) if value is not None else 0.0
 
+    def calibration(self, key: str, kpi: str) -> tuple[float, int, list[float]] | None:
+        """What the seed's extra runs alone say of `kpi`, whatever the stage's
+        repeatability: the sd of one run of the stage-level value, its degrees
+        of freedom, and the runs' values; `None` when they were not made."""
+        entry = self._stages.get(key, {}).get("kpis", {}).get(kpi, {})
+        across = entry.get("across", {}).get(CALIBRATION_ID)
+        if across is None or across["runs"] < 2:
+            return None
+        values = entry["runs"].get(CALIBRATION_ID, {}).get("values", [])
+        return math.sqrt(across["var"]), across["runs"] - 1, list(values)
+
     def vector_sd(self, key: str, vector_key: str, index: int) -> float | None:
         """`sd` for one element of a vector KPI, in that vector's units;
         `None` when nothing is known about that element."""

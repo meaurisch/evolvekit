@@ -862,13 +862,19 @@ def _notes(
         found.append(
             "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
             "when another is at least as good on every measure and ahead of it by more than the noise on one")
+    for m in goal.measures:
+        if m.kpi not in noise:
+            found.append(f"the noise of {says[m.kpi]} is not known, so any difference in it counts")
     asked = {m.kpi for m in goal.measures} | {level.kpi for level in goal.levels}
+    lacking: dict[int, list[str]] = {}  # how many combinations have it: the measures outside the goal
     for kpi, m in reading.items():
         if kpi in asked and _number(start.values.get(kpi)) is None:
             found.append(f"the starting point has no {says[kpi]}, so nothing can be compared with it on that")
         having = sum(_number(row.kpis.get(kpi)) is not None for row in full)
-        if having < len(full):
+        if having < len(full) and kpi in asked:
             found.append(f"{_count(having, len(full))} {'has' if having == 1 else 'have'} {says[kpi]}")
+        elif having < len(full):
+            lacking.setdefault(having, []).append(says[kpi])
         below = sum(number <= 0 for number in (_number(row.kpis.get(kpi)) for row in full) if number is not None)
         if below and unit_of(m, start) == "log":
             found.append(f"{_count(below)} {'has' if below == 1 else 'have'} a value of {says[kpi]} at or below 0, which "
@@ -876,6 +882,10 @@ def _notes(
         pairs = ((_number(row.kpis.get(kpi)), _number(row.shown.get(kpi))) for row in full)
         if any(compared is not None and shown is not None and compared != shown for compared, shown in pairs):
             found.append(f"{says[kpi]} is compared per case, each case counting the same")
+    if lacking:
+        listed = (f"{', '.join(names)} ({'each ' if len(names) > 1 else ''}in {having} of {len(full)})"
+                  for having, names in lacking.items())
+        found.append(f"measures outside the goal that some combinations lack: {'; '.join(listed)}")
     for m in goal.measures:
         if m.at_worst is not None and m.at_worst[1] and _base(m, start) == 0:
             found.append(

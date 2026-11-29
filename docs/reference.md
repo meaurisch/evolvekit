@@ -2629,14 +2629,20 @@ Unknown keys are refused by name.
 - **The curve** holds the combinations no other one beats: at least as good on
   every measure and ahead on one by more than the noise. The noise is the
   run's own estimate per measure at the final stage (`work/noise.json`); a run
-  without one is read from the spread its rows record. A measure nothing was
-  estimated of counts as having none, and its `noise_pct` is `null`. A
-  combination run again counts the runs of the measure that has the fewest.
+  without one is read from the spread its rows record. With one run per case,
+  where the same combination gave the same numbers again, the study's own
+  measures have none; the harness's others were not part of that check and are
+  read from the starting point's extra runs. A measure nothing was estimated of
+  counts as having none: its `noise_pct` is `null`, and a note says so when it
+  is in the goal. A combination run again counts the runs of the measure that
+  has the fewest.
 - **Changed limits** are judged on every run of every case the run's events
   have: a combination that breaks one says `Late stops = 3 on depot-7 (limit:
   at most 0)`, and one whose runs lack the measure says `Late stops was not
   recorded`. Later runs of the best (`reevaluations.jsonl`) have no events, so
-  they are not judged again.
+  they are not judged again. When a measure of the goal does not count broken
+  rules (its `guard` in the harness) and no limit in force is on the measure
+  that does, a note names the limit to add.
 - **The document** is `runs/<id>/tradeoff.<name>.json`, `<name>` the goal
   file's name without its ending, reduced to letters, digits, `_` and `-`
   (`goal` when nothing is left); the same name writes it again, and two names

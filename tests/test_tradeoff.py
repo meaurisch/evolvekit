@@ -1002,7 +1002,7 @@ def test_the_document_by_hand():
         "2 of 6 combinations with full-case results are on the curve",
         "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
         "when another is at least as good on every measure and ahead of it by more than the noise on one",
-        "5 of 6 combinations have orders picked",
+        "measures outside the goal that some combinations lack: orders picked (in 5 of 6)",
         "it ran nothing",
     ]
 
@@ -1087,8 +1087,40 @@ def test_the_document_says_the_curve_s_size_and_nothing_of_noise_when_there_is_n
     assert doc["notes"] == [
         "11 of 12 combinations reached the full cases",
         f"{on} of 11 combinations with full-case results are on the curve",
-        "0 of 11 combinations have orders picked",
+        "the noise of deliveries per hour is not known, so any difference in it counts",
+        "measures outside the goal that some combinations lack: orders picked (in 0 of 11)",
     ]
+
+
+def test_a_goal_measure_s_unknown_noise_is_said_and_a_known_one_or_another_measure_s_is_not():
+    said = "the noise of {} is not known, so any difference in it counts"
+
+    def notes(noise, goal=Goal((COST, SPEED))):
+        found = document(study="s", goal=goal, start=START, rows=twelve(), noise=noise, rules=RULES)["notes"]
+        return [note for note in found if "is not known" in note]
+
+    assert notes({}) == [said.format("cost"), said.format("deliveries per hour")]
+    assert notes({"speed": MeasureNoise(0.01)}) == [said.format("cost")]
+    assert notes({"cost": EXACT, "speed": EXACT}) == []
+    assert notes({"cost": EXACT}, Goal((COST,))) == []
+
+
+def test_the_measures_outside_the_goal_that_some_lack_are_one_note_and_the_goal_s_one_each():
+    rows = [a_row("s0", cost=100.0, speed=50.0, drift=-20.0), a_row("a", cost=90.0, drift=-20.0), a_row("b", cost=80.0)]
+    rules = {**RULES, "more": Measure("more", "lower", says="more")}
+    doc = document(study="s", goal=Goal((COST, SPEED)), start=START, rows=rows, noise={}, rules=rules)
+    assert [note for note in doc["notes"] if " has " in note or " have " in note or " lack" in note] == [
+        "1 of 3 combinations has deliveries per hour",
+        "measures outside the goal that some combinations lack: drift (in 2 of 3); late stops, orders picked, more "
+        "(each in 0 of 3)"]
+    doc = document(study="s", goal=Goal((COST, DRIFT)), start=START, rows=rows, noise={}, rules={"speed": SPEED, "cost": COST})
+    assert "measures outside the goal that some combinations lack: deliveries per hour (in 1 of 3)" in doc["notes"]
+    doc = document(study="s", goal=Goal((COST,)), start=START, rows=rows, noise={}, rules={"cost": COST})
+    assert not any("outside the goal" in note for note in doc["notes"])
+    levels = (Level("cost", "lower", (1.0, False)), Level("speed", "higher", (1.0, False)),
+              Level("drift", "higher", (1.0, False)), Level("late", "lower"))
+    doc = document(study="s", goal=Goal((COST, SPEED, DRIFT), levels), start=START, rows=rows, noise={}, rules=RULES)
+    assert "0 of 3 combinations have late stops" in doc["notes"], "the fourth level is in the goal"
 
 
 def test_a_note_about_one_combination_is_in_the_singular():
@@ -1098,7 +1130,9 @@ def test_a_note_about_one_combination_is_in_the_singular():
                  "1 combination has a value of cost at or below 0, which cannot be compared as a percentage"):
         assert said in doc["notes"], doc["notes"]
     late = a_row("s0", cost=100.0, late=1.0)
-    doc = document(study="s", goal=Goal((COST,)), start=START, rows=[late, rows[1]], noise={}, rules=RULES)
+    doc = document(study="s", goal=Goal((COST,)), start=START, rows=[late, rows[1]], noise={}, rules={"late": LATE})
+    assert "measures outside the goal that some combinations lack: late stops (in 1 of 2)" in doc["notes"]
+    doc = document(study="s", goal=Goal((COST, LATE)), start=START, rows=[late, rows[1]], noise={}, rules=RULES)
     assert "1 of 2 combinations has late stops" in doc["notes"]
     doc = document(study="s", goal=Goal((COST,)), start=START, rows=rows[:1], noise={}, rules=RULES)
     assert doc["notes"][:2] == ["1 of 1 combination reached the full cases",
