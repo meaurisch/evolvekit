@@ -150,6 +150,20 @@ def digest(run_dir: Path) -> dict[str, Any]:
 
 
 @dataclass
+class Span:
+    """One session of an event log: when it began and last spoke, its process, and whether it ran to its end."""
+
+    first: datetime
+    last: datetime
+    pid: Any = None
+    finished: bool = False
+
+    @property
+    def seconds(self) -> float:
+        return max(0.0, (self.last - self.first).total_seconds())
+
+
+@dataclass
 class Reading:
     """One pass over a run's `events.jsonl` and its rows: what the digest and
     the combinations document are both built from. Times (`*_h`) are hours
@@ -196,6 +210,10 @@ class Reading:
     """The active seconds at the last event."""
     session_ran: bool = False
     """Whether a run finished in the last session."""
+    spans: list[Span] = field(default_factory=list)
+    """The sessions, in order."""
+    stage_done: int = 0
+    """The runs finished since the last stage began, each counted once; 0 in a session before its first stage."""
     runs: dict[str, dict[str, dict[str, dict[Any, dict[str, float]]]]] = field(default_factory=dict)
     """combination -> stage -> case -> run -> its measures, for the runs that finished."""
     units: dict[str, dict[tuple[str, str, Any], dict[str, Any]]] = field(default_factory=dict)
@@ -328,20 +346,22 @@ def _read(run_dir: Path) -> Reading:
         moment = _moment(e.get("ts"))
         return max(0.0, (moment - t0).total_seconds() / 3600.0) if moment else 0.0
 
-    sessions: dict[str, tuple[float, datetime, datetime]] = {}  # session -> (active seconds before it, first, last)
+    sessions: dict[str, tuple[float, Span]] = {}  # session -> (active seconds before it, its span)
 
     def active(e: dict[str, Any]) -> float | None:
         moment, session = _moment(e.get("ts")), str(e.get("session"))
         if moment is None:
             return None
         if session not in sessions:
-            before = sum(max(0.0, (last - first).total_seconds()) for _, first, last in sessions.values())
-            sessions[session] = (before, moment, moment)
-        before, first, _ = sessions[session]
-        sessions[session] = (before, first, moment)
-        return before + max(0.0, (moment - first).total_seconds())
+            before = sum(span.seconds for _, span in sessions.values())
+            sessions[session] = (before, Span(moment, moment, e.get("pid")))
+        before, span = sessions[session]
+        span.last = moment
+        span.finished = e.get("type") == "run_finished"
+        return before + span.seconds
 
     ran: dict[int, set[tuple[Any, ...]]] = {}
+    stage_runs: set[tuple[Any, ...]] = set()
     out.restarts_h = [round(hours(e), 4) for e in out.started[1:]]
     for e in events:
         kind, now_s = e.get("type"), active(e)
@@ -349,6 +369,7 @@ def _read(run_dir: Path) -> Reading:
             out.active_s = now_s
         if kind == "run_started":
             out.closed = out.session_ran = False
+            stage_runs.clear()
         elif kind in TERMINAL_EVENTS:
             out.closed, out.ended = True, out.ended or kind == "run_finished"
         elif kind == "generation_started" and isinstance(e.get("generation"), int):
@@ -364,6 +385,7 @@ def _read(run_dir: Path) -> Reading:
             out.bred[str(e.get("candidate_id") or "")] = e
         elif kind == "stage_started":
             stage = str(e.get("stage") or "")
+            stage_runs.clear()
             if stage and stage not in out.stage_order:
                 out.stage_order.append(stage)
             if not e.get("private") and isinstance(e.get("candidates"), list):
@@ -388,10 +410,12 @@ def _read(run_dir: Path) -> Reading:
                 out.failed_evals[cid] = out.failed_evals.get(cid, 0) + 1
             if not e.get("abandoned"):
                 out.session_ran = True
+                stage_runs.add((cid, stage, case, e.get("seed"), bool(e.get("private"))))
                 if out.round_now is not None:
                     ran.setdefault(out.round_now, set()).add((cid, stage, case, e.get("seed"), bool(e.get("private"))))
                 _note_run(out, cid, stage, case, e)
     out.round_runs = {number: len(runs) for number, runs in ran.items()}
+    out.spans, out.stage_done = [span for _, span in sessions.values()], len(stage_runs)
     for failure in out.failures:
         unit = out.units[failure["id"]][(failure["stage"], failure["case"], failure.pop("run"))]
         failure["retried"] = unit["ok"]

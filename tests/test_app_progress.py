@@ -51,12 +51,12 @@ class Scene:
         state = {**json.loads(path.read_text(encoding="utf-8")), **fields}
         path.write_text(json.dumps({k: v for k, v in state.items() if v is not None}), encoding="utf-8")
 
-    def session(self, name: str, folder: Path | None = None) -> None:
-        """Every event without a session gets `name`, a sequence number and, on a finished run, 60 s."""
+    def session(self, name: str, folder: Path | None = None, pid: int = 1) -> None:
+        """Every event without a session gets `name`, its process and a sequence number and, on a finished run, 60 s."""
         path = (folder or self.run_dir) / "events.jsonl"
         events = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
         for seq, event in enumerate(events):
-            event.setdefault("session", name)
+            event.setdefault("session", name), event.setdefault("pid", pid)
             event["seq"] = seq
             if event["type"] == "eval_finished":
                 event.setdefault("duration_s", 60.0)
@@ -85,8 +85,10 @@ class Scene:
         (folder / "heartbeat.json").write_text(json.dumps(
             {"ts": moment(minutes).isoformat(), "pid": owner, "interval_s": 5.0, "phase": "evaluating", **state}), encoding="utf-8")
 
-    def check(self, *, done: int = 4, candidates=(cid_of(3),), session: str = "c1", begin: float = 30.0, cached: int = 0) -> None:
-        """The final check from minute `begin`: one held-back case, 3 runs each, `done` finished one a minute."""
+    def check(self, *, done: int = 4, candidates=(cid_of(3),), session: str = "c1", begin: float = 30.0, cached: int = 0,
+              pid: int = 1, ends: str | None = None) -> None:
+        """The final check from minute `begin`: one held-back case, 3 runs each, `done` finished one a minute; a
+        session that `ends` says so a minute after its last run."""
         self.final.mkdir(parents=True, exist_ok=True)
         units = [(who, run) for run in (1001, 1002, 1003) for who in ("baseline", *candidates)]
         log = [{"type": "run_started", "ts": at(begin), "kind": "confirm", "objective": "tour_length", "direction": "minimize",
@@ -98,8 +100,10 @@ class Scene:
         if done < len(units):
             who, run = units[done]
             log.append(run_of(who, "full", "county-50", 0, begin + 2 + done, seed=run)[0])
+        if ends:
+            log.append({"type": ends, "ts": at(begin + 1 + done)})
         add(self.final / "events.jsonl", log)
-        self.session(session, self.final)
+        self.session(session, self.final, pid)
 
     def status(self, now: float, **more) -> dict:
         self.monkeypatch.setattr(jobs, "_now", lambda: moment(now))
@@ -303,6 +307,21 @@ def test_a_run_resumed_a_moment_ago_is_not_gone(scene):
     assert status["stage"] is None and status["in_flight"] == [] and status["rounds"]["current"] is None
 
 
+def test_a_resumed_run_does_not_count_the_time_between_before_its_first_event(scene):
+    """The new process holds the lock while the events are still the dead session's: that session is not a day longer."""
+    scene.round_2()
+    day = 24 * 60
+    scene.job(resumed_at=moment(day).isoformat())
+    scene.beat(day + 0.05)  # this process's own pid in the lock
+    status = scene.status(day + 0.1)
+    assert status["time"]["now_s"] == status["life"]["last_s"] == status["time"]["used_s"] == 27 * 60
+    assert status["life"]["note"] == "ok" and status["life"]["quiet_s"] is None and status["life"]["longest"] is None
+    line = status["timeline"]
+    assert [s["state"] for s in line] == ["done", "done", "cut", "planned", "planned", "planned"]
+    assert (line[2]["end_s"], line[3]["start_s"]) == (27 * 60, 1320 + 660) and line[-1]["start_s"] <= 2880
+    assert status["best"]["found"]["words"] == "found in round 1"
+
+
 # ---------------------------------------------------------------------------
 # the best so far
 # ---------------------------------------------------------------------------
@@ -320,7 +339,7 @@ def test_rounds_without_a_better_one_are_said_as_flat(scene):
     add(scene.run_dir / "runs.jsonl", [row(15, (101, 202), round_=2, reached=("static", "screen"))])
     scene.beat(93, generation=2)
     found = scene.status(93)["best"]["found"]
-    assert found == {"elapsed_s": 1260, "round": 1, "rounds_since": 1, "words": "flat since round 1 (72 min)"}
+    assert found == {"elapsed_s": 1260, "round": 1, "rounds_since": 1, "words": "flat since round 1 (1 h 12 min)"}
     assert [s["s"] for s in scene.status(93)["best"]["steps"]] == [480, 1260, 1800]
 
 
@@ -355,8 +374,8 @@ def test_the_final_check_says_its_own_progress(scene):
     assert status["life"]["words"] == "last run done 2 min ago"
     assert status["rounds"]["current"] is None
     check = status["timeline"][-1]
-    assert check == {"check": True, "start_s": 29 * 60, "end_s": 29 * 60 + 330, "state": "running", "runs_done": 4,
-                     "runs_planned": 6}
+    assert check == {"check": True, "start_s": 29 * 60, "end_s": 29 * 60 + 330 + 30, "state": "running", "runs_done": 4,
+                     "runs_planned": 6}, "now, and what its runs still need"
     assert status["time"]["now_s"] == 29 * 60 + 5.5 * 60, "active seconds: the check's after the search's"
     assert [s["state"] for s in status["timeline"]] == ["done", "done", "running"], "no round is planned any more"
     assert status["best"]["found"]["words"] == "found in round 1"
@@ -374,6 +393,89 @@ def test_a_run_of_the_check_read_again_counts_once(scene):
     assert jobs._check_progress(scene.run_dir, job, PLAN, study) == {"done": 2, "planned": 6}
     add(scene.final / "events.jsonl", run_of("baseline", "full", "county-50", 90, 43, seed=1001, attempt=1))
     assert jobs._check_progress(scene.run_dir, job, PLAN, study)["done"] == 2, "a second try is the same run"
+
+
+def test_a_check_resumed_goes_on_from_what_it_had(scene):
+    checking(scene)
+    scene.check(done=4, ends="run_interrupted")  # 30 to 35
+    scene.job(resumed_at=at(95))
+    scene.beat(95.1, scene.final)
+    status = scene.status(95.2)
+    assert status["time"]["now_s"] == status["life"]["last_s"] == 29 * 60 + 5 * 60, "not an hour more"
+    assert (status["stage"]["runs_done"], status["timeline"][-1]["runs_done"]) == (0, 0) and status["in_flight"] == []
+    assert status["timeline"][-1]["end_s"] == 34 * 60 + 300, "now, and the plan's time for the runs left"
+    scene.check(done=4, session="c2", begin=96, cached=4, pid=2)
+    scene.beat(101.5, scene.final)
+    status = scene.status(101.5)
+    assert status["time"]["now_s"] == (29 + 5 + 5.5) * 60 and status["timeline"][-1]["runs_done"] == 4
+    assert status["timeline"][-1]["end_s"] > status["time"]["now_s"]
+
+
+@pytest.mark.parametrize("more_search", [False, True])
+def test_a_second_check_counts_its_own_seconds(scene, more_search):
+    """Checked again, or continued and then checked: the first check's seconds are not the second's."""
+    checking(scene)
+    scene.check(done=6, ends="run_finished")  # 30 to 37, an answer
+    first = scene.status(38)
+    assert first["time"]["now_s"] == (29 + 7) * 60
+    searched = 29.0
+    scene.job(resumed_at=at(60))
+    if more_search:
+        scene.more([{"type": "run_started", "ts": at(60), "objective": "tour_length", "direction": "minimize"},
+                    {"type": "run_finished", "ts": at(65)}], "s2")
+        searched = 29.0 + 5
+    scene.beat(66, scene.final)
+    status = scene.status(66.1)  # the new process is in its check, and has written nothing of it yet
+    assert status["time"]["now_s"] == searched * 60 and status["stage"]["runs_done"] == 0
+    check = status["timeline"][-1]
+    assert (check["start_s"], check["end_s"], check["runs_done"]) == (searched * 60, searched * 60 + 300, 0)
+    add(scene.final / "events.jsonl", [{"type": "run_started", "ts": at(67), "stages": [{"workers": 3}]}])
+    scene.session("c2", scene.final, 2)
+    assert scene.status(67.1)["stage"]["runs_done"] == 0, "its runs are not taken again before its stage begins"
+    scene.check(done=2, session="c3", begin=67.5, pid=2)
+    scene.beat(70, scene.final)
+    status = scene.status(70)
+    assert status["time"]["now_s"] < (searched + 4) * 60
+    check = status["timeline"][-1]
+    assert check["state"] == "running" and check["end_s"] > status["time"]["now_s"] >= check["start_s"] == searched * 60
+    assert check["runs_done"] == 2
+
+
+def test_a_second_read_of_the_same_check_goes_on_in_its_segment(scene):
+    checking(scene)
+    scene.check(done=6, ends="run_finished")  # 30 to 37
+    scene.job(check={"seeds": 6})
+    scene.check(done=2, session="c2", begin=37, cached=2)
+    scene.beat(40, scene.final)
+    assert scene.status(40)["time"]["now_s"] == (29 + 7 + 3) * 60, "one process, one check, read twice"
+
+
+def test_a_check_a_person_stops_is_not_gone_before_its_job_says_so(scene):
+    """The check says that it was interrupted, then puts its trees back; the job still says `check`."""
+    checking(scene)
+    scene.check(done=2, ends="run_interrupted")
+    (scene.run_dir / "stop-request").write_text("stop\n", encoding="utf-8")
+    assert scene.status(34)["life"]["note"] == "ok"
+    (scene.run_dir / "stop-request").unlink()
+    assert scene.status(34)["life"]["note"] == "gone", "and no person asked"
+    scene.job(phase="stopped", final={"stopped": True}, finished_at=at(34))
+    status = scene.status(60)
+    assert status["life"]["note"] == "ok" and status["life"]["state"] == "interrupted"
+    assert status["timeline"][-1]["state"] == "cut"
+
+
+def test_the_checks_log_is_read_once_per_poll(scene, monkeypatch):
+    checking(scene)
+    scene.check(done=4)
+    scene.beat(35.5, scene.final)
+    scene.status(35.5)  # the digest reads the check's own summary apart: kept on its own stamp
+    document = {folder: build_status(folder, now=moment(35.5)) for folder in (scene.run_dir, scene.final)}
+    reads, opened = [], Path.open
+    monkeypatch.setattr(Path, "open", lambda self, *a, **k: (reads.append(self), opened(self, *a, **k))[1])
+    scene.monkeypatch.setattr(jobs, "_now", lambda: moment(35.5))
+    tries._readings.clear()
+    jobs.status(scene.root, RUN, lambda folder: document[folder])
+    assert reads.count(scene.final / "events.jsonl") == 1
 
 
 def test_a_check_not_yet_begun_has_no_sign_of_trouble(scene):
@@ -429,6 +531,8 @@ def test_a_dead_process_is_gone_and_keeps_its_rounds(scene):
     assert status["time"]["now_s"] == 27 * 60 == life["last_s"] and status["stage"] is None and status["in_flight"] == []
     assert [s["state"] for s in status["timeline"][3:]] == ["planned"] * 3, "what a continuation would run"
     assert status["time"]["ended_at"] == moment(28).isoformat(), "the last it said, not the job's last write"
+    scene.job(check={"seeds": 3})  # a search resumed after its check: `job.json` keeps that key until a round is done
+    assert [s["state"] for s in scene.status(60)["timeline"]] == [s["state"] for s in status["timeline"]]
 
 
 def test_a_run_a_person_stopped_is_not_gone(scene):
@@ -503,6 +607,34 @@ def test_a_run_with_no_files_yet_has_every_key(scene, phase):
     assert status["runs"] == {"total": None, "finished": None, "failed": None, "reasons": []}
     assert {"now_s", "started_at", "ended_at"} <= set(status["time"]) and {"found", "steps"} <= set(status["best"])
     assert status["rounds"]["current"] is None and status["ran"] is None
+    if phase not in jobs.ACTIVE:
+        assert status["timeline"] == [], "it ended before it wrote anything"
+
+
+def test_a_queued_run_has_an_empty_timeline(scene):
+    for name in ("events.jsonl", "runs.jsonl", "job.json"):
+        (scene.run_dir / name).unlink()
+    (scene.run_dir / "queued.json").write_text(json.dumps({"queued_at": at(0)}), encoding="utf-8")
+    status = scene.status(1)
+    assert status["phase"] == "queued" and status["timeline"] == [] and KEYS <= set(status)
+
+
+def test_a_mistake_in_the_program_is_said_and_a_file_that_cannot_be_read_is_not(scene, monkeypatch, capsys):
+    def wrong(*args, **kwargs):
+        raise NameError("no such name")
+
+    monkeypatch.setattr(combinations, "core", wrong)
+    assert live(scene)["kept"] is None
+    said = capsys.readouterr().err
+    assert "NameError: no such name" in said and "Traceback" in said
+    scene.status(27.5)
+    assert capsys.readouterr().err == "", "once, not at every poll"
+
+    def unreadable(*args, **kwargs):
+        raise PermissionError("held by another program")
+
+    monkeypatch.setattr(combinations, "core", unreadable)
+    assert scene.status(27.5)["kept"] is None and capsys.readouterr().err == ""
 
 
 def test_a_bad_file_takes_no_key_but_its_own(scene, monkeypatch):

@@ -12,14 +12,18 @@ check's status document and reading are the same functions over that folder.
 **Seconds** (`timeline`, `time.now_s`, `life.last_s`, `best.found`,
 `best.steps`) are *active* seconds since the run's first event: what its
 sessions had been running, all added up (`stopping.active_seconds`), so a run
-continued after days shows no week; the final check's seconds follow the
-search's. A run whose process died is counted up to its last event.
+continued after days shows no week. The final check's seconds follow the
+search's: those of *this* check, every session since it began -- a stopped or
+dead one that was resumed, and the second read of the same process -- and none
+of an earlier check that had its answer or that more search followed
+(`_Now._this_check`). A run whose process died, or that was resumed and has not
+written an event yet, is counted up to its last event.
 
-**`life.note`** is `status.life_note`'s word for the status document in hand, and
-only read while there is a process to read it of: a job that ended in order
-(done, stopped, or failed with a message of its own) is `ok`, a job whose
-process is gone is `gone` whatever its files say, and a session resumed a
-moment ago is `ok` while the files are still the dead one's.
+**`life.note`** is `status.life_note`'s word for the status document in hand:
+the final check's while it runs and when the run ended in it. A job whose
+process is gone is `gone` whatever its files say, a job that is done, or failed
+with a message of its own, is `ok`, and so is a run resumed a moment ago while
+the files are still the dead session's.
 
 *The last report* is the later of the last event and the last heartbeat -- but
 for a run that is silent because one of its runs is far past its limit while
@@ -31,6 +35,8 @@ takes no other key with it.
 
 from __future__ import annotations
 
+import sys
+import traceback
 from datetime import datetime, timedelta
 from pathlib import Path
 from statistics import median
@@ -38,8 +44,10 @@ from typing import Any, Callable
 
 from evolvekit.app import combinations, jobs, tries, verdict
 from evolvekit.confirm import BASELINE
+from evolvekit.harness import HarnessError
 from evolvekit.harness.execute import read_job
 from evolvekit.status import heartbeat_stale, life_note
+from evolvekit.stopping import STOP_REQUEST
 
 __all__ = ["build", "clock", "day_clock", "planned_rounds", "process_gone"]
 
@@ -70,12 +78,33 @@ def planned_rounds(planned: int, done: int, in_progress: bool) -> int:
     return max(planned - done, 1 if in_progress else 0)
 
 
+_said: set[tuple[str, str]] = set()
+"""The faults `_try` has printed: the route is asked every few seconds."""
+
+
 def _try(build: Callable[[], Any], default: Any = None) -> Any:
-    """What `build` gives, or `default` when a file of the run cannot be read or means nothing."""
+    """What `build` gives, or `default` when a file of the run cannot be read. Any other fault -- a file that
+    means nothing, or a mistake in the program -- takes that key only, and is printed to the server's log with
+    its traceback, once per process, so that it never passes for an empty run."""
     try:
         return build()
-    except Exception:  # noqa: BLE001 - one key that cannot be filled must not blank the others
+    except (OSError, HarnessError):
         return default
+    except Exception as exc:  # noqa: BLE001 - one key that cannot be filled must not blank the others
+        at = traceback.extract_tb(exc.__traceback__)[-1]
+        fault = (f"{at.filename}:{at.lineno}", type(exc).__name__)
+        if fault not in _said:
+            _said.add(fault)
+            traceback.print_exc(file=sys.stderr)
+        return default
+
+
+def _span(seconds: float) -> str:
+    """A length of time in words, in hours from an hour on: `"1 h 12 min"`."""
+    minutes = round(seconds / 60)
+    if minutes < 60:
+        return jobs._duration(seconds)
+    return f"{minutes // 60} h {minutes % 60} min" if minutes % 60 else f"{minutes // 60} h"
 
 
 def _num(value: Any) -> float | None:
@@ -101,8 +130,8 @@ class _Now:
         self.bakeoff = jobs.bakeoff_refs_of(run_dir, job) is not None
         final = run_dir / "confirm" / "final"
         has_check = (final / "events.jsonl").is_file()
-        # The check is what runs now, or what the process that is gone was in.
-        self.in_check = self.phase == "check" or (gone and (read_job(run_dir) or {}).get("phase") == "check")
+        # The check is what runs now, or what the run was in when it ended short of its answer.
+        self.in_check = self.phase == "check" or self._ended_in_check()
         self.reading: tries.Reading = _try(lambda: tries.reading_of(run_dir)) or tries.Reading()
         self.check: tries.Reading = (_try(lambda: tries.reading_of(final)) if has_check else None) or tries.Reading()
         self.search = document.get("health") or {}
@@ -113,13 +142,11 @@ class _Now:
         self.moment = jobs._moment(shown.get("generated_at"))
         self.stale = self.phase == "starting" or self._of_an_earlier_session()
         self.table = _try(lambda: combinations.core(root, run_dir, job))
-        self.checked = self.in_check or self._ended_in_check() or (self.phase == "done" and has_check and not (
-            job.get("final") or {}).get("skipped"))
-        elapsed = _num(self.search.get("elapsed_s"))
+        self.checked = self.in_check or (self.phase == "done" and has_check and not (job.get("final") or {}).get("skipped"))
+        # The status document counts to now as long as the lock is held; the events of a session before that are over.
+        elapsed = _num(self.search.get("elapsed_s")) if self.searching and not self.stale else None
         self.search_s = 0.0 if self.bakeoff else self.reading.active_s if elapsed is None else elapsed
-        elapsed = _num(self.health.get("elapsed_s")) if self.in_check else None
-        self.check_s = self.check.active_s if elapsed is None else elapsed
-        self.now_s = self.search_s + (self.check_s if self.checked else 0.0)
+        self.now_s = self.search_s + (self._check_s() if self.checked else 0.0)
         self.note = self._note()
 
     def _of_an_earlier_session(self) -> bool:
@@ -128,15 +155,51 @@ class _Now:
         return self.live and resumed is not None and last is not None and jobs._utc(last) < jobs._utc(resumed)
 
     def _ended_in_check(self) -> bool:
-        """Whether a run that stopped or failed did so in its final check."""
+        """Whether a run that stopped or failed did so in its final check. Of a process that is gone `job.json`'s
+        phase says it: a search that was resumed keeps the check of before in it until its first round is done."""
+        if self.gone:
+            return (read_job(self.run_dir) or {}).get("phase") == "check"
         return self.phase in ("stopped", "failed") and bool((self.job.get("final") or {}).get("stopped") or self.job.get("check"))
+
+    def _this_check(self) -> list[tries.Span]:
+        """The sessions of the check that runs or ran last. A session before them is an earlier check's when the
+        search went on after it, or when it had its answer and another process began the next: one that was
+        stopped or died is gone on with, and the second read of an answer still open is the same process's."""
+        spans = self.check.spans
+        searched = max((span.last for span in self.reading.spans), default=None)
+        out: list[tries.Span] = []
+        for span in reversed(spans):
+            if searched is not None and span.first < searched:
+                break
+            if span.finished and (self.stale if not out else span.pid != out[0].pid):
+                break
+            out.insert(0, span)
+        return out
+
+    def _check_s(self) -> float:
+        spans = self._this_check()
+        seconds = sum(span.seconds for span in spans)
+        if spans and self._reporting():  # of the session that runs: up to now
+            seconds += max(0.0, (jobs._utc(self.moment) - spans[-1].last).total_seconds()) if self.moment else 0.0
+        return seconds
 
     # -- is it alive ---------------------------------------------------------
 
     def _note(self) -> str:
         if self.gone:
             return "gone"
-        return life_note(self.health) if self.live and not self.stale else "ok"
+        if self.phase == "stopped":
+            return life_note(self.health, stopped_by_person=True)
+        if not self.live or self.stale:
+            # Done, or failed with a message of its own: the job says how it ended, and the last session of its
+            # files need not be the one that ended it. Queued, or resumed a moment ago: the files are an old session's.
+            return "ok"
+        # A process that still lives and was asked to stop is ending: it says so in its files before its job does.
+        return life_note(self.health, stopped_by_person=(self.run_dir / STOP_REQUEST).exists())
+
+    def _reporting(self) -> bool:
+        """Whether the status document is of a session that runs now."""
+        return self.live and not self.stale and self.health.get("state") in ("running", "stalled")
 
     def _reported(self) -> datetime | None:
         """When it last said anything (module docstring)."""
@@ -150,6 +213,8 @@ class _Now:
 
     def life(self) -> dict[str, Any]:
         h, reported = self.health, self._reported()
+        if self.stale:  # the lock is the new process's, the runs and the silence the dead session's
+            h = {**h, "quiet_s": None, "longest": None, "over_limit_s": None}
         quiet = _num(h.get("quiet_s"))
         lost = self.note in ("silent", "gone")
         words = ""
@@ -157,7 +222,7 @@ class _Now:
             words = f"last report {clock(reported, jobs._now())}" if reported else ""
         elif self.note == "quiet":
             words = f"quiet for {jobs._duration(quiet)}"
-        elif self.live and not self.stale and quiet is not None and (self.check if self.in_check else self.reading).session_ran:
+        elif self.live and quiet is not None and (self.check if self.in_check else self.reading).session_ran:
             words = f"last run done {jobs._duration(quiet)} ago"
         return {
             "note": self.note, "state": h.get("state"), "last_event_at": h.get("last_event_at"), "quiet_s": quiet,
@@ -176,7 +241,7 @@ class _Now:
         """The last report on the timeline's seconds; a session that is not live is counted to its last event."""
         if not self.health:
             return None
-        since = self._since(self._reported()) if self.health.get("state") in ("running", "stalled") else 0.0
+        since = self._since(self._reported()) if self._reporting() else 0.0
         return max(0.0, self.now_s - (since or 0.0))
 
     # -- what runs -----------------------------------------------------------
@@ -201,7 +266,9 @@ class _Now:
         return (self.search.get("stage") or None) if self.searching and not self.stale else None
 
     def _check_runs(self) -> dict[str, int] | None:
-        return jobs._check_progress(self.run_dir, self.job, self.plan, self.study)
+        """The check's `{done, planned}`; none is done before the session that runs has begun its stage."""
+        runs = jobs._check_progress(self.run_dir, self.job, self.plan, self.study, self.check)
+        return {**runs, "done": 0} if runs and self.stale else runs
 
     def in_flight(self) -> list[dict[str, Any]]:
         if not self.live or self.stale:
@@ -248,6 +315,8 @@ class _Now:
         return _num(self.plan.get("search_s")) if hours is None else hours * 3600.0
 
     def timeline(self) -> list[dict[str, Any]]:
+        if not self.live and self.reading.t0 is None and self.check.t0 is None:
+            return []  # queued, or it ended before it wrote anything
         rounds, search_end = ([], 0.0) if self.bakeoff else self._round_segments()
         check = self._check_segment(search_end)
         return rounds + ([check] if check else [])
@@ -293,8 +362,14 @@ class _Now:
             return {"check": True, "start_s": search_end, "end_s": None if length is None else search_end + length,
                     "state": "planned", "runs_done": None, "runs_planned": None}
         state = "running" if self.phase == "check" else "done" if self.phase == "done" else "cut"
-        end = max(self.now_s, self.search_s + (length or 0.0)) if state == "running" else self.now_s
         runs = self._check_runs() or {}
+        end = self.now_s
+        if state == "running":
+            # What its open stage still needs, as the status document counts it; before a run was timed, the plan's share.
+            left = _num((self.health.get("stage") or {}).get("remaining_s")) if self._reporting() else None
+            if left is None and length is not None:
+                left = length * (1.0 - runs["done"] / runs["planned"]) if runs else length
+            end += left or 0.0
         return {"check": True, "start_s": self.search_s, "end_s": end, "state": state,
                 "runs_done": runs.get("done"), "runs_planned": runs.get("done" if state == "done" else "planned")}
 
@@ -324,7 +399,7 @@ class _Now:
         s, point = next((s, p) for s, p in line if p["id"] == line[-1][1]["id"])
         since = max(0, self.rounds["done"] - point["round"])
         until = self._last_s() if self.note == "silent" and not self.in_check else self.search_s
-        flat = f"flat since round {point['round']} ({jobs._duration(max(0.0, (until or 0.0) - s))})"
+        flat = f"flat since round {point['round']} ({_span(max(0.0, (until or 0.0) - s))})"
         return {"elapsed_s": s, "round": point["round"], "rounds_since": since,
                 "words": flat if since else f"found in round {point['round']}"}
 

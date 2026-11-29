@@ -1978,34 +1978,23 @@ def _kind_of(study: Study | None) -> str:
     return "both" if settings and data else "data" if data else "settings"
 
 
-def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], study: Study | None) -> dict[str, int] | None:
+def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], study: Study | None,
+                    reading: Any = None) -> dict[str, int] | None:
     """How far the final check is: runs finished of runs planned (the
     starting point and the best, on every held-back case, `seeds` times each),
     counted from the check's own event log since its last stage began: one
     run of one combination on one case counts once, however often it was tried,
-    and a result kept from an earlier read when the stage takes it again."""
+    and a result kept from an earlier read when the stage takes it again.
+    `reading` is that log's (`tries.reading_of`) when the caller has it."""
+    from evolvekit.app import tries
+
     seeds = int((job.get("check") or {}).get("seeds") or plan.get("check_seeds") or 0)
     cases = len(study.test) if study is not None else 0
     if not cases or not seeds:
         return None
-    done: set[tuple[str, str, Any]] = set()
-    events = run_dir / "confirm" / "final" / "events.jsonl"
-    if events.is_file():
-        with events.open(encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                if '"stage_started"' not in line and '"eval_finished"' not in line:
-                    continue
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue  # a line being written right now
-                kind = event.get("type") if isinstance(event, dict) else None
-                if kind == "stage_started":
-                    done.clear()
-                elif kind == "eval_finished" and not event.get("abandoned"):
-                    done.add((str(event.get("candidate_id")), str(event.get("instance")), event.get("seed")))
+    done = (reading or tries.reading_of(run_dir / "confirm" / "final")).stage_done
     planned = (1 + len(job.get("bakeoff") or [None])) * cases * seeds  # the starting point and each candidate
-    return {"done": min(len(done), planned), "planned": planned}
+    return {"done": min(done, planned), "planned": planned}  # never more than the runs it is on now
 
 
 def _rounds_by_hand(plan: dict[str, Any], study: Study | None) -> bool:
