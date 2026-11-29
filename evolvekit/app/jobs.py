@@ -38,7 +38,7 @@ from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py
 )
 from evolvekit.confirm import BASELINE, read_on_row
 from evolvekit.evaluate.process import scrubbed_environment
-from evolvekit.events import HEARTBEAT_INTERVAL_S, read_events, read_heartbeat
+from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, STUDY_RUN
 from evolvekit.harness.execute import (
@@ -62,7 +62,7 @@ from evolvekit.harness.manifest import Harness, load_harness
 from evolvekit.harness.study import Study, load_study, resolve_kpi, save_study, study_problems
 from evolvekit.ledger import _atomic_write, read_jsonl
 from evolvekit.lock import pid_alive, pid_started_at
-from evolvekit.stopping import STOP_REQUEST, active_seconds
+from evolvekit.stopping import STOP_REQUEST
 
 __all__ = ["active_run", "branch_of", "can_continue", "can_resume", "continue_run", "download", "earlier_use",
            "latest_run", "launch_queued",
@@ -1017,12 +1017,15 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     (`_group_words`), and no check again, resume or continuation (D37)."""
     run_dir = _run_dir(root, run)
     job = phase(run_dir)
+    from evolvekit.app.progress import process_gone
+
+    gone = process_gone(run_dir, job)
     if not is_per_group(run_dir, job):
-        return _status_at(root, run, run_dir, job, document_of, now=now)
+        return _status_at(root, run, run_dir, job, document_of, gone=gone, now=now)
     picked = _group_folder(run_dir, job, group)
     folder = picked[1] if picked is not None and (picked[1] / JOB).is_file() else run_dir
     own = phase(folder) if folder != run_dir else job
-    out = _status_at(root, run, folder, own, document_of, now=now)
+    out = _status_at(root, run, folder, own, document_of, gone=gone, now=now)
     words = _group_words(run_dir, job, picked)
     state = job.get("phase")
     if own.get("phase") != state or folder == run_dir:
@@ -1043,10 +1046,21 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     return out
 
 
+def _stage_cases(stage: dict[str, Any], study: Study) -> int:
+    """On how many cases the open stage of a search (the status document's `health.stage`) runs: a quick look
+    runs on a few of the study's."""
+    per_combination = int(stage.get("runs_planned") or 0) // max(1, int(stage.get("candidates") or 1))
+    return max(1, per_combination // max(1, study.limits.runs_per_case)) if per_combination else len(study.training)
+
+
 def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], document_of: DocumentOf, *,
-               now: datetime | None = None) -> dict[str, Any]:
+               gone: bool = False, now: datetime | None = None) -> dict[str, Any]:
     """`status` of the run read from `run_dir` -- the run's folder, or one
-    group's folder of a per-group run -- in the phase `job` says."""
+    group's folder of a per-group run -- in the phase `job` says. `gone`: the
+    run's process is (`progress.process_gone`). What is happening now, what is
+    kept and how it ran are `progress.build`'s."""
+    from evolvekit.app import progress as progress_now, tries
+
     study, harness = run_study_of(root, run_dir), load_harness(root / "harness")
     plan = _plan(run_dir, job)
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
@@ -1058,7 +1072,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     ended = _moment(job.get("finished_at") or job.get("updated_at")) if finished else None
     used = ((ended or _now()) - started).total_seconds() if started else None
     if _resumed_search(job):
-        used = active_seconds(read_events(run_dir))  # the search time of every session, not a week since the start
+        used = tries.reading_of(run_dir).active_s  # the search time of every session, not a week since the start
     left, finish_at = (None, None) if finished or used is None else _session_left(root, run_dir, job, started, hours, now=now)
 
     generation = (health.get("generation") or {})
@@ -1115,9 +1129,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
             now_line = (f"The final check: {_runs_word(on)} per case so far on the held-back cases; "
                         "it adds runs while time remains and the answer is open.")
     elif stage and isinstance(current, int):
-        # The cases of the stage that is running: a quick look runs on a few of the study's cases.
-        per_combination = int(stage.get("runs_planned") or 0) // max(1, int(stage.get("candidates") or 1))
-        cases = max(1, per_combination // max(1, study.limits.runs_per_case)) if per_combination else len(study.training)
+        cases = _stage_cases(stage, study)
         on = f"on {cases} case{'s' if cases != 1 else ''}"
         runs = f"{stage.get('runs_done')} of {stage.get('runs_planned')} runs done"
         count = stage.get("candidates") or 0
@@ -1147,6 +1159,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
     }
     gated = sum(1 for r in rows if r.get("gated"))
+    now_keys = progress_now.build(root, run_dir, job, study=study, plan=plan, document=document, document_of=document_of,
+                                  rounds=rounds, ended=ended, gone=gone)
     host = health.get("host") or {}
     busy = host.get("available") and any(s.get("flagged") or s.get("busier_throughout") for s in host.get("stages") or [])
     return {
@@ -1155,14 +1169,17 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "sentence": sentences.get(str(job.get("phase")), ""),
         "error": job.get("error"),
         "time": {"used_s": used, "left_s": left, "finish_at": finish_at, "used": _duration(used), "left": _duration(left),
-                 "hours": hours},
-        "rounds": rounds,
+                 "hours": hours, **{key: now_keys.pop(key) for key in ("now_s", "started_at", "ended_at")}},
+        "rounds": {**rounds, "current": now_keys.pop("current")},
         "goal": goal,
         # `says` is the figure in `study status`'s words ("6.1 % lower tour length"), so the page never
         # formats it a second way; `id` is the combination it belongs to.
         "best": {"pct": pct, "id": best_now["id"], "says": _best_says(pct, goal), "verdict": verdict, "line": best_line,
                  "levels": levels.get("levels") if levels.get("available") else None,
-                 "levels_verdict": levels.get("verdict") if levels.get("available") else None},
+                 "levels_verdict": levels.get("verdict") if levels.get("available") else None,
+                 **{key: now_keys.pop(key) for key in ("found", "steps")}},
+        # `stage`, `life`, `in_flight`, `runs`, `timeline`, `kept` and `ran` (`progress.build`).
+        **now_keys,
         "series": series,
         # What the run's AI spent so far, of its cap (`verdict.ai_spent`); None for a run without AI.
         "spent": verdict_doc.ai_spent(run_dir, study, job),
@@ -1964,18 +1981,31 @@ def _kind_of(study: Study | None) -> str:
 def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], study: Study | None) -> dict[str, int] | None:
     """How far the final check is: runs finished of runs planned (the
     starting point and the best, on every held-back case, `seeds` times each),
-    counted from the check's own event log."""
+    counted from the check's own event log since its last stage began: one
+    run of one combination on one case counts once, however often it was tried,
+    and a result kept from an earlier read when the stage takes it again."""
     seeds = int((job.get("check") or {}).get("seeds") or plan.get("check_seeds") or 0)
     cases = len(study.test) if study is not None else 0
     if not cases or not seeds:
         return None
-    done = 0
+    done: set[tuple[str, str, Any]] = set()
     events = run_dir / "confirm" / "final" / "events.jsonl"
     if events.is_file():
         with events.open(encoding="utf-8", errors="replace") as handle:
-            done = sum(1 for line in handle if '"eval_finished"' in line)
+            for line in handle:
+                if '"stage_started"' not in line and '"eval_finished"' not in line:
+                    continue
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue  # a line being written right now
+                kind = event.get("type") if isinstance(event, dict) else None
+                if kind == "stage_started":
+                    done.clear()
+                elif kind == "eval_finished" and not event.get("abandoned"):
+                    done.add((str(event.get("candidate_id")), str(event.get("instance")), event.get("seed")))
     planned = (1 + len(job.get("bakeoff") or [None])) * cases * seeds  # the starting point and each candidate
-    return {"done": min(done, planned), "planned": planned}
+    return {"done": min(len(done), planned), "planned": planned}
 
 
 def _rounds_by_hand(plan: dict[str, Any], study: Study | None) -> bool:

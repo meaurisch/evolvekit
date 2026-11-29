@@ -66,8 +66,8 @@ _cache: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {}
 _readings: dict[str, tuple[tuple[Any, ...], "Reading"]] = {}
 _guard = threading.Lock()
 MAX_CACHED = 16
-MAX_READINGS = 2
-"""How many runs' readings are kept: the run on screen and one more; a reading is as large as its run."""
+MAX_READINGS = 3
+"""How many readings are kept: the run on screen, its final check's, and one run more; a reading is as large as its run."""
 READ_FILES = ("events.jsonl", "runs.jsonl", "reevaluations.jsonl")
 """What a `Reading` is read from."""
 CONFIG = "evolvekit.yaml"  # the run's compiled config (`harness.compile.CONFIG`)
@@ -153,7 +153,7 @@ def digest(run_dir: Path) -> dict[str, Any]:
 class Reading:
     """One pass over a run's `events.jsonl` and its rows: what the digest and
     the combinations document are both built from. Times (`*_h`) are hours
-    since the run's first event, except `ended_s`, which is active seconds: the
+    since the run's first event, except the `*_s`, which are active seconds: the
     seconds the run's sessions had been running, all added up, as
     `stopping.active_seconds` counts them."""
 
@@ -183,8 +183,19 @@ class Reading:
     failed_evals: dict[str, int] = field(default_factory=dict)
     round_start_h: dict[int, float] = field(default_factory=dict)
     round_end_h: dict[int, float] = field(default_factory=dict)
+    round_start_s: dict[int, float] = field(default_factory=dict)
+    """Per round: when it first started, in active seconds."""
+    round_end_s: dict[int, float] = field(default_factory=dict)
+    """Per round: when its `generation_finished` was written, in active seconds."""
+    round_runs: dict[int, int] = field(default_factory=dict)
+    """Per round: how many of its runs finished, each counted once (a retry or a cached repeat after a resume is
+    the same run); none called off with the run."""
     round_now: int | None = None
     """The round that started last."""
+    active_s: float = 0.0
+    """The active seconds at the last event."""
+    session_ran: bool = False
+    """Whether a run finished in the last session."""
     runs: dict[str, dict[str, dict[str, dict[Any, dict[str, float]]]]] = field(default_factory=dict)
     """combination -> stage -> case -> run -> its measures, for the runs that finished."""
     units: dict[str, dict[tuple[str, str, Any], dict[str, Any]]] = field(default_factory=dict)
@@ -330,18 +341,25 @@ def _read(run_dir: Path) -> Reading:
         sessions[session] = (before, first, moment)
         return before + max(0.0, (moment - first).total_seconds())
 
+    ran: dict[int, set[tuple[Any, ...]]] = {}
     out.restarts_h = [round(hours(e), 4) for e in out.started[1:]]
     for e in events:
         kind, now_s = e.get("type"), active(e)
+        if now_s is not None:
+            out.active_s = now_s
         if kind == "run_started":
-            out.closed = False
+            out.closed = out.session_ran = False
         elif kind in TERMINAL_EVENTS:
             out.closed, out.ended = True, out.ended or kind == "run_finished"
         elif kind == "generation_started" and isinstance(e.get("generation"), int):
             out.round_now = int(e["generation"])
             out.round_start_h.setdefault(out.round_now, hours(e))
+            if now_s is not None:
+                out.round_start_s.setdefault(out.round_now, now_s)
         elif kind == "generation_finished" and isinstance(e.get("generation"), int):
             out.round_end_h[int(e["generation"])] = hours(e)
+            if now_s is not None:
+                out.round_end_s[int(e["generation"])] = now_s
         elif kind == "candidate_bred":
             out.bred[str(e.get("candidate_id") or "")] = e
         elif kind == "stage_started":
@@ -369,7 +387,11 @@ def _read(run_dir: Path) -> Reading:
             else:
                 out.failed_evals[cid] = out.failed_evals.get(cid, 0) + 1
             if not e.get("abandoned"):
+                out.session_ran = True
+                if out.round_now is not None:
+                    ran.setdefault(out.round_now, set()).add((cid, stage, case, e.get("seed"), bool(e.get("private"))))
                 _note_run(out, cid, stage, case, e)
+    out.round_runs = {number: len(runs) for number, runs in ran.items()}
     for failure in out.failures:
         unit = out.units[failure["id"]][(failure["stage"], failure["case"], failure.pop("run"))]
         failure["retried"] = unit["ok"]

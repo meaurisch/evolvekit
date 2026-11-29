@@ -64,7 +64,7 @@ from evolvekit.lock import lock_owner_alive, pid_alive
 from evolvekit.search.params import current_values, declared_ranges
 from evolvekit.stats import log_gain, paired_summary, pct_from_log, per_instance_means, ranks, spearman
 
-__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "life_note", "render_text"]
+__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "heartbeat_stale", "life_note", "render_text"]
 
 SCHEMA = 2
 
@@ -88,6 +88,12 @@ quiet: it is working, but later than its own pace says it should be."""
 
 LOG_TAIL = 40
 SEED_OPERATOR = "human-seed"
+
+
+def heartbeat_stale(age_s: float | None, interval_s: float | None) -> bool:
+    """Whether a heartbeat this old, of a process that beats every `interval_s`
+    seconds, says that the process is not getting to run."""
+    return age_s is not None and age_s > max(STALL_AFTER_MIN_S, STALL_AFTER_BEATS * (interval_s or 5.0))
 
 
 def life_note(health: Mapping[str, Any], *, stopped_by_person: bool = False) -> str:
@@ -740,9 +746,7 @@ class _Run:
                 else f"process {pid or '?'} is gone and left no closing event: it was killed, "
                 "or the machine went down. Run the same command to resume"
             )
-        elif beat_age is not None and beat_age > max(
-            STALL_AFTER_MIN_S, STALL_AFTER_BEATS * interval
-        ):
+        elif heartbeat_stale(beat_age, interval):
             state = "stalled"
             detail = (
                 f"process {pid} is alive but its last heartbeat is {beat_age:.0f} s old: it is "

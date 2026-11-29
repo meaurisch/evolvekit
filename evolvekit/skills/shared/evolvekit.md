@@ -110,7 +110,7 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `planned` | `rounds`, `combinations`: what the plan said the search would try (not on a bake-off) |
 | `how_it_ran` | only when fewer rounds ran than planned (or all of them, but some combinations repeated one already tried): the sentence that says how much of the plan ran, and why |
 | `why_keep` | only on a `keep` whose held-back cases all moved the goal's way while the range still allows a loss: one sentence that says why it is still keep ("Every held-back case was lower (3.1 % and 8.2 %), but with only 2 cases the range is too wide to rule out a loss: hold back more cases for a firmer answer.") |
-| `spent` | only on a run with AI help: what its AI spent, `usd`, `cap_usd` and `line` ("AI: $0.87 of $1.00"), or `requests` and `line` for a provider that counts requests |
+| `spent` | only on a run with AI help: what its AI spent, `usd`, `cap_usd` and `line` ("AI: $0.87 of $1.00"), or `requests` and `line` for a provider that counts requests; both also say `requests` (else the number of AI calls), `tokens_in` and `tokens_out`, so tell the two apart by `usd` |
 
 The `decision` values:
 

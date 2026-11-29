@@ -782,9 +782,11 @@ def test_the_ai_spend_is_a_fact_of_the_verdict_the_report_and_the_status(tmp_pat
 
     root, run = _short_run(tmp_path, ai=True, stop="no improvement for 3 rounds", generations=11)
     run_dir = root / "runs" / run
-    _usage(run_dir, [{"operator": "diff", "provider": "claude-cli", "usd": usd} for usd in SPENT])
+    _usage(run_dir, [{"operator": "diff", "provider": "claude-cli", "usd": usd, "input_tokens": 1000, "output_tokens": 50}
+                     for usd in SPENT])
     v = build_verdict(root, run)
-    assert v["spent"] == {"usd": pytest.approx(sum(SPENT)), "cap_usd": 1.0, "line": "AI: $0.87 of $1.00"}
+    assert v["spent"] == {"usd": pytest.approx(sum(SPENT)), "cap_usd": 1.0, "line": "AI: $0.87 of $1.00",
+                          "requests": len(SPENT), "tokens_in": 1000 * len(SPENT), "tokens_out": 50 * len(SPENT)}
     assert "- AI: $0.87 of $1.00" in render_report(v).split("## How it ran", 1)[1]
     assert jobs.results(root, run, document_of)["spent"] == v["spent"], "the page's Details read the same"
     home = str(root.parents[1])
@@ -793,9 +795,9 @@ def test_the_ai_spend_is_a_fact_of_the_verdict_the_report_and_the_status(tmp_pat
         assert main([*argv, "--home", home]) == 0
         assert capsys.readouterr().out.splitlines()[-1] == "AI: $0.87 of $1.00"
     # A run that counts requests, not dollars: how many; a run without AI says nothing of it.
-    _usage(run_dir, [{"operator": "diff", "provider": "copilot-cli", "usd": 0.0, "requests": 1.0}] * 3
+    _usage(run_dir, [{"operator": "diff", "provider": "copilot-cli", "usd": 0.0, "requests": 1.0, "input_tokens": 7}] * 3
            + [{"operator": "diff", "provider": "copilot-cli", "usd": 0.0}])
-    assert build_verdict(root, run)["spent"] == {"requests": 4.0, "line": "AI: 4 requests"}
+    assert build_verdict(root, run)["spent"] == {"requests": 4.0, "line": "AI: 4 requests", "tokens_in": 21, "tokens_out": 0}
     assert "spent" not in build_verdict(*_short_run(tmp_path / "b", ai=False, stop="no improvement for 3 rounds"))
 
 
@@ -813,7 +815,8 @@ def test_a_live_search_carries_its_ai_spend(tmp_path, monkeypatch):
     (run_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
     monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: True)
     _usage(run_dir, [{"operator": "agent_patch", "provider": "claude-cli", "usd": 0.42}])
-    assert jobs.status(root, run, document_of)["spent"] == {"usd": 0.42, "cap_usd": 1.0, "line": "AI: $0.42 of $1.00"}
+    assert jobs.status(root, run, document_of)["spent"] == {
+        "usd": 0.42, "cap_usd": 1.0, "line": "AI: $0.42 of $1.00", "requests": 1, "tokens_in": 0, "tokens_out": 0}
     copy = run_dir / "study.yaml"
     data = yaml.safe_load(copy.read_text(encoding="utf-8"))
     data["budget"]["ai"] = {"enabled": False}

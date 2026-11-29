@@ -838,6 +838,18 @@ def _run_phase(run_dir: Path, phase: str) -> None:
     path.write_text(json.dumps(job), encoding="utf-8")
 
 
+@pytest.mark.parametrize("provider, line", [("claude-cli", "AI: $0.50 of $3.00"), ("copilot-cli", "AI: 2 requests")])
+def test_the_ai_spend_of_a_run_per_kind_of_case_is_in_what_its_provider_counts(tmp_path, provider, line):
+    """`requests` is in both kinds of `spent`; a run that pays in dollars still says dollars."""
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("use", 2)})
+    for folder in (run_dir, run_dir / "groups" / "small", run_dir / "groups" / "large"):
+        study = load_study(folder)
+        save_study(replace(study, budget=replace(study.budget, ai_enabled=True, ai_max_usd=3.0)), folder)
+        if folder != run_dir:
+            (folder / "usage.jsonl").write_text(json.dumps({"provider": provider, "usd": 0.25}) + "\n", encoding="utf-8")
+    assert build_verdict(root, "r1")["spent"]["line"] == line
+
+
 def test_while_every_waiting_kind_of_case_is_held_the_run_says_not_every_one_is_read(tmp_path, monkeypatch):
     """M1: no group's check is still going -- they wait for each other -- so the run does not name
     one as unfinished."""

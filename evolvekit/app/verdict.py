@@ -37,7 +37,8 @@ only on a warm-started study whose final check answered, sets the same held-back
 those of the latest study that started from the harness defaults (`against_defaults_of`):
 information about the same runs, by the same rule, never another answer. `spent`, on a run
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
-`{requests, line}` for a provider that counts requests. The page
+`{requests, line}` for a provider that counts requests; both with `requests`,
+`tokens_in` and `tokens_out`. The page
 (`jobs.results`), the command line and the report all render from it, so they
 cannot disagree.
 
@@ -931,21 +932,25 @@ def ai_spent(run_dir: Path, study: Any, job: dict[str, Any] | None = None) -> di
     `{"usd", "cap_usd", "line"}` with the line "AI: $0.87 of $1.00" (the cap is
     the one the run was compiled with, `compile.ai_cap_usd`); for a provider
     that counts requests, `{"requests", "line"}`, "AI: 14 requests" (a record
-    from before records said so counts one). None for a run without AI (a study
-    without AI help, a bake-off). A fact, not a claim about any result."""
+    from before records said so counts one). Both also say `requests` (for a
+    provider that counts dollars, the number of records), `tokens_in` and
+    `tokens_out`; only the first kind has `usd`. None for a run without AI (a
+    study without AI help, a bake-off). A fact, not a claim about any result."""
     from evolvekit.harness.compile import ai_cap_usd
     from evolvekit.ledger import read_jsonl
 
     if not getattr(study.budget, "ai_enabled", False) or (job or {}).get("bakeoff"):
         return None
     rows = list(read_jsonl(run_dir / "usage.jsonl"))
+    tokens = {key: sum(int(_number(r.get(name)) or 0) for r in rows)
+              for key, name in (("tokens_in", "input_tokens"), ("tokens_out", "output_tokens"))}
     if any(str(r.get("provider")) in COUNTS_REQUESTS for r in rows):
         requests = sum(float(r["requests"]) if _number(r.get("requests")) is not None else 1.0
                        for r in rows if str(r.get("provider")) in COUNTS_REQUESTS)
-        return {"requests": requests, "line": f"AI: {requests:g} request{'s' if requests != 1 else ''}"}
+        return {"requests": requests, "line": f"AI: {requests:g} request{'s' if requests != 1 else ''}", **tokens}
     usd = sum(_number(r.get("usd")) or 0.0 for r in rows)
     cap = ai_cap_usd(study)
-    return {"usd": usd, "cap_usd": cap, "line": f"AI: ${usd:.2f} of ${cap:.2f}"}
+    return {"usd": usd, "cap_usd": cap, "line": f"AI: ${usd:.2f} of ${cap:.2f}", "requests": len(rows), **tokens}
 
 
 def _candidates(job: dict[str, Any], comparison: dict[str, Any] | None, goal: dict[str, Any], what: str,
@@ -1269,7 +1274,7 @@ def _per_group_verdict(root: Path, run_dir: Path, study: Any, harness: Any, job:
     }
     if getattr(study.budget, "ai_enabled", False):
         spent = [d["spent"] for d in docs.values() if d.get("spent")]
-        if any("requests" in s for s in spent):
+        if any("usd" not in s for s in spent):  # a provider that counts requests
             requests = sum(float(s.get("requests") or 0) for s in spent)
             document["spent"] = {"requests": requests, "line": f"AI: {requests:g} request{'s' if requests != 1 else ''}"}
         else:
