@@ -48,7 +48,7 @@ from typing import Any, Callable, Mapping, Sequence
 
 from evolvekit.economics import DEFAULT_WINDOW, series
 from evolvekit.evaluate.levels import K as LEVEL_STEPS
-from evolvekit.evaluate.noise import NOISE_FILE, Noise
+from evolvekit.evaluate.noise import run_noise
 from evolvekit.events import TERMINAL_EVENTS, _jsonable, read_events, read_heartbeat
 from evolvekit.leaderboard import (
     competes,
@@ -1460,10 +1460,7 @@ class _Run:
         )
         seeds = described.get("seeds")
         runs = seeds if isinstance(seeds, int) and not isinstance(seeds, bool) and seeds >= 1 else 1
-        view = Noise.load(self.directory / "work" / NOISE_FILE).to_status(final) if final else {
-            "repeatable": None, "source": "none", "sd": {}, "sd_across": {}, "cv": {},
-        }
-        return {"stage": final, **view, "runs_per_candidate": runs}
+        return {"stage": final, **run_noise(self.directory, final)[1], "runs_per_candidate": runs}
 
     def _levels(self) -> dict[str, Any]:
         """`evaluate.score.levels`, level by level: the baseline against the

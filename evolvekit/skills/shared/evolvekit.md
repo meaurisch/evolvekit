@@ -91,7 +91,7 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `line` | the one sentence the app shows as the verdict |
 | `advice` | the one sentence after it, what to do |
 | `measure` | the deciding measure: its label, unit and direction |
-| `held_back` | `cases`, `runs_per_case`: how many held-back cases, and the runs per case |
+| `held_back` | `cases`, `runs_per_case`: how many held-back cases, and the runs per case; with an answer `better`, `worse`, `same`, `failed`: how many of them came out so |
 | `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` | the paired change in percent of the starting point, its 95 % range (for engineers), its 90 % range (the range the page and the report show, named "90 % range"; `null` for a check written before A1), and the 5 % bound the rule reads, the 90 % range's low end (at least this on average over the held-back cases, with a 95 % chance): not the worst that can happen; quote the 90 % range, not `ci95_pct`; with several goals, those of the level the answer is read on |
 | `chance`, `chance_words` | how likely the gain is real, and in words |
 | `levels` | with several goals: one entry per goal (with its own `chance`), `deciding: true` on the one that decided, `read_on: true` on the one the answer is read on |
@@ -102,7 +102,13 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `learned_from` | `cases`, `pct`: the training cases and their gain, labelled as such |
 | `rule` | the fixed rule in words |
 | `by_case` | one row per held-back case, with `name`, `start`, `best`, `change_pct`, `outcome` |
-| `changed` | the settings and data changes of the best combination: from, to |
+| `changed` | the settings and data changes of the best combination: from, to, and `low`, `high`, `choices`, the range the study declared (none on a code change) |
+| `unchanged` | the labels of the tuned settings that stayed as they were |
+| `found` | when the search found its best: `round`, `of`, `rounds_since`, `line`; a fact about the search, never about the result |
+| `near` | how many other combinations came about as close, on the cases the search learned from: `count`, `within_pct` (how much one run varies), `floor_pct`, `line`; absent when that was not measured |
+| `measures` | every measure on the held-back cases, the goal first: `name`, `label`, `unit`, `direction`, `goal`, `start`, `best`, `outcome` (by the measure's own direction); the run's answer is `decision`, not these |
+| `check` | `elapsed_s`, `runs_per_case`, `reads` (how often the answer was read), `line`: how much the final check ran |
+| `why_not_search` | only on a `keep` whose search showed a gain: the sentence that says the held-back figure is the answer, not the search's |
 | `candidates` | only on a `study bakeoff` run: one entry per branch in the order given (`ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance`, or `same: true` and no figures when every run of the branch gave exactly today's result; `by_case`, the branch's held-back rows as in `by_case` above); the run's own `line` names the chosen branch as one of N, or says none is shown to beat the starting point, or -- when no run of any branch differed -- says so; a branch at the starting commit says it is today's code |
 | `files` | the exports that exist in `runs/<id>/downloads/` |
 | `started_at`, `finished_at`, `elapsed_s` | when and how long |

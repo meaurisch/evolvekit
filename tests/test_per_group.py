@@ -896,6 +896,66 @@ def test_the_results_of_a_held_group_say_what_the_verdict_says_not_better(tmp_pa
     assert jobs.results(root, "r1", document_of, group="small")["final"]["decision"] == "use", "read once all are done"
 
 
+def _with_more(folder: Path) -> None:
+    """What the verdict's keys beside the answer read: the round of the best, the noise, the reads of the check."""
+    (folder / "runs.jsonl").write_text("".join(
+        json.dumps({**row, "generation": n}) + "\n" for n, row in enumerate(
+            json.loads(line) for line in (folder / "runs.jsonl").read_text(encoding="utf-8").splitlines())), encoding="utf-8")
+    (folder / "events.jsonl").write_text(json.dumps(
+        {"type": "run_started", "ts": "2026-01-01T00:00:00+00:00", "objective": "tour_length", "direction": "minimize",
+         "stages": [{"id": "full", "kind": "command", "final": True, "instances": []}]}) + "\n", encoding="utf-8")
+    (folder / "work").mkdir(exist_ok=True)
+    (folder / "work" / "noise.json").write_text(json.dumps({"schema": 2, "stages": {"full": {"kpis": {"tour_length": {
+        "across": {"a": {"runs": 3, "mean": 100.0, "var": 1.0}}, "runs": {}}}}}}), encoding="utf-8")
+    path = folder / "confirm" / "final" / "comparison.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "looks": 2}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("phase", ["search", "check", "stopped", "failed"])
+def test_a_held_groups_document_gives_no_new_figure(tmp_path, monkeypatch, phase):
+    """A kind of case whose *use* the run holds back, or never read: nothing beside its line says what it is. When
+    its best was found says nothing of it; the other kind's keep is its answer and has every key."""
+    monkeypatch.setattr(jobs, "run_alive", lambda *args, **kwargs: True)  # the run's process lives
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("keep", 2)})
+    for name in ("small", "large"):
+        _with_more(run_dir / "groups" / name)
+    _run_phase(run_dir, phase)
+    doc, page = build_verdict(root, "r1")["groups"], jobs.results(root, "r1", document_of, group="small")
+    assert doc["small"]["decision"] == page["final"]["decision"] == "pending"
+    for held in (doc["small"], page):
+        assert not {"near", "measures", "why_not_search", "check"} & set(held)
+        assert set(held["held_back"]) == {"cases", "runs_per_case"}
+        assert held["found"]["line"] == "The best was found in round 1 of 2. The last round found nothing better."
+    assert all("outcome" not in row for row in page["kpis"])
+    read = jobs.results(root, "r1", document_of, group="large")
+    for key in ("found", "near", "measures", "why_not_search", "check"):
+        assert read[key] == doc["large"][key], key
+    assert read["held_back"] == doc["large"]["held_back"] == {
+        "cases": 2, "runs_per_case": 3, "better": 2, "worse": 0, "same": 0, "failed": 0}
+    _run_phase(run_dir, "done")
+    done = build_verdict(root, "r1")["groups"]["small"]
+    assert done["decision"] == "use" and {"near", "measures", "check", "found"} <= set(done)
+    assert done["check"]["line"] == "2 held-back cases, 3 runs each, read twice."
+    page = jobs.results(root, "r1", document_of, group="small")
+    assert page["near"] == done["near"] and page["held_back"]["better"] == 2
+    assert any(row.get("outcome") == "better" for row in page["kpis"])
+
+
+@pytest.mark.parametrize("provider, requests", [("claude-cli", 4), ("copilot-cli", 4.0)])
+def test_what_every_kind_of_case_spent_is_added_up(tmp_path, provider, requests):
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("use", 2)})
+    for folder in (run_dir, run_dir / "groups" / "small", run_dir / "groups" / "large"):
+        study = load_study(folder)
+        save_study(replace(study, budget=replace(study.budget, ai_enabled=True, ai_max_usd=3.0)), folder)
+        if folder != run_dir:
+            row = {"provider": provider, "usd": 0.25, "input_tokens": 100, "output_tokens": 7}
+            (folder / "usage.jsonl").write_text((json.dumps(row) + "\n") * 2, encoding="utf-8")
+    doc = build_verdict(root, "r1")
+    said = {"requests": requests, "tokens_in": 400, "tokens_out": 28}
+    assert {key: doc["spent"][key] for key in said} == said
+    assert ("usd" in doc["spent"]) is (provider == "claude-cli")
+
+
 def test_each_group_s_job_json_gets_rounds_left_within_its_own_share(tmp_path, monkeypatch):
     """A4.1: each group's search re-plans against its own plan (its share of the hours), into its own job.json."""
     from types import SimpleNamespace

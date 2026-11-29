@@ -65,12 +65,12 @@ def test_verdict_keys_and_schema(use_run):
     assert set(v) >= {"study", "run", "phase", "line", "advice", "measure", "held_back", "rule", "by_case", "changed", "files"}
     assert v["study"] == root.name and v["run"] == run and v["phase"] == "done" and v["decision"] == "use"
     assert v["measure"]["kpi"] == "tour_length" and v["measure"]["direction"] == "lower"
-    assert v["held_back"] == {"cases": 1, "runs_per_case": 3}
+    assert v["held_back"] == {"cases": 1, "runs_per_case": 3, "better": 1, "worse": 0, "same": 0, "failed": 0}
     assert v["learned_from"]["cases"] == 3 and v["learned_from"]["pct"] == pytest.approx(4.2)
     assert v["mean_pct"] == pytest.approx(4.2) and v["chance"] == pytest.approx(0.97)
     assert [row["outcome"] for row in v["by_case"]] == ["better"]
     assert {c["name"] for c in v["changed"]} == {"restart_after", "accept_worse"}
-    assert all(set(c) == {"name", "label", "from", "to"} for c in v["changed"])
+    assert all(set(c) == {"name", "label", "from", "to", "low", "high", "choices"} for c in v["changed"])
     assert v["started_at"] and v["finished_at"] and v["elapsed_s"] == pytest.approx(12 * 60)
     assert v["rounds"] == 2 and v["combinations"] == 2
     assert build_verdict(root) == v, "the latest run, when none is named"
@@ -1322,3 +1322,392 @@ def test_a_later_defaults_study_is_not_measured_when_the_chains_root_held_back_t
         return
     reason = "Depot summer chose this study's starting point on these same held-back cases, so they cannot tell"
     assert got == {"measured": False, "why": reason, "line": f"Against the harness defaults: not measured ({reason})."}
+
+
+# -- the keys the Study page reads (stage 3a): when the best was found, how many came near, why keep
+
+
+NEW_KEYS = {"found", "near", "measures", "why_not_search", "check"}
+COUNTS = ("better", "worse", "same", "failed")
+MEANS = {"use": 4.2, "keep": 1.2, "worse": -4.2, "single": 4.2}
+
+
+def _write(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _edit(path: Path, change) -> None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    change(data)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
+def _noise(run_dir: Path, sd: float = 1.0, *, kpi: str = "tour_length", **stage) -> None:
+    """The run's noise: one run of a combination varies by `sd` percent."""
+    across = {"a": {"runs": 3, "mean": 100.0, "var": sd * sd}}
+    _write(run_dir / "work" / "noise.json",
+           {"schema": 2, "stages": {"full": {"kpis": {kpi: {"across": across, "runs": {}}}, **stage}}})
+
+
+def _checked_run(run_dir: Path, decision: str, candidate: str, *, mean: float | None = None, looks: int | None = 1,
+                 legs: tuple[float, float] = (3.0, 3.1)) -> None:
+    """The final check of a run on two held-back cases, the second of them the same as at the starting point."""
+    mean = MEANS[decision] if mean is None else mean
+    cases = ["county-50", "city-9"][:1 if decision == "single" else 2]
+    changes = [2 * mean, 0.0][:len(cases)]
+    summary = {"n": len(cases), "mean": mean, "ci95": [mean - 1, mean + 1], "worst": mean - 1,
+               "chance": {"use": 0.97, "worse": 0.02}.get(decision, 0.5)}
+    _write(run_dir / "confirm" / "final" / "comparison.json", {
+        "seeds": [1001, 1002, 1003], "instances": cases, **({} if looks is None else {"looks": looks}),
+        "per_candidate": {candidate: {"summary": summary, "per_instance": [
+            {"instance": c, "pairs": 3, "improvement_pct": x} for c, x in zip(cases, changes)]}}})
+    _write(run_dir / "confirm" / "final" / "results.json", [
+        {"configuration": who, "instance": case, "seed": s, "ok": True,
+         "kpis": {"tour_length": 50.0 * (1 - x / 100 if who == candidate else 1), "longest_leg": leg}}
+        for case, x in zip(cases, changes) for who, leg in zip(("baseline", candidate), legs) for s in (1001, 1002, 1003)])
+
+
+def _searched(tmp_path: Path, decision: str = "keep", *, rounds: int = 4, noise: float | None = 1.0, phase: str = "done",
+              monkeypatch=None, **check) -> tuple[Path, str]:
+    """A run whose search found its best, combination 3 (2.3 % lower), in round 1, and what its final check came to."""
+    from test_app_combinations import a_run, a_study, cid_of, row
+
+    root = a_study(tmp_path)
+    more = [row(15, (99, 197, 293), round_=2), row(16, (99, 198, 296), round_=2)]
+    final = {"decision": decision, "candidate": cid_of(3), "confirmed": decision == "use", "seeds": 3,
+             "comparison": "confirm/final/comparison.json"}
+    if decision not in MEANS:
+        final = {"stopped": {"stopped": True}, "skipped": {"skipped": NOTHING_HELD_BACK},
+                 "none": {"skipped": START_STAYED_BEST}}.get(decision)
+    run_dir = a_run(root, phase=phase, more_rows=more, final=final, monkeypatch=monkeypatch)
+    _edit(run_dir / "job.json", lambda job: job.update(search={"generations": rounds, "best_id": cid_of(3), "aborted": False}))
+    if noise is not None:
+        _noise(run_dir, noise)
+    if decision in MEANS:
+        _checked_run(run_dir, decision, cid_of(3), **check)
+    return root, RUN
+
+
+def _document_of(_run_dir: Path) -> dict:
+    """The status document of `_searched`: its best is combination 3."""
+    return {"progress": {"best": {"id": "g001-c0003"}}}
+
+
+def test_the_verdict_says_in_which_round_the_best_was_found(tmp_path):
+    root, run = _searched(tmp_path)
+    v = build_verdict(root, run)
+    assert v["found"] == {"round": 1, "of": 4, "rounds_since": 3,
+                          "line": "The best was found in round 1 of 4. The last 3 rounds found nothing better."}
+    assert jobs.results(root, run, _document_of)["found"] == v["found"]
+
+
+@pytest.mark.parametrize("rounds, line", [
+    (1, "The best was found in round 1 of 1."),
+    (2, "The best was found in round 1 of 2. The last round found nothing better."),
+])
+def test_the_last_round_and_no_round_since_are_said_so(tmp_path, rounds, line):
+    found = build_verdict(*_searched(tmp_path, rounds=rounds))["found"]
+    assert found["line"] == line and found["rounds_since"] == rounds - 1
+
+
+def test_found_is_absent_when_the_starting_point_stayed_the_best_or_no_round_ran(tmp_path):
+    assert not {"found", "near"} & set(build_verdict(*_searched(tmp_path / "a", "none")))
+    assert not {"found", "near"} & set(build_verdict(*_not_run(tmp_path / "b")))
+    root, run = _searched(tmp_path / "c", "stopped")
+    _edit(root / "runs" / run / "job.json", lambda job: job["search"].update(best_id="g000-c0001"))
+    assert not {"found", "near"} & set(build_verdict(root, run)), "the starting point is the best"
+
+
+def test_found_of_a_run_whose_process_died_counts_the_rounds_that_finished(tmp_path):
+    root, run = _searched(tmp_path, "pending")
+    _edit(root / "runs" / run / "job.json", lambda job: job.pop("search"))
+    found = build_verdict(root, run)["found"]
+    assert found["round"] == 1 and found["of"] == 1, "the one round with an end in the events"
+
+
+def test_near_counts_full_looks_only_and_not_the_best_itself(tmp_path):
+    """Combination 15 is 1.8 % lower, 16 is 1.2 %, 5 is worse; 2 (a quick look), 11 (failed) and 13 (kept out) did
+    better than the best and count for nothing."""
+    root, run = _searched(tmp_path / "a")
+    near = build_verdict(root, run)["near"]
+    assert near == {"count": 1, "within_pct": 1.0, "floor_pct": pytest.approx(7 / 3 - 1.0),
+                    "line": "1 other combination came within 1.0 % of it."}
+    assert jobs.results(root, run, _document_of)["near"] == near
+    near = build_verdict(*_searched(tmp_path / "b", noise=1.44))["near"]
+    assert near["within_pct"] == 1.4 and near["line"] == "2 other combinations came within 1.4 % of it."
+    near = build_verdict(*_searched(tmp_path / "c", noise=0.01))["near"]
+    assert (near["count"], near["within_pct"]) == (0, 0.1), "never narrower than one step of the figures shown"
+    assert near["line"] == "No other combination came within 0.1 % of it."
+
+
+@pytest.mark.parametrize("why", ["no file", "no source", "another measure", "one run repeats itself", "levels", "none"])
+def test_near_is_absent_without_a_measured_noise_of_the_goal(tmp_path, why):
+    import yaml
+
+    root, run = _searched(tmp_path, "none" if why == "none" else "keep", noise=None if why == "no file" else 1.0)
+    run_dir = root / "runs" / run
+    if why == "no source":
+        _write(run_dir / "work" / "noise.json", {"schema": 2, "stages": {"full": {"kpis": {}}}})
+    elif why == "another measure":
+        _noise(run_dir, kpi="longest_leg")
+    elif why == "one run repeats itself":  # its degrees of freedom are infinite: the 0.0 was never measured
+        _noise(run_dir, repeatable=True)
+    elif why == "levels":
+        data = yaml.safe_load((run_dir / "study.yaml").read_text(encoding="utf-8"))
+        data["goal"] = {"levels": [{"kpi": "tour_length", "direction": "lower", "equal_within": "1%"},
+                                   {"kpi": "longest_leg", "direction": "lower"}]}
+        (run_dir / "study.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    assert "near" not in build_verdict(root, run)
+
+
+def test_the_status_document_and_the_verdict_read_one_noise(tmp_path):
+    from evolvekit.status import build_status
+
+    root, run = _searched(tmp_path, noise=1.44)
+    noise = build_status(root / "runs" / run)["progress"]["noise"]
+    assert noise["cv"]["tour_length"] == pytest.approx(0.0144)
+    assert build_verdict(root, run)["near"]["within_pct"] == round(100 * noise["cv"]["tour_length"], 1)
+
+
+def test_the_held_back_cases_are_counted_by_their_outcome(tmp_path):
+    root, run = _searched(tmp_path, "keep")
+    v = build_verdict(root, run)
+    assert v["held_back"] == {"cases": 1, "runs_per_case": 3, "better": 1, "worse": 0, "same": 1, "failed": 0}
+    assert sorted(row["outcome"] for row in v["by_case"]) == ["better", "same"]
+    assert jobs.results(root, run, _document_of)["held_back"] == v["held_back"]
+
+
+@pytest.mark.parametrize("decision", ["pending", "stopped", "skipped", "none"])
+def test_without_held_back_rows_no_outcome_is_counted(decision, run_of):
+    assert not set(COUNTS) & set(build_verdict(*run_of(decision))["held_back"])
+
+
+def _tuned(root: Path) -> dict[str, dict]:
+    from evolvekit.harness.manifest import load_harness
+
+    return {s.name: s.parameter.describe() for s in load_harness(root / "harness").settings.values()}
+
+
+def test_what_changed_says_the_range_the_study_declared_and_what_stayed(use_run):
+    root, run = use_run
+    v, page, harness = build_verdict(root, run), jobs.results(root, run, document_of), _tuned(root)
+    rows = {c["name"]: c for c in v["changed"]}
+    assert (rows["restart_after"]["low"], rows["restart_after"]["high"], rows["restart_after"]["choices"]) == (
+        harness["restart_after"]["low"], harness["restart_after"]["high"], [])
+    every = {c["name"]: c for c in page["changed"]}
+    assert every["init"]["choices"] == harness["init"]["choices"] and every["init"]["low"] is None
+    assert v["unchanged"] == [c["label"] for c in page["changed"] if not c["changed"]] and len(v["unchanged"]) == 2
+    assert page["unchanged"] == v["unchanged"]
+
+
+def test_the_range_is_the_one_the_run_itself_recorded(tmp_path):
+    root, run = _searched(tmp_path)
+    path = root / "runs" / run / "events.jsonl"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    first = json.loads(lines[0])
+    for p in first["parameters"]:
+        if p["name"] == "neighbours":
+            p.update(low=5, high=17)
+    path.write_text("\n".join([json.dumps(first), *lines[1:]]) + "\n", encoding="utf-8")
+    changed = {c["name"]: c for c in build_verdict(root, run)["changed"]}
+    assert (changed["neighbours"]["low"], changed["neighbours"]["high"]) == (5, 17)
+
+
+def test_a_code_change_has_no_range_and_no_setting_that_stayed(tmp_path):
+    from dataclasses import replace
+
+    from evolvekit.harness.study import CodeVary, load_study, save_study
+
+    root, run = _searched(tmp_path)
+    copy = root / "runs" / run
+    save_study(replace(load_study(copy), settings={}, data={}, code=CodeVary(from_ref="working")), copy)
+    v = build_verdict(root, run)
+    assert "unchanged" not in v
+    assert all(set(c) == {"name", "label", "from", "to"} for c in v["changed"])
+
+
+def test_why_the_answer_is_not_the_searchs_figure_is_said_on_a_keep(tmp_path):
+    root, run = _searched(tmp_path / "a")
+    v = build_verdict(root, run)
+    assert v["why_not_search"] == (
+        "The search showed 2.3 % on the cases it learned from, and it picked the best of many tries there; "
+        "the held-back cases, which it never saw, are the answer: 1.2 %.")
+    assert jobs.results(root, run, _document_of)["why_not_search"] == v["why_not_search"]
+    worse = build_verdict(*_searched(tmp_path / "b", mean=-0.4))
+    assert worse["why_not_search"].endswith("are the answer: 0.4 % higher."), "the goal's own word"
+    level = build_verdict(*_searched(tmp_path / "c", mean=-0.01))
+    assert level["why_not_search"].endswith("are the answer: 0.0 %.")
+
+
+@pytest.mark.parametrize("decision", ["use", "worse", "single", "pending", "stopped", "skipped", "none"])
+def test_why_not_search_is_never_on_a_use(tmp_path, decision):
+    """Nor on any other decision than keep."""
+    v = build_verdict(*_searched(tmp_path, decision))
+    assert v["decision"] == decision and "why_not_search" not in v
+
+
+@pytest.mark.parametrize("values", [(101, 202, 303), (100, 200, 300), (100, 200, 299.94)])
+def test_why_not_search_needs_a_gain_on_the_cases_learned_from(tmp_path, values):
+    from test_app_combinations import cid_of, row
+
+    root, run = _searched(tmp_path)
+    path = root / "runs" / run / "runs.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    rows = [row(3, values) if r["id"] == cid_of(3) else r for r in rows]
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    assert "why_not_search" not in build_verdict(root, run), "no gain, or one that reads 0.0 %"
+
+
+def test_why_not_search_is_not_said_of_a_change_no_run_told_from_today(tmp_path):
+    v = build_verdict(*_same_run(tmp_path, flagged=True))
+    assert v["decision"] == "keep" and not {"why_not_search", "measures"} & set(v)
+
+
+def _level_rows(root: Path, run: str, read_on: int) -> None:
+    from test_app_combinations import cid_of
+
+    row = {"direction": "minimize", "unit": "percent", "n": 2, "wins": 1, "losses": 1, "tolerance": None, "ci95": [-1.0, 3.0],
+           "range90": [-0.5, 2.5], "worst": -0.5, "chance": 0.6, "state": "open", "clear": False, "mean_difference": 1.2}
+    _edit(root / "runs" / run / "confirm" / "final" / "comparison.json", lambda c: c["per_candidate"][cid_of(3)].update(levels={
+        "levels": [{**row, "level": 1, "kpi": "tour_length"}, {**row, "level": 2, "kpi": "longest_leg"}],
+        "deciding": None, "read_on": read_on, "decision": "keep", "confirmed": False, "verdict": "not clear"}))
+
+
+@pytest.mark.parametrize("read_on, said", [(1, True), (2, False)])
+def test_why_not_search_with_goals_in_order_is_the_first_levels_only(tmp_path, read_on, said):
+    """The search's figure is the first goal's: never set against another level's."""
+    root, run = _searched(tmp_path)
+    _level_rows(root, run, read_on)
+    v = build_verdict(root, run)
+    assert v["decision"] == "keep" and v["numbers_from"]["level"] == read_on
+    assert ("why_not_search" in v) is said
+
+
+def test_every_measure_is_compared_on_the_held_back_cases_the_goal_first(tmp_path):
+    root, run = _searched(tmp_path)
+    v, page = build_verdict(root, run), jobs.results(root, run, _document_of)
+    goal, leg = v["measures"][0], next(m for m in v["measures"] if m["name"] == "longest_leg")
+    assert goal == {"name": "tour_length", "label": goal["label"], "unit": goal["unit"], "direction": "lower", "goal": True,
+                    "start": pytest.approx(50.0), "best": pytest.approx(49.4), "outcome": "better"}
+    assert [m["goal"] for m in v["measures"]] == [True] + [False] * (len(v["measures"]) - 1)
+    assert (leg["start"], leg["best"], leg["outcome"]) == (pytest.approx(3.0), pytest.approx(3.1), "worse")
+    assert page["measures"] == v["measures"]
+    assert {k["name"]: k["outcome"] for k in page["kpis"]} == {m["name"]: m["outcome"] for m in v["measures"]}
+    for row in page["kpis"]:
+        said = next(m for m in v["measures"] if m["name"] == row["name"])
+        assert (said["start"], said["best"]) == (row["test"]["start"], row["test"]["best"])
+
+
+@pytest.mark.parametrize("legs, outcome", [
+    ((3.0, 3.001), "same"), ((3.0, 2.9), "better"), ((0.0, 0.0), "same"), ((0.0, 1.0), "worse"), ((3.0, None), None)])
+def test_a_measures_outcome_is_by_its_own_direction(tmp_path, legs, outcome):
+    v = build_verdict(*_searched(tmp_path, legs=legs))
+    assert next(m for m in v["measures"] if m["name"] == "longest_leg")["outcome"] == outcome
+
+
+def test_a_goal_to_raise_is_better_when_it_rises(tmp_path):
+    import yaml
+
+    root, run = _searched(tmp_path, mean=-1.2)
+    copy = root / "runs" / run / "study.yaml"
+    data = yaml.safe_load(copy.read_text(encoding="utf-8"))
+    data["goal"] = {"levels": [{"kpi": "tour_length", "direction": "higher"}]}
+    copy.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    goal = build_verdict(root, run)["measures"][0]
+    assert (goal["direction"], goal["outcome"]) == ("higher", "better"), "the study's own goal, as the line reads it"
+
+
+@pytest.mark.parametrize("decision", ["pending", "stopped", "skipped", "none"])
+def test_no_measure_is_compared_without_an_answer(tmp_path, decision):
+    root, run = _searched(tmp_path, decision)
+    v, page = build_verdict(root, run), jobs.results(root, run, _document_of)
+    for document in (v, page):
+        assert not {"measures", "check"} & set(document)
+    assert page["kpis"] and all("outcome" not in k for k in page["kpis"])
+
+
+@pytest.mark.parametrize("looks, read", [(1, "read once"), (2, "read twice"), (3, "read 3 times")])
+def test_the_check_says_how_much_it_ran_and_how_often_it_was_read(tmp_path, looks, read):
+    root, run = _searched(tmp_path, "keep", looks=looks)
+    events = root / "runs" / run / "confirm" / "final" / "events.jsonl"
+    events.write_text("".join(json.dumps(e) + "\n" for e in [
+        {"type": "run_started", "ts": "2026-01-01T01:00:00+00:00", "session": "s", "pid": 7},
+        {"type": "run_finished", "ts": "2026-01-01T01:12:30+00:00", "session": "s", "pid": 7}]), encoding="utf-8")
+    v = build_verdict(root, run)
+    assert v["check"] == {"elapsed_s": pytest.approx(750.0), "runs_per_case": 3, "reads": looks,
+                          "line": f"2 held-back cases, 3 runs each, {read}."}
+    assert jobs.results(root, run, _document_of)["check"] == v["check"]
+
+
+@pytest.mark.parametrize("cases, runs, line", [
+    (5, 6, "5 held-back cases, 6 runs each, read once."), (5, 1, "5 held-back cases, 1 run each, read once."),
+    (1, 3, "1 held-back case, 3 runs, read once.")])
+def test_the_check_in_one_line(cases, runs, line):
+    from evolvekit.app.verdict import _check_line
+
+    assert _check_line(cases, runs, 1) == line
+
+
+def test_a_check_without_its_events_has_no_time(tmp_path):
+    assert build_verdict(*_searched(tmp_path))["check"]["elapsed_s"] is None
+
+
+def test_a_check_that_does_not_say_how_often_it_was_read_has_no_key(tmp_path):
+    """An answer written before the check counted its reads: how often it was read is not known."""
+    assert "check" not in build_verdict(*_searched(tmp_path, looks=None))
+
+
+def test_a_second_check_has_its_own_seconds(tmp_path):
+    """A check run again days later (more runs, another process) says what it took, not the week between."""
+    root, run = _searched(tmp_path, "keep", looks=2)
+    events = root / "runs" / run / "confirm" / "final" / "events.jsonl"
+    events.write_text("".join(json.dumps(e) + "\n" for pid, day in ((7, "01"), (8, "09")) for e in [
+        {"type": "run_started", "ts": f"2026-01-{day}T01:00:00+00:00", "session": day, "pid": pid},
+        {"type": "run_finished", "ts": f"2026-01-{day}T01:00:40+00:00", "session": day, "pid": pid}]), encoding="utf-8")
+    assert build_verdict(root, run)["check"]["elapsed_s"] == pytest.approx(40.0)
+
+
+@pytest.mark.parametrize("phase", ["search", "check"])
+def test_while_a_run_is_live_none_of_the_new_keys_is_there(tmp_path, monkeypatch, phase):
+    v = build_verdict(*_searched(tmp_path, "pending", phase=phase, monkeypatch=monkeypatch))
+    assert v["phase"] == phase and v["decision"] == "pending"
+    assert not NEW_KEYS & set(v)
+
+
+@pytest.mark.parametrize("decision", ["use", "keep", "worse", "single", "pending", "stopped", "skipped", "none"])
+def test_the_new_keys_never_change_the_decision_the_line_or_the_advice(tmp_path, decision):
+    with_them = build_verdict(*_searched(tmp_path / "a", decision))
+    without = {"looks": None} if decision in MEANS else {}
+    root, run = _searched(tmp_path / "b", decision, noise=None, **without)
+    _edit(root / "runs" / run / "job.json", lambda job: job["search"].pop("generations"))
+    (root / "runs" / run / "events.jsonl").unlink()
+    bare = build_verdict(root, run)
+    for key in ("decision", "line", "advice", "schema"):
+        assert with_them[key] == bare[key], key
+    assert with_them["decision"] == decision
+    assert not {"near", "check"} & set(bare)
+    if decision in MEANS:
+        assert {"near", "check", "found", "measures"} <= set(with_them)
+
+
+def test_a_legacy_run_has_none_of_the_new_keys_and_still_a_document(use_run):
+    """No rounds on its rows, no noise, no runs of the check and no count of its reads."""
+    root, run = use_run
+    (root / "runs" / run / "confirm" / "final" / "results.json").unlink()
+    v = build_verdict(root, run)
+    assert v["decision"] == "use" and v["line"].startswith("Probably better")
+    assert not NEW_KEYS & set(v) and v["held_back"] == {"cases": 1, "runs_per_case": 3}
+    assert not NEW_KEYS & set(jobs.results(root, run, document_of))
+
+
+def test_a_file_that_means_nothing_takes_no_answer_with_it(tmp_path, monkeypatch, capsys):
+    from evolvekit.app import combinations
+
+    def broken(*args):
+        raise ValueError("no such thing")
+
+    root, run = _searched(tmp_path, "keep")
+    monkeypatch.setattr(combinations, "core", broken)
+    v = build_verdict(root, run)
+    assert v["decision"] == "keep" and "near" not in v and "found" in v

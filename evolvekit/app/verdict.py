@@ -38,7 +38,19 @@ those of the latest study that started from the harness defaults (`against_defau
 information about the same runs, by the same rule, never another answer. `spent`, on a run
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
 `{requests, line}` for a provider that counts requests; both with `requests`,
-`tokens_in` and `tokens_out`. The page
+`tokens_in` and `tokens_out`.
+
+What a finished run's page shows beside its answer is here too, all of it
+absent while the run is live and where its files do not say it: `found`
+(`found_of`), when the search found its best; `near` (`near_of`), how many
+combinations came about as close; `measures` (`measures_of`), every measure on
+the held-back cases; `held_back`'s counts of `by_case[].outcome`; `check`
+(`check_of`), how much the final check ran; and `why_not_search`, on a `keep`,
+why the search's own figure is not the answer. `changed` has the range the
+study declared for each setting (`with_ranges`), and `unchanged` the labels of
+the settings that stayed. None of them has a say in `decision`, `line` or
+`advice`, and a kind of case whose answer the run still holds back has none
+that says anything of it (`withhold`). The page
 (`jobs.results`), the command line and the report all render from it, so they
 cannot disagree.
 
@@ -77,8 +89,9 @@ from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, RU
                                read_on_row, t_cdf)
 from evolvekit.stats import Posterior, pct_from_log
 
-__all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "converged_of", "how_it_ran", "time_note", "no_difference_line",
-           "number_text", "range90_of", "why_keep"]
+__all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran",
+           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "why_keep", "why_not_search",
+           "with_ranges", "withhold"]
 
 SCHEMA = 2
 """Bumped when a key of the document changes meaning."""
@@ -623,7 +636,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     if words.get("not_run"):
         document["not_run"] = True  # the search stopped before its first round: Continue gives it its time
     document["line"], document["advice"] = words.get("line", ""), words.get("advice", "")
-    seed_row = next((r for r in jobs._rows(run_dir) if r.get("operator") == "human-seed"), None)
+    rows = jobs._rows(run_dir)
+    seed_row, best_row = jobs._seed_and_best(run_dir, {}, rows)[0], _best_of(job, rows)
     candidates = (_candidates(job, comparison, goal, jobs._what(study), baseline, str((seed_row or {}).get("commit") or ""),
                               check_runs or [])
                   if job.get("bakeoff") else None)
@@ -656,6 +670,10 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
                                 "pct": learned_pct if named and not words.get("not_run") else None}
     document["rule"] = words.get("rule") or RULE_WORDS
     document["by_case"] = _held_rows(result, held)
+    live = job.get("phase") in jobs.ACTIVE
+    if document["by_case"] and named and not live:
+        outcomes = [row["outcome"] for row in document["by_case"]]
+        document["held_back"].update({name: outcomes.count(name) for name in OUTCOMES})
     # Not with goals in order of importance: the range is the level the answer is read on, but the
     # held-back rows are the first measure's, so "every case improved" would not be the level read.
     why = (why_keep(document["decision"], words, document["by_case"], goal["direction"])
@@ -667,8 +685,17 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
             why = LIMITED_BY_CASES[0].upper() + LIMITED_BY_CASES[1:] + "."
     if why:
         document["why_keep"] = why
-    document["changed"] = [{"name": c["name"], "label": c["label"], "from": c["old_text"], "to": c["new_text"]}
-                           for c in changed if c["changed"]]
+    document["changed"] = [{"name": c["name"], "label": c["label"], "from": c["old_text"], "to": c["new_text"],
+                            **{key: c[key] for key in RANGE_KEYS if key in c}} for c in changed if c["changed"]]
+    if named and seed_row is not None and best_row is not None and getattr(study, "code", None) is None:
+        document["unchanged"] = [c["label"] for c in changed if not c["changed"]]
+    if not live:
+        more = {"found": found_of(run_dir, job, seed_row, best_row, decision),
+                "near": near_of(root, run_dir, study, job, goal, decision),
+                "measures": measures_of(study, harness, goal, document, candidate, check_runs or []),
+                "why_not_search": "" if job.get("bakeoff") else why_not_search(document, goal),
+                "check": check_of(run_dir, comparison, document["decision"])}
+        document.update({key: value for key, value in more.items() if value})
     if not named:
         # A bake-off with no branch shown ahead: no unnamed branch speaks for the run. Each branch's
         # figures are in `candidates`, with its ref.
@@ -735,6 +762,180 @@ def why_keep(decision: str, words: dict[str, Any], rows: list[dict[str, Any]], d
         said = f"Every one of the {n} held-back cases was {word}"
     return (f"{said}, but with only {n} cases the range is too wide to rule out a loss: "
             "hold back more cases for a firmer answer.")
+
+
+OUTCOMES = ("better", "worse", "same", "failed")
+"""What a held-back case came to (`_outcome`), and `held_back`'s counts of them."""
+RANGE_KEYS = ("low", "high", "choices")
+WITHHELD = ("near", "measures", "why_not_search", "check")
+"""The keys a kind of case has not while the run holds its answer back (`withhold`)."""
+
+
+def why_not_search(document: dict[str, Any], goal: dict[str, Any]) -> str:
+    """On a `keep` whose search showed a gain, one sentence that says which of the two figures is the answer, in
+    the document's own (`learned_from.pct` and `mean_pct`): "The search showed 3.8 % on the cases it learned from,
+    and it picked the best of many tries there; the held-back cases, which it never saw, are the answer: 1.2 %." A
+    loss has the goal's word ("0.4 % higher"). Empty on every other decision, without a figure, without a gain,
+    and with goals in order of importance read on another level than the first, whose figure is not the search's."""
+    learned, mean = document["learned_from"]["pct"], document.get("mean_pct")
+    if document["decision"] != "keep" or mean is None or learned is None or not round(learned, 1) > 0:
+        return ""
+    if document.get("levels") and (document.get("numbers_from") or {}).get("level") != 1:
+        return ""
+    worse = "higher" if _better_word(goal["direction"]) == "lower" else "lower"
+    said = _pct(mean) + (f" {worse}" if round(mean, 1) < 0 else "")
+    return (f"The search showed {_pct(learned)} on the cases it learned from, and it picked the best of many tries there; "
+            f"the held-back cases, which it never saw, are the answer: {said}.")
+
+
+def found_of(run_dir: Path, job: dict[str, Any], seed: dict[str, Any] | None, best: dict[str, Any] | None,
+             decision: str) -> dict[str, Any] | None:
+    """When the search found its best, `{"round", "of", "rounds_since", "line"}`: the round the best is of, `of` the
+    rounds that ran (`job.json`'s, or the finished ones in the events of a run that died before it said so). None
+    when the starting point stayed the best, on a bake-off, and for a run whose rows say no round. It says when,
+    nothing about the answer."""
+    from evolvekit.app import tries
+    from evolvekit.app.progress import _try
+
+    number = tries.round_of(best or {})
+    if job.get("bakeoff") or decision == "none" or number < 1 or (best or {}).get("id") == (seed or {}).get("id"):
+        return None
+    ran = (job.get("search") or {}).get("generations")
+    ended = _try(lambda: max(tries.reading_of(run_dir).round_end_s, default=0), 0)
+    of = max(ran if isinstance(ran, int) else 0, ended, number)
+    since = of - number
+    line = f"The best was found in round {number} of {of}."
+    if since:
+        line += f" The last {'round' if since == 1 else f'{since} rounds'} found nothing better."
+    return {"round": number, "of": of, "rounds_since": since, "line": line}
+
+
+def near_of(root: Path, run_dir: Path, study: Any, job: dict[str, Any], goal: dict[str, Any],
+            decision: str) -> dict[str, Any] | None:
+    """How many other combinations came about as close as the best, on the cases the search learned from:
+    `{"count", "within_pct", "floor_pct", "line"}`. `within_pct` is how much one run of a combination varies, the
+    goal's `cv` in the status document's `progress.noise`, in percent to one decimal and at least 0.1; counted are
+    the full looks that count (`combinations`' state `full`) whose `change_pct` is at least `floor_pct`, the best's
+    less `within_pct`. None when the starting point is the best, on a bake-off, with goals in order of importance
+    (no one figure orders them), and when the noise of the goal was not measured: no source, or no degree of
+    freedom behind the 0.0 it then says."""
+    from evolvekit.app.progress import _try
+
+    if job.get("bakeoff") or decision == "none" or len(study.goal) != 1:
+        return None
+    return _try(lambda: _near(root, run_dir, job, goal["kpi"]))
+
+
+def _near(root: Path, run_dir: Path, job: dict[str, Any], kpi: str) -> dict[str, Any] | None:
+    from evolvekit.app import combinations, tries
+    from evolvekit.evaluate.noise import run_noise
+
+    stage = tries.reading_of(run_dir).final_stage
+    noise, said = run_noise(run_dir, stage)
+    cv = _number(said["cv"].get(kpi))
+    if said["source"] == "none" or cv is None or not math.isfinite(noise.cv_df(stage, kpi)):
+        return None
+    rows = combinations.core(root, run_dir, job)["rows"]
+    best = next((r for r in rows if r["best"]), None)
+    if best is None or best["change_pct"] is None:
+        return None
+    within = max(0.1, round(100.0 * cv, 1))
+    floor = best["change_pct"] - within
+    count = sum(1 for r in rows if r is not best and r["state"] == "full" and r["change_pct"] is not None
+                and r["change_pct"] >= floor - 1e-9)  # a figure on the edge is inside, whatever its last bit
+    others = "No other combination" if not count else f"{count} other combination{'s' if count != 1 else ''}"
+    return {"count": count, "within_pct": within, "floor_pct": floor, "line": f"{others} came within {within:.1f} % of it."}
+
+
+def measures_of(study: Any, harness: Any, goal: dict[str, Any], document: dict[str, Any], candidate: str | None,
+                check_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every measure of the study on the held-back cases, the goal first: `{"name", "label", "unit", "direction",
+    "goal", "start", "best", "outcome"}`, `start` and `best` the averages over the final check's runs both sides
+    finished, `outcome` `better`, `worse` or `same` (less than 0.05 % apart) by the measure's own direction -- the
+    goal's is the study's -- and None without both. Empty without figures: the document has none (no answer, a
+    change no run told from today's, a bake-off with no branch named), or the check's runs are gone."""
+    from evolvekit.app import jobs
+    from evolvekit.harness.study import resolve_kpi
+
+    figures = any(document.get(key) is not None for key in ("mean_pct", "chance", "numbers_from"))
+    start, best = jobs._means(jobs._paired(check_runs, BASELINE, str(candidate))) if figures and candidate else ({}, {})
+    if not start:
+        return []
+    out = []
+    for name in study.kpis:
+        try:
+            resolved = resolve_kpi(study, harness, name)
+        except KeyError:
+            continue
+        first = name == goal["kpi"]
+        direction = goal["direction"] if first else resolved.get("direction", "lower")
+        out.append({"name": name, "label": resolved.get("says") or name, "unit": resolved.get("unit") or "",
+                    "direction": direction, "goal": first, "start": start.get(name), "best": best.get(name),
+                    "outcome": _measure_outcome(start.get(name), best.get(name), direction)})
+    return sorted(out, key=lambda m: not m["goal"])
+
+
+def _measure_outcome(start: float | None, best: float | None, direction: str) -> str | None:
+    if start is None or best is None:
+        return None
+    gain = best - start if direction == "higher" else start - best
+    if gain == 0 or (start != 0 and abs(gain / start) * 100.0 < 0.05):
+        return "same"
+    return "better" if gain > 0 else "worse"
+
+
+def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str) -> dict[str, Any] | None:
+    """How much the final check ran, `{"elapsed_s", "runs_per_case", "reads", "line"}`: the seconds of the check
+    that gave this answer (`progress.last_check`; None when its events are gone), its runs per held-back case and
+    how often its answer was read (`comparison.json`'s `looks`). None without an answer, and for a check written
+    before it counted its reads."""
+    from evolvekit.app import progress, tries
+
+    looks, cases = (comparison or {}).get("looks"), len((comparison or {}).get("instances") or [])
+    runs = len((comparison or {}).get("seeds") or [])
+    if decision in _NO_ANSWER or not isinstance(looks, int) or looks < 1 or not cases or not runs:
+        return None
+    spans = progress._try(lambda: progress.last_check(tries.reading_of(run_dir),
+                                                      tries.reading_of(run_dir / "confirm" / "final")), [])
+    return {"elapsed_s": sum(span.seconds for span in spans) if spans else None, "runs_per_case": runs, "reads": looks,
+            "line": _check_line(cases, runs, looks)}
+
+
+def _check_line(cases: int, runs: int, reads: int) -> str:
+    """As in *5 held-back cases, 6 runs each, read once.*"""
+    often = {1: "once", 2: "twice"}.get(reads, f"{reads} times")
+    return (f"{cases} held-back case{'s' if cases != 1 else ''}, {runs} run{'s' if runs != 1 else ''}"
+            f"{' each' if cases != 1 else ''}, read {often}.")
+
+
+def with_ranges(root: Path, run_dir: Path, study: Any, harness: Any, changed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`_changed`'s rows with the range the study declared (`RANGE_KEYS`, as the combinations document's `settings`
+    have them); none on a code study's row, and on a setting or data change without one."""
+    from evolvekit.app import combinations, tries
+    from evolvekit.app.progress import _try
+
+    if getattr(study, "code", None) is not None:
+        return changed
+    specs = _try(lambda: combinations.declared(root, study, harness, tries.reading_of(run_dir)), {})
+
+    def range_of(name: str) -> dict[str, Any]:
+        spec = specs.get(name) or {}
+        own = {"low": spec.get("low"), "high": spec.get("high"), "choices": list(spec.get("choices") or [])}
+        return own if any(own[key] not in (None, []) for key in RANGE_KEYS) else {}
+
+    return [{**row, **range_of(row["name"])} for row in changed]
+
+
+def withhold(document: dict[str, Any]) -> None:
+    """Takes from `document` (a kind of case's, or its results) what says anything of an answer that the run still
+    holds back: the keys of `WITHHELD`, `held_back`'s counts, and each measure's `outcome` (the results' `kpis`).
+    When the best was found says nothing of it."""
+    for key in WITHHELD:
+        document.pop(key, None)
+    for key in OUTCOMES:
+        (document.get("held_back") or {}).pop(key, None)
+    for row in document.get("kpis") or []:
+        row.pop("outcome", None)
 
 
 def _repeated(run_dir: Path) -> int:
@@ -1133,7 +1334,8 @@ def _verdict_at(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[s
     candidate = str(final.get("candidate") or "")
     held = _by_case(run_dir, goal, "", "", candidate, check_runs, learned=False)["held"]
     return _document(root, run_dir, study, harness, job, words, comparison, held,
-                     _changed(root, study, harness, seed, best), _run_facts(run_dir, job), _learned_pct(seed, best, goal),
+                     with_ranges(root, run_dir, study, harness, _changed(root, study, harness, seed, best)),
+                     _run_facts(run_dir, job), _learned_pct(seed, best, goal),
                      baseline=baseline, check_runs=check_runs)
 
 
@@ -1257,6 +1459,7 @@ def _per_group_verdict(root: Path, run_dir: Path, study: Any, harness: Any, job:
                 held.add(name)
                 ended = job.get("phase") in ("stopped", "failed")
                 d["decision"], d["line"], d["advice"] = "pending", GROUP_USE_UNREAD if ended else GROUP_USE_WAITS, ""
+                withhold(d)
     decision, line, advice = per_group_decision(order, docs, job.get("phase"), held)
     runs_per_case = {(d.get("held_back") or {}).get("runs_per_case") for d in docs.values()} - {None}
     document: dict[str, Any] = {
@@ -1274,10 +1477,12 @@ def _per_group_verdict(root: Path, run_dir: Path, study: Any, harness: Any, job:
     }
     if getattr(study.budget, "ai_enabled", False):
         spent = [d["spent"] for d in docs.values() if d.get("spent")]
+        counts = {key: sum(s.get(key) or 0 for s in spent) for key in ("requests", "tokens_in", "tokens_out")}
         if any("usd" not in s for s in spent):  # a provider that counts requests
-            requests = sum(float(s.get("requests") or 0) for s in spent)
-            document["spent"] = {"requests": requests, "line": f"AI: {requests:g} request{'s' if requests != 1 else ''}"}
+            requests = float(counts["requests"])
+            document["spent"] = {**counts, "requests": requests,
+                                 "line": f"AI: {requests:g} request{'s' if requests != 1 else ''}"}
         else:
             usd, cap = sum(float(s.get("usd") or 0.0) for s in spent), ai_cap_usd(study)
-            document["spent"] = {"usd": usd, "cap_usd": cap, "line": f"AI: ${usd:.2f} of ${cap:.2f}"}
+            document["spent"] = {"usd": usd, "cap_usd": cap, "line": f"AI: ${usd:.2f} of ${cap:.2f}", **counts}
     return _clean(document)

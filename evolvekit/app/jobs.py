@@ -1510,6 +1510,7 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
             "decision": "pending", "state": "missing", "confirmed": False,
             "line": own.get("line") or "", "advice": own.get("advice") or "",
         }
+        verdict_doc.withhold(data)
     data["final"]["recheck"] = None  # a per-group run is not checked again (D37)
     data["can_continue"] = False
     if job.get("phase") == "done":
@@ -1605,7 +1606,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
     rules = [c.says for c in study.constraints]
 
-    changed = verdict_doc._changed(root, study, harness, seed, best)
+    changed = verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best))
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
@@ -1658,6 +1659,14 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     for key in ("how_it_ran", "time_note", "planned", "spent", "why_keep", "against_defaults"):
         if verdict.get(key):
             data[key] = verdict[key]
+    # beside the answer: when the best was found, what came near, the held-back cases and every measure on them,
+    # why keep when the search showed a gain, the check, and what stayed as it was
+    data.update({key: verdict[key] for key in ("found", "near", "held_back", "measures", "why_not_search", "check", "unchanged")
+                 if key in verdict})
+    outcomes = {m["name"]: m["outcome"] for m in verdict.get("measures") or []}
+    for row in kpis:
+        if row["name"] in outcomes:
+            row["outcome"] = outcomes[row["name"]]
     if (verdict.get("converged") or {}).get("line"):
         data["saved_line"] = verdict["converged"]["line"]  # a settled search: where the time it saved went
     if "candidates" in verdict:  # a bake-off: every branch with its own decision and line

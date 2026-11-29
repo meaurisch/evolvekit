@@ -79,7 +79,7 @@ from evolvekit.harness.manifest import load_harness
 from evolvekit.harness.study import resolve_kpi
 from evolvekit.leaderboard import replay_veto, seed_private
 
-__all__ = ["core", "document", "failed_runs", "reasons", "to_csv"]
+__all__ = ["core", "declared", "document", "failed_runs", "reasons", "to_csv"]
 
 STATES = ("running", "full", "quick", "failed", "out")
 DECIDED = ("use", "keep", "worse", "single")
@@ -223,14 +223,7 @@ class _Run:
 
     def _settings(self) -> list[dict[str, Any]]:
         names = self.study.tunables()
-        started = self.reading.started
-        specs = {str(p["name"]): p for p in (started[-1].get("parameters") if started else None) or []
-                 if isinstance(p, dict) and p.get("name")}
-        if any(name not in specs for name in names):  # before the run described itself: what it compiles to
-            try:
-                specs = {**_parameters(self.study, self.harness, base_settings(self.study, self.harness, self.root)), **specs}
-            except HarnessError:
-                pass
+        specs = declared(self.root, self.study, self.harness, self.reading)
         params = (self.seed or {}).get("params") or {}
         today = {name: params.get(name, (specs.get(name) or {}).get("default")) for name in names}
         words = {c["name"]: c for c in verdict._changed(self.root, self.study, self.harness, {"params": today}, None)}
@@ -496,6 +489,20 @@ class _Run:
         return {"id": self.start_id, "n": tries.number_of(self.start_id), "measures": self.in_row(self.seed or {}),
                 "quick_measures": self.at_stage(self.start_id, quick) if self.start_id else {},
                 "settings": dict(self.today), "cases": self.cases(self.start_id)}
+
+
+def declared(root: Path, study: Any, harness: Any, reading: tries.Reading) -> dict[str, dict[str, Any]]:
+    """Every tuned setting and data change as the run described it when it started: its `type`, `default`, and
+    the range the study declared (`low` and `high`, or `choices`). Before that, what the study compiles to."""
+    started = reading.started
+    specs = {str(p["name"]): p for p in (started[-1].get("parameters") if started else None) or []
+             if isinstance(p, dict) and p.get("name")}
+    if any(name not in specs for name in study.tunables()):
+        try:
+            specs = {**_parameters(study, harness, base_settings(study, harness, root)), **specs}
+        except HarnessError:
+            pass
+    return specs
 
 
 def _outcome(start: float, value: float) -> str:

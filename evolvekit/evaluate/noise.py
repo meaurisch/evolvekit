@@ -78,6 +78,7 @@ __all__ = [
     "measurable",
     "record_check",
     "run_duration",
+    "run_noise",
 ]
 
 NOISE_FILE = "noise.json"
@@ -923,6 +924,14 @@ class Noise:
 
 
 # -- the seed run again: shared by the cascade and preflight ---------------------
+
+
+def run_noise(run_dir: Path, stage: str | None) -> tuple[Noise, dict[str, Any]]:
+    """The noise of the run in `run_dir` (`work/noise.json`) and what it says of
+    `stage` (`to_status`); without a stage, as without a file, nothing was
+    measured (`source: none`)."""
+    noise = Noise.load(Path(run_dir) / "work" / NOISE_FILE)
+    return noise, noise.to_status(stage or "")
 
 
 def measurable(stage: "StageConfig") -> bool:

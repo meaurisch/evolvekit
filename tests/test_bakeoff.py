@@ -341,6 +341,25 @@ def test_a_bakeoff_with_no_branch_shown_ahead_keeps_todays(tmp_path):
     assert "Chance of a gain" not in report and "Change in" not in report.split("## Branches compared")[0]
     assert "No branch speaks for the run" in report
     assert verdict["learned_from"].get("pct") is None, "no figure from the cases learned from, either"
+    for document in (verdict, page):
+        assert not {"found", "near", "measures", "why_not_search", "unchanged"} & set(document), "no unnamed branch's keys"
+        assert document["held_back"] == {"cases": 1, "runs_per_case": 3}
+    assert all("outcome" not in k for k in page["kpis"])
+
+
+def test_a_bakeoffs_chosen_branch_has_its_measures_and_no_search(tmp_path):
+    """No search ran, so nothing was found in a round and no search's figure is set against the answer."""
+    from test_app_results import document_of
+
+    root, _ = study_with_runs(tmp_path)
+    run_dir = root / "runs" / RUN
+    finished_run(run_dir, decision="use", looks=1)
+    _as_bakeoff(run_dir)
+    verdict, page = build_verdict(root, RUN), jobs.results(root, RUN, document_of)
+    assert verdict["decision"] == "use" and not {"found", "near", "why_not_search"} & set(verdict)
+    assert verdict["measures"][0]["outcome"] == "better" and verdict["held_back"]["better"] == 1
+    assert verdict["check"]["line"] == "1 held-back case, 3 runs, read once."
+    assert page["measures"] == verdict["measures"] and page["check"] == verdict["check"]
 
 
 @pytest.mark.parametrize("decision", ["use", "keep", "single", "pending", "stopped"])

@@ -16,7 +16,7 @@ continued after days shows no week. The final check's seconds follow the
 search's: those of *this* check, every session since it began -- a stopped or
 dead one that was resumed, and the second read of the same process -- and none
 of an earlier check that had its answer or that more search followed
-(`_Now._this_check`). A run whose process died, or that was resumed and has not
+(`last_check`). A run whose process died, or that was resumed and has not
 written an event yet, is counted up to its last event.
 
 **`eta`** is the run's one end time (`end_of`), the final check counted, and how sure it is. `time.left_s`,
@@ -77,7 +77,7 @@ from evolvekit.harness.plan import CHECK_SEEDS, converged
 from evolvekit.status import heartbeat_stale, life_note, round_spread_s
 from evolvekit.stopping import STOP_REQUEST
 
-__all__ = ["build", "clock", "day_clock", "end_of", "left_of", "planned_rounds", "process_gone"]
+__all__ = ["build", "clock", "day_clock", "end_of", "last_check", "left_of", "planned_rounds", "process_gone"]
 
 CHECK_OFF = 0.10
 """By how much of its length the final check's first read may be off what the plan says."""
@@ -104,6 +104,22 @@ def day_clock(moment: datetime) -> str:
 def process_gone(run_dir: Path, job: dict[str, Any]) -> bool:
     """Whether `job` (`jobs.phase`) failed because its process is gone: `job.json` itself still says that it runs."""
     return job.get("phase") == "failed" and (read_job(run_dir) or {}).get("phase") in ("search", "check")
+
+
+def last_check(search: tries.Reading, check: tries.Reading, *, stale: bool = False) -> list[tries.Span]:
+    """The sessions of the check that runs or ran last, from the search's and the check's own events. A session
+    before them is an earlier check's when the search went on after it, or when it had its answer and another
+    process began the next: one that was stopped or died is gone on with, and the second read of an answer still
+    open is the same process's. `stale`: the last session is of before a resume that has not written an event yet."""
+    searched = max((span.last for span in search.spans), default=None)
+    out: list[tries.Span] = []
+    for span in reversed(check.spans):
+        if searched is not None and span.first < searched:
+            break
+        if span.finished and (stale if not out else span.pid != out[0].pid):
+            break
+        out.insert(0, span)
+    return out
 
 
 def planned_rounds(lengths: list[float], *, length: float, at: float, limit: float, count: int) -> list[tuple[float, float]]:
@@ -258,19 +274,7 @@ class _Now:
         return self.phase in ("stopped", "failed") and bool((self.job.get("final") or {}).get("stopped") or self.job.get("check"))
 
     def _this_check(self) -> list[tries.Span]:
-        """The sessions of the check that runs or ran last. A session before them is an earlier check's when the
-        search went on after it, or when it had its answer and another process began the next: one that was
-        stopped or died is gone on with, and the second read of an answer still open is the same process's."""
-        spans = self.check.spans
-        searched = max((span.last for span in self.reading.spans), default=None)
-        out: list[tries.Span] = []
-        for span in reversed(spans):
-            if searched is not None and span.first < searched:
-                break
-            if span.finished and (self.stale if not out else span.pid != out[0].pid):
-                break
-            out.insert(0, span)
-        return out
+        return last_check(self.reading, self.check, stale=self.stale)
 
     def _check_s(self) -> float:
         spans = self._this_check()
