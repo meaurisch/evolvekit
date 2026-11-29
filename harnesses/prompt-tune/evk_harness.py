@@ -653,10 +653,11 @@ class _Aside:
     """The runner's `measure`, when only kept measures need it: called in a
     thread of its own and waited for at most `limit_s`.
 
-    While it runs, standard output -- `sys.stdout` and the descriptor under it
-    -- goes nowhere, and it stays so when the hook is left behind, still
-    running or with a thread of its own still running. The run's result is
-    written with `emit`, straight to the descriptor held here, so nothing the
+    While it runs, standard output -- `sys.stdout`, the descriptor under it and
+    descriptor 1 -- goes nowhere, and it stays so when the hook is left behind,
+    still running or with a thread of its own still running. The run's result
+    is written with `emit`, straight to a duplicate of the descriptor under
+    `sys.stdout`, which a runner may have moved away from 1, so nothing the
     hook does or still does can hide it or take its place."""
 
     def __init__(self, hook, case, solution, tables, limit_s):
@@ -665,10 +666,21 @@ class _Aside:
         running = set(threading.enumerate())
         stream = sys.stdout
         stream.flush()
+        try:
+            under = stream.fileno()
+        except Exception:  # noqa: BLE001 - a tee, say: it ends in descriptor 1
+            under = 1
+        held = {under: os.dup(under)}  # before the sink opens: a closed descriptor must not become it
+        if under != 1:
+            try:
+                held[1] = os.dup(1)
+            except OSError:  # the runner closed it
+                pass
+        self._fd = held[under]
         sink = open(os.devnull, "w", encoding="utf-8", errors="replace")
-        self._fd = os.dup(1)
         _ASIDE.append(self)
-        os.dup2(sink.fileno(), 1)
+        for target in held:
+            os.dup2(sink.fileno(), target)
         sys.stdout = sink
 
         def call():
@@ -687,7 +699,8 @@ class _Aside:
             else:
                 try:
                     stream.flush()  # what the hook wrote to the stream it found goes nowhere too
-                    os.dup2(self._fd, 1)
+                    for target, real in held.items():
+                        os.dup2(real, target, inheritable=target <= 2)
                     sys.stdout = stream
                 except (OSError, ValueError):  # the hook closed it
                     self.left_behind = True
@@ -945,6 +958,10 @@ def main(hooks, argv=None):
     if _ASIDE and _ASIDE[-1].left_behind:
         # A measure() left behind still runs, and the interpreter's own shutdown could
         # wait for it (a thread it started) or crash on it. The result is written: end here.
+        try:
+            sys.stderr.flush()
+        except Exception:  # noqa: BLE001 - the hook may have closed it
+            pass
         os._exit(code)
     sys.stdout.flush()
     sys.stderr.flush()

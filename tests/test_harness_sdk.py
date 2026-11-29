@@ -3,6 +3,7 @@ evolvekit drives it: a runner in its own directory, run as a subprocess."""
 
 from __future__ import annotations
 
+import argparse
 import ast
 import json
 import shutil
@@ -425,7 +426,12 @@ def _bounded(harness: Path, study: dict, timeout: float, *extra: str):
     return run, _last_json_object(harness / "out.log")
 
 
-BY_LINE = 'import json, sys, time\n    '
+def _at_the_top(harness: Path, lines: str) -> None:
+    runner = (harness / "runner.py").read_text(encoding="utf-8")
+    (harness / "runner.py").write_text(
+        runner.replace("import evk_harness as evk\n", "import evk_harness as evk\n" + lines + "\n", 1), encoding="utf-8")
+
+
 HANGING = {
     "sleeps": "import time; time.sleep(50); return {}",
     "waits for a thread of its own":
@@ -433,7 +439,7 @@ HANGING = {
     "inside a redirect":
         "import contextlib, io, time\n    with contextlib.redirect_stdout(io.StringIO()):\n        time.sleep(50)\n    return {}",
     "leaves a redirect":
-        "import contextlib, io, time\n    with contextlib.redirect_stdout(io.StringIO()):\n        time.sleep(1.99)\n    time.sleep(50)",
+        "import contextlib, io, time\n    with contextlib.redirect_stdout(io.StringIO()):\n        time.sleep(0.49)\n    time.sleep(50)",
     "prints without a newline": "import time\n    while True:\n        print('.', end='')\n        time.sleep(1e-5)",
     "prints without a newline, flushed": "while True:\n        print('.', end='', flush=True)",
     "prints lines": "while True:\n        print('progress')",
@@ -447,9 +453,10 @@ HANGING = {
 @pytest.mark.parametrize("body", HANGING.values(), ids=HANGING)
 def test_a_hook_that_hangs_is_left_behind_and_never_takes_the_result_with_it(harness, body):
     _hook(harness, body)
+    _at_the_top(harness, "evk.KEPT_LIMIT_S = 0.5")
     began = time.monotonic()
     run, result = _bounded(harness, _plain(kept_kpis={**KEPT, "picked_count": MEASURED}), 60)
-    assert 1.0 < time.monotonic() - began < 10, "the hook had the budget's time, and the run ended without it"
+    assert 0.3 < time.monotonic() - began < 10, "the hook had the budget's time, and the run ended without it"
     assert run.returncode == 0 and result is not None, (harness / "err.log").read_text()
     values = result["kpis"]
     assert values["kept_count"] == 3 and "picked_count" not in values and values["total"] == pytest.approx(15.5)
@@ -489,15 +496,90 @@ def _solving_for(harness: Path, seconds: float) -> None:
         encoding="utf-8")
 
 
-@pytest.mark.parametrize("slow", [ENDLESS, MEASURED], ids=["query", "hook"])
-def test_kept_measures_end_before_a_limit_that_stops_the_run(harness, slow):
-    """An application that takes no time limit is stopped at the study's: a run that ends inside it is not
-    pushed over it by a kept measure."""
-    _hook(harness, "import time; time.sleep(50)")
-    _solving_for(harness, 4.2)
-    run, result = _bounded(harness, _plain(time_limit_s=6, kept_kpis={"slow": slow, **KEPT}), 6)
-    assert not run.timed_out and run.returncode == 0, (harness / "err.log").read_text()
+def test_a_run_near_the_limit_that_stops_it_gives_up_the_slow_kept_measure_alone(harness):
+    """An application that takes no time limit is stopped at the study's. (What the limit leaves of the
+    kept measures' time is tested in-process below: here only that the run succeeds.)"""
+    _solving_for(harness, 3.6)
+    run, result = _bounded(harness, _plain(time_limit_s=6, kept_kpis={**KEPT, "slow": ENDLESS}), 60)
+    assert run.returncode == 0, (harness / "err.log").read_text()
     assert result["kpis"]["total"] == pytest.approx(15.5) and "slow" not in result["kpis"]
+    assert set(KEPT) <= set(result["kpis"])
+
+
+def _run_here(tmp_path, monkeypatch, capsys, *, started_ago: float, kept: dict, time_limit=None):
+    """`run_solve` in this process, as if the process had started `started_ago` seconds ago, with a
+    study limit of 6 s: its values, and the seconds the `measure` hook was given, if it was called."""
+    given = []
+
+    class Aside:
+        def __init__(self, hook, case, solution, tables, limit_s):
+            given.append(limit_s)
+            self.measured = {"picked_count": 2}
+
+    hooks = {
+        "read_case": lambda path: evk.Case({"items": [dict(item) for item in CASE["items"]]}),
+        "solve": lambda case, settings, time_limit_s, seed: 15.5,
+        "solution_tables": lambda case, solution: {"summary": [{"total": solution, "time_limit": 0.0}]},
+        "measure": lambda case, solution, tables: {},
+    }
+    (tmp_path / "study.json").write_text(json.dumps(_plain(time_limit_s=6, kept_kpis=kept)), encoding="utf-8")
+    (tmp_path / "case.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(evk, "_Aside", Aside)
+    monkeypatch.setattr(evk, "STARTED", time.monotonic() - started_ago)
+    args = argparse.Namespace(study=str(tmp_path / "study.json"), case=str(tmp_path / "case.json"), values=None,
+                              time_limit=time_limit, seed="0", tables_out=None)
+    assert evk.run_solve(hooks, args) == evk.EXIT_OK
+    return json.loads(capsys.readouterr().out)["kpis"], given
+
+
+def test_the_hook_gets_what_the_limit_leaves_and_nothing_when_it_leaves_nothing(tmp_path, monkeypatch, capsys):
+    run = {"tmp_path": tmp_path, "monkeypatch": monkeypatch, "capsys": capsys, "kept": {"picked_count": MEASURED}}
+    values, given = _run_here(started_ago=5.0, **run)
+    assert len(given) == 1 and 0 < given[0] <= 0.5 and values["picked_count"] == 2
+    values, given = _run_here(started_ago=5.6, **run)
+    assert given == [] and "picked_count" not in values and values["total"] == 15.5
+    values, given = _run_here(started_ago=0.0, **run)
+    assert len(given) == 1 and 0.5 < given[0] <= evk.KEPT_LIMIT_S, "far from the limit: the whole budget"
+    values, given = _run_here(started_ago=5.6, time_limit="6", **run)
+    assert len(given) == 1 and 0.5 < given[0], "told its limit, a run is stopped at 1.5 times that and 30 s"
+
+
+def test_a_query_ends_when_the_limit_leaves_no_more_time(tmp_path, monkeypatch, capsys):
+    began = time.monotonic()
+    values, _ = _run_here(tmp_path, monkeypatch, capsys, started_ago=5.0, kept={"slow": ENDLESS})
+    assert "slow" not in values and time.monotonic() - began < 1.5, "well before the 2 s of its own"
+
+
+OUTPUTS = {
+    "keeps its output for itself":
+        "import os, sys\nreal = os.dup(1); os.dup2(2, 1); sys.stdout = os.fdopen(real, 'w')",
+    "writes UTF-8":
+        "import io, sys\nsys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', line_buffering=False)",
+    "has a tee":
+        "import sys\nclass Tee:\n    def write(self, s): return sys.__stdout__.write(s)\n"
+        "    def flush(self): sys.__stdout__.flush()\nsys.stdout = Tee()",
+    "has a tee that never flushes":
+        "import sys\nclass Tee:\n    def write(self, s): return sys.__stdout__.write(s)\n"
+        "    def flush(self): pass\nsys.stdout = Tee()",
+    "closed its descriptor": "import os\nos.close(1)",
+    "has no output": "import sys\nsys.stdout = None",
+}
+
+
+@pytest.mark.parametrize("body", ["return {'picked_count': 2}", "import time; time.sleep(50)"],
+                         ids=["finishes", "hangs"])
+@pytest.mark.parametrize("top", OUTPUTS.values(), ids=OUTPUTS)
+def test_the_result_goes_where_the_runner_s_own_output_goes(harness, top, body):
+    """Whatever a runner did to its standard output, a kept measure's hook changes nothing about where its
+    result lands, or about whether it has one."""
+    _hook(harness, body)
+    _at_the_top(harness, "evk.KEPT_LIMIT_S = 0.5\n" + top)
+    plain, without = _bounded(harness, _plain(), 30)
+    kept, result = _bounded(harness, _plain(kept_kpis={"picked_count": MEASURED}), 30)
+    assert (kept.returncode, result is None) == (plain.returncode, without is None), (harness / "err.log").read_text()
+    if without is not None:
+        assert result["kpis"]["total"] == without["kpis"]["total"]
+        assert ("picked_count" in result["kpis"]) == body.startswith("return")
 
 
 def test_kept_measures_are_skipped_when_the_limit_leaves_no_time(harness):
