@@ -240,9 +240,9 @@ def test_a_quick_look_that_timed_out_names_its_own_limit(tmp_path):
     root = a_study(tmp_path)
     run_dir = a_run(root)
     job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
-    job["plan"]["screen_time_limit_s"] = 1.0
+    job["plan"]["screen_time_limit_s"] = 0.5
     (run_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
-    assert by_number(combinations.document(root, RUN))[4]["why"] == f"A run on {A} did not come back in time (1 s)."
+    assert by_number(combinations.document(root, RUN))[4]["why"] == f"A run on {A} did not come back in time (0.5 s)."
 
 
 def test_the_guardrail_that_broke_is_named_among_several(tmp_path):
@@ -252,6 +252,83 @@ def test_the_guardrail_that_broke_is_named_among_several(tmp_path):
     save_study(replace(study, guardrails=rails), root)
     a_run(root)
     assert by_number(combinations.document(root, RUN))[7]["why"] == "Broke a rule: Longest leg at most 5 km."
+
+
+@pytest.mark.parametrize("text", [
+    "cannot open config.json", r"no such file D:\seed\stage\instance-7.json", "stage 2: bad seed (instance 4)",
+    "unexpected keyword argument 'seed'", "Baseline not found"])
+def test_a_text_the_engine_did_not_write_is_shown_as_it_is(tmp_path, text):
+    root = a_study(tmp_path)
+    refused = row(15, reached=(), rejected=True, reject_reason=text)
+    ran = row(16, reached=("static",), last_failure=f"stage screen: could not run 'x': {text} (instance {A}, seed 0)")
+    a_run(root, more_rows=[refused, ran])
+    rows = by_number(combinations.document(root, RUN))
+    assert rows[15]["why"] == f"Could not be tried: {text}."
+    assert rows[16]["why"] == f"A run on {A} ended with an error: could not run 'x': {text}."
+
+
+@pytest.mark.parametrize("rule", ["Baseline load at most 5", 'at most "two" trucks', 'seed "a" (b) and "c"'])
+def test_a_rule_is_shown_in_its_own_words(tmp_path, rule):
+    root = a_study(tmp_path)
+    static = row(15, reached=(), rejected=True,
+                 reject_reason=f'the configuration breaks the constraint "{rule}" (`load <= 5`: load=7)')
+    values = row(16, reached=("static",), last_failure=f"stage screen: exit code 2 (instance {A})\nTraceback\r\n"
+                                                       f'the values break the constraint "{rule}"\r\n')
+    unsure = row(17, reached=("static",), last_failure=f"stage screen: exit code 2 (instance {A})\n"
+                                                       f'cannot check the constraint "{rule}": no such name "x"')
+    plain = row(18, reached=(), rejected=True, reject_reason="the configuration breaks the constraint `seed <= 5` (seed=7)")
+    a_run(root, more_rows=[static, values, unsure, plain])
+    rows = by_number(combinations.document(root, RUN))
+    assert [rows[n]["why"] for n in (15, 16, 17)] == [f"Broke a rule: {rule}."] * 3
+    assert rows[18]["why"] == "Broke a rule: seed <= 5."
+
+
+def test_a_cases_name_says_nothing_of_the_kind_of_failure(tmp_path):
+    root = a_study(tmp_path)
+    a_run(root, more_rows=[row(15, reached=("static",), last_failure="stage screen: exit code 1 (instance timeout exit code 2)")])
+    assert by_number(combinations.document(root, RUN))[15]["why"] == "A run on timeout exit code 2 ended with an error: exit code 1."
+
+
+def test_a_case_with_brackets_in_its_name_is_named_whole(tmp_path):
+    root = a_study(tmp_path)
+    a_run(root, more_rows=[
+        row(15, reached=("static",), last_failure="stage screen: exit code 1 (instance case (1), seed 0)"),
+        row(16, reached=("static",), last_failure="stage screen: timeout after 33s (instance case (1))")])
+    rows = by_number(combinations.document(root, RUN))
+    assert rows[15]["why"] == "A run on case (1) ended with an error: exit code 1."
+    assert rows[16]["why"] == "A run on case (1) did not come back in time (2 s)."
+
+
+@pytest.mark.parametrize("failure, said", [
+    ("daily full-evaluation cap reached", "the day's limit on full looks was reached"),
+    ("KPI 'tour_length' was nan; a KPI must be a finite number. Report a run that produced no usable value",
+     "'tour_length' was nan, not a finite number"),
+    ("evaluator reported no 'tour_length', which the score or a gate is computed from (evaluate.score, evaluate.gates); "
+     "it reported: solve_s", "the run did not report 'tour_length'"),
+    ("seed 1 reported no `x`, seed 0 reported 3", "the runs of a case reported different numbers of x")])
+def test_the_engines_own_sentences_are_in_the_pages_words(tmp_path, failure, said):
+    root = a_study(tmp_path)
+    run_dir = a_run(root, more_rows=[row(15, reached=("static",), last_failure=f"stage full: {failure}")],
+                    more_events=run_of("g000-c0001", "full", A, 0, 30, seed=9, failure=failure))
+    assert by_number(combinations.document(root, RUN))[15]["why"] == f"Could not be tried: {said}."
+    reason = next(r for r in combinations.reasons(combinations.core(root, run_dir, jobs.phase(run_dir)),
+                                                  combinations.failed_runs(run_dir)) if said in r["words"])
+    assert (reason["runs"], reason["combinations"]) == (1, 1), "one message in the runs and in the table"
+
+
+def test_a_case_with_a_value_is_not_failed_because_another_run_of_it_was(tmp_path):
+    root = a_study(tmp_path)
+    a_run(root, more_events=run_of(cid_of(3), "full", B, 0, 30, seed=1, failure="exit code 1"))
+    cases = by_number(combinations.document(root, RUN))[3]["cases"]
+    assert [c["outcome"] for c in cases["by_case"]] == ["lower"] * 3 and cases["failed"] == 0
+
+
+def test_an_operator_the_engine_does_not_know_names_nobody(tmp_path):
+    root = a_study(tmp_path)
+    names = ["mutate", "agent", "big_step/big_step", "crossover", "big_step/param_lhs"]
+    a_run(root, more_rows=[row(15 + k, (98, 196, 294), operator=name) for k, name in enumerate(names)])
+    rows = by_number(combinations.document(root, RUN))
+    assert [rows[15 + k]["by"] for k in range(len(names))] == [None, "ai", "ai", "ai", "search"]
 
 
 def test_a_twin_without_a_name_and_one_of_the_starting_point_are_said_so(tmp_path):
@@ -307,7 +384,7 @@ def test_a_live_rounds_combinations_are_running_until_their_round_is_written(tmp
     assert running["round"] == 2 and running["by"] == "search" and running["came_from_start"] is True
     assert running["settings"] == {**TODAY, "neighbours": 14} and running["differs"] == ["neighbours"]
     assert rows[17]["settings"] == {} and rows[17]["differs"] == [], "no file of its settings yet"
-    assert rows[16]["why"] == "Stopped after a quick look on 2 of 3 cases: others of its round did better there."
+    assert rows[16]["why"] == "Stopped after a quick look on 2 of 3 cases.", "why is not recorded yet"
     assert rows[16]["change_pct"] == pytest.approx(10.0)
     assert rows[19]["why"] == "The same values as combination 3.", "refused when it was drawn: it is not being tried"
 
@@ -323,6 +400,20 @@ def test_a_combination_of_a_live_round_that_failed_its_quick_look_is_failed(tmp_
     assert (lost["state"], lost["why"]) == ("failed", f"A run on {A} did not come back in time (2 s).")
 
 
+def test_a_live_rows_broken_guardrail_is_said_at_once(tmp_path, monkeypatch):
+    root = a_study(tmp_path)
+    events = a_second_round()
+    for e in events:
+        if e.get("candidate_id") == cid_of(16, 2) and e["type"] == "eval_finished":
+            e["kpis"]["longest_leg"] = 9.0
+    run_dir = a_run(root, phase="search", more_events=events, monkeypatch=monkeypatch)
+    for phase in ("search", "stopped"):
+        job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
+        (run_dir / "job.json").write_text(json.dumps({**job, "phase": phase}), encoding="utf-8")
+        broke = by_number(combinations.document(root, RUN))[16]
+        assert (broke["state"], broke["why_kind"], broke["why"]) == ("out", "rule", "Broke a rule: Longest leg at most 5 km.")
+
+
 def test_a_combination_cut_off_by_a_stop_is_quick_or_out_never_failed(tmp_path):
     root = a_study(tmp_path)
     cut = run_of(cid_of(17, 2), "full", A, 0, 36, failure="called off: the run was stopped while this ran", abandoned=True)[1:]
@@ -332,6 +423,7 @@ def test_a_combination_cut_off_by_a_stop_is_quick_or_out_never_failed(tmp_path):
     assert document["live"] is False and document["counts"]["running"] == 0
     assert [rows[n]["state"] for n in (15, 16, 17, 18)] == ["quick", "quick", "quick", "out"]
     assert rows[15]["why"] == "The run stopped after 1 of 3 cases." and rows[15]["why_kind"] == "quick"
+    assert rows[16]["why"] == "Stopped after a quick look on 2 of 3 cases.", "it had been left behind before the stop"
     assert rows[18]["why"] == "The run stopped before it was measured." and rows[18]["why_kind"] == "stopped"
     assert all(r["state"] != "failed" for n, r in rows.items() if n > 14)
 
@@ -565,7 +657,20 @@ def test_the_document_says_no_judgement_while_a_run_is_live(tmp_path, monkeypatc
     root = a_study(tmp_path)
     a_run(root, phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
     document = combinations.document(root, RUN)
-    assert not [r for r in document["rows"] if re.search(r"\b(use it|improved|better than)\b", r["why"], re.I)]
+    # The one sentence that says "better" is of the others of a finished round, on the cases of its quick look.
+    others = "others of its round did better there."
+    assert [r["n"] for r in document["rows"] if r["why"].endswith(others)] == [2], "recorded, not of the round in progress"
+    said = [r["why"].removesuffix(others) for r in document["rows"]]
+    run_dir = root / "runs" / RUN
+    said += [r["words"] for r in combinations.reasons(combinations.core(root, run_dir, jobs.phase(run_dir)), [])]
+    assert any(said) and not [w for w in said if re.search(r"\b(better|use|improved)\b", w, re.I)]
+    assert [r["checked"] for r in document["rows"]] == [None] * len(document["rows"])
+    final = {"candidate": cid_of(3), "confirmed": True, "decision": "use", "seeds": 3, "comparison": "confirm/final/comparison.json"}
+    check_files(run_dir, cid_of(3))  # an earlier answer's files, while the run goes again
+    job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
+    (run_dir / "job.json").write_text(json.dumps({**job, "final": final}), encoding="utf-8")
+    live = combinations.document(root, RUN)
+    assert live["live"] is True and {r["checked"] for r in live["rows"]} == {None}
 
 
 # ---------------------------------------------------------------------------
@@ -578,7 +683,7 @@ def test_the_reasons_count_what_the_table_shows(tmp_path, monkeypatch):
     run_dir = a_run(root, phase="stopped", more_events=a_second_round())
     document = combinations.document(root, RUN)
     failures = combinations.failed_runs(run_dir)
-    said = combinations.reasons(document, failures)
+    said = combinations.reasons(combinations.core(root, run_dir, jobs.phase(run_dir)), failures)
     shown: dict[str, int] = {}
     for r in document["rows"]:
         if r["why_kind"] not in (None, "quick"):
@@ -602,6 +707,10 @@ def test_the_reasons_count_what_the_table_shows(tmp_path, monkeypatch):
                                    "words": "Failed, then worked on a second try."}
     assert by["time", "failed"]["todo"].startswith("Your time limit is applied")
     assert not [r for r in said if ENGINE_WORDS.search(r["words"])]
+    assert not [r for r in document["rows"] if any(key.startswith("_") for key in r)], "the failure as data is not served"
+    served = combinations.reasons(document, failures)
+    assert sum(r["combinations"] for r in served) == sum(r["combinations"] for r in said)
+    assert sum(r["runs"] for r in served) == 5, "the served document's reasons add up too"
 
 
 def test_failures_of_the_starting_point_and_of_the_round_in_progress_are_in_no_combination(tmp_path, monkeypatch):
@@ -610,7 +719,7 @@ def test_failures_of_the_starting_point_and_of_the_round_in_progress_are_in_no_c
         {"type": "generation_started", "ts": at(30), "generation": 2}, bred(15, 2)]
     more += run_of(cid_of(15, 2), "screen", A, 0, 31, failure="exit code 9")
     run_dir = a_run(root, phase="search", more_events=more, monkeypatch=monkeypatch)
-    said = combinations.reasons(combinations.document(root, RUN), combinations.failed_runs(run_dir))
+    said = combinations.reasons(combinations.core(root, run_dir, jobs.phase(run_dir)), combinations.failed_runs(run_dir))
     nine = next(r for r in said if "exit code 9" in r["words"])
     assert nine["runs"] == 2 and nine["combinations"] == 0
 

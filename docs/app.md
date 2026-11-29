@@ -817,7 +817,7 @@ cached on their stamps:
 
 | Key | Holds |
 |---|---|
-| `live`, `bakeoff` | whether the run has a process; a bake-off has no search, so `rows` is `[]` |
+| `live`, `bakeoff` | whether the run has a process (on a run per kind of case: whether the shown group's search or check is going); a bake-off has no search, so `rows` is `[]` |
 | `measures` | every measure of the study: `{name, label, unit, direction, goal, help}`, `goal` on the first goal |
 | `settings` | every tuned setting and data change, in the study's order: `{name, label, type, today, today_text, low, high, choices, help}`; `today` is the starting point's value, `today_text` that value as `results` writes `old_text`. `[]` in a code study |
 | `start` | the starting point: `{id, n, measures, quick_measures, settings, cases}`; `quick_measures` are its measures on the quick look's cases (`{}` without a quick look), what a quick row is read against. `id` is `null` before it ran |
@@ -831,7 +831,7 @@ A row has `id`, `n` (the number people see), `round` and:
 | `state` | the first that holds: `running` (of the round a live search is in, and not yet measured), `out` (never measured, or measured and not counted), `failed` (its runs did not finish; a run that worked on its retry makes nothing failed), `quick` (stopped before every study case, or cut off by a stop with a result), `full` |
 | `why`, `why_kind` | one plain sentence (empty for `full` and `running`) and its kind: `time`, `error`, `rule`, `twin`, `quick`, `stopped` or `null` |
 | `came_from`, `came_from_start` | the parent's `{id, n}`; `null` for a child of the starting point, and then `came_from_start` is `true` |
-| `by` | `search` for values drawn without a model, `ai` for a model's, else `null` |
+| `by` | `search` for values drawn without a model, `ai` for a model's, else `null` (also an operator the engine does not know) |
 | `finished_s` | when its last run finished, in the seconds the run had been running (the time between sessions left out); `null` while it runs or when it never ran |
 | `best` | `true` on the combination the strip's best so far names |
 | `checked` | the verdict document's decision (`use`, `keep`, `worse`, `single`) on the combination the final check checked; `null` on every other row, while the check runs, without an answer, and for a kind of case whose *use* the run still holds back |
@@ -847,7 +847,8 @@ A row has `id`, `n` (the number people see), `round` and:
 `change_pct` and one per setting. UTF-8 with a byte order mark and a comma, so
 Excel opens it with a double-click; a switch is `on` or `off`, and text that
 begins with `=`, `+`, `-` or `@` gets a leading `'` so that no spreadsheet runs it.
-`combinations.reasons` counts the rows and the failed runs per reason.
+`combinations.reasons(document, failures)` counts the rows of `core`'s document
+and the failed runs (`failed_runs`) per reason.
 
 **A study with a schedule.** `GET /api/studies/{name}` then also has:
 

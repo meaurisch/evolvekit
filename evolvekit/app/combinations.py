@@ -26,7 +26,9 @@ A row's `state` is the first that holds:
 * `running` -- of the round a live search is in, and not yet measured. The
   search records a round once all of it is back, so until then an id of the
   round has no row; it stays `running` unless the events show that its quick
-  look ended and it was not taken further, or that it was refused when drawn;
+  look ended and it was not taken further (`out` when its runs broke a
+  guardrail, else `quick`: why is not recorded yet), or that it was refused
+  when drawn;
 * `out` -- never measured (refused as a repeat or by a rule, an answer that
   could not be applied, cut off by a stop before it had a result), or measured
   and not counted (a guardrail, the cases held out of the search, a rule the
@@ -69,7 +71,7 @@ from typing import Any
 
 from evolvekit.app import jobs, tries, verdict
 from evolvekit.candidate import SEED_OPERATOR
-from evolvekit.config import MODEL_FREE_OPERATORS
+from evolvekit.config import KNOWN_OPERATORS, MODEL_FREE_OPERATORS
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, STUDY_RUN, _parameters, base_settings
 from evolvekit.harness.execute import is_per_group, run_study_of
@@ -85,13 +87,31 @@ DECIDED = ("use", "keep", "worse", "single")
 SAME_PCT = 0.05
 """A case whose goal moved by less than this many percent counts as `same`."""
 ERROR_CHARS = 120
+ERROR = "_error"
+"""A row's failure as data, `{message, ran}`, on the core's rows of `why_kind` `error`, for `reasons`; not served."""
 FILES = (*tries.READ_FILES, "job.json", "plan.json", CONFIG, STUDY_RUN, "study.yaml")
 MAX_CACHED = 4
-_CONSTRAINT = re.compile(r'(?:breaks?|cannot check) the constraint (?:"(.+?)"|`(.+?)`)')
-_WORDS = {"candidate": "combination", "stage": "step", "seed": "run", "gated": "left out", "instance": "case",
-          "generation": "round", "baseline": "starting point", "kpi": "measure", "config": "settings"}
-"""The engine's words in its own messages, and the page's."""
-_ENGINE = re.compile(r"\b(" + "|".join(_WORDS) + r")(s?)\b", re.I)
+_CONSTRAINT = re.compile(
+    r'breaks? the constraint (?:"(.+?)"(?=\r?$| \(`)|`(.+?)`(?=\r?$| \())'
+    r'|cannot check the constraint (?:"(.+?)"(?=: )|`(.+?)`(?= \())', re.M)
+"""A broken rule in the engine's sentence (`space.Constraint.broken_by`) or the harness's (`evk_harness`): its text
+ends at the quote that the end of the line or the rest of the sentence follows, not at a quote inside it."""
+_STAGE = re.compile(r"stage (?P<stage>[^:\s]+): (?P<text>.*?)(?: \(instance (?P<case>(?:(?! \(instance ).)+?)(?:, seed \d+)?\))?\s*$")
+"""The first line of a row's `last_failure`: the engine names the stage and, per case, the case it failed on."""
+_SENTENCES = [(re.compile(pattern), words) for pattern, words in (
+    (r"daily full-evaluation cap reached", "the day's limit on full looks was reached"),
+    (r"evaluator reported no (.+), which the score or a gate is computed from \(.*", r"the run did not report \1"),
+    (r"KPI (.+?) was (.+); a KPI must be a finite number\. .*", r"\1 was \2, not a finite number"),
+    (r"KPI (.+?) was (.+); KPIs must be numbers or lists of numbers", r"\1 was \2, not a number"),
+    (r"evaluator output contained no (?:'kpis' mapping|scalar KPI)", "the run reported no measure"),
+    (r"seed \d+ reported (?:no|\d+ values of) `(.+?)`, seed \d+ reported \d+(?: values of `.+`)?",
+     "the runs of a case reported different numbers of \\1"),
+)]
+"""The engine's own sentences with words the page does not use, each matched whole: every other text -- a rule, an
+application's error, a path -- is somebody else's and is shown as it is."""
+AI_OPERATORS = (frozenset(KNOWN_OPERATORS) - MODEL_FREE_OPERATORS) | {"agent", "big_step"}
+"""The operators a model wrote a change with: the configured ones, and the names the engine records an agent's
+(`agent_patch`) and a big step's that never applied (`big_step/big_step`) under."""
 
 _cache: dict[tuple[str, bool, bool], tuple[tuple[Any, ...], dict[str, Any]]] = {}
 _guard = threading.Lock()
@@ -102,21 +122,41 @@ _guard = threading.Lock()
 # ---------------------------------------------------------------------------
 
 
+def _first_line(text: Any) -> str:
+    return next((part.strip() for part in re.split(r"[\r\n]+", str(text or "")) if part.strip()), "")
+
+
 def _plain(text: Any) -> str:
-    """The first line of an engine's message, without the stage and the case it names itself, in the page's
-    words, at most `ERROR_CHARS` characters and no full stop."""
-    line = next((part.strip() for part in re.split(r"[\r\n]+", str(text or "")) if part.strip()), "no reason was recorded")
-    line = re.sub(r"^stage [^:\s]+: ", "", line)
-    line = re.sub(r" \(instance [^()]*\)$", "", line)
-    line = _ENGINE.sub(lambda m: _WORDS[m.group(1).lower()] + ("s" if m.group(2) and m.group(1).lower() not in (
-        "gated", "config") else ""), line)
-    line = re.sub(r"\s+", " ", line).strip().rstrip(".")
+    """The first line of `text` as it is, one space between words, at most `ERROR_CHARS` characters and no full stop."""
+    line = re.sub(r"\s+", " ", _first_line(text) or "no reason was recorded").rstrip(".")
     return line if len(line) <= ERROR_CHARS else line[:ERROR_CHARS - 1] + "…"
 
 
+def _message(failure: Any) -> str:
+    """A failure as people read it: `_plain`, and an engine's own sentence in the page's words (`_SENTENCES`)."""
+    line = _first_line(failure)
+    for pattern, words in _SENTENCES:
+        found = pattern.fullmatch(line)
+        if found:
+            return _plain(found.expand(words))
+    return _plain(line)
+
+
+def _parts(last_failure: str) -> tuple[str, str, str | None]:
+    """`(stage, failure, case)` of a row's `last_failure`; the failure is as its run's own event says it."""
+    line = _first_line(last_failure)
+    found = _STAGE.fullmatch(line)
+    return (found["stage"], found["text"], found["case"]) if found else ("", line, None)
+
+
+def _limit_text(seconds: float) -> str:
+    return f"{seconds:g} s" if 0 < seconds < 1 else jobs._duration(seconds)
+
+
 def _kind_of(failure: Any) -> str:
-    """The kind of a failed run, from its first line, as `jobs._failures_in_words` reads it: `time`, `rule` (exit
-    code 2, what the harness contract says for a broken rule) or `error`."""
+    """The kind of a failed run, from its first line without the case it names (`_parts`), as
+    `jobs._failures_in_words` reads it: `time`, `rule` (exit code 2, what the harness contract says for a broken
+    rule) or `error`."""
     low = str(failure or "").split("\n", 1)[0].lower()
     if "timed out" in low or "timeout" in low or "no result after" in low:
         return "time"
@@ -231,10 +271,11 @@ class _Run:
         ran = {stage for stage, _case, _run in units}
         stage = next((s for s in reversed(self.reading.stage_order) if s in ran), None)
         failed = {case for (at, case, run), unit in units.items() if at == stage and not unit["ok"] and not run[1]}
+        # A case with a value is not failed because another run of it was.
         own = self.reading.case_values(cid, stage, self.goal["kpi"]) if cid and stage else {}
         base = self.reading.case_values(self.start_id, stage, self.goal["kpi"]) if self.start_id and stage else {}
-        by_case = [{"case": case, "outcome": "failed" if case in failed else
-                    _outcome(base[case], own[case]) if case in own and case in base else None} for case in self.names]
+        by_case = [{"case": case, "outcome": _outcome(base[case], own[case]) if case in own and case in base else
+                    "failed" if case in failed and case not in own else None} for case in self.names]
         outcomes = [c["outcome"] for c in by_case]
         return {"of": len(self.names), **{k: outcomes.count(k) for k in ("lower", "higher", "same", "failed")},
                 "by_case": by_case}
@@ -252,40 +293,48 @@ class _Run:
 
     # -- the state and the reason ------------------------------------------
 
-    def judge(self, cid: str, row: dict[str, Any]) -> tuple[str, str | None, str]:
-        """`(state, why_kind, why)` of a combination from its row, or from what stands in for one (`stand_in`)."""
+    def judge(self, cid: str, row: dict[str, Any]) -> tuple[str, str | None, str, dict[str, Any] | None]:
+        """`(state, why_kind, why, error)` of a combination from its row, or from what stands in for one
+        (`stand_in`); `error` is the failure behind an `error`, `{message, ran}`, for `reasons`."""
         if row.get("rejected"):
             return ("out", *self._refused(row))
         failure = row.get("last_failure")
-        if failure and _kind_of(failure) == "rule":
-            return "out", "rule", f"Broke a rule: {_rule_text(str(failure))}."
+        if failure and _kind_of(_parts(str(failure))[1]) == "rule":
+            return "out", "rule", f"Broke a rule: {_rule_text(str(failure))}.", None
         if row.get("gated"):
-            return "out", "rule", f"Broke a rule: {self._guardrail(cid, str(row['gated']))}."
+            return "out", "rule", f"Broke a rule: {self._guardrail(cid, str(row['gated']))}.", None
         if row.get("veto"):
-            return "out", "rule", "Kept out: worse than the starting point on the cases held out of the search."
+            return ("out", "rule", "Kept out: worse than the starting point on the cases held out of the search.", None)
         if failure:
             return ("failed", *self._failed(cid, str(failure)))
         if not self.reading.full_look(cid, row):
-            return "quick", "quick", self._quick(cid, row)
-        return "full", None, ""
+            return "quick", "quick", self._quick(cid, row), None
+        return "full", None, "", None
 
-    def _refused(self, row: dict[str, Any]) -> tuple[str, str]:
+    def _refused(self, row: dict[str, Any]) -> tuple[str, str, dict[str, Any] | None]:
         reason = str(row.get("reject_reason") or row.get("last_failure") or "")
         if row.get("novelty") in ("no_op", "duplicate"):
             what = "change" if self.code else "values"
-            return "twin", f"The same {what} as {self.name_of(row.get('twin_id'))}."
+            return "twin", f"The same {what} as {self.name_of(row.get('twin_id'))}.", None
         if row.get("behaviour_twin_id") or row.get("novelty") == "behavioural":
-            return "twin", f"The same result as {self.name_of(row.get('behaviour_twin_id'))} on every run so far."
+            return "twin", f"The same result as {self.name_of(row.get('behaviour_twin_id'))} on every run so far.", None
         broken = _CONSTRAINT.search(reason)
         if broken:
-            return "rule", f"Broke a rule: {_plain(broken.group(1) or broken.group(2))}."
-        return "error", f"Could not be tried: {_plain(reason)}."
+            return "rule", f"Broke a rule: {_plain(next(filter(None, broken.groups())))}.", None
+        message = _message(reason if row.get("reject_reason") else _parts(reason)[1])
+        return "error", f"Could not be tried: {message}.", {"message": message, "ran": False}
 
     def _guardrail(self, cid: str, gated: str) -> str:
         """The guardrails `cid` broke, as the study says them; the engine keeps one sum of them, so which is read
         from its runs' measures."""
         if not gated.startswith("guardrail_violation"):
             return _plain(gated)
+        texts, broken = self._guardrails(cid)
+        named = broken or (texts if len(texts) == 1 else [])
+        return " and ".join(named) if named else "a guardrail of the study"
+
+    def _guardrails(self, cid: str) -> tuple[list[str], list[str]]:
+        """Every guardrail of the study as text, and those the runs of `cid` broke."""
         runs = [kpis for stage in (self.reading.runs.get(cid) or {}).values() for by_run in stage.values()
                 for kpis in by_run.values()]
         texts, broken = [], []
@@ -300,25 +349,24 @@ class _Run:
             values = [kpis[rail.kpi] for kpis in runs if rail.kpi in kpis]
             if any((rail.max is not None and v > rail.max) or (rail.min is not None and v < rail.min) for v in values):
                 broken.append(text)
-        named = broken or (texts if len(texts) == 1 else [])
-        return " and ".join(named) if named else "a guardrail of the study"
+        return texts, broken
 
-    def _failed(self, cid: str, failure: str) -> tuple[str, str]:
-        kind = _kind_of(failure)
-        at = re.match(r"stage ([^:\s]+): ", failure)
+    def _failed(self, cid: str, failure: str) -> tuple[str, str, dict[str, Any] | None]:
+        at, text, named = _parts(failure)
+        kind = _kind_of(text)
         cases = [case for (stage, case, run), unit in (self.reading.units.get(cid) or {}).items()
-                 if not unit["ok"] and not run[1] and (at is None or stage == at.group(1)) and _kind_of(unit["failure"]) == kind]
-        named = re.search(r" \(instance ([^()]*?)(?:, seed \d+)?\)", failure.split("\n", 1)[0])
-        cases = list(dict.fromkeys(cases)) or ([named.group(1)] if named else [])
+                 if not unit["ok"] and not run[1] and at in ("", stage) and _kind_of(unit["failure"]) == kind]
+        cases, error = list(dict.fromkeys(cases)) or ([named] if named else []), None
         if kind == "time":
-            said = f"did not come back in time ({jobs._duration(self._limit(at.group(1) if at else ''))})"
+            said = f"did not come back in time ({_limit_text(self._limit(at))})"
             if not cases:
-                return kind, f"A run {said}."
+                return kind, f"A run {said}.", None
         else:
-            said = f"ended with an error: {_plain(failure)}"
+            error = {"message": _message(text), "ran": bool(cases)}
+            said = f"ended with an error: {error['message']}"
             if not cases:
-                return kind, f"Could not be tried: {_plain(failure)}."
-        return kind, (f"A run on {cases[0]} {said}." if len(cases) == 1 else f"Runs on {len(cases)} cases {said}.")
+                return kind, f"Could not be tried: {error['message']}.", error
+        return kind, (f"A run on {cases[0]} {said}." if len(cases) == 1 else f"Runs on {len(cases)} cases {said}."), error
 
     def _limit(self, stage: str) -> float:
         """The time a case gets at `stage`, in seconds: a quick look can have its own, shorter one."""
@@ -337,6 +385,8 @@ class _Run:
             return (f"Stopped after {_count(cases, of)}: it was clearly behind." if cases else
                     "Stopped early: it was clearly behind.")
         on = f" on {_count(cases, of)}" if cases else ""
+        if row.get("unrecorded"):
+            return f"Stopped after a quick look{on}."  # why is not recorded yet
         return f"Stopped after a quick look{on}: others of its round did better there."
 
     # -- combinations without a row ----------------------------------------
@@ -365,19 +415,23 @@ class _Run:
             return {**out, "rejected": True, "novelty": bred.get("novelty"), "reject_reason": reason,
                     "twin_id": twins[-1] if twins else None}, False
         out["params"] = self._written_params(cid)
+        left = self._left_behind(cid)
+        if left and self._guardrails(cid)[1]:
+            # What its row will say: the search drops it before it compares the round's quick looks.
+            return {**out, "gated": "guardrail_violation"}, False
         if self.searching and self.round(cid) == (self.reading.round_now or 0):
-            if not self._left_behind(cid):
+            if not left:
                 return out, True
             lost = next((unit["failure"] for (stage, case, run), unit in reversed(list((self.reading.units.get(cid) or {}).items()))
                          if not unit["ok"] and not run[1]), None)
             return {**out, "last_failure": lost}, False
-        return {**out, "cut_off": True}, False
+        return {**out, "cut_off": not left or not self.look(cid)}, False
 
     def _left_behind(self, cid: str) -> bool:
         """Whether a later stage of its round started without `cid`, which was in an earlier one."""
-        order, began = self.reading.stage_order, -1
+        order, began, own = self.reading.stage_order, -1, self.round(cid)
         for number, stage, ids in self.reading.stages_started:
-            if number != self.reading.round_now:
+            if number != own:
                 continue
             if cid in ids:
                 began = order.index(stage)
@@ -400,9 +454,9 @@ class _Run:
     # -- a row -------------------------------------------------------------
 
     def row(self, cid: str, row: dict[str, Any], running: bool, best: str | None) -> dict[str, Any]:
-        state, kind, why = self.judge(cid, row)
+        state, kind, why, error = self.judge(cid, row)
         if running:
-            state, kind, why = "running", None, ""
+            state, kind, why, error = "running", None, "", None
         elif row.get("cut_off") and not self.look(cid):
             state, kind, why = "out", "stopped", "The run stopped before it was measured."
         params = row.get("params") if isinstance(row.get("params"), dict) else {}
@@ -421,6 +475,8 @@ class _Run:
         }
         if self.code:
             out["diff_stat"] = self._diff_stat(row)
+        if error:
+            out[ERROR] = error
         return out
 
     def _diff_stat(self, row: dict[str, Any]) -> dict[str, int] | None:
@@ -451,16 +507,17 @@ def _outcome(start: float, value: float) -> str:
 
 
 def _drawn_by(operator: Any) -> str | None:
-    if not operator or operator == SEED_OPERATOR:
-        return None
-    return "search" if operator in MODEL_FREE_OPERATORS else "ai"
+    """`search` or `ai`; None for the starting point and an operator the engine does not know. A big step is
+    recorded as `big_step/<how it was written>`."""
+    name = str(operator or "").removeprefix("big_step/")
+    return "search" if name in MODEL_FREE_OPERATORS else "ai" if name in AI_OPERATORS else None
 
 
 def _rule_text(failure: str) -> str:
     """The rule a run refused with exit code 2 broke: its own text when the harness says which, else its sentence."""
     broken = _CONSTRAINT.search(failure)
     if broken:
-        return _plain(broken.group(1) or broken.group(2))
+        return _plain(next(filter(None, broken.groups())))
     lines = [line.strip() for line in failure.splitlines() if line.strip()]
     return _plain(lines[-1]) if len(lines) > 1 else "a rule of the study"
 
@@ -521,7 +578,7 @@ def document(root: Path, run: str, group: str | None = None) -> dict[str, Any]:
     built = core(root, folder, job)
     candidate, decision = _checked(root, run, name, job)
     return {**built, "run": run,
-            "rows": [{**r, "checked": decision if r["id"] == candidate else None} for r in built["rows"]]}
+            "rows": [{**{k: v for k, v in r.items() if k != ERROR}, "checked": decision if r["id"] == candidate else None} for r in built["rows"]]}
 
 
 def _checked(root: Path, run: str, group: str | None, job: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -557,29 +614,35 @@ _REASON_WORDS = {
 
 def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What went wrong, `[{kind, state, words, todo, runs, combinations}]`, most combinations first: one per kind
-    of `why_kind` (never `quick`), and within `error` one per message. `combinations` are the document's rows of
-    that kind, so it equals what the table shows filtered (`state` and `kind`); `runs` are the failed runs
-    (`failed_runs`) of that kind and message, each in exactly one reason, so they add up to the runs that failed:
-    a run that worked on its retry is in `retried` (no state, no combination), and one of the starting point or of
-    the round in progress counts as a run and in no combination. `todo` is `jobs._failures_in_words`'s."""
+    of `why_kind` (never `quick`), and within `error` one per message. `document` is `core`'s, whose rows keep
+    their failure as data; of the served one each `error` sentence is a reason of its own, without its runs.
+    `combinations` are the document's rows of that kind, so it equals what the table shows filtered (`state` and
+    `kind`); `runs` are the failed runs (`failures`: `failed_runs`) of that kind and message, each in exactly one
+    reason, so they add up to the runs that failed: a run that worked on its retry is in `retried` (no state, no
+    combination), and one of the starting point or of the round in progress counts as a run and in no
+    combination. `todo` is `jobs._failures_in_words`'s."""
     runs: dict[tuple[str, str | None, str], int] = {}
     combos: dict[tuple[str, str | None, str], int] = {}
     ran: set[tuple[str, str | None, str]] = set()  # a run of the combination did start
+    verbatim: set[tuple[str, str | None, str]] = set()  # the row's sentence is all there is
     for failure in failures:
         kind = "retried" if failure["retried"] else _kind_of(failure["failure"])
         state = {"retried": None, "rule": "out"}.get(kind, "failed")
-        key = (kind, state, _plain(failure["failure"]) if kind == "error" else "")
+        key = (kind, state, _message(failure["failure"]) if kind == "error" else "")
         runs[key] = runs.get(key, 0) + 1
     for row in document["rows"]:
         if row["why_kind"] in (None, "quick"):
             continue
-        message = re.sub(r"^(?:Could not be tried|.*? ended with an error): ", "", row["why"])[:-1]
-        key = (row["why_kind"], row["state"], message if row["why_kind"] == "error" else "")
+        error = row.get(ERROR) or {}
+        key = (row["why_kind"], row["state"], error.get("message", row["why"]) if row["why_kind"] == "error" else "")
         combos[key] = combos.get(key, 0) + 1
-        if not row["why"].startswith("Could not be tried: "):
+        if error.get("ran"):
             ran.add(key)
-    out = [{"kind": key[0], "state": key[1], "words": _reason_words(key[0], key[2], key in ran or key in runs),
-            "todo": _todo(key[0], key[2]), "runs": runs.get(key, 0), "combinations": combos.get(key, 0)}
+        elif row["why_kind"] == "error" and not error:
+            verbatim.add(key)
+    out = [{"kind": key[0], "state": key[1], "todo": _todo(key[0], key[2]),
+            "runs": runs.get(key, 0), "combinations": combos.get(key, 0),
+            "words": key[2] if key in verbatim else _reason_words(key[0], key[2], key in ran or key in runs)}
            for key in dict.fromkeys([*combos, *runs])]
     return sorted(out, key=lambda r: (-r["combinations"], -r["runs"], r["kind"], r["words"]))
 
