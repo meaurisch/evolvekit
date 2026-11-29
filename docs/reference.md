@@ -785,6 +785,27 @@ region is not proposed again.
   anything is bred, and `preflight` reports it as a failure.
 - The gates are part of what a run directory is a run of: changing them on resume is refused.
 
+### Measures that are only recorded (`evaluate.kept_kpis`)
+
+```yaml
+evaluate:
+  kept_kpis: [vehicles, longest_route_s]
+```
+
+A measure named here is recorded on every run (`runs.jsonl`, the events, the final check's runs, the
+noise file) and read by nothing that decides: it is never scored, gated, compared or shown to a model.
+The behaviour signature, the noise rule's comparison and the repeatability check leave it out, its
+per-case values with it (`signature_ignore` is a separate list, and is not changed). Preflight leaves
+it out of its noise note. Every compiled study has the list: the measures its harness declares beside
+the study's own ([what a run writes](#harnesses-and-studies)).
+
+- A run that does not report it does not fail. It is then absent: a stage's value of a kept measure is
+  there only when every run of the stage reported it, and a value of an earlier stage (a screen) never
+  stays on a row of a later one.
+- The objective, a level, a weight, a penalty's or a gate's KPI cannot be named here, nor
+  `guardrail_violation`, `solve_s`, `runtime_s`, `complexity`, `static_problems`, or a name that ends
+  in `_raw`, `_per_instance` or `_pct_of_baseline`: the config is refused with a sentence.
+
 ### Goals in order of importance: `evaluate.score.levels`
 
 "First the most deliveries per hour, two plans within 1 % counting as equal; then the least
@@ -1301,9 +1322,10 @@ series all pick the spend up without knowing embeddings exist.
 **Behavioural**, after every *command* stage. The stage's KPIs are rounded to
 `evaluate.signature_digits` significant digits (default `9`), the KPIs named in
 `evaluate.signature_ignore` (default `[runtime_s, complexity, static_problems]`
-— anything timing- or size-related) are dropped, and what is left is hashed into
-a **behaviour signature**. If any candidate in the run, the seed included, has
-the same signature at the same stage, the child is a **behavioural duplicate**:
+— anything timing- or size-related) and those in `evaluate.kept_kpis` are
+dropped, and what is left is hashed into a **behaviour signature**. If any
+candidate in the run, the seed included, has the same signature at the same
+stage, the child is a **behavioural duplicate**:
 `rejected: true`, a `behaviour_twin_id`, and `reject_reason: "behavioural
 duplicate of <id> at stage <stage>"`. Its KPIs and its score stay in
 `runs.jsonl` for the record, but it is not promoted to the next stage, it never
@@ -1324,7 +1346,7 @@ seed run again) and that has a
 a twin of an earlier candidate when every measure the evaluator reports — per
 case on a stage with `instances` (the `<kpi>_per_instance` values, in the
 evaluator's own units; nothing derived, no percent of the seed), every scalar
-and list otherwise, minus `signature_ignore` — is within
+and list otherwise, minus `signature_ignore` and `kept_kpis` — is within
 `c · σ̂ · √(2/seeds)` of that candidate's, **and** that candidate scored at
 least as well at the stage. It is then a twin *of the best such* (ties: the
 first seen). A child within the noise of everything it resembles but ahead of
@@ -2462,7 +2484,13 @@ stops `wait` and `watch`, never the run.
   more on about 91 % of the time
   ([`promote.adapt`](#how-it-works), *A screen that checks itself*).
 - **The run** is an ordinary run directory, `runs/<id>/`, with
-  `study-run.json` (what the harness's runner reads), a copy of `study.yaml`
+  `study-run.json` (what the harness's runner reads: the study's own measures
+  under `kpis`, and every other measure the harness declares under
+  `kept_kpis`, which the runner reports on every run too; they are computed
+  after the study's own, within 2 seconds together, and one that cannot be
+  computed is left out and fails nothing; a name
+  [`evaluate.kept_kpis`](#measures-that-are-only-recorded-evaluatekept_kpis)
+  refuses is not among them), a copy of `study.yaml`
   as it was when the run started (its results and any later final check
   read that copy, so editing the study afterwards changes nothing about the
   run) and `job.json`, which says where the job is: `search`, `check`,

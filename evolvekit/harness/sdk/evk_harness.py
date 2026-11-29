@@ -30,7 +30,9 @@ evolvekit runs a harness with one of four subcommands:
 constraints, solves, turns the solution into tables, computes every KPI of the
 study with SQL over those tables (or the runner's `measure`), the weighted
 sums and the guardrail violation, and prints one JSON object as the last line
-of stdout. Exit codes: 0 a result was produced; 2 invalid values, or a
+of stdout. The study's `kept_kpis` (the harness's other measures) are computed
+after all that, within KEPT_LIMIT_S, and never fail the run: one that cannot be
+computed is left out. Exit codes: 0 a result was produced; 2 invalid values, or a
 constraint broken on this case, decided before any solving; 3 the case cannot
 be read; 1 anything else. An error is one plain sentence as the last line of
 stderr; the traceback, when there is one, comes before it.
@@ -48,6 +50,7 @@ import math
 import os
 import sqlite3
 import sys
+import threading
 import time
 import traceback
 
@@ -60,6 +63,12 @@ EXIT_CASE = 3
 
 QUERY_LIMIT_S = 2.0
 """How long one SQL query may run before it is stopped."""
+
+KEPT_LIMIT_S = 2.0
+"""How long one run's kept measures may take, all of them together."""
+
+_LEFT_BEHIND = []
+"""The threads of `measure()` hooks that did not finish in the kept measures' time."""
 
 APP = sys.executable
 """The application: `--app` for a program harness, this interpreter otherwise."""
@@ -637,6 +646,58 @@ def _kpis(study, db, clock, measured):
     return values, notes
 
 
+def _measure_aside(hook, case, solution, tables, limit_s):
+    """What the runner's `measure` reports when only kept measures need it: run
+    in a thread of its own and waited for at most `limit_s`. A hook that raises
+    or does not finish in time reports nothing, and the run goes on."""
+    found = {}
+
+    def call():
+        try:
+            found["measured"] = hook(case, solution, tables)
+        except (Exception, SystemExit):  # noqa: BLE001 - a kept measure never fails the run
+            pass
+
+    thread = threading.Thread(target=call, daemon=True)
+    thread.start()
+    thread.join(limit_s)
+    sys.stdout.write("\n")  # whatever the hook printed, the result stays on a line of its own
+    if thread.is_alive():
+        _LEFT_BEHIND.append(thread)
+        return {}
+    return found.get("measured") or {}
+
+
+def _kept_kpis(study, db, clock, measured_once):
+    """The values of the study's `kept_kpis`: recorded, and read by nothing here.
+
+    Each is computed on its own, and one that cannot be computed is left out,
+    silently. They share one budget of KEPT_LIMIT_S: the SQL first, then
+    `measured_once(seconds left)`, what the `measure` hook reported."""
+    kept = study.get("kept_kpis") or {}
+    deadline = time.monotonic() + KEPT_LIMIT_S
+    clock["at"] = deadline - QUERY_LIMIT_S  # one clock over them all: query_value() below never resets it
+    values, measured = {}, None
+    # The SQL first (False sorts before True), so that a hook that hangs costs the hook's measures alone.
+    for name, kpi in sorted(kept.items(), key=lambda item: bool(item[1].get("measure"))):
+        left = deadline - time.monotonic()
+        try:
+            if kpi.get("measure"):
+                if measured is None:
+                    measured = {}  # asked once, whatever comes of it
+                    measured = measured_once(left)
+                value = float(measured[name])
+            elif left > 0:
+                value, _ = query_value(db, kpi["sql"], kpi.get("params"))
+            else:
+                continue
+            if math.isfinite(value):
+                values[name] = value
+        except (Exception, SystemExit):  # noqa: BLE001 - a kept measure never fails the run
+            continue
+    return values
+
+
 def _feedback(values, study, notes, broken):
     shown = [
         "{} {:.6g}".format(name, values[name])
@@ -682,17 +743,27 @@ def run_solve(hooks, args):
         with open(args.tables_out + ".columns.json", "w", encoding="utf-8") as handle:
             json.dump({name: _columns_of(rows) for name, rows in tables.items()}, handle)
     measured = {}
-    if any(kpi.get("measure") for kpi in (study.get("kpis") or {}).values()):
+    needed = any(kpi.get("measure") for kpi in (study.get("kpis") or {}).values())
+    if needed:
         measured = _hook(hooks, "measure")(case, solution, tables) or {}
+
+    def measured_once(left_s):
+        if needed:
+            return measured
+        return _measure_aside(_hook(hooks, "measure"), case, solution, tables, left_s) if left_s > 0 else {}
+
     clock = guard(db)
     try:
         values_out, kpi_notes = _kpis(study, db, clock, measured)
+        guardrails = study.get("guardrails") or []
+        broken = broken_guardrails(guardrails, values_out)
+        values_out["guardrail_violation"] = guardrail_violation(guardrails, values_out)
+        values_out["solve_s"] = round(solve_s, 3)
+        if study.get("kept_kpis"):
+            for name, value in _kept_kpis(study, db, clock, measured_once).items():
+                values_out.setdefault(name, value)
     finally:
         db.close()
-    guardrails = study.get("guardrails") or []
-    broken = broken_guardrails(guardrails, values_out)
-    values_out["guardrail_violation"] = guardrail_violation(guardrails, values_out)
-    values_out["solve_s"] = round(solve_s, 3)
     feedback = _feedback(values_out, study, notes + kpi_notes, broken)
     print(json.dumps({"kpis": values_out, "text_feedback": feedback}, allow_nan=False))
     return EXIT_OK
@@ -822,4 +893,8 @@ def main(hooks, argv=None):
         code = EXIT_OTHER
     sys.stdout.flush()
     sys.stderr.flush()
+    if any(thread.is_alive() for thread in _LEFT_BEHIND):
+        # A measure() left behind still runs, and the interpreter's own shutdown could
+        # wait for it (a thread it started) or crash on it. The result is printed: end here.
+        os._exit(code)
     sys.exit(code)

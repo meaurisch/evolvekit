@@ -998,6 +998,7 @@ class Cascade:
                 objective=self.config.evaluate.score.objective,
                 digits=self.config.evaluate.signature_digits,
                 ignore=self.config.evaluate.signature_ignore,
+                kept=self.config.evaluate.kept_kpis,
             )
         if check is None:
             why = extra.failure or ("it was stopped" if extra.abandoned else "its measures could not be compared")
@@ -1122,9 +1123,11 @@ class Cascade:
             outcome.vector_kpis,
             ignore=evaluate.signature_ignore,
             digits=evaluate.signature_digits,
+            kept=evaluate.kept_kpis,
         )
         seen = compared_numbers(
-            outcome, ignore=evaluate.signature_ignore, per_instance=stage.fans_out, objective=objective
+            outcome, ignore=evaluate.signature_ignore, per_instance=stage.fans_out, objective=objective,
+            kept=evaluate.kept_kpis,
         )
         digits = evaluate.signature_digits
         score = float(result.stage_scores.get(stage.id, result.score))
@@ -1230,6 +1233,13 @@ class Cascade:
             result.params = dict(outcome.params)
         result.kpis.update(outcome.kpis)
         result.kpi_cv.update(outcome.kpi_cv)
+        if stage.kind == "command":
+            # A kept measure some run of this stage could not compute is absent:
+            # an earlier stage's value is of other cases, and nothing scores it.
+            for name in self.config.evaluate.kept_kpis:
+                if name not in outcome.kpis:
+                    result.kpis.pop(name, None)
+                    result.kpi_cv.pop(name, None)
         if outcome.text_feedback:
             result.feedback[stage.id] = outcome.text_feedback
         if stage.kind in ("builtin-static", "builtin-build"):

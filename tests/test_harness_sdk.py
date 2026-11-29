@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -298,4 +299,135 @@ def test_the_sdk_runs_on_the_standard_library_alone_and_on_python_3_9():
         for line in source.splitlines()
         if line.startswith(("import ", "from ")) and not line.startswith("from __future__")
     }
-    assert imported <= {"argparse", "ast", "copy", "csv", "inspect", "json", "math", "os", "sqlite3", "sys", "time", "traceback"}
+    assert imported <= {"argparse", "ast", "copy", "csv", "inspect", "json", "math", "os", "sqlite3", "sys",
+                        "threading", "time", "traceback"}
+
+
+# -- kept measures: recorded on every run, never able to fail one ----------------
+
+KEPT = {
+    "kept_weight": {"sql": "SELECT TOTAL(weight) FROM items", "direction": "lower"},
+    "kept_count": {"sql": "SELECT COUNT(*) FROM items", "direction": "higher"},
+}
+BROKEN = {"sql": "SELECT nothing FROM nowhere", "direction": "lower"}
+ENDLESS = {"sql": "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT MAX(x) FROM c",
+           "direction": "lower"}
+MEASURED = {"measure": True, "direction": "higher"}
+HOOK = 'return {"picked_count": len(solution["picked"])}'
+
+
+def _plain(**changes):
+    """A study on `total` alone, with a limit on it: nothing of its own needs `measure()`."""
+    return _study(kpis={"total": {"sql": "SELECT total FROM summary", "direction": "lower"}},
+                  guardrails=[{"kpi": "total", "max": 10}], **changes)
+
+
+def _hook(harness: Path, body: str) -> None:
+    runner = (harness / "runner.py").read_text(encoding="utf-8")
+    assert HOOK in runner
+    (harness / "runner.py").write_text(runner.replace(HOOK, body), encoding="utf-8")
+
+
+def test_kept_measures_are_printed_beside_the_study_s_own(harness):
+    plain = _result(_solve(harness, _plain()))
+    kept = _result(_solve(harness, _plain(kept_kpis=KEPT)))
+    assert kept["kpis"]["kept_weight"] == pytest.approx(3.5) and kept["kpis"]["kept_count"] == 3
+    assert {k: v for k, v in kept["kpis"].items() if k not in KEPT and k != "solve_s"} == {
+        k: v for k, v in plain["kpis"].items() if k != "solve_s"}
+    assert kept["text_feedback"] == plain["text_feedback"], "what a model reads names the study's own measures only"
+    assert "guardrails broken" in kept["text_feedback"] and "kept" not in kept["text_feedback"]
+
+
+def test_a_kept_measure_whose_sql_fails_is_absent_and_the_run_goes_on(harness):
+    values = _result(_solve(harness, _plain(kept_kpis={"broken": BROKEN, **KEPT})))["kpis"]
+    assert "broken" not in values and values["kept_count"] == 3
+    assert values["total"] == pytest.approx(15.5) and values["guardrail_violation"] == pytest.approx(0.55)
+
+
+@pytest.mark.parametrize("sql", ["SELECT 9e999", "SELECT 'text'", "SELECT x'00'", "DELETE FROM items"])
+def test_a_kept_measure_that_is_not_a_number_is_absent(harness, sql):
+    values = _result(_solve(harness, _plain(kept_kpis={"odd": {"sql": sql, "direction": "lower"}, **KEPT})))["kpis"]
+    assert "odd" not in values and values["kept_count"] == 3
+
+
+@pytest.mark.parametrize("body", [
+    'raise RuntimeError("no")', "import sys; sys.exit(7)", 'return {"picked_count": float("nan")}',
+    'return {"picked_count": "many"}', "return {}", "return 7", "return None", 'return {"other": 1}',
+])
+def test_a_measure_hook_only_kept_measures_need_can_never_fail_the_run(harness, body):
+    _hook(harness, body)
+    done = _solve(harness, _plain(kept_kpis={"picked_count": MEASURED, **KEPT}))
+    values = _result(done)["kpis"]
+    assert "picked_count" not in values and values["kept_count"] == 3 and values["total"] == pytest.approx(15.5)
+    assert done.stderr == "", "silently"
+    assert _solve(harness, _study(guardrails=[], kept_kpis=KEPT)).returncode != 0, "the study's own measure: as before"
+
+
+def test_what_a_hook_prints_never_hides_the_result(harness):
+    _hook(harness, 'print("measuring ...", end=""); return {"picked_count": 2}')
+    assert _result(_solve(harness, _plain(kept_kpis={"picked_count": MEASURED})))["kpis"]["picked_count"] == 2
+
+
+def test_a_runner_without_a_measure_hook_keeps_the_other_measures(harness):
+    runner = (harness / "runner.py").read_text(encoding="utf-8")
+    (harness / "runner.py").write_text(runner.replace("def measure(", "def another("), encoding="utf-8")
+    values = _result(_solve(harness, _plain(kept_kpis={"picked_count": MEASURED, **KEPT})))["kpis"]
+    assert "picked_count" not in values and values["kept_count"] == 3
+
+
+def test_measure_is_called_once_when_the_study_and_the_kept_measures_need_it(harness):
+    _hook(harness, 'open("calls.txt", "a").write("x"); return {"picked_count": 2, "other": 5}')
+    values = _result(_solve(harness, _study(kept_kpis={"other": MEASURED, "missing": MEASURED})))["kpis"]
+    assert values["picked_count"] == 2 and values["other"] == 5 and "missing" not in values
+    assert (harness / "calls.txt").read_text() == "x"
+    _result(_solve(harness, _plain(kept_kpis={"other": MEASURED, "picked_count": MEASURED})))
+    assert (harness / "calls.txt").read_text() == "xx", "once for the kept ones alone"
+    _result(_solve(harness, _plain(kept_kpis=KEPT)))
+    _result(_solve(harness, _plain()))
+    assert (harness / "calls.txt").read_text() == "xx", "and never when nothing needs it"
+
+
+def test_a_kept_measure_never_overwrites_a_value_of_the_run(harness):
+    clash = {name: {"sql": "SELECT -77", "direction": "lower"} for name in ("solve_s", "guardrail_violation", "total")}
+    values = _result(_solve(harness, _plain(kept_kpis={**clash, **KEPT})))["kpis"]
+    assert values["solve_s"] >= 0 and values["guardrail_violation"] == pytest.approx(0.55)
+    assert values["total"] == pytest.approx(15.5) and values["kept_count"] == 3
+
+
+def test_kept_queries_share_one_budget(harness):
+    """Four endless queries and a hook: one clock for them all, and the run succeeds."""
+    _hook(harness, 'open("calls.txt", "a").write("x"); return {"picked_count": 2}')
+    endless = {"endless{}".format(i): ENDLESS for i in range(4)}
+    began = time.monotonic()
+    values = _result(_solve(harness, _plain(kept_kpis={**KEPT, **endless, "picked_count": MEASURED})))["kpis"]
+    assert time.monotonic() - began < 2 * evk.KEPT_LIMIT_S + 2, "not one budget each"
+    assert values["kept_count"] == 3 and not set(endless) & set(values)
+    assert "picked_count" not in values and not (harness / "calls.txt").exists(), "nothing was left for the hook"
+    own = _study(guardrails=[], kept_kpis={**endless, "other": MEASURED})
+    again = 'return {"picked_count": 2, "other": 5}'
+    runner = (harness / "runner.py").read_text(encoding="utf-8")
+    (harness / "runner.py").write_text(runner.replace('open("calls.txt", "a").write("x"); return {"picked_count": 2}',
+                                                      again), encoding="utf-8")
+    assert _result(_solve(harness, own))["kpis"]["other"] == 5, "what the study's own call reported costs nothing"
+
+
+@pytest.mark.parametrize("body", [
+    "import time; time.sleep(50); return {}",
+    "import threading, time; t = threading.Thread(target=time.sleep, args=(50,)); t.start(); t.join(); return {}",
+])
+def test_a_hook_that_hangs_is_left_behind_and_the_run_ends(harness, body):
+    _hook(harness, body)
+    began = time.monotonic()
+    values = _result(_solve(harness, _plain(kept_kpis={**KEPT, "picked_count": MEASURED})))["kpis"]
+    assert 1.0 < time.monotonic() - began < 20, "the hook had the budget's time, and the run ended without it"
+    assert values["kept_count"] == 3 and "picked_count" not in values and values["total"] == pytest.approx(15.5)
+
+
+def test_the_study_s_own_queries_keep_their_own_clock(harness):
+    """The kept measures' budget starts after the study's own measures."""
+    slow = {"sql": "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c LIMIT 300000) SELECT MAX(x) FROM c",
+            "direction": "lower"}
+    study = _study(kpis={"total": {"sql": "SELECT total FROM summary", "direction": "lower"}, "slow": slow},
+                   guardrails=[], kept_kpis=KEPT)
+    values = _result(_solve(harness, study))["kpis"]
+    assert values["slow"] == 300000 and values["kept_count"] == 3

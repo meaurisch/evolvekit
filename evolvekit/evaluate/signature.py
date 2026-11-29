@@ -87,6 +87,7 @@ __all__ = [
     "BehaviourIndex",
     "BehaviourVerdict",
     "compared_numbers",
+    "kept_names",
     "spread_factor",
     "twin_margins",
     "within",
@@ -125,20 +126,28 @@ def _canonical(value: float, digits: int) -> object:
     return repr(rounded)
 
 
+def kept_names(kept: Iterable[str]) -> set[str]:
+    """Both spellings of every kept measure (`evaluate.kept_kpis`): the number,
+    and the per-instance vector a stage with instances makes of it."""
+    return {name for kpi in kept for name in (str(kpi), f"{kpi}_per_instance")}
+
+
 def behaviour_signature(
     kpis: Mapping[str, float],
     vectors: Mapping[str, Sequence[float]] | None = None,
     *,
     ignore: Iterable[str],
     digits: int,
+    kept: Iterable[str] = (),
 ) -> str:
     """A stable 16-hex fingerprint of one stage's reported behaviour.
 
     Returns `""` when nothing survives the ignore list: a stage that reports
     only runtime has said nothing about behaviour, and an empty signature is
-    never a twin of anything.
+    never a twin of anything. A KPI in `kept` is left out in both its spellings
+    (`kept_names`); one in `ignore` by its exact name.
     """
-    skip = set(ignore)
+    skip = set(ignore) | kept_names(kept)
     scalars = {
         str(k): _canonical(float(v), digits)
         for k, v in kpis.items()
@@ -209,16 +218,17 @@ class Behaviour:
 
 
 def compared_numbers(
-    outcome: "StageOutcome", *, ignore: Iterable[str], per_instance: bool, objective: str
+    outcome: "StageOutcome", *, ignore: Iterable[str], per_instance: bool, objective: str,
+    kept: Iterable[str] = (),
 ) -> Behaviour:
     """The evaluator's own numbers at one stage, one representation of each
     measure, in raw units (Decision 3). With instances: the
     `<kpi>_per_instance` vectors only -- every stage-level scalar is the mean
     of one, and `<obj>_pct_of_baseline` is derived. Without: every scalar but
     `<obj>_raw`, and every list. A KPI in `ignore` is left out, its
-    `_per_instance` vector with it. The score is the outcome's own (0 when it
+    `_per_instance` vector with it, and so is one in `kept`. The score is the outcome's own (0 when it
     has none: the caller sets the stage score)."""
-    skip = set(ignore)
+    skip = set(ignore) | kept_names(kept)
     suffix = "_per_instance"
     if per_instance:
         vectors = {

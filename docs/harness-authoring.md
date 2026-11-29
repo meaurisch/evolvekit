@@ -353,6 +353,12 @@ if __name__ == "__main__":
 - `apply_lever` gets the rows (dicts) the lever's `where` selected: change
   them in place. It gets `mode=` (`scale`, `set` or `add`) when it takes a
   `mode` argument.
+- **Every declared measure is computed for every run** of every study, so
+  `measure` is called in every study of a harness that declares a KPI with
+  `measure: true`. The measures a study does not aim at are only recorded: they
+  share 2 seconds a run, after the study's own, and one that fails, or that does
+  not finish in that time, is left out and the run goes on. A `measure` that
+  only such measures need runs in a thread of its own.
 - **Errors are sentences.** `raise evk.InvalidValues("…")` for a value the
   application cannot take, or a data change that leaves an impossible case —
   it ends the run with exit code 2, before any solving, and the search moves
