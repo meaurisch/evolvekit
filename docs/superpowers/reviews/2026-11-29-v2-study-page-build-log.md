@@ -18,3 +18,9 @@ with the decisions taken, the gate counts, the measurements and the link. The se
 - Other sessions shared this machine all day (the engine lane's build, another project's benchmarks
   on three cores). Gates were started when the processor was below 35 % for 40 s, or after an hour
   of waiting; a timing test that fails under load is run again alone before anything is concluded.
+- **Base gate: green, 3446 passed, 5 skipped in 43 min 32 s** (quiet machine, nothing beside it).
+  An earlier attempt under full load (2 h 07 min, three other programs) failed 3 of 3446: a locked
+  temporary file, a one-second limit on `--help`, and
+  `test_check_a_sample_that_fails_names_the_engineer_s_program`, which asserts that `trees` is not in
+  a path and so fails in any checkout below a folder named `worktrees`. Gates therefore run in a
+  detached checkout at a neutral path, which also leaves the working copy free while they run.
