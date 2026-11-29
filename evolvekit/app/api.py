@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from evolvekit import resources
-from evolvekit.app import AppError, assistant, compare, jobs, scheduler, tries, work
+from evolvekit.app import AppError, assistant, combinations, compare, jobs, scheduler, tries, work
 from evolvekit.app import verdict as verdict_doc
 from evolvekit.app.detach import no_window_flags
 from evolvekit.app.detect import detect as detect_applications
@@ -812,6 +812,12 @@ def tries_of(req: Request) -> dict[str, Any]:
     return {"run": run, **tries.digest(run_dir)}
 
 
+def combinations_of(req: Request) -> dict[str, Any]:
+    """Every combination of a run as one row, for the Study page's Combinations table (`combinations.document`)."""
+    root, _, _ = req.home.load(req.params["slug"])
+    return combinations.document(root, _run(req, root), _group(req))  # a per-group run: one group's (`?group=`)
+
+
 def try_of(req: Request) -> dict[str, Any]:
     """One combination of a run in full: what it set, every run of it, and what a
     failed run printed (the last lines of its output) and was started with; in a
@@ -913,6 +919,7 @@ ROUTES = [
     route("GET", "/api/studies/{slug}/verdict")(verdict),
     route("GET", "/api/studies/{slug}/tries")(tries_of),
     route("GET", "/api/studies/{slug}/tries/{combination}")(try_of),
+    route("GET", "/api/studies/{slug}/combinations")(combinations_of),
     route("GET", "/api/studies/{slug}/download/{export}")(download),
     route("POST", "/api/studies/{slug}/next")(next_study),
 ]

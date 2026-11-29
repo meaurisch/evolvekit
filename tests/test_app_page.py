@@ -169,7 +169,10 @@ def test_every_route_the_old_page_used_is_still_reachable():
     """Everything the app could do stays reachable: each API route has a caller in the page."""
     from evolvekit.app import api
 
-    unused = {"/api/harnesses/{}"}  # read by tests and tools, never by the page (as before the redesign)
+    unused = {
+        "/api/harnesses/{}",  # read by tests and tools, never by the page (as before the redesign)
+        "/api/studies/{}/combinations",  # the Combinations table calls it; the page gets that table in pull request 3c
+    }
     for method, pattern, _ in api.ROUTES:
         literal = re.sub(r"\(\?P<\w+>\[\^/\]\+\)", "{}", pattern.pattern)
         if literal in unused:

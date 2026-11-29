@@ -1674,9 +1674,15 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     """`(bytes, content type, file name)` of a download. A per-group run's
     `settings_by_group` and `rule` are the run's own (written now when they
     are missing); its other downloads are one group's (`group`, as `results`
-    reads it)."""
+    reads it). `combinations` is the run's combinations as a file
+    (`combinations.to_csv`), of a live run too, and of a per-group run's group."""
     run_dir = _run_dir(root, run)
     slug = root.name
+    if export == "combinations":
+        from evolvekit.app import combinations  # it reads runs through this module
+
+        body = combinations.to_csv(combinations.document(root, run, group))
+        return body, "text/csv; charset=utf-8", f"{slug}-combinations.csv"
     harness = load_harness(root / "harness")
     job = phase(run_dir)
     per_group = {d["name"] for d in PER_GROUP_DOWNLOADS}

@@ -247,3 +247,69 @@ def test_one_combination_in_full_through_the_api(tmp_path):
         assert next(c for c in chart["combinations"] if c["id"] == "g002-c0006")["excluded"]
     finally:
         server.stop()
+
+
+def rounds_run(tmp_path: Path) -> tuple[Path, list[dict]]:
+    """Three rounds: the plain averages and the mean of each case's change say different figures."""
+    run = tmp_path / "runs" / "20260101-000000"
+    looks = {"g000-c0001": (0, (100, 900)), "g001-c0002": (1, (90, 900)), "g001-c0003": (1, (99, 880)),
+             "g002-c0004": (2, (110, 890)), "g003-c0005": (3, (80, 880))}
+    events = [{"type": "run_started", "ts": T0, "objective": "cost", "direction": "minimize", "parameters": []},
+              {"type": "stage_started", "ts": T0, "stage": "full"}]
+    rows = []
+    for i, (cid, (round_, values)) in enumerate(looks.items()):
+        for k, (case, value) in enumerate(zip("ab", values)):
+            events += evaluation(cid, "full", case, value, 2 + 10 * round_ + i + k)
+        share = sum(100 * v / s for v, s in zip(values, (100, 900))) / 2
+        rows.append({"id": cid, "generation": round_, "operator": "human-seed" if not i else "param_local", "params": {},
+                     "kpis": {"cost": share, "cost_raw": sum(values) / 2}, "score": -share, "competes": True,
+                     "stages_reached": ["full"]})
+    events += [{"type": "generation_finished", "ts": at(9 + 10 * r), "generation": r} for r in range(3)]
+    write(run / "events.jsonl", events)
+    write(run / "runs.jsonl", rows[:-1])  # round 3 is still running
+    return run, rows
+
+
+def test_a_try_carries_the_one_figure_of_the_strip(tmp_path):
+    from evolvekit.app.verdict import best_so_far
+
+    run, rows = rounds_run(tmp_path)
+    by = {c["id"]: c for c in digest(run)["combinations"]}
+    assert by["g001-c0002"]["pct"] == pytest.approx(5.0) and by["g001-c0002"]["change_pct"] == pytest.approx(1.0), \
+        "the mean of each case's change stays; the figure beside it is the change of the plain averages"
+    assert by["g000-c0001"]["change_pct"] == 0.0
+    assert by["g003-c0005"]["change_pct"] == pytest.approx(4.0), "not recorded yet: over the cases it was run on"
+    strip = best_so_far(run, {"kpi": "cost", "direction": "lower"}, rows=rows[:-1], job={"phase": "search"})
+    assert by[strip["id"]]["change_pct"] == strip["pct"]
+
+
+def test_a_quick_looks_change_is_against_the_same_cases_and_stage(tmp_path):
+    by = {c["id"]: c for c in digest(a_run(tmp_path))["combinations"]}
+    assert by["g001-c0002"]["change_pct"] == pytest.approx(20.0), "240 of 300 on the quick look's two cases"
+    assert by["g001-c0004"]["change_pct"] is None, "without a result"
+
+
+def test_the_best_line_ends_at_the_strips_figure(tmp_path):
+    from evolvekit.app.verdict import best_so_far
+
+    run, rows = rounds_run(tmp_path)
+    line = digest(run)["best_line"]
+    assert [(p["round"], p["id"], p["n"], p["h"]) for p in line] == [
+        (0, "g000-c0001", 1, pytest.approx(9 / 60, abs=1e-3)), (1, "g001-c0002", 2, pytest.approx(19 / 60, abs=1e-3)),
+        (2, "g001-c0002", 2, pytest.approx(29 / 60, abs=1e-3))], "one point per finished round, none while one runs"
+    assert [p["change_pct"] for p in line] == [0.0, pytest.approx(1.0), pytest.approx(1.0)]
+    strip = best_so_far(run, {"kpi": "cost", "direction": "lower"}, rows=rows[:-1], job={"phase": "search"})
+    assert (line[-1]["id"], line[-1]["change_pct"]) == (strip["id"], strip["pct"])
+    write(run / "runs.jsonl", rows)
+    with (run / "events.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "generation_finished", "ts": at(45), "generation": 3}) + "\n")
+    assert digest(run)["best_line"][-1] == {"h": 0.75, "id": "g003-c0005", "n": 5, "round": 3, "change_pct": pytest.approx(4.0)}
+
+
+def test_the_best_line_is_pooled_as_of_now(tmp_path):
+    run, rows = rounds_run(tmp_path)
+    digest(run)
+    write(run / "reevaluations.jsonl", [{"id": "g001-c0002", "score": -103.0, "prior_runs": 1,
+                                         "kpis": {"cost": 103.0, "cost_raw": 515.0}}])
+    line = digest(run)["best_line"]
+    assert [p["id"] for p in line] == ["g000-c0001", "g001-c0003", "g001-c0003"], "the best was run again, and fell behind"
