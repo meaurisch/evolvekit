@@ -534,8 +534,8 @@ def _run_here(tmp_path, monkeypatch, capsys, *, started_ago: float, kept: dict, 
 
 def test_the_hook_gets_what_the_limit_leaves_and_nothing_when_it_leaves_nothing(tmp_path, monkeypatch, capsys):
     run = {"tmp_path": tmp_path, "monkeypatch": monkeypatch, "capsys": capsys, "kept": {"picked_count": MEASURED}}
-    values, given = _run_here(started_ago=5.0, **run)
-    assert len(given) == 1 and 0 < given[0] <= 0.5 and values["picked_count"] == 2
+    values, given = _run_here(started_ago=4.5, **run)
+    assert len(given) == 1 and 0 < given[0] <= 1.0 and values["picked_count"] == 2
     values, given = _run_here(started_ago=5.6, **run)
     assert given == [] and "picked_count" not in values and values["total"] == 15.5
     values, given = _run_here(started_ago=0.0, **run)
@@ -561,6 +561,11 @@ OUTPUTS = {
     "has a tee that never flushes":
         "import sys\nclass Tee:\n    def write(self, s): return sys.__stdout__.write(s)\n"
         "    def flush(self): pass\nsys.stdout = Tee()",
+    "keeps its output behind a class of its own":
+        "import os, sys\nreal = os.fdopen(os.dup(1), 'w')\nos.dup2(2, 1)\n"
+        "class Out:\n    def write(self, s): return real.write(s)\n    def flush(self): real.flush()\nsys.stdout = Out()",
+    "keeps its output and closes the descriptor":
+        "import os, sys\nreal = os.dup(1); os.close(1); sys.stdout = os.fdopen(real, 'w')",
     "closed its descriptor": "import os\nos.close(1)",
     "has no output": "import sys\nsys.stdout = None",
 }

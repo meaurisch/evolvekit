@@ -658,7 +658,10 @@ class _Aside:
     still running or with a thread of its own still running. The run's result
     is written with `emit`, straight to a duplicate of the descriptor under
     `sys.stdout`, which a runner may have moved away from 1, so nothing the
-    hook does or still does can hide it or take its place."""
+    hook does or still does can hide it or take its place. A stream without a
+    descriptor (a runner's own class) gets it through its own `write`: where
+    that ends is the runner's to know, so descriptor 1 is put back for it, also
+    when the hook is left behind."""
 
     def __init__(self, hook, case, solution, tables, limit_s):
         self.measured = {}
@@ -668,19 +671,22 @@ class _Aside:
         stream.flush()
         try:
             under = stream.fileno()
-        except Exception:  # noqa: BLE001 - a tee, say: it ends in descriptor 1
-            under = 1
-        held = {under: os.dup(under)}  # before the sink opens: a closed descriptor must not become it
-        if under != 1:
-            try:
-                held[1] = os.dup(1)
-            except OSError:  # the runner closed it
-                pass
-        self._fd = held[under]
-        sink = open(os.devnull, "w", encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 - a stream of the runner's own
+            under = None
+        held = {}
+        try:
+            held[1] = os.dup(1)  # before anything else opens: the lowest free descriptor is taken
+        except OSError:  # the runner closed it
+            if under == 1:
+                raise
+        sink = self._sink = open(os.devnull, "w", encoding="utf-8", errors="replace")
+        os.dup2(sink.fileno(), 1)  # a closed one stays so: nothing else may become 1
+        if under not in (None, 1):
+            held[under] = os.dup(under)
+            os.dup2(sink.fileno(), under)
+        self._stream = stream
+        self._fd = held.get(under)
         _ASIDE.append(self)
-        for target in held:
-            os.dup2(sink.fileno(), target)
         sys.stdout = sink
 
         def call():
@@ -694,18 +700,26 @@ class _Aside:
             thread.start()
             thread.join(limit_s)
         finally:
-            if any(other not in running for other in threading.enumerate()):
-                self.left_behind = True
-            else:
+            self.left_behind = any(other not in running for other in threading.enumerate())
+            if under is None or not self.left_behind:
                 try:
                     stream.flush()  # what the hook wrote to the stream it found goes nowhere too
                     for target, real in held.items():
                         os.dup2(real, target, inheritable=target <= 2)
-                    sys.stdout = stream
+                    if not self.left_behind:
+                        sys.stdout = stream
                 except (OSError, ValueError):  # the hook closed it
                     self.left_behind = True
 
     def emit(self, line):
+        if self._fd is None:
+            self._stream.write("\n" + line + "\n")
+            self._stream.flush()
+            try:
+                sys.__stdout__.flush()  # a tee's own flush may do nothing, and the process may end at once
+            except Exception:  # noqa: BLE001 - the runner closed it, or has none
+                pass
+            return
         data = ("\n" + line + "\n").encode("utf-8")
         while data:
             data = data[os.write(self._fd, data):]

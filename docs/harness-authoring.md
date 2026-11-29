@@ -364,7 +364,10 @@ if __name__ == "__main__":
   not on the main thread (no `signal` handlers), and what it prints goes
   nowhere. One that has not finished in time is cut off without cleanup: the
   process ends at once, with no `atexit` functions run and no temporary folders
-  removed. So does one that leaves a thread running. Keep `measure` short, and
+  removed. So does one that leaves a thread running. When `runner.py` has put an
+  object without a `fileno()` in `sys.stdout`, a `measure` cut off this way that
+  still writes to descriptor 1 itself can spoil the run's result, and that
+  object's `flush()` has to write everything out. Keep `measure` short, and
   let it leave nothing behind.
 - **Errors are sentences.** `raise evk.InvalidValues("…")` for a value the
   application cannot take, or a data change that leaves an impossible case —
