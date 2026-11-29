@@ -180,7 +180,7 @@ def test_every_row_has_one_state_and_one_plain_reason(tmp_path):
     rows = by_number(combinations.document(root, RUN))
     said = {n: (r["state"], r["why_kind"], r["why"]) for n, r in rows.items()}
     assert said == {
-        2: ("quick", "quick", "Stopped after a quick look on 2 of 3 cases: others of its round did better there."),
+        2: ("quick", "quick", "Stopped after a quick look on 2 of 3 cases: others of its round were ahead there."),
         3: ("full", None, ""),
         4: ("failed", "time", f"A run on {A} did not come back in time (2 s)."),
         5: ("full", None, ""),
@@ -657,10 +657,9 @@ def test_the_document_says_no_judgement_while_a_run_is_live(tmp_path, monkeypatc
     root = a_study(tmp_path)
     a_run(root, phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
     document = combinations.document(root, RUN)
-    # The one sentence that says "better" is of the others of a finished round, on the cases of its quick look.
-    others = "others of its round did better there."
-    assert [r["n"] for r in document["rows"] if r["why"].endswith(others)] == [2], "recorded, not of the round in progress"
-    said = [r["why"].removesuffix(others) for r in document["rows"]]
+    ahead = "others of its round were ahead there."
+    assert [r["n"] for r in document["rows"] if r["why"].endswith(ahead)] == [2], "recorded, not of the round in progress"
+    said = [r["why"] for r in document["rows"]]
     run_dir = root / "runs" / RUN
     said += [r["words"] for r in combinations.reasons(combinations.core(root, run_dir, jobs.phase(run_dir)), [])]
     assert any(said) and not [w for w in said if re.search(r"\b(better|use|improved)\b", w, re.I)]

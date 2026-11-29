@@ -387,7 +387,7 @@ class _Run:
         on = f" on {_count(cases, of)}" if cases else ""
         if row.get("unrecorded"):
             return f"Stopped after a quick look{on}."  # why is not recorded yet
-        return f"Stopped after a quick look{on}: others of its round did better there."
+        return f"Stopped after a quick look{on}: others of its round were ahead there."
 
     # -- combinations without a row ----------------------------------------
 
