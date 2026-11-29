@@ -167,18 +167,21 @@ def noise_from_rows(
     A row's `kpi_cv` is the mean over the cases of the sd of `seeds` runs over
     their mean. The sd of S runs is low on average by the factor `c4(S) =
     sqrt(2 / (S-1)) * Gamma(S/2) / Gamma((S-1)/2)` (0.798 at 2 runs, 0.886 at
-    3), so the relative sd of one run of the stage value is
+    3) and has the variance `(1 - c4^2) * sigma^2`, so the mean of M cases'
+    sds has the mean square `sigma^2 * (c4^2 + (1 - c4^2) / M)`. Divided by
+    that, the relative sd of one run of the stage value is
 
-        sqrt(mean over rows of (kpi_cv / c4)^2) / sqrt(cases)
+        sqrt(mean over rows of kpi_cv^2 / (c4^2 + (1 - c4^2) / cases) / cases)
 
-    with `(seeds - 1) * rows * cases` degrees of freedom; in the absolute unit
-    it is taken of the starting point's value. It assumes cases of similar
-    size (one that dominates the mean makes the noise larger than this) and
-    the same relative noise on each. Squaring the mean leaves the variance too
-    high by `(1 / c4^2 - 1) / cases`: 5.7 % at 10 cases of 2 runs, less with
-    more of either, 57 % at one case of 2 runs. No noise is claimed
-    (`MeasureNoise()`) with fewer than two runs per case, without a cv, or at
-    a starting value of 0, which a relative spread says nothing about."""
+    (its square is unbiased; the divisor is 1 at one case, where the mean is
+    one sd, and falls to c4^2 with many). In the absolute unit it is taken of
+    the starting point's value. The degrees of freedom are `(seeds - 1) * rows
+    * cases`, those of a pooled variance; an estimate from sds has a little
+    less. It assumes cases of similar size (one that dominates the mean makes
+    the noise larger than this) and the same relative noise on each. No noise
+    is claimed (`MeasureNoise()`) with fewer than two runs per case, without a
+    cv, or at a starting value of 0, which a relative spread says nothing
+    about."""
     rows = list(rows)
     found = {}
     for m in measures:
@@ -188,7 +191,8 @@ def noise_from_rows(
             found[m.kpi] = MeasureNoise()
             continue
         c4 = math.sqrt(2.0 / (seeds - 1)) * math.exp(math.lgamma(seeds / 2.0) - math.lgamma((seeds - 1) / 2.0))
-        sigma = math.sqrt(math.fsum((cv / c4) ** 2 for cv in cvs) / len(cvs) / cases)
+        divisor = c4**2 + (1.0 - c4**2) / cases
+        sigma = math.sqrt(math.fsum(cv**2 for cv in cvs) / len(cvs) / divisor / cases)
         if unit_of(m, start) == "absolute":
             sigma *= abs(base)
         found[m.kpi] = MeasureNoise(sigma, float((seeds - 1) * len(cvs) * cases))

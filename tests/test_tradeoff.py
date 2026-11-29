@@ -183,10 +183,11 @@ def test_measure_noise_is_the_sd_in_the_gain_s_unit():
 def test_noise_from_rows_by_hand():
     rows = [{"kpi_cv": {"cost": 0.03, "drift": 0.03}}, SimpleNamespace(kpi_cv={"cost": 0.04, "drift": None}), {}]
     noise = noise_from_rows(rows, [COST, DRIFT, SPEED, LATE], START, cases=4, seeds=3)
-    c4 = math.sqrt(math.pi) / 2  # the mean of the sd of 3 runs, over the true sd
-    assert noise["cost"].sigma == pytest.approx(math.sqrt((0.03**2 + 0.04**2) / 2) / c4 / 2)
+    # 3 runs: c4² = pi / 4, so the mean of 4 cases' sds has the mean square pi/4 + (1 - pi/4)/4
+    divisor = math.sqrt((1 + 3 * math.pi / 4) / 4)
+    assert noise["cost"].sigma == pytest.approx(math.sqrt((0.03**2 + 0.04**2) / 2) / divisor / 2)
     assert noise["cost"].df == 2 * 2 * 4
-    assert noise["drift"].sigma == pytest.approx(0.03 / c4 / 2 * 20.0)  # absolute: times |b|
+    assert noise["drift"].sigma == pytest.approx(0.03 / divisor / 2 * 20.0)  # absolute: times |b|
     assert noise["drift"].df == 2 * 1 * 4
     assert noise["speed"] == EXACT  # no row has it
 
@@ -201,24 +202,27 @@ def test_noise_from_rows_says_nothing_it_cannot_know():
     assert noise_from_rows(rows, [COST], START, cases=4, seeds=3)["cost"].sigma == 0.0
 
 
-@pytest.mark.parametrize("cases, seeds", [(10, 3), (10, 2), (40, 2)])
-def test_noise_from_rows_gives_the_variance_of_one_run_of_the_mean_up_to_its_stated_excess(cases, seeds):
+@pytest.mark.parametrize("cases, seeds", [(1, 2), (1, 3), (3, 2), (10, 3), (10, 2), (40, 2)])
+def test_noise_from_rows_gives_the_variance_of_one_run_of_the_mean(cases, seeds):
     """Cases of one size, a relative noise of 2 % on each run: the variance of
-    one run of the mean is 0.02² / cases. The estimate is that times
-    `1 + (1 / c4² - 1) / cases` (derived: 2.7, 5.7 and 1.4 % too high here);
-    without the division by c4 it would be 21 % (3 runs) or 36 % (2 runs) too
-    low in the limit of many cases. Measured within 4 SE."""
+    one run of the mean is 0.02² / cases, and the estimate's mean is that,
+    within 4 SE of the simulation. The two forms that are not exact are seen
+    to miss: the mean cv squared as it is (36 % too low at many cases of 2
+    runs), and it over c4² (57 % too high at one case of 2 runs)."""
     rng = random.Random(f"cv/{cases}/{seeds}")
     cv, found = 0.02, []
-    for _ in range(4000 // cases * 3):
+    for _ in range(max(300, 12000 // cases)):
         row = [_cv([100.0 * (1 + cv * rng.gauss(0, 1)) for _ in range(seeds)]) for _ in range(cases)]
         noise = noise_from_rows([{"kpi_cv": {"cost": fmean(row)}}], [COST], START, cases=cases, seeds=seeds)
         found.append(noise["cost"].sigma ** 2 / (cv**2 / cases))
-    c4 = math.sqrt(2 / math.pi) if seeds == 2 else math.sqrt(math.pi) / 2
-    excess = 1 + (1 / c4**2 - 1) / cases
     se = stdev(found) / math.sqrt(len(found))
-    assert abs(fmean(found) - excess) < 4 * se
-    assert fmean(found) * c4**2 < 1 - 4 * se  # the uncorrected form is seen to be low
+    assert abs(fmean(found) - 1) < 4 * se
+    c4 = math.sqrt(2 / math.pi) if seeds == 2 else math.sqrt(math.pi) / 2
+    divisor = c4**2 + (1 - c4**2) / cases
+    if cases > 1:  # at one case the mean is one sd, whose square needs no divisor
+        assert fmean(found) * divisor < 1 - 4 * se
+    if cases <= 3:
+        assert fmean(found) * divisor / c4**2 > 1 + 4 * se
 
 
 # -- beats and the curve ---------------------------------------------------
