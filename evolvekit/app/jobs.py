@@ -936,7 +936,8 @@ def _resumed_search(job: dict[str, Any]) -> bool:
 
 def _session_left(root: Path, run_dir: Path, job: dict[str, Any], started: datetime | None, hours: float, *,
                   timed: bool = True, now: datetime | None = None) -> tuple[float | None, str | None]:
-    """The seconds of the live session's time left, and the clock time (`"%H:%M"`) it ends.
+    """The seconds of the live session's time left, and the clock time (`"%H:%M"`) it ends, as its hours say it: for
+    a card without a status document (with one, and on the Study page, the end is `progress.end_of`'s).
     From the session's start and its hours (a continuation: from the continuation and the hours
     added); after a resume, the search time left across the run's sessions
     (`scheduler.search_left_s`, as the engine's clock counts it), never from the run's first start;
@@ -1073,7 +1074,6 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     used = ((ended or _now()) - started).total_seconds() if started else None
     if _resumed_search(job):
         used = tries.reading_of(run_dir).active_s  # the search time of every session, not a week since the start
-    left, finish_at = (None, None) if finished or used is None else _session_left(root, run_dir, job, started, hours, now=now)
 
     generation = (health.get("generation") or {})
     done_rounds = generation.get("last_finished")
@@ -1160,7 +1160,12 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     }
     gated = sum(1 for r in rows if r.get("gated"))
     now_keys = progress_now.build(root, run_dir, job, study=study, plan=plan, document=document, document_of=document_of,
-                                  rounds=rounds, ended=ended, gone=gone)
+                                  rounds=rounds, ended=ended, gone=gone, now=now)
+    # One end (`progress.end_of`): what is left until it, and its clock time.
+    left, finish_at = progress_now.left_of(now_keys["eta"])
+    if gone and now_keys["now_s"] is not None:
+        used = now_keys["now_s"]  # what it ran, as `ran` says it: not the time until somebody looked
+    unknown = now_keys["life"]["note"] in ("silent", "gone")
     host = health.get("host") or {}
     busy = host.get("available") and any(s.get("flagged") or s.get("busier_throughout") for s in host.get("stages") or [])
     return {
@@ -1168,7 +1173,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "phase": job.get("phase"),
         "sentence": sentences.get(str(job.get("phase")), ""),
         "error": job.get("error"),
-        "time": {"used_s": used, "left_s": left, "finish_at": finish_at, "used": _duration(used), "left": _duration(left),
+        "time": {"used_s": used, "left_s": left, "finish_at": finish_at, "used": _duration(used),
+                 "left": None if unknown else _duration(left),
                  "hours": hours, **{key: now_keys.pop(key) for key in ("now_s", "started_at", "ended_at")}},
         "rounds": {**rounds, "current": now_keys.pop("current")},
         "goal": goal,
@@ -1178,7 +1184,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                  "levels": levels.get("levels") if levels.get("available") else None,
                  "levels_verdict": levels.get("verdict") if levels.get("available") else None,
                  **{key: now_keys.pop(key) for key in ("found", "steps")}},
-        # `stage`, `life`, `in_flight`, `runs`, `timeline`, `kept` and `ran` (`progress.build`).
+        # `stage`, `life`, `eta`, `in_flight`, `runs`, `timeline`, `kept` and `ran` (`progress.build`).
         **now_keys,
         "series": series,
         # What the run's AI spent so far, of its cap (`verdict.ai_spent`); None for a run without AI.
@@ -1952,7 +1958,8 @@ def _state_line(root: Path, study: Study, document_of: DocumentOf | None = None,
                 now: datetime | None = None) -> dict[str, Any]:
     """The home card's state in a few words: "draft · step 4 of 7", "running ·
     round 2 of 6 · 1 h 10 min left · 3.2 % lower real cost so far, not checked yet" (the round only with
-    `document_of`; no time left when the rounds were set by hand), "finished · probably better: 3.1 %
+    `document_of`, and then the time left is the Study page's; without it, the hours', and none when the rounds
+    were set by hand), "finished · probably better: 3.1 %
     lower real cost", "finished · not proven on the held-back cases". A draft
     is `study` as it is today; a run is described by the study it was
     started with (the copy the latest run keeps). Besides the words, the
@@ -2170,8 +2177,9 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     `line`, and a `tone` where the news is bad or open. The run is described
     by the study it was started with; `study` (today's) is the fallback for a
     run that kept no copy. Without `document_of`, a running run's line says
-    how much time is left but not how far it got: that reads the run's
-    status document, which a list of runs need not pay for.
+    how much time is left of its hours but not how far it got: that reads the
+    run's status document, which a list of runs need not pay for. With it,
+    `left_s` and `finish_at` are the Study page's one end (`progress.end_of`).
 
     The facts the page draws a card from ride along: `phase`, `rounds`
     (done, planned), `what` (settings, data or both), and by state
@@ -2213,10 +2221,18 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     if state in ACTIVE:
         started, hours = _window(job, run_dir, float(plan.get("hours")
                                                       or (study.budget.hours if study is not None else 0)))
-        # The rounds stop a manual plan, not the hours: the hours' "time left" would be wrong (a
-        # campaign's window still ends it).
-        left, finish_at = _session_left(root, run_dir, job, started, hours, now=now,
-                                        timed=not (_rounds_by_hand(plan, study) and not _continued(job)))
+        if document and study is not None:
+            # The end the Study page says, from the same function.
+            from evolvekit.app import progress as progress_now
+
+            left, finish_at = progress_now.left_of(progress_now.end_of(
+                root, run_dir, job, study=study, plan=plan, document=document, document_of=document_of,
+                rounds=facts["rounds"], now=now))
+        else:
+            # The rounds stop a manual plan, not the hours: the hours' "time left" would be wrong (a
+            # campaign's window still ends it).
+            left, finish_at = _session_left(root, run_dir, job, started, hours, now=now,
+                                            timed=not (_rounds_by_hand(plan, study) and not _continued(job)))
         planned = facts["rounds"]["planned"]
         where = ""
         if state == "check":

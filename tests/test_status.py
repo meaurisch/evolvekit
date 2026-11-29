@@ -24,7 +24,7 @@ import pytest
 from evolvekit.cli import main
 from evolvekit.config import load_config
 from evolvekit.search.driver import Driver
-from evolvekit.status import SCHEMA, build_status, life_note, render_text
+from evolvekit.status import SCHEMA, build_status, life_note, render_text, round_spread_s
 from tests.conftest import EXAMPLE_CONFIG
 
 NOW = datetime(2026, 9, 19, 12, 0, 0, tzinfo=timezone.utc)
@@ -343,6 +343,7 @@ def test_the_eta_extrapolates_the_median_generation_and_says_so(tmp_path):
     eta = build_status(tmp_path, now=NOW)["health"]["eta"]
     assert eta["seconds"] == pytest.approx(60.0)  # 3 to go x median(10, 30)
     assert "3 generation(s) to go" in eta["basis"] and "stop rule" in eta["basis"]
+    assert eta["spread_s"] == pytest.approx(1.28 * 200 ** 0.5 * 3 ** 0.5), "two that took 10 and 30 s, three to go"
 
 
 def test_a_time_budget_that_ends_the_run_first_shortens_the_eta(tmp_path):
@@ -357,6 +358,7 @@ def test_a_time_budget_that_ends_the_run_first_shortens_the_eta(tmp_path):
     eta = build_status(tmp_path, now=NOW)["health"]["eta"]
     assert eta["seconds"] == pytest.approx(20.0, abs=2.0), "120 s of budget, 100 used: before the 60 s the generations need"
     assert "time budget" in eta["basis"]
+    assert eta["spread_s"] == 20.0, "it ends within a round of its time"
 
 
 def test_no_eta_is_invented_before_a_generation_has_finished(tmp_path):
@@ -365,7 +367,13 @@ def test_no_eta_is_invented_before_a_generation_has_finished(tmp_path):
     run.lock()
     run.heartbeat(1, phase="evaluating", generation=1)
     eta = build_status(tmp_path, now=NOW)["health"]["eta"]
-    assert eta["seconds"] is None and "nothing to extrapolate" in eta["basis"]
+    assert eta["seconds"] is None and "nothing to extrapolate" in eta["basis"] and eta["spread_s"] is None
+
+
+def test_the_spread_of_rounds_needs_two_and_is_never_nothing():
+    assert round_spread_s([], 3) is None and round_spread_s([600.0], 3) is None
+    assert round_spread_s([600.0, 600.0], 4) == pytest.approx(1.28 * 0.05 * 600 * 2), "rounds of one length may still vary"
+    assert round_spread_s([600.0, 700.0], 0) == 0.0
 
 
 def test_every_stopping_criterion_reports_how_far_along_it_is(tmp_path):

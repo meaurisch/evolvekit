@@ -30,7 +30,7 @@ import subprocess
 import threading
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1235,16 +1235,23 @@ def _time_left(job: Job, plan: Plan) -> Callable[[], float]:
     """Seconds of the study's hours left, counted from the run's start: the
     extension of the check stays inside the time the study was given. A run
     continued with more time counts the hours added from the continuation."""
-    moment, hours = job.state.get("started_at"), float(plan.hours)
-    if job.state.get("continued_at") and job.state.get("hours_added"):
-        moment, hours = job.state["continued_at"], float(job.state["hours_added"])
+    end = hours_end(job.state, plan.hours)
+    return (lambda: 0.0) if end is None else (lambda: (end - datetime.now(timezone.utc)).total_seconds())
+
+
+def hours_end(state: dict[str, Any], hours: float) -> datetime | None:
+    """When the study's `hours` are over, as `_time_left` counts them: `state` is the run's `job.json`.
+    None when it does not say when the run started."""
+    moment = state.get("started_at")
+    if state.get("continued_at") and state.get("hours_added"):
+        moment, hours = state["continued_at"], state["hours_added"]
     try:
         started = datetime.fromisoformat(str(moment))
     except (ValueError, TypeError):
-        return lambda: 0.0
+        return None
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
-    return lambda: hours * 3600.0 - (datetime.now(timezone.utc) - started).total_seconds()
+    return started + timedelta(hours=float(hours))
 
 
 class ExportFailed(HarnessError):

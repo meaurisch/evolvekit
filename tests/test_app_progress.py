@@ -23,7 +23,7 @@ START = datetime(2026, 1, 1, tzinfo=timezone.utc)
 DEAD = 2 ** 22 + 7
 PLAN = {"hours": 1.0, "rounds": 4, "max_hours": 0.8, "search_s": 2880.0, "round_s": 600.0, "final_check_s": 300.0,
         "check_seeds": 3, "workers": 2}
-KEYS = {"stage", "life", "in_flight", "runs", "timeline", "kept", "ran"}
+KEYS = {"stage", "life", "eta", "in_flight", "runs", "timeline", "kept", "ran"}
 
 
 def moment(minutes: float) -> datetime:
@@ -233,16 +233,17 @@ def test_a_clock_of_another_day_carries_its_weekday():
 def test_the_timeline_has_a_segment_per_round_then_the_check(scene):
     status = live(scene)
     line = status["timeline"]
-    assert [s.get("round") for s in line] == [0, 1, 2, 3, 4, None] and line[-1]["check"] is True
-    assert [s["state"] for s in line] == ["done", "done", "running", "planned", "planned", "planned"]
+    assert [s.get("round") for s in line] == [0, 1, 2, 3, None] and line[-1]["check"] is True
+    assert [s["state"] for s in line] == ["done", "done", "running", "planned", "planned"]
     assert (line[0]["start_s"], line[0]["end_s"]) == (0, 480) and (line[1]["start_s"], line[1]["end_s"]) == (600, 1260)
     assert (line[2]["runs_done"], line[2]["runs_planned"]) == (3, 8), "the stage's"
     assert line[1]["runs_done"] == line[1]["runs_planned"] > 0
     assert all(s["runs_done"] is None and s["runs_planned"] is None for s in line[3:])
     assert line[2]["start_s"] == 1320 and line[2]["end_s"] == 1320 + 660, "as long as the rounds before"
     assert line[3]["start_s"] == 1980 and line[3]["end_s"] == 2640
-    assert line[4]["end_s"] == 2880 == line[5]["start_s"], "a planned round never ends after the check begins"
-    assert line[5]["end_s"] == 2880 + 300
+    assert line[4]["start_s"] == 2640, "of the 4 planned rounds one more would not end in the search's 2880 s"
+    # The hours end at 3600 s: after the check's 300 s they pay for 6 runs per case more, at 100 s. Half of that.
+    assert line[4]["end_s"] == 2640 + 300 + 600 / 2 == status["eta"]["at_s"]
     assert status["time"]["now_s"] == 27.5 * 60
 
 
@@ -265,11 +266,6 @@ def test_a_segment_for_the_check_needs_a_case_held_back(scene):
     study = load_study(scene.root)
     save_study(replace(study, test=[], training=study.training), scene.run_dir)
     assert not [s for s in live(scene)["timeline"] if "check" in s]
-
-
-def test_planned_rounds_are_the_ones_left_and_at_least_the_one_in_progress():
-    assert progress.planned_rounds(14, 5, True) == 9 and progress.planned_rounds(14, 0, False) == 14
-    assert progress.planned_rounds(4, 6, True) == 1 and progress.planned_rounds(4, 6, False) == 0
 
 
 def test_a_resumed_runs_timeline_is_in_active_seconds(scene):
@@ -317,7 +313,7 @@ def test_a_resumed_run_does_not_count_the_time_between_before_its_first_event(sc
     assert status["time"]["now_s"] == status["life"]["last_s"] == status["time"]["used_s"] == 27 * 60
     assert status["life"]["note"] == "ok" and status["life"]["quiet_s"] is None and status["life"]["longest"] is None
     line = status["timeline"]
-    assert [s["state"] for s in line] == ["done", "done", "cut", "planned", "planned", "planned"]
+    assert [s["state"] for s in line] == ["done", "done", "cut", "planned", "planned"]
     assert (line[2]["end_s"], line[3]["start_s"]) == (27 * 60, 1320 + 660) and line[-1]["start_s"] <= 2880
     assert status["best"]["found"]["words"] == "found in round 1"
 
@@ -374,8 +370,8 @@ def test_the_final_check_says_its_own_progress(scene):
     assert status["life"]["words"] == "last run done 2 min ago"
     assert status["rounds"]["current"] is None
     check = status["timeline"][-1]
-    assert check == {"check": True, "start_s": 29 * 60, "end_s": 29 * 60 + 330 + 30, "state": "running", "runs_done": 4,
-                     "runs_planned": 6}, "now, and what its runs still need"
+    assert check == {"check": True, "start_s": 29 * 60, "end_s": 29 * 60 + 330 + 30 + 900 / 2, "state": "running",
+                     "runs_done": 4, "runs_planned": 6}, "now, what its runs still need, and half of what it may add"
     assert status["time"]["now_s"] == 29 * 60 + 5.5 * 60, "active seconds: the check's after the search's"
     assert [s["state"] for s in status["timeline"]] == ["done", "done", "running"], "no round is planned any more"
     assert status["best"]["found"]["words"] == "found in round 1"
@@ -529,7 +525,7 @@ def test_a_dead_process_is_gone_and_keeps_its_rounds(scene):
     cut = status["timeline"][2]
     assert (cut["round"], cut["state"], cut["end_s"]) == (2, "cut", 27 * 60) and cut["runs_done"] == 3
     assert status["time"]["now_s"] == 27 * 60 == life["last_s"] and status["stage"] is None and status["in_flight"] == []
-    assert [s["state"] for s in status["timeline"][3:]] == ["planned"] * 3, "what a continuation would run"
+    assert [s["state"] for s in status["timeline"][3:]] == ["planned"] * 2, "what a continuation would run"
     assert status["time"]["ended_at"] == moment(28).isoformat(), "the last it said, not the job's last write"
     scene.job(check={"seeds": 3})  # a search resumed after its check: `job.json` keeps that key until a round is done
     assert [s["state"] for s in scene.status(60)["timeline"]] == [s["state"] for s in status["timeline"]]

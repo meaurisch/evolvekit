@@ -561,10 +561,12 @@ def test_a_resumed_campaign_session_says_its_own_time_left(tmp_path):
     run_dir = write_run(root, "r1", "search", alive=True, max_hours=1.0, used_s=1800)
     job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
     job.update(started_at="2026-11-07T00:00:00+01:00", resumed_at=local("2026-11-14 05:50").isoformat())
+    job["plan"]["final_check_s"] = 120.0
     (run_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
     status = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 05:50"))
     assert status["time"]["left_s"] == pytest.approx(600, abs=5), "the window's 10 min, not 0 from a week-old start"
     card = jobs.state_line(root, load_study(root), now=local("2026-11-14 05:50"))
     assert card["kind"] == "running" and card["left_s"] == pytest.approx(600, abs=5) and "10 min left" in card["line"]
     outside = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 08:00"))
-    assert outside["time"]["left_s"] == pytest.approx(1800, abs=5), "outside a window: the search time left"
+    assert outside["time"]["left_s"] == pytest.approx(1800 + 120, abs=5), \
+        "outside a window: the search time left and, since the page has one end, the final check"

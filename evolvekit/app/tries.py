@@ -57,6 +57,7 @@ import yaml
 
 from evolvekit.candidate import SEED_OPERATOR
 from evolvekit.events import TERMINAL_EVENTS
+from evolvekit.harness.plan import RoundRecord, round_records
 from evolvekit.leaderboard import competes, rank, read_reevaluations, replay_veto, run_holdout_penalty, view_rows
 from evolvekit.stats import log_gain, pct_from_log
 
@@ -201,6 +202,11 @@ class Reading:
     """Per round: when it first started, in active seconds."""
     round_end_s: dict[int, float] = field(default_factory=dict)
     """Per round: when its `generation_finished` was written, in active seconds."""
+    round_s: dict[int, float] = field(default_factory=dict)
+    """Per finished round, the starting point's left out: how long it took -- as the run measured it, which the
+    search's own time rule reads, else from its start to its end in active seconds."""
+    records: list[RoundRecord] = field(default_factory=list)
+    """One record per finished round, the starting point's too: what says whether the search has settled (`plan.converged`)."""
     round_runs: dict[int, int] = field(default_factory=dict)
     """Per round: how many of its runs finished, each counted once (a retry or a cached repeat after a resume is
     the same run); none called off with the run."""
@@ -361,6 +367,7 @@ def _read(run_dir: Path) -> Reading:
         return before + span.seconds
 
     ran: dict[int, set[tuple[Any, ...]]] = {}
+    over: list[dict[str, Any]] = []  # the rounds' ends
     stage_runs: set[tuple[Any, ...]] = set()
     out.restarts_h = [round(hours(e), 4) for e in out.started[1:]]
     for e in events:
@@ -381,6 +388,7 @@ def _read(run_dir: Path) -> Reading:
             out.round_end_h[int(e["generation"])] = hours(e)
             if now_s is not None:
                 out.round_end_s[int(e["generation"])] = now_s
+            over.append(e)
         elif kind == "candidate_bred":
             out.bred[str(e.get("candidate_id") or "")] = e
         elif kind == "stage_started":
@@ -415,6 +423,12 @@ def _read(run_dir: Path) -> Reading:
                     ran.setdefault(out.round_now, set()).add((cid, stage, case, e.get("seed"), bool(e.get("private"))))
                 _note_run(out, cid, stage, case, e)
     out.round_runs = {number: len(runs) for number, runs in ran.items()}
+    out.records = round_records(over)
+    measured = {r.generation: r.duration_s for r in out.records}  # 0 where the event does not say
+    for number, end in sorted(out.round_end_s.items()):
+        length = measured.get(number) or end - out.round_start_s.get(number, end)
+        if number >= 1 and length > 0:
+            out.round_s[number] = length
     out.spans, out.stage_done = [span for _, span in sessions.values()], len(stage_runs)
     for failure in out.failures:
         unit = out.units[failure["id"]][(failure["stage"], failure["case"], failure.pop("run"))]

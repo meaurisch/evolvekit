@@ -19,6 +19,30 @@ of an earlier check that had its answer or that more search followed
 (`_Now._this_check`). A run whose process died, or that was resumed and has not
 written an event yet, is counted up to its last event.
 
+**`eta`** is the run's one end time (`end_of`), the final check counted, and how sure it is. `time.left_s`,
+`time.left` and `time.finish_at` of the status route and of Home's card are that same end. `_Now._ahead` simulates
+the search from here: the round in progress, at least as long as its stage still needs, then rounds as long as the
+median of the finished ones (`m`; before the first, the plan's), none of which the search's own time rule would not
+start (`planned_rounds`), at most the rounds the engine was given: `most` of them. A search whose rounds are the
+plan's own may settle (`plan.converged`) and end sooner: `least` is the flat rounds that still needs, never more than
+`most`. After `n` rounds the search ends at `S(n)`; then comes the check's first read, `C` long (`plan.final_check_s`;
+while it runs, what it still needs), and then what an answer that stays open can add, `X(n)`: as many runs per case,
+of the 12, as the study's hours, which count from its start, still pay for (`execute._extend_check`).
+
+    early  = S(least) + C
+    late   = S(most) + C + X(most)
+    at     = S(n) + C + X(n) / 2                      n = ceil((least + most) / 2): the timeline's planned rounds
+    spread = max(at - early, late - at)
+             + ROUNDS_Z * s * sqrt(most) + m / 2 + CHECK_OFF * C
+
+`s` is the standard deviation of the finished rounds, at least `ROUNDS_VARY_MIN` of `m` (`status.round_spread_s`);
+the half round is there when the time, not the number of rounds, ends the search. During the check `at` is its
+middle likewise, without the rounds. `benchmarks/eta_replay.py` holds it against recorded runs.
+
+The end is the whole run's. On a run per kind of case the planned hours of the kinds not begun are added, and no band
+is given while one is to come: nothing of them was measured. The end of a campaign's window ends the session first
+when it comes before the search's end does; a window never cuts the check.
+
 **`life.note`** is `status.life_note`'s word for the status document in hand:
 the final check's while it runs and when the run ended in it. A job whose
 process is gone is `gone` whatever its files say, a job that is done, or failed
@@ -35,21 +59,31 @@ takes no other key with it.
 
 from __future__ import annotations
 
+import math
 import sys
 import traceback
-from datetime import datetime, timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from functools import cached_property
 from pathlib import Path
 from statistics import median
 from typing import Any, Callable
 
-from evolvekit.app import combinations, jobs, tries, verdict
+from evolvekit.app import combinations, jobs, scheduler, tries, verdict
 from evolvekit.confirm import BASELINE
 from evolvekit.harness import HarnessError
-from evolvekit.harness.execute import read_job
-from evolvekit.status import heartbeat_stale, life_note
+from evolvekit.harness.execute import GROUPS, hours_end, read_job
+from evolvekit.harness.plan import CHECK_SEEDS, converged
+from evolvekit.status import heartbeat_stale, life_note, round_spread_s
 from evolvekit.stopping import STOP_REQUEST
 
-__all__ = ["build", "clock", "day_clock", "planned_rounds", "process_gone"]
+__all__ = ["build", "clock", "day_clock", "end_of", "left_of", "planned_rounds", "process_gone"]
+
+CHECK_OFF = 0.10
+"""By how much of its length the final check's first read may be off what the plan says."""
+MANY_ROUNDS = 1000
+"""More rounds than a continuation is simulated for, before it says how many it was given."""
+ETA_KEYS = ("at", "words", "spread_s", "at_s", "from_s", "to_s", "basis", "basis_words")
 
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 """English whatever the machine's language, which `strftime("%a")` follows."""
@@ -72,10 +106,39 @@ def process_gone(run_dir: Path, job: dict[str, Any]) -> bool:
     return job.get("phase") == "failed" and (read_job(run_dir) or {}).get("phase") in ("search", "check")
 
 
-def planned_rounds(planned: int, done: int, in_progress: bool) -> int:
-    """How many rounds are still expected to run, the one in progress among them (round 0, the starting point,
-    is none of them)."""
-    return max(planned - done, 1 if in_progress else 0)
+def planned_rounds(lengths: list[float], *, length: float, at: float, limit: float, count: int) -> list[tuple[float, float]]:
+    """The rounds that will start from `at` on, each `length` long, as `(start, end)`: at most `count`, and, as
+    `RunStop.before_generation` has it, none that a round as long as the longest of the last two (`lengths` are the
+    finished ones') would not let end by `limit`."""
+    last, out = list(lengths[-2:]), []
+    while len(out) < count and at + max(last, default=length) <= limit:
+        out.append((at, at + length))
+        at, last = at + length, [*last, length][-2:]
+    return out
+
+
+@dataclass(frozen=True)
+class _Ahead:
+    """What the search still runs, simulated (the module docstring)."""
+
+    begin: float
+    """Where it goes on, in active seconds: now, or the end of the starting point's round in progress."""
+    rounds: list[tuple[float, float]]
+    """Every round it may run, the one in progress first."""
+    going: bool
+    """Whether the first of them is in progress."""
+    least: int
+    """The fewest of them it may run: it may settle."""
+    timed: bool
+    """Whether the time ends it, not the number of rounds."""
+
+    @property
+    def kept(self) -> int:
+        """How many the timeline lists and the end counts on."""
+        return math.ceil((self.least + len(self.rounds)) / 2)
+
+    def end(self, count: int) -> float:
+        return self.rounds[count - 1][1] if count else self.begin
 
 
 _said: set[tuple[str, str]] = set()
@@ -112,19 +175,49 @@ def _num(value: Any) -> float | None:
 
 
 def build(root: Path, run_dir: Path, job: dict[str, Any], *, study: Any, plan: dict[str, Any], document: dict[str, Any],
-          document_of: Callable[[Path], Any], rounds: dict[str, int], ended: datetime | None, gone: bool) -> dict[str, Any]:
+          document_of: Callable[[Path], Any], rounds: dict[str, int], ended: datetime | None, gone: bool,
+          now: datetime | None = None) -> dict[str, Any]:
     """The keys of the run read from `run_dir` (a run's folder, or one group's of a per-group run) in the phase
     `job` says: `document` is its status document, `rounds` the route's `{done, planned}`, `ended` when the job
     ended, `gone` whether the run's process is (`process_gone`). `current`, `now_s`, `started_at`, `ended_at`,
-    `found` and `steps` belong in the route's `rounds`, `time` and `best`."""
-    return verdict._clean(_Now(root, run_dir, job, study, plan, document, document_of, rounds, ended, gone).keys())
+    `found` and `steps` belong in the route's `rounds`, `time` and `best`. `now` is the window clock (`jobs.status`)."""
+    return verdict._clean(_Now(root, run_dir, job, study, plan, document, document_of, rounds, ended, gone, now).keys())
+
+
+def end_of(root: Path, run_dir: Path, job: dict[str, Any], *, study: Any, plan: dict[str, Any], document: dict[str, Any],
+           document_of: Callable[[Path], Any], rounds: dict[str, int], gone: bool = False,
+           now: datetime | None = None) -> dict[str, Any]:
+    """The run's one end (the module docstring), the page's `eta`: `at` and `words` (the weekday and time, *Tue
+    13:50*); `spread_s`, give or take, None before two rounds have finished; `at_s`, `from_s` and `to_s`, the end and
+    its band on the timeline's seconds (the band never begins before now); `basis`, what the time is based on: `plan`
+    (no round finished), `rounds`, `check`, or `window` (a campaign's window ends it first), and that in words. Every
+    value is None on a run that is not live, or that gives no sign of life. The arguments are `build`'s."""
+    return _try(lambda: _Now(root, run_dir, job, study, plan, document, document_of, rounds, None, gone, now).eta(),
+                dict.fromkeys(ETA_KEYS))
+
+
+def left_of(eta: dict[str, Any]) -> tuple[float | None, str | None]:
+    """The time left until the end `eta` says, in seconds, and its clock time (`"13:50"`)."""
+    ends = jobs._moment(eta.get("at"))
+    if ends is None:
+        return None, None
+    return max(0.0, (ends - jobs._now()).total_seconds()), f"{ends.astimezone():%H:%M}"
+
+
+def _eta(ends: datetime, now_s: float, at_s: float | None, spread: float | None, basis: str, words: str) -> dict[str, Any]:
+    ends = (ends + timedelta(milliseconds=500)).replace(microsecond=0)
+    band = spread is not None and at_s is not None
+    return {"at": ends.astimezone(timezone.utc).isoformat(timespec="seconds"), "words": day_clock(ends),
+            "spread_s": spread if band else None, "at_s": at_s, "from_s": max(now_s, at_s - spread) if band else None,
+            "to_s": at_s + spread if band else None, "basis": basis, "basis_words": words}
 
 
 class _Now:
     def __init__(self, root: Path, run_dir: Path, job: dict[str, Any], study: Any, plan: dict[str, Any], document: dict[str, Any],
-                 document_of: Callable[[Path], Any], rounds: dict[str, int], ended: datetime | None, gone: bool) -> None:
-        self.run_dir, self.job, self.study, self.plan = run_dir, job, study, plan
-        self.rounds, self.ended, self.gone = rounds, ended, gone
+                 document_of: Callable[[Path], Any], rounds: dict[str, int], ended: datetime | None, gone: bool,
+                 window_now: datetime | None = None) -> None:
+        self.root, self.run_dir, self.job, self.study, self.plan = root, run_dir, job, study, plan
+        self.rounds, self.ended, self.gone, self.window_now = rounds, ended, gone, window_now
         self.phase = job.get("phase")
         self.live, self.searching = self.phase in jobs.ACTIVE, self.phase in ("starting", "search")
         self.bakeoff = jobs.bakeoff_refs_of(run_dir, job) is not None
@@ -141,13 +234,16 @@ class _Now:
         self.health = shown.get("health") or {}  # of what runs now: the search, or the check
         self.moment = jobs._moment(shown.get("generated_at"))
         self.stale = self.phase == "starting" or self._of_an_earlier_session()
-        self.table = _try(lambda: combinations.core(root, run_dir, job))
         self.checked = self.in_check or (self.phase == "done" and has_check and not (job.get("final") or {}).get("skipped"))
         # The status document counts to now as long as the lock is held; the events of a session before that are over.
         elapsed = _num(self.search.get("elapsed_s")) if self.searching and not self.stale else None
         self.search_s = 0.0 if self.bakeoff else self.reading.active_s if elapsed is None else elapsed
         self.now_s = self.search_s + (self._check_s() if self.checked else 0.0)
         self.note = self._note()
+
+    @cached_property
+    def table(self) -> dict[str, Any] | None:
+        return _try(lambda: combinations.core(self.root, self.run_dir, self.job))
 
     def _of_an_earlier_session(self) -> bool:
         """Whether the files are still those of the session before the one that was resumed."""
@@ -298,10 +394,8 @@ class _Now:
 
     def _round_length(self) -> float | None:
         """How long a round takes: the median of the finished ones, else the plan's."""
-        ends = self.reading.round_end_s
-        finished = [ends[n] - s for n, s in self.reading.round_start_s.items() if n >= 1 and n in ends]
-        if finished:
-            return median(finished)
+        if self.reading.round_s:
+            return median(self.reading.round_s.values())
         planned, search_s = _num(self.plan.get("round_s")), _num(self.plan.get("search_s"))
         if planned is None and search_s is not None and self.rounds["planned"]:
             planned = search_s / self.rounds["planned"]
@@ -321,12 +415,62 @@ class _Now:
         check = self._check_segment(search_end)
         return rounds + ([check] if check else [])
 
+    def _rounds_cap(self) -> int:
+        """The last round the engine was given, in the session that runs; before it says so, the plan's."""
+        described = self.reading.started[-1] if self.reading.started else {}
+        first, planned = described.get("first_generation"), described.get("generations_planned")
+        if isinstance(first, int) and isinstance(planned, int):
+            return first + planned - 1
+        generations = self.plan.get("generations")
+        return generations if isinstance(generations, int) and generations > 0 else self.rounds["planned"]
+
+    @property
+    def _by_hand(self) -> bool:
+        """Whether the rounds end the search, and its hours are no more than a bound."""
+        return jobs._rounds_by_hand(self.plan, self.study) and not jobs._continued(self.job)
+
+    @cached_property
+    def _settles_in(self) -> int | None:
+        """How many more rounds without a gain the search takes to settle (`execute._round_hook`); None for one that
+        does not: its rounds were set by hand, or it is a continuation."""
+        planned = self.rounds["planned"]
+        if not planned or self._by_hand or jobs._continued(self.job):
+            return None
+        state = converged(self.reading.records, planned_rounds=planned)
+        return max(0, state.window - state.flat_rounds)
+
+    @cached_property
+    def _ahead(self) -> _Ahead:
+        """What the search still runs (the module docstring): of a run that is live, or would if it went on."""
+        lengths = [self.reading.round_s[number] for number in sorted(self.reading.round_s)]
+        length, limit = self._round_length(), max(self._search_limit_s() or math.inf, self.search_s)
+        cap, done = self._rounds_cap(), max(self.reading.round_end_s, default=0)
+        if self.live and self.stale and jobs._continued(self.job) and _num(self.job.get("hours_added")):
+            # Searched on, and not a word from it yet: the files still say the time and the rounds of before.
+            cap, limit = done + MANY_ROUNDS, self.search_s + float(self.job["hours_added"]) * 3600.0
+        starts, begin, going = self.reading.round_start_s, self.search_s, None
+        number = max(starts, default=None)
+        if number is not None and number not in self.reading.round_end_s:  # in progress, or the one it was cut off in
+            begin += _num((self._open_stage() or {}).get("remaining_s")) or 0.0
+            if number:
+                begin = max(begin, starts[number] + (length or 0.0))
+                going = (starts[number], min(begin, limit))
+                lengths.append(going[1] - going[0])
+            begin = min(begin, limit)
+        count = max(0, cap - done - (1 if going else 0))
+        if self.searching and not self.stale and self.reading.closed:
+            count = 0  # the search is over, and the check has not said that it began
+        later = planned_rounds(lengths, length=length, at=begin, limit=limit, count=count) if length else []
+        rounds = ([going] if going else []) + later
+        least = len(rounds)
+        if self.reading.round_s and self._settles_in is not None:
+            least = max(1 if going else 0, min(least, self._settles_in))
+        return _Ahead(begin, rounds, going is not None, least, timed=len(later) < count)
+
     def _round_segments(self) -> tuple[list[dict[str, Any]], float]:
-        """The rounds, and the second at which the search is done or planned to be."""
-        starts, ends, length = self.reading.round_start_s, self.reading.round_end_s, self._round_length()
-        limit = max(self._search_limit_s() or float("inf"), self.search_s)
-        numbers, out, at = sorted(starts), [], self.search_s
-        going = False  # a round in progress, or the one the run was cut off in
+        """The rounds, and the second at which the search is done or expected to be."""
+        starts, ends, ahead = self.reading.round_start_s, self.reading.round_end_s, self._ahead
+        numbers, out = sorted(starts), []
         for number, following in zip(numbers, [*numbers[1:], None]):
             end, count = ends.get(number), self.reading.round_runs.get(number, 0)
             if end is None and following is not None:
@@ -335,43 +479,139 @@ class _Now:
                 out.append(_segment(number, starts[number], end, "done", count, count))
             elif self.searching and not self.stale and not self.reading.closed:
                 stage = self._open_stage() or {}
-                end = max(self.search_s + (_num(stage.get("remaining_s")) or 0.0),
-                          starts[number] + (length or 0.0) if number else 0.0)
-                at, going = min(end, limit), number > 0
-                out.append(_segment(number, starts[number], at, "running", stage.get("runs_done"), stage.get("runs_planned")))
+                end = ahead.end(1) if ahead.going else ahead.begin
+                out.append(_segment(number, starts[number], end, "running", stage.get("runs_done"), stage.get("runs_planned")))
             else:
                 out.append(_segment(number, starts[number], self.reading.active_s, "cut", count, None))
-                at, going = min(max(at, starts[number] + (length or 0.0)), limit), number > 0
         if self.checked or self.phase == "done" or not (self.searching or numbers):
             return out, self.search_s
-        if length and (self.searching or self.gone):  # what is still to run; nothing more does on a stopped run
-            left = planned_rounds(self.rounds["planned"], self.rounds["done"], going) - (1 if going else 0)
-            first = max([number for number in numbers if number > 0] or [0]) + 1
-            for number in range(first, first + left):
-                if at >= limit:
-                    break
-                out.append(_segment(number, at, min(at + length, limit), "planned", None, None))
-                at = out[-1]["end_s"]
-        return out, at
+        if not (self.searching or self.gone):
+            return out, ahead.begin  # stopped: nothing more runs
+        first = max([number for number in numbers if number > 0] or [0]) + 1
+        for number, (start, end) in enumerate(ahead.rounds[1 if ahead.going else 0:ahead.kept], start=first):
+            out.append(_segment(number, start, end, "planned", None, None))
+        return out, ahead.end(ahead.kept)
 
     def _check_segment(self, search_end: float) -> dict[str, Any] | None:
         if not self.study.test or (self.phase == "done" and not self.checked):
             return None
         length = _num(self.plan.get("final_check_s"))
         if not self.checked:
-            return {"check": True, "start_s": search_end, "end_s": None if length is None else search_end + length,
-                    "state": "planned", "runs_done": None, "runs_planned": None}
+            end = None if length is None else search_end + length + self._added_s(search_end + length) / 2
+            return {"check": True, "start_s": search_end, "end_s": end, "state": "planned", "runs_done": None,
+                    "runs_planned": None}
         state = "running" if self.phase == "check" else "done" if self.phase == "done" else "cut"
         runs = self._check_runs() or {}
         end = self.now_s
         if state == "running":
-            # What its open stage still needs, as the status document counts it; before a run was timed, the plan's share.
-            left = _num((self.health.get("stage") or {}).get("remaining_s")) if self._reporting() else None
-            if left is None and length is not None:
-                left = length * (1.0 - runs["done"] / runs["planned"]) if runs else length
-            end += left or 0.0
+            end += self._check_left_s()
+            end += self._added_s(end) / 2
         return {"check": True, "start_s": self.search_s, "end_s": end, "state": state,
                 "runs_done": runs.get("done"), "runs_planned": runs.get("done" if state == "done" else "planned")}
+
+    def _check_left_s(self) -> float:
+        """What the read of the check that runs still needs: its open stage, as the status document counts it; before
+        a run was timed, the plan's share."""
+        left, length = None, _num(self.plan.get("final_check_s"))
+        if self._reporting():
+            left = _num((self.health.get("stage") or {}).get("remaining_s"))
+        if left is None and length is not None:
+            runs = self._check_runs() or {}
+            left = length * (1.0 - runs["done"] / runs["planned"]) if runs else length
+        return left or 0.0
+
+    def _added_s(self, read_s: float) -> float:
+        """What the check may still add when its first read ends at `read_s` (on the timeline) and leaves the answer
+        open, as `execute._extend_check` would: the runs per case it has not taken, as far as the study's hours pay."""
+        plan, check = self.plan, self.job.get("check") or {} if self.phase == "check" else {}
+        first, per_look = plan.get("check_seeds"), _num(plan.get("final_check_s"))
+        if not self.live or self.bakeoff or not isinstance(first, int) or first < 1 or per_look is None:
+            return 0.0
+        if check.get("limited_by") or int(check.get("seeds") or first) != first:
+            return 0.0  # more runs would not change the answer, or they were added
+        run_s, workers = _num(plan.get("run_s")), int(plan.get("workers") or 1)
+        each = per_look / first if run_s is None else math.ceil(2 * len(self.study.test) / max(1, workers)) * run_s
+        until = hours_end(self.job, _num(plan.get("hours")) or 0.0)
+        if until is None or each <= 0:
+            return 0.0
+        left = (until - self._at(read_s)).total_seconds()
+        return each * max(0, min(len(CHECK_SEEDS) - first, int(left // each)))
+
+    # -- the end ---------------------------------------------------------------
+
+    def _at(self, s: float) -> datetime:
+        """The moment at `s` seconds on the timeline, when nothing stops in between."""
+        read = jobs._utc(self.moment) if self.moment is not None and not self.stale else jobs._now()
+        return read + timedelta(seconds=s - self.now_s)
+
+    def _outer(self) -> tuple[Path, list[str]]:
+        """The run's own folder and, of a group's of a run per kind of case, the kinds of case after it."""
+        if self.run_dir.parent.name != GROUPS:
+            return self.run_dir, []
+        outer = self.run_dir.parent.parent
+        named = (read_job(outer) or {}).get("per_group") or {}
+        order, dirs = list(named.get("order") or []), named.get("dirs") or {}
+        own = next((name for name in order if str(dirs.get(name)).split("/")[-1] == self.run_dir.name), None)
+        return outer, order[order.index(own) + 1:] if own is not None else []
+
+    def _window_s(self, outer: Path) -> float | None:
+        try:
+            return scheduler.window_left_s(self.root, outer, now=self.window_now)
+        except Exception:  # noqa: BLE001 - a damaged campaign never takes the end
+            return None
+
+    def eta(self) -> dict[str, Any]:
+        nothing = dict.fromkeys(ETA_KEYS)
+        if not self.live or self.note in ("silent", "gone"):
+            return nothing
+        outer, to_come = self._outer()
+        measured = [self.reading.round_s[number] for number in sorted(self.reading.round_s)]
+        spread: float | None = None
+        if self.phase == "check" or self.bakeoff or scheduler._in_check(self.run_dir, self.phase):
+            read = self.now_s + (self._check_left_s() if self.phase == "check" else _num(self.plan.get("final_check_s")) or 0.0)
+            added = self._added_s(read)
+            at_s, basis = read + added / 2, "check"
+            words = "From the runs of the final check still to do, at the time a run took."
+            words += " While the answer is open it may add runs." if added else ""
+            spread = added / 2 + CHECK_OFF * (read - self.now_s)
+        else:
+            ahead, limit = self._ahead, self._search_limit_s()
+            check_s = (_num(self.plan.get("final_check_s")) or 0.0) if self.study.test else 0.0
+            search_s: float | None = ahead.end(ahead.kept)
+            if not self._round_length():
+                search_s = None if limit is None or self._by_hand else max(limit, self.now_s)
+            added = 0.0 if search_s is None else self._added_s(search_s + check_s) if check_s else 0.0
+            at_s = None if search_s is None else search_s + check_s + added / 2
+            basis = "rounds" if measured else "plan"
+            words = self._search_words(measured, check_s)
+            if at_s is not None and len(measured) > 1:
+                early, late = ahead.end(ahead.least) + check_s, ahead.end(len(ahead.rounds)) + check_s
+                late += self._added_s(late) if check_s else 0.0
+                spread = max(at_s - early, late - at_s) + CHECK_OFF * check_s
+                spread += round_spread_s(measured, len(ahead.rounds)) or 0.0
+                spread += median(measured) / 2 if ahead.timed else 0.0
+            window = self._window_s(outer)
+            if window is not None and (search_s is None or self._at(search_s) > jobs._now() + timedelta(seconds=window)):
+                ends = jobs._now() + timedelta(seconds=window)
+                return _eta(ends, self.now_s, self.now_s + window, None, "window",
+                            f"The window ends at {clock(ends, jobs._now())}, before the search does.")
+        if at_s is None:  # a plan that says no more than its hours
+            hours = None if self._by_hand else _num(self.plan.get("hours"))
+            ends = hours_end(self.job, hours) if hours else None
+            return nothing if ends is None else _eta(max(ends, jobs._now()), self.now_s, None, None, basis, words)
+        if to_come:
+            plans = ((read_job(outer) or {}).get("plan") or {}).get("groups") or {}
+            at_s += sum(_num((plans.get(name) or {}).get("hours")) or 0.0 for name in to_come) * 3600.0
+            words += " The planned hours of the kinds of case to come are counted."
+        return _eta(self._at(at_s), self.now_s, at_s, None if to_come or len(measured) < 2 else spread, basis, words)
+
+    def _search_words(self, measured: list[float], check_s: float) -> str:
+        if not measured:
+            return "From the plan: no round has finished yet." + (" The final check is counted." if check_s else "")
+        count = f"{len(measured)} finished rounds" if len(measured) > 1 else "one finished round"
+        words = f"From the {count}, about {jobs._duration(median(measured))} each" + (
+            ", and the plan's time for the final check." if check_s else ".")
+        return words + (" A search that settles ends sooner." if self._settles_in is not None else "")
 
     # -- the best so far -----------------------------------------------------
 
@@ -427,7 +667,7 @@ class _Now:
     def keys(self) -> dict[str, Any]:
         started = jobs._started(self.job, self.run_dir)
         return {
-            "stage": _try(self.stage), "life": self.life(), "in_flight": _try(self.in_flight, []),
+            "stage": _try(self.stage), "life": self.life(), "eta": _try(self.eta, dict.fromkeys(ETA_KEYS)), "in_flight": _try(self.in_flight, []),
             "runs": {**self.runs(), "reasons": _try(self.reasons, [])}, "timeline": _try(self.timeline, []),
             "kept": _try(self.kept), "ran": _try(self.ran), "current": self._current(),
             "now_s": self.now_s if self.reading.t0 or self.check.t0 else None,

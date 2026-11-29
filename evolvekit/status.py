@@ -64,7 +64,8 @@ from evolvekit.lock import lock_owner_alive, pid_alive
 from evolvekit.search.params import current_values, declared_ranges
 from evolvekit.stats import log_gain, paired_summary, pct_from_log, per_instance_means, ranks, spearman
 
-__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "heartbeat_stale", "life_note", "render_text"]
+__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "heartbeat_stale", "life_note", "render_text",
+           "round_spread_s"]
 
 SCHEMA = 2
 
@@ -86,6 +87,11 @@ QUIET_AFTER_RUNS = 2.0
 """A live run that has finished nothing for this many typical run lengths is
 quiet: it is working, but later than its own pace says it should be."""
 
+ROUNDS_Z = 1.28
+"""How many standard deviations the time of the rounds still to come may be off: 80 % of a normal one."""
+ROUNDS_VARY_MIN = 0.05
+"""The least a round's length is taken to vary, as a share of the median round."""
+
 LOG_TAIL = 40
 SEED_OPERATOR = "human-seed"
 
@@ -94,6 +100,17 @@ def heartbeat_stale(age_s: float | None, interval_s: float | None) -> bool:
     """Whether a heartbeat this old, of a process that beats every `interval_s`
     seconds, says that the process is not getting to run."""
     return age_s is not None and age_s > max(STALL_AFTER_MIN_S, STALL_AFTER_BEATS * (interval_s or 5.0))
+
+
+def round_spread_s(durations: Sequence[float], rounds: int) -> float | None:
+    """By how many seconds the time of `rounds` more rounds may be off, either
+    way, when each is taken to be the median of the finished ones' `durations`:
+    `ROUNDS_Z * s * sqrt(rounds)`, with `s` the standard deviation of the
+    durations, at least `ROUNDS_VARY_MIN` of their median. `None` until two
+    rounds have finished."""
+    if len(durations) < 2:
+        return None
+    return ROUNDS_Z * max(stdev(durations), ROUNDS_VARY_MIN * median(durations)) * math.sqrt(max(0, rounds))
 
 
 def life_note(health: Mapping[str, Any], *, stopped_by_person: bool = False) -> str:
@@ -883,7 +900,9 @@ class _Run:
         left = max(0.0, cap * 3600.0 - elapsed_s)
         if left >= seconds:
             return eta
+        durations = self._generation_durations()
         return {**eta, "seconds": left,
+                "spread_s": median(durations) if len(durations) > 1 else None,  # it ends within a round of its time
                 "at": datetime.fromtimestamp(self.now.timestamp() + left, timezone.utc).isoformat(timespec="seconds"),
                 "basis": f"the time budget (budget.max_hours, {cap:g} h) ends the run before its last planned generation"}
 
@@ -1087,18 +1106,19 @@ class _Run:
         stage: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         if not live:
-            return {"seconds": None, "at": None, "basis": "the run is not running"}
+            return {"seconds": None, "at": None, "spread_s": None, "basis": "the run is not running"}
         if last_planned is None:
-            return {"seconds": None, "at": None, "basis": "the plan is unknown"}
+            return {"seconds": None, "at": None, "spread_s": None, "basis": "the plan is unknown"}
         remaining = last_planned - max(done, default=0)
         durations = self._generation_durations()
         if remaining <= 0:
-            return {"seconds": 0.0, "at": None, "basis": "the last planned generation has finished"}
+            return {"seconds": 0.0, "at": None, "spread_s": None, "basis": "the last planned generation has finished"}
         if not durations:
             left = _number((stage or {}).get("remaining_s"))
             return {
                 "seconds": None,
                 "at": None,
+                "spread_s": None,
                 "stage_seconds": left,
                 "basis": (
                     f"{remaining} generation(s) to go; none has finished yet, so there is nothing to "
@@ -1129,6 +1149,7 @@ class _Run:
         return {
             "seconds": seconds,
             "at": datetime.fromtimestamp(self.now.timestamp() + seconds, timezone.utc).isoformat(timespec="seconds"),
+            "spread_s": round_spread_s(durations, remaining),
             "basis": basis + ". An upper bound on the plan: a stop rule can end it sooner",
         }
 
