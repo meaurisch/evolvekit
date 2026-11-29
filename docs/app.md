@@ -775,10 +775,17 @@ ended shows without a reload; a run's `branch` is what `study pr` made for it,
 and `earlier` the newest earlier run that said use when the latest does not),
 `results`, `tries` (every try of a run, digested for the
 Study page's three views: `evolvekit/app/tries.py`; in a code study each
-carries `diff_stat`, and `tries/{combination}` its `diff`), `download/{export}`
+carries `diff_stat`, and `tries/{combination}` its `diff`; each also carries
+`change_pct`, the change of the plain averages that the strip shows, positive
+when better (a full look's on every study case, a quick look's on the cases it
+was run on, `null` without a result), beside `pct`, the mean of each case's
+change; `best_line` is the best so far in that figure, one `{h, id, n, round,
+change_pct}` per finished round, whose last point is the strip's),
+`combinations` (every combination of a run as one row, below), `download/{export}`
 (`download/report?view=1` opens the report in the browser; `download/study`
-is the study as a zip) and `next`. On a run per kind of case, `status`,
-`tries`, `tries/{combination}`, `results` and `download/{export}` take
+is the study as a zip; `download/combinations` the combinations as a file, of a
+live run too) and `next`. On a run per kind of case, `status`, `tries`,
+`tries/{combination}`, `combinations`, `results` and `download/{export}` take
 `?group=<name>` and read that group's folder (without it, the group the run
 is on while it goes, else the first; a 404 for a group the run does not
 have); `status` then has a `group` (`name`, `index`, `count`, `order`,
@@ -803,6 +810,44 @@ outside its folder); `POST …/cases/{name}/restore` brings a removed case
 back; `GET /api/compare?a=<name>[/<run>]&b=<name>[/<run>]` is two runs side
 by side. A run is `python -m evolvekit.app.job STUDY RUN`, started so that it
 outlives the app.
+
+**`combinations`** (`evolvekit/app/combinations.py`) is `{run, live, bakeoff,
+measures, settings, start, counts, rows}`, read from the run's own files and
+cached on their stamps:
+
+| Key | Holds |
+|---|---|
+| `live`, `bakeoff` | whether the run has a process; a bake-off has no search, so `rows` is `[]` |
+| `measures` | every measure of the study: `{name, label, unit, direction, goal, help}`, `goal` on the first goal |
+| `settings` | every tuned setting and data change, in the study's order: `{name, label, type, today, today_text, low, high, choices, help}`; `today` is the starting point's value, `today_text` that value as `results` writes `old_text`. `[]` in a code study |
+| `start` | the starting point: `{id, n, measures, quick_measures, settings, cases}`; `quick_measures` are its measures on the quick look's cases (`{}` without a quick look), what a quick row is read against. `id` is `null` before it ran |
+| `counts` | `{all, running, full, quick, failed, out}`: each row has one state, so they add up to `all` |
+| `rows` | one per combination, by number, the starting point left out |
+
+A row has `id`, `n` (the number people see), `round` and:
+
+| Key | Holds |
+|---|---|
+| `state` | the first that holds: `running` (of the round a live search is in, and not yet measured), `out` (never measured, or measured and not counted), `failed` (its runs did not finish; a run that worked on its retry makes nothing failed), `quick` (stopped before every study case, or cut off by a stop with a result), `full` |
+| `why`, `why_kind` | one plain sentence (empty for `full` and `running`) and its kind: `time`, `error`, `rule`, `twin`, `quick`, `stopped` or `null` |
+| `came_from`, `came_from_start` | the parent's `{id, n}`; `null` for a child of the starting point, and then `came_from_start` is `true` |
+| `by` | `search` for values drawn without a model, `ai` for a model's, else `null` |
+| `finished_s` | when its last run finished, in the seconds the run had been running (the time between sessions left out); `null` while it runs or when it never ran |
+| `best` | `true` on the combination the strip's best so far names |
+| `checked` | the verdict document's decision (`use`, `keep`, `worse`, `single`) on the combination the final check checked; `null` on every other row, while the check runs, without an answer, and for a kind of case whose *use* the run still holds back |
+| `change_pct` | the goal's change against the starting point on the cases it was run on, positive when better, as in `tries`; `null` while it runs, without a result and for `failed` |
+| `measures` | `{name: value}`, the averages on the same cases; a missing one is left out, never estimated |
+| `settings`, `differs` | `{name: value}` of the tuned ones, and the names that are not the starting point's; empty when the run kept none (a repeat, an answer that could not be applied) |
+| `diff_stat` | a code study only: `{added, removed, files}`, `files` a count; `null` when the change is not written yet or could not be applied |
+| `cases` | `{of, lower, higher, same, failed, by_case}` at the furthest stage it reached: `by_case` is `{case, outcome}` per study case in the study's order, `outcome` the goal's value against the starting point's (`lower`, `higher`, `same` below 0.05 %), `failed`, or `null` (not run); the counts count them |
+
+`download/combinations` is `<name>-combinations.csv`: the starting point first
+(its `state` is *starting point*), then every row: `number`, `state`, `why`,
+`round`, `came_from` (a number), one column per measure (`<name> (<unit>)`),
+`change_pct` and one per setting. UTF-8 with a byte order mark and a comma, so
+Excel opens it with a double-click; a switch is `on` or `off`, and text that
+begins with `=`, `+`, `-` or `@` gets a leading `'` so that no spreadsheet runs it.
+`combinations.reasons` counts the rows and the failed runs per reason.
 
 **A study with a schedule.** `GET /api/studies/{name}` then also has:
 

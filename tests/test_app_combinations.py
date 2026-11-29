@@ -236,6 +236,24 @@ def test_several_cases_that_did_not_come_back_are_counted(tmp_path):
     assert rows[16]["why"] == "Runs on 2 cases ended with an error: exit code 1."
 
 
+def test_a_quick_look_that_timed_out_names_its_own_limit(tmp_path):
+    root = a_study(tmp_path)
+    run_dir = a_run(root)
+    job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
+    job["plan"]["screen_time_limit_s"] = 1.0
+    (run_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    assert by_number(combinations.document(root, RUN))[4]["why"] == f"A run on {A} did not come back in time (1 s)."
+
+
+def test_the_guardrail_that_broke_is_named_among_several(tmp_path):
+    root = a_study(tmp_path)
+    study = load_study(root)
+    rails = [Guardrail("tour_length", min=10.0), *study.guardrails]
+    save_study(replace(study, guardrails=rails), root)
+    a_run(root)
+    assert by_number(combinations.document(root, RUN))[7]["why"] == "Broke a rule: Longest leg at most 5 km."
+
+
 def test_a_twin_without_a_name_and_one_of_the_starting_point_are_said_so(tmp_path):
     root = a_study(tmp_path)
     nameless = row(15, reached=(), rejected=True, novelty="duplicate", reject_reason="duplicate")
@@ -292,6 +310,17 @@ def test_a_live_rounds_combinations_are_running_until_their_round_is_written(tmp
     assert rows[16]["why"] == "Stopped after a quick look on 2 of 3 cases: others of its round did better there."
     assert rows[16]["change_pct"] == pytest.approx(10.0)
     assert rows[19]["why"] == "The same values as combination 3.", "refused when it was drawn: it is not being tried"
+
+
+def test_a_combination_of_a_live_round_that_failed_its_quick_look_is_failed(tmp_path, monkeypatch):
+    root = a_study(tmp_path)
+    events = a_second_round()
+    at_ = next(i for i, e in enumerate(events) if e["type"] == "stage_started" and e["stage"] == "full")
+    events = [e for e in events if not (e.get("candidate_id") == cid_of(16, 2) and e["type"].startswith("eval"))]
+    events[at_ - 4:at_ - 4] = run_of(cid_of(16, 2), "screen", A, 0, 31, failure="timeout after 33s")
+    a_run(root, phase="search", more_events=events, monkeypatch=monkeypatch)
+    lost = by_number(combinations.document(root, RUN))[16]
+    assert (lost["state"], lost["why"]) == ("failed", f"A run on {A} did not come back in time (2 s).")
 
 
 def test_a_combination_cut_off_by_a_stop_is_quick_or_out_never_failed(tmp_path):

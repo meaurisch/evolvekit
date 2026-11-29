@@ -245,7 +245,7 @@ class _Run:
         return len(self.reading.case_values(cid, stage, self.goal["kpi"])) if stage else None
 
     def name_of(self, cid: Any) -> str:
-        if cid in self.starts and cid is not None:
+        if cid is not None and cid in self.starts:
             return "the starting point"
         number = tries.number_of(cid)
         return f"combination {number}" if number is not None else "another combination"
@@ -300,7 +300,7 @@ class _Run:
             values = [kpis[rail.kpi] for kpis in runs if rail.kpi in kpis]
             if any((rail.max is not None and v > rail.max) or (rail.min is not None and v < rail.min) for v in values):
                 broken.append(text)
-        named = broken or texts[:1 if len(texts) == 1 else 0]
+        named = broken or (texts if len(texts) == 1 else [])
         return " and ".join(named) if named else "a guardrail of the study"
 
     def _failed(self, cid: str, failure: str) -> tuple[str, str]:
@@ -564,6 +564,7 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
     the round in progress counts as a run and in no combination. `todo` is `jobs._failures_in_words`'s."""
     runs: dict[tuple[str, str | None, str], int] = {}
     combos: dict[tuple[str, str | None, str], int] = {}
+    ran: set[tuple[str, str | None, str]] = set()  # a run of the combination did start
     for failure in failures:
         kind = "retried" if failure["retried"] else _kind_of(failure["failure"])
         state = {"retried": None, "rule": "out"}.get(kind, "failed")
@@ -575,15 +576,17 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
         message = re.sub(r"^(?:Could not be tried|.*? ended with an error): ", "", row["why"])[:-1]
         key = (row["why_kind"], row["state"], message if row["why_kind"] == "error" else "")
         combos[key] = combos.get(key, 0) + 1
-    out = [{"kind": kind, "state": state, "words": _reason_words(kind, state, message), "todo": _todo(kind, message),
-            "runs": runs.get((kind, state, message), 0), "combinations": combos.get((kind, state, message), 0)}
-           for kind, state, message in dict.fromkeys([*combos, *runs])]
+        if not row["why"].startswith("Could not be tried: "):
+            ran.add(key)
+    out = [{"kind": key[0], "state": key[1], "words": _reason_words(key[0], key[2], key in ran or key in runs),
+            "todo": _todo(key[0], key[2]), "runs": runs.get(key, 0), "combinations": combos.get(key, 0)}
+           for key in dict.fromkeys([*combos, *runs])]
     return sorted(out, key=lambda r: (-r["combinations"], -r["runs"], r["kind"], r["words"]))
 
 
-def _reason_words(kind: str, state: str | None, message: str) -> str:
+def _reason_words(kind: str, message: str, ran: bool) -> str:
     if kind == "error":
-        return f"Could not be tried: {message}." if state == "out" else f"Runs ended with an error: {message}."
+        return f"Runs ended with an error: {message}." if ran else f"Could not be tried: {message}."
     return _REASON_WORDS[kind]
 
 
