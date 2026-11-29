@@ -457,6 +457,12 @@ class Row:
 _STATS_DIRECTION = {"higher": "maximize", "lower": "minimize"}
 
 
+def _check_allowed(kpi: str, key: str, pair: tuple[float, bool] | None) -> None:
+    number = None if pair is None else _number(pair[0])
+    if pair is not None and (number is None or not number > 0):
+        raise ValueError(f"{kpi}: {key} must be a finite number above 0, got {pair[0]!r}")
+
+
 def _check(goal: Goal) -> None:
     """A goal nothing can be ranked under, as a `ValueError` in a sentence."""
     if not 1 <= len(goal.measures) <= 3:
@@ -465,6 +471,10 @@ def _check(goal: Goal) -> None:
         for kpi in names:
             if names.count(kpi) > 1:
                 raise ValueError(f"{kpi}: named twice in the goal")
+    for m in goal.measures:
+        _check_allowed(m.kpi, "at_worst", m.at_worst)
+    for level in goal.levels:
+        _check_allowed(level.kpi, "equal_within", level.equal_within)
     if goal.levels:
         if goal.balance is not None:
             raise ValueError("balance: cannot be given together with levels; keep one of them")
@@ -486,7 +496,9 @@ def _weights(goal: Goal) -> dict[str, float]:
     if set(given) != {m.kpi for m in goal.measures}:
         raise ValueError("balance: give each measure of the goal one weight, and no other")
     weights = {m.kpi: _weight(given, m.kpi) for m in goal.measures}
-    total = math.fsum(weights.values())
+    total = sum(weights.values())
+    if math.isinf(total):
+        raise ValueError("balance: the weights are too large to be shares of one whole")
     shares = {kpi: weight / total for kpi, weight in weights.items()}
     for kpi, share in shares.items():
         if share < LEAST_SHARE - 1e-12:
@@ -573,22 +585,28 @@ def rank(
     per_case: Mapping[str, Sequence[float]] | None = None,
 ) -> list[tuple[str, float]]:
     """The pool under `goal`: `(id, score)`, highest first, ties in the rows'
-    order. One measure (or one level) is ranked by gain; two to four levels by
-    `levels.level_score`, anchored at `start.values` (`per_case`: the starting
-    point's values per case, in the units of `start.values`, for the last
-    level's scale); measures with a balance by `balance_score` over the
-    curve's `ranges`; measures without one have no ranking.
+    order. One measure (or one level) is ranked by gain; measures with a
+    balance by `balance_score` over the curve's `ranges`; measures without one
+    have no ranking. Two to four levels are ranked by `levels.level_score` of
+    the rows' shown values, anchored at the starting point's: a level counts
+    as a study written with it would, in the measure's own units, also where
+    the search compared the measure in percent case by case. `per_case` holds
+    the starting point's values per case, also as shown, for the last level's
+    scale.
 
     Not ranked: a row without full data, one that breaks a limit or an
-    `at_worst`, and one that lacks a measure. `start` is the starting point's
-    row as written, not pooled with later runs of it: it is what the search
-    was anchored at. A goal that cannot be read is a `ValueError` in a
-    sentence."""
+    `at_worst`, and one that lacks a measure. `rows` must hold the starting
+    point's row with full data (the caller refuses a pool without it: no level
+    has an anchor then, and an absolute `at_worst` is read at `start.values`),
+    and that row and `start` are as written, not pooled with later runs of it:
+    it is what the search was anchored at. A `ValueError` in a sentence when
+    the goal cannot be read, or when a value lies so far from the starting
+    point's that its score is no number."""
     _check(goal)
     rows = list(rows)
     standing = [row for row, broke in zip(rows, _broken(rows, goal, start, noise)) if row.full_data and broke is None]
     if len(goal.levels) > 1:
-        scores = _level_scores(standing, goal.levels, start, per_case)
+        scores = _level_scores(standing, goal.levels, _start_row(rows, start), per_case)
     else:
         kpis = [m.kpi for m in goal.measures]
         found = gains(standing, goal.measures, start)
@@ -597,7 +615,7 @@ def rank(
             weights = _weights(goal)
             on, _ = curve(found, _margins(goal, noise), runs={row.id: row.runs for row in standing})
             spans = ranges([found[i] for i in on], noise, goal.measures, start)
-            scores = [(i, balance_score(gain, spans, weights, goal.measures)) for i, gain in whole.items()]
+            scores = [(i, _score_of(i, balance_score, gain, spans, weights, goal.measures)) for i, gain in whole.items()]
         elif len(kpis) == 1:
             scores = [(i, gain[kpis[0]]) for i, gain in whole.items()]
         else:
@@ -606,17 +624,31 @@ def rank(
 
 
 def _level_scores(
-    rows: Sequence[Row], levels: Sequence[Level], start: Start, per_case: Mapping[str, Sequence[float]] | None
+    rows: Sequence[Row], levels: Sequence[Level], first: Row | None, per_case: Mapping[str, Sequence[float]] | None
 ) -> list[tuple[str, float]]:
     kpis = [level.kpi for level in levels]
-    if not _whole(start.values, kpis):
+    if first is None or not _whole(first.shown, kpis):
         return []
     configs = []
     for level in levels:
         value, relative = level.equal_within or (None, False)
         configs.append(LevelConfig(level.kpi, _STATS_DIRECTION[level.direction], value, relative))
-    anchor = make_anchor(configs, start.values, per_case)
-    return [(row.id, level_score(configs, anchor, row.kpis)) for row in rows if _whole(row.kpis, kpis)]
+    anchor = make_anchor(configs, first.shown, per_case)
+    return [
+        (row.id, _score_of(row.id, level_score, configs, anchor, row.shown)) for row in rows if _whole(row.shown, kpis)
+    ]
+
+
+def _score_of(name: str, score: Callable[..., float], *args: Any) -> float:
+    """`score(*args)`, or a `ValueError` in a sentence when it is no number:
+    a difference, or a difference over a tolerance or a range, that overflows."""
+    try:
+        number = _number(score(*args))
+    except (ArithmeticError, ValueError):
+        number = None
+    if number is None:
+        raise ValueError(f"{name}: its values lie too far from the starting point's to be ranked under this goal")
+    return number
 
 
 # -- the suggested points --------------------------------------------------
@@ -709,9 +741,22 @@ def _readings(goal: Goal, rules: Mapping[str, Measure]) -> dict[str, Measure]:
     return found
 
 
-def _values(shown: Mapping[str, Any], kpis: Mapping[str, Any], reading: Iterable[str]) -> dict[str, float]:
-    numbers = {kpi: _number(shown.get(kpi, kpis.get(kpi))) for kpi in reading}
+def _values(row: Row | None, reading: Iterable[str]) -> dict[str, float]:
+    """The shown values of a row with full data; a measure it lacks is left out."""
+    if row is None or not row.full_data:
+        return {}
+    numbers = {kpi: _number(row.shown.get(kpi)) for kpi in reading}
     return {kpi: number for kpi, number in numbers.items() if number is not None}
+
+
+def _plain(value: Any) -> Any:
+    """A deep copy that strict JSON can say: a float that is no finite number
+    is None, a tuple a list."""
+    if isinstance(value, Mapping):
+        return {str(key): _plain(each) for key, each in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(each) for each in value]
+    return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
 def document(
@@ -728,11 +773,13 @@ def document(
 ) -> dict[str, Any]:
     """The trade-off document, schema 1: JSON-ready, without a NaN or an
     infinity. Every row is a point, the starting point's included (one row per
-    id; that row as written, like `start`). `rules` says how each measure the
+    id; that row as written, like `start`, and with full data: without it
+    `start` has no values here, see `rank`). `rules` says how each measure the
     study and the harness declare is read, by name: a point with full data
     holds exactly those and the goal's. One without has no values: its cases
     and time limit were others. It is never on the curve, ranked or suggested,
     nor is one that breaks a limit or an `at_worst`."""
+    _check(goal)
     rows = list(rows)
     reading = _readings(goal, rules)
     says = {kpi: m.says or kpi for kpi, m in reading.items()}
@@ -756,9 +803,9 @@ def document(
         stands = row.full_data and broke is None
         points.append({
             "id": row.id,
-            "settings": dict(row.settings),
+            "settings": _plain(row.settings),
             "round": row.round,
-            "values": _values(row.shown, row.kpis, reading) if row.full_data else {},
+            "values": _values(row, reading),
             "gain_pct": gain_pct,
             "noise_pct": noise_pct,
             "full_data": row.full_data,
@@ -784,15 +831,14 @@ def document(
     if goal.balance is not None:
         said["balance"] = _weights(goal)
 
-    first = _start_row(rows, start)
     return {
         "schema": 1,
         "study": study,
         "goal": said,
-        "start": {"id": start.id, "values": _values(first.shown if first else {}, start.values, reading)},
+        "start": {"id": start.id, "values": _values(_start_row(rows, start), reading)},
         "points": points,
         "suggested": suggested(on, found, goal, spans, says),
-        "picks": {"allowed": 3, "used": []} if picks is None else dict(picks),
+        "picks": {"allowed": 3, "used": []} if picks is None else _plain(picks),
         "notes": [*_notes(goal, start, rows, full, reading, says, noise, len(on)), *notes],
     }
 
@@ -807,14 +853,20 @@ def _notes(
         f"{on_curve} of {len(full)} combinations with full-case results are on the curve",
     ]
     if any(noise.get(m.kpi, MeasureNoise()).sigma > 0 for m in goal.measures):
-        found.append("a combination is off the curve only when another is ahead of it by more than the noise on a measure")
+        found.append(
+            "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
+            "when another is at least as good on every measure and ahead of it by more than the noise on one")
     asked = {m.kpi for m in goal.measures} | {level.kpi for level in goal.levels}
-    for kpi in reading:
+    for kpi, m in reading.items():
         if kpi in asked and _number(start.values.get(kpi)) is None:
             found.append(f"the starting point has no {says[kpi]}, so nothing can be compared with it on that")
         having = sum(_number(row.kpis.get(kpi)) is not None for row in full)
         if having < len(full):
             found.append(f"{having} of {len(full)} combinations have {says[kpi]}")
+        below = sum(number <= 0 for number in (_number(row.kpis.get(kpi)) for row in full) if number is not None)
+        if below and unit_of(m, start) == "log":
+            found.append(
+                f"{below} combinations have a value of {says[kpi]} at or below 0, which cannot be compared as a percentage")
         pairs = ((_number(row.kpis.get(kpi)), _number(row.shown.get(kpi))) for row in full)
         if any(compared is not None and shown is not None and compared != shown for compared, shown in pairs):
             found.append(f"{says[kpi]} is compared per case, each case counting the same")

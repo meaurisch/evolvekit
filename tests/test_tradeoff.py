@@ -680,11 +680,66 @@ def test_rank_of_levels_is_the_levels_score_anchored_at_the_start():
             assert dict(found) == dict(scores) and dict(found)["s0"] == 0.0
 
 
+@pytest.mark.parametrize("base, value, within", [
+    (-1.7e308, 1.7e308, (1.0, False)),  # an infinite difference
+    (0.0, 1.7e308, (1e-300, False)),  # infinitely many steps
+    (5e-324, 1.0, (0.01, True)),  # a hundredth of the smallest number is 0
+])
+def test_values_too_extreme_for_the_levels_are_refused_in_a_sentence(base, value, within):
+    goal = Goal((DRIFT, COST), levels=(Level("drift", "higher", within), Level("cost", "lower")))
+    rows = [a_row("s0", cost=100.0, drift=base), a_row("far", cost=100.0, drift=value)]
+    start = Start("s0", {"cost": 100.0, "drift": base})
+    with pytest.raises(ValueError, match="its values lie too far from the starting point's to be ranked"):
+        rank(rows, goal, start, noise={})
+
+
+def test_values_too_extreme_for_the_last_level_are_refused_in_a_sentence():
+    goal = Goal((COST, DRIFT), levels=(Level("cost", "lower", (1.0, False)), Level("drift", "higher")))
+    rows = [a_row("s0", cost=100.0, drift=-1.7e308), a_row("far", cost=100.0, drift=1.7e308)]
+    start = Start("s0", {"cost": 100.0, "drift": -1.7e308})
+    with pytest.raises(ValueError, match="far: its values lie too far"):
+        rank(rows, goal, start, noise={}, per_case={"drift": [-1.7e308, 1.7e308]})  # an infinite scale: no number
+
+
+def test_values_too_extreme_for_a_balance_are_refused_in_a_sentence():
+    goal = Goal(PAIR, balance={"x": 1, "y": 1})
+    rows = [a_row("s0", x=0.0, y=0.0), a_row("a", x=-1.7e308, y=1.7e308), a_row("b", x=1.7e308, y=-1.7e308)]
+    with pytest.raises(ValueError, match="too far from the starting point's to be ranked"):
+        rank(rows, goal, AT_0, noise={})
+
+
 def test_rank_of_levels_reads_a_row_that_has_every_level_even_where_the_log_unit_has_no_gain():
     goal = Goal((COST, SPEED), levels=(Level("cost", "lower", (0.01, True)), Level("speed", "higher")))
     rows = [a_row("s0", cost=100.0, speed=50.0), a_row("free", cost=0.0, speed=50.0), a_row("part", cost=90.0)]
     assert [i for i, _ in rank(rows, goal, START, noise={})] == ["free", "s0"]
-    assert rank(rows, goal, Start("s0", {"cost": 100.0}), noise={}) == []  # nothing to measure from
+    assert rank(rows[1:], goal, START, noise={}) == []  # no row of the starting point: nothing to measure from
+    assert rank([a_row("s0", cost=100.0), *rows[1:]], goal, START, noise={}) == []  # nor one that lacks a level
+
+
+def test_levels_are_counted_in_a_normalised_measure_s_own_units():
+    """As a study with these levels would count them afresh: in EUR of the
+    total, not in points of the percentage the measure was searched in."""
+    start = Start("s0", {"cost": 100.0, "speed": 50.0})
+    goal = Goal((COST, SPEED), levels=(Level("cost", "lower", (50.0, False)), Level("speed", "higher")))
+    rows = [
+        a_row("s0", cost=100.0, speed=50.0, shown={"cost": 4000.0}),
+        a_row("a", cost=90.0, speed=50.0, shown={"cost": 3600.0}),  # 8 steps of 50
+        a_row("b", cost=89.6, speed=51.0, shown={"cost": 3620.0}),  # 7.6: the same step, so speed decides
+        a_row("c", cost=80.0, speed=90.0, shown={"cost": 3700.0}),  # 6 steps, though far ahead case by case
+    ]
+    configs = [LevelConfig("cost", "minimize", 50.0, False), LevelConfig("speed", "maximize")]
+    for per_case in (None, {"speed": [20.0, 80.0]}):
+        anchor = make_anchor(configs, {"cost": 4000.0, "speed": 50.0}, per_case)
+        fresh = [(r.id, level_score(configs, anchor, r.shown)) for r in rows]
+        found = rank(rows, goal, start, noise={}, per_case=per_case)
+        assert dict(found) == dict(fresh) and [i for i, _ in found] == ["b", "a", "c", "s0"]
+        assert dict(found)["a"] == 8.0  # steps of the first of two levels
+    doc = document(study="s", goal=goal, start=start, rows=rows, noise={}, rules={})
+    assert [p["rank"] for p in doc["points"]] == [4, 2, 1, 3]
+    # the last level's scale is in its own units too
+    last = Goal((SPEED, COST), levels=(Level("speed", "higher", (100.0, False)), Level("cost", "lower")))
+    found = rank(rows, last, start, noise={}, per_case={"cost": [3000.0, 5000.0]})
+    assert dict(found)["a"] == pytest.approx(0.5 * math.tanh(400 / 2000))
 
 
 def test_rank_under_a_balance_is_the_balance_score_over_the_curve_s_ranges():
@@ -764,6 +819,14 @@ def test_a_balance_of_exactly_5_pct_is_allowed():
      "cost: say when two results count as equal"),
     (Goal((COST, SPEED), levels=(Level("speed", "higher", (1.0, False)), Level("cost", "lower"))), "first three levels"),
     (Goal((COST,), levels=(Level("cost", "higher"),)), "first three levels"),
+    *((Goal((Measure("cost", "lower", at_worst=(bad, rel)),)), "cost: at_worst must be a finite number above 0")
+      for bad in (math.inf, math.nan, -0.1, 0.0) for rel in (True, False)),
+    *((Goal((COST, SPEED), levels=(Level("cost", "lower", (bad, rel)), Level("speed", "higher"))),
+       "cost: equal_within must be a finite number above 0")
+      for bad in (math.inf, math.nan, -0.1, 0.0) for rel in (True, False)),
+    (Goal((COST, SPEED), levels=(Level("cost", "lower", (1.0, False)), Level("speed", "higher", (math.inf, False)))),
+     "speed: equal_within must be a finite number above 0"),
+    (Goal((COST, SPEED), balance={"cost": 1.7e308, "speed": 1.7e308}), "balance: the weights are too large"),
     (Goal((COST, SPEED, DRIFT), levels=tuple(Level(m.kpi, m.direction, (1.0, False)) for m in (COST, SPEED, DRIFT))
           + (Level("late", "minimize"),)), "late: direction"),
 ])
@@ -937,7 +1000,8 @@ def test_the_document_by_hand():
     assert doc["notes"] == [
         "6 of 7 combinations reached the full cases",
         "2 of 6 combinations with full-case results are on the curve",
-        "a combination is off the curve only when another is ahead of it by more than the noise on a measure",
+        "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
+        "when another is at least as good on every measure and ahead of it by more than the noise on one",
         "5 of 6 combinations have orders picked",
         "it ran nothing",
     ]
@@ -1025,6 +1089,48 @@ def test_the_document_says_the_curve_s_size_and_nothing_of_noise_when_there_is_n
         f"{on} of 11 combinations with full-case results are on the curve",
         "0 of 11 combinations have orders picked",
     ]
+
+
+def test_a_positive_measure_s_value_at_or_below_0_is_counted_in_a_note():
+    rows = [*twelve(), a_row("free", cost=0.0, speed=50.0, drift=-20.0, late=0.0),
+            a_row("less", cost=-1.0, speed=50.0, drift=-20.0, late=0.0), a_row("seen", full=False, cost=0.0)]
+    doc = document(study="s", goal=Goal((COST, SPEED)), start=START, rows=rows, noise={}, rules=RULES)
+    said = "2 combinations have a value of cost at or below 0, which cannot be compared as a percentage"
+    assert [note for note in doc["notes"] if "at or below 0" in note] == [said]  # drift and late are differences
+    free = doc["points"][12]
+    assert free["gain_pct"]["cost"] is None and not free["on_curve"] and free["broke"] is None
+    plain = document(study="s", goal=Goal((COST, SPEED)), start=START, rows=twelve(), noise={}, rules=RULES)
+    assert not any("at or below 0" in note for note in plain["notes"])
+
+
+def test_without_a_row_of_the_starting_point_its_values_are_not_shown():
+    """`Start.values` are what is compared: percent, for a normalised measure."""
+    start = Start("s0", {"cost": 100.0})
+    for rows in ([a_row("a", cost=90.0, shown={"cost": 3600.0})], [a_row("s0", full=False, cost=1.0)], []):
+        doc = document(study="s", goal=Goal((COST,)), start=start, rows=rows, noise={}, rules={})
+        assert doc["start"] == {"id": "s0", "values": {}}
+
+
+def test_settings_and_picks_hold_no_number_json_does_not_have_and_are_deep_copies():
+    nan, inf = math.nan, math.inf
+    settings = {"a": nan, "b": [1.5, inf, {"c": -inf, "d": (nan, 2)}], "e": "nan", "f": True, "g": None}
+    picks = {"allowed": 3, "used": [{"id": "s0", "gain": nan, "roles": {"cost": inf}}]}
+    rows = [a_row("s0", settings=settings, cost=100.0), a_row("x", full=False, settings=settings)]
+    doc = document(study="s", goal=Goal((COST,)), start=START, rows=rows, noise={}, rules={}, picks=picks)
+    assert strict(doc) == doc
+    for point in doc["points"]:
+        assert point["settings"] == {
+            "a": None, "b": [1.5, None, {"c": None, "d": [None, 2]}], "e": "nan", "f": True, "g": None}
+    assert doc["picks"] == {"allowed": 3, "used": [{"id": "s0", "gain": None, "roles": {"cost": None}}]}
+    doc["points"][0]["settings"]["b"][2]["c"] = doc["picks"]["used"][0]["roles"]["cost"] = 1
+    assert settings["b"][2]["c"] == -inf and picks["used"][0]["roles"]["cost"] == inf
+    assert doc["points"][1]["settings"]["b"][2]["c"] is None
+
+
+def test_a_limit_no_number_can_say_never_reaches_the_document():
+    for bad in (math.inf, math.nan):
+        with pytest.raises(ValueError, match="cost: at_worst"):
+            document(study="s", goal=Goal((limited(COST, (bad, False)),)), start=START, rows=twelve(), noise={}, rules=RULES)
 
 
 def test_the_document_holds_copies():
