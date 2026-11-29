@@ -66,7 +66,8 @@ from evolvekit.stopping import STOP_REQUEST, active_seconds
 
 __all__ = ["active_run", "branch_of", "can_continue", "can_resume", "continue_run", "download", "earlier_use",
            "latest_run", "launch_queued",
-           "check_refs", "next_study", "phase", "report_html", "results", "resume_final_check", "run_alive", "run_line",
+           "check_refs", "next_study", "phase", "report_html", "results", "resume_final_check", "run_alive",
+           "run_folder", "run_line",
            "running", "runs",
            "start", "state_line", "status", "stop"]
 
@@ -171,10 +172,15 @@ def _run_dirs(root: Path) -> list[Path]:
     return sorted(found, key=lambda p: (started(p), p.name))
 
 
-def _run_dir(root: Path, run: str) -> Path:
+def run_folder(root: Path, run: str) -> Path:
+    """The folder of the study's run `run`: the one check of a run's name. An
+    `AppError` (404) when there is no such run."""
     if not isinstance(run, str) or not _RUN.match(run) or not (root / "runs" / run).is_dir():
         raise AppError(f"there is no run {run!r} in this study", 404)
     return root / "runs" / run
+
+
+_run_dir = run_folder
 
 
 def phase(run_dir: Path) -> dict[str, Any]:

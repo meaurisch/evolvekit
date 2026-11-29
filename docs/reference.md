@@ -2629,7 +2629,9 @@ Unknown keys are refused by name.
 - **The curve** holds the combinations no other one beats: at least as good on
   every measure and ahead on one by more than the noise. The noise is the
   run's own estimate per measure at the final stage (`work/noise.json`); a run
-  without one is read from the spread its rows record.
+  without one is read from the spread its rows record. A measure nothing was
+  estimated of counts as having none, and its `noise_pct` is `null`. A
+  combination run again counts the runs of the measure that has the fewest.
 - **Changed limits** are judged on every run of every case the run's events
   have: a combination that breaks one says `Late stops = 3 on depot-7 (limit:
   at most 0)`, and one whose runs lack the measure says `Late stops was not
@@ -2637,7 +2639,8 @@ Unknown keys are refused by name.
   they are not judged again.
 - **The document** is `runs/<id>/tradeoff.<name>.json`, `<name>` the goal
   file's name without its ending, reduced to letters, digits, `_` and `-`
-  (`goal` when nothing is left); the same name writes it again. Its keys are in
+  (`goal` when nothing is left); the same name writes it again, and two names
+  that reduce to the same one (`a b.yaml`, `ab.yaml`) write the same file. Its keys are in
   [app.md](app.md#for-developers) (*The trade-off document*). No other file is
   written.
 - **What it cannot do.** It reorders what the search found under its own goal.

@@ -40,7 +40,7 @@ from evolvekit.harness.compile import CONFIG
 from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, run_study_of, study_harness
 from evolvekit.harness.manifest import Harness
 from evolvekit.harness.study import Guardrail, Study, parse_within, resolve_kpi
-from evolvekit.leaderboard import read_rows
+from evolvekit.leaderboard import read_reevaluations, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 
 __all__ = ["CANNOT", "Pool", "measures_of", "parse_goal", "pool", "rerank", "words"]
@@ -231,8 +231,8 @@ def _line(exc: BaseException) -> str:
 class Pool:
     """A run as `tradeoff.document` takes it: one `Row` per combination that
     was run, the starting point as its row was written (not pooled with later
-    runs of it), the noise of every measure of `rules`, and the starting
-    point's values per case."""
+    runs of it), the noise of the measures of `rules` something was estimated
+    of, and the starting point's values per case."""
 
     rows: list[Row]
     start: Start
@@ -272,14 +272,67 @@ _Runs = dict[tuple[Any, Any], Mapping[str, Any]]
 """One combination's runs at the final stage: the numbers of the last finished attempt, by `(case, run)`."""
 
 
+def _shaped(record: Any, what: str, **shapes: type | tuple[type, ...]) -> Mapping[str, Any]:
+    """`record` when it is a JSON object whose fields have the shapes a run
+    writes (a field may be missing or null), else a `ValueError`: the one
+    check that lets everything after it read them without asking again."""
+    if not isinstance(record, Mapping):
+        raise ValueError(f"{what} is no JSON object")
+    for key, shape in shapes.items():
+        if record.get(key) is not None and not isinstance(record[key], shape):
+            raise ValueError(f"{what} has an unreadable {key!r}")
+    return record
+
+
+def _written(run_dir: Path) -> list[Mapping[str, Any]]:
+    """The rows of `runs.jsonl`, checked."""
+    rows = [_shaped(row, f"row {number}", kpis=Mapping, kpi_cv=Mapping, params=Mapping, stages_reached=list)
+            for number, row in enumerate(read_jsonl(run_dir / "runs.jsonl"), start=1)]
+    for number, row in enumerate(rows, start=1):
+        if row.get("id") is None:
+            raise ValueError(f"row {number} has no id")
+    return rows
+
+
 def _runs(run_dir: Path, final: str) -> dict[str, _Runs]:
     found: dict[str, _Runs] = {}
-    for event in read_events(run_dir):
+    for number, event in enumerate(read_events(run_dir), start=1):
+        _shaped(event, f"event {number}")
         if (event.get("type") == "eval_finished" and event.get("ok") and not event.get("private")
                 and event.get("stage") == final):
+            _shaped(event, f"event {number}", kpis=Mapping, instance=str, seed=int)
             runs = found.setdefault(str(event.get("candidate_id")), {})
             runs[(event.get("instance"), event.get("seed"))] = event.get("kpis") or {}
     return found
+
+
+def _runs_behind(row: Mapping[str, Any], again: Sequence[Mapping[str, Any]], kpis: Iterable[str], seeds: int) -> int:
+    """The runs per case behind a combination's values: the fewest behind any
+    of `kpis` it has. `row` is as written, `again` its re-evaluations, which
+    `leaderboard.pool_rows` pools measure by measure: a mean `a` and one more
+    run `b` become `(n a + b) / (n + 1)`, with `n` the runs the entry says were
+    before it, and an entry that lacks the measure leaves `a` as it is. In
+    units of one run's variance the mean's variance v goes to `(n^2 v + 1) /
+    (n + 1)^2`, and 1 / v runs have it: the count of the runs when every entry
+    carries the measure (or the last ones only lack it), and less when a later
+    one alone does, which is weighed as if the others had too."""
+    replicates = row.get("replicates")
+    first = replicates if isinstance(replicates, int) and replicates > 0 else seeds
+    if _finite(row.get("score")) is None:
+        return first  # nothing is pooled into a row without a score
+    least = math.inf
+    for kpi in kpis:
+        if _finite((row.get("kpis") or {}).get(kpi)) is None:
+            continue
+        variance = 1.0 / first
+        for entry in again:
+            before = entry.get("prior_runs")
+            if (isinstance(before, int) and not isinstance(before, bool) and before >= 1
+                    and _finite(entry.get("score")) is not None and _finite((entry.get("kpis") or {}).get(kpi)) is not None):
+                share = before / (before + 1)
+                variance = share**2 * variance + (1.0 - share) ** 2
+        least = min(least, 1.0 / variance)
+    return max(1, math.floor(least + 1e-9)) if math.isfinite(least) else first
 
 
 def _asked(stage: StageConfig) -> list[tuple[Any, int]]:
@@ -321,13 +374,53 @@ def _broken(runs: _Runs, limits: Iterable[Guardrail], rules: Mapping[str, Measur
     return None, missing
 
 
+def _noise(run_dir: Path, final: StageConfig, measures: Sequence[Measure], start: Start,
+           rows: Sequence[Mapping[str, Any]]) -> dict[str, MeasureNoise]:
+    """The noise of every measure something was estimated of; one that is not
+    in it is unknown (its `noise_pct` is null), not 0.
+
+    The run's own estimate stands when it knows the stage at all (`known`),
+    not only when the pool its accessors read has data (`read_known`): on a
+    repeatable stage they read the paired pool, which one run per case leaves
+    empty, and 0 is the answer there, the one the search's own rules read (the
+    same combination gives the same numbers). With `read_known` such a run
+    would be read from its rows, whose spread between a case's runs is not
+    what two combinations differ by when they share the runs. Off a repeatable
+    stage, infinite degrees of freedom say that nothing was estimated."""
+    estimate = Noise.load(run_dir / "work" / NOISE_FILE)
+    repeatable = estimate.repeatable(final.id) is True
+    if estimate.known(final.id) or repeatable:
+        found = tradeoff.measure_noise(measures, start, sd=lambda kpi: estimate.sd(final.id, kpi),
+                                       df=lambda kpi: estimate.df(final.id, kpi))
+    else:
+        found = tradeoff.noise_from_rows(rows, measures, start, cases=len(final.instances) if final.fans_out else 1,
+                                         seeds=final.seeds)
+    return {kpi: noise for kpi, noise in found.items() if repeatable or math.isfinite(noise.df)}
+
+
+def _study(root: Path, run_dir: Path) -> Study:
+    """The study the run was started with."""
+    try:
+        return run_study_of(root, run_dir)
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+        raise HarnessError(f"run {run_dir.name}: its study.yaml cannot be read: {_line(exc)}") from None
+
+
+def _harness(root: Path, run_dir: Path) -> Harness:
+    """The harness pinned in the study."""
+    try:
+        return study_harness(root)
+    except (OSError, ValueError) as exc:
+        raise HarnessError(f"run {run_dir.name}: its harness cannot be read: {_line(exc)}") from None
+
+
 def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
     """The run in `run_dir` as a pool, under `limits` (None: the study's, as
     the search judged them). A `HarnessError` in a sentence when it cannot be
     read, or has no starting point to compare with."""
     run_dir = Path(run_dir)
     root = run_dir.parent.parent
-    study, harness = run_study_of(root, run_dir), study_harness(root)
+    study, harness = _study(root, run_dir), _harness(root, run_dir)
     rules = measures_of(study, harness)
     try:
         config = load_config(run_dir / CONFIG)
@@ -335,16 +428,23 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
         raise HarnessError(f"run {run_dir.name}: its {CONFIG} cannot be read: {_line(exc)}") from None
     final, objective = config.final_stage, config.evaluate.score.objective
     try:
-        written = {str(row["id"]): row for row in read_jsonl(run_dir / "runs.jsonl")}
-        pooled = {str(row["id"]): row for row in read_rows(run_dir)}
-        first = next((row for row in reversed(list(written.values()))
-                      if row.get("operator") == SEED_OPERATOR and _full_data(row, final.id)), None)
-        runs = _runs(run_dir, final.id)
+        raw = _written(run_dir)
+        pooled = {str(row["id"]): row for row in read_rows(run_dir)}  # refuses a damaged re-evaluation itself
+        again: dict[str, list[Mapping[str, Any]]] = {}
+        for entry in read_reevaluations(run_dir):
+            again.setdefault(str(entry.get("id")), []).append(_shaped(entry, "a re-evaluation", kpis=Mapping))
     except (OSError, ValueError, TypeError, AttributeError, KeyError) as exc:
         raise HarnessError(f"run {run_dir.name}: its rows cannot be read: {_line(exc)}") from None
+    try:
+        runs = _runs(run_dir, final.id)
+    except (OSError, ValueError) as exc:
+        raise HarnessError(f"run {run_dir.name}: its events cannot be read: {_line(exc)}") from None
+    # The last written with full data: a later writing of it that failed hides nothing.
+    first = next((row for row in reversed(raw) if row.get("operator") == SEED_OPERATOR and _full_data(row, final.id)), None)
     if first is None:
         raise HarnessError(NO_START)
     start_id, asked = str(first["id"]), _asked(final)
+    written = {str(row["id"]): row for row in raw}
     normalised = objective if final.normalize == "baseline" else None
 
     def numbers(row: Mapping[str, Any], *, shown: bool = False) -> dict[str, float]:
@@ -353,8 +453,8 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
         own = row.get("kpis") or {}
         found = {}
         for name in rules:
-            raw = f"{name}_raw"
-            value = _finite(own.get(raw if shown and name == normalised and raw in own else name))
+            plain = f"{name}_raw"
+            value = _finite(own.get(plain if shown and name == normalised and plain in own else name))
             if value is not None:
                 found[name] = value
         return found
@@ -375,30 +475,25 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
 
     rows, counted = [], []
     for name, row in pooled.items():
-        if row.get("rejected") and not _is_twin(row):
-            continue  # never run: a repeat of another combination, or refused before it ran
+        more: list[Mapping[str, Any]] = again.get(name, [])
         if row.get("operator") == SEED_OPERATOR:
             if name != start_id:
                 continue  # the starting point, once more
-            row = first
+            row, more = first, []
+        elif row.get("rejected") and not _is_twin(row):
+            continue  # never run: a repeat of another combination, or refused before it ran
         full = _full_data(row, final.id)
         if full:
             counted.append(row)
-        number, replicates = row.get("generation"), row.get("replicates")
+        number = row.get("generation")
         rows.append(Row(
             id=name, round=number if isinstance(number, int) else 0, settings=dict(row.get("params") or {}),
             kpis=numbers(row), shown=numbers(row, shown=True), full_data=full, broke=broke(row, full),
-            runs=replicates if isinstance(replicates, int) and replicates > 0 else final.seeds,
+            runs=_runs_behind(first if name == start_id else written[name], more, rules, final.seeds),
         ))
 
     start, measures = Start(start_id, numbers(first)), list(rules.values())
-    estimate = Noise.load(run_dir / "work" / NOISE_FILE)
-    if estimate.known(final.id):
-        noise = tradeoff.measure_noise(measures, start, sd=lambda kpi: estimate.sd(final.id, kpi),
-                                       df=lambda kpi: estimate.df(final.id, kpi))
-    else:
-        noise = tradeoff.noise_from_rows(counted, measures, start, cases=len(final.instances) if final.fans_out else 1,
-                                         seeds=final.seeds)
+    noise = _noise(run_dir, final, measures, start, counted)
     per_case: dict[str, list[float]] = {}
     for kpi in rules if final.fans_out else ():
         values = [_finite(runs.get(start_id, {}).get(key, {}).get(kpi)) for key in asked]
@@ -414,10 +509,10 @@ def _run_dir(root: Path, run: str) -> Path:
     from evolvekit.app import AppError, jobs
 
     try:
-        run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+        run_dir = jobs.run_folder(root, run)
     except AppError as exc:
         raise HarnessError(str(exc)) from None
-    study, job = run_study_of(root, run_dir), jobs.phase(run_dir)
+    study, job = _study(root, run_dir), jobs.phase(run_dir)
     if job.get("bakeoff") or (run_dir / BAKEOFF).is_file():
         raise HarnessError(f"run {run} compared branches without a search, so it has no combinations to rank again")
     if study.code is not None:
@@ -442,7 +537,7 @@ def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     root, goal_file = Path(root), Path(goal_file)
     run_dir = _run_dir(root, run_id)
     raw = _goal_file(goal_file)
-    goal, limits = parse_goal(raw, run_study_of(root, run_dir), study_harness(root))
+    goal, limits = parse_goal(raw, _study(root, run_dir), _harness(root, run_dir))
     found = pool(run_dir, limits=limits)
     try:
         document = tradeoff.document(study=root.name, goal=goal, start=found.start, rows=found.rows, noise=found.noise,

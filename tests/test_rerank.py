@@ -357,8 +357,8 @@ def test_the_noise_is_the_run_s_own_and_else_what_the_rows_say(home):
     work.unlink()
     rows = [r for r in _rows(home) if _full(r)]
     found = pool(_run_dir(home), limits=None)
-    assert found.noise == tradeoff.noise_from_rows(rows, list(RULES.values()), found.start, cases=2, seeds=2)
-    assert set(found.noise) == set(RULES) and found.noise["total"].sigma > 0
+    said = tradeoff.noise_from_rows(rows, list(RULES.values()), found.start, cases=2, seeds=2)
+    assert found.noise == {k: said[k] for k in ("total", "picked_count")} and found.noise["total"].sigma > 0
     stage = config["evaluate"]["stages"][-1]
     del stage["instances"]
     stage.update(inputs=["../../cases/s0.json"], command=stage["command"].replace("{instance}", "{inputs}"))
@@ -366,7 +366,8 @@ def test_the_noise_is_the_run_s_own_and_else_what_the_rows_say(home):
         stage.pop(key, None)
     path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
     one = pool(_run_dir(home), limits=None)
-    assert one.noise == tradeoff.noise_from_rows(rows, list(RULES.values()), one.start, cases=1, seeds=2)
+    said = tradeoff.noise_from_rows(rows, list(RULES.values()), one.start, cases=1, seeds=2)
+    assert one.noise == {k: said[k] for k in ("total", "picked_count")} != found.noise
     assert one.per_case == {}
 
 
@@ -572,6 +573,43 @@ def test_a_run_whose_files_cannot_be_read(home, capsys):
     assert _refused(home, goal, capsys).startswith(f"run {RUN}: its rows cannot be read: ")
 
 
+@pytest.mark.parametrize("change", [
+    {"kpis": [1]}, {"kpis": 5}, {"params": [1]}, {"stages_reached": 3}, {"stages_reached": "full"}, {"kpi_cv": [1]},
+    {"id": None}])
+def test_a_damaged_row_that_is_not_the_start_is_one_sentence(home, capsys, change):
+    other = next(r["id"] for r in _rows(home) if _full(r) and not r["gated"] and r["operator"] != "human-seed")
+    _rewrite(home, lambda r: {**r, **change} if r["id"] == other else r)
+    assert _refused(home, _goal(home, ONE), capsys).startswith(f"run {RUN}: its rows cannot be read: ")
+
+
+@pytest.mark.parametrize("change", [{"kpis": [1]}, {"kpis": "x"}, {"instance": ["s0"]}, {"seed": [0]}])
+def test_a_damaged_event_is_one_sentence(home, capsys, change):
+    def damage(e):
+        return {**e, **change} if e["type"] == "eval_finished" and e["stage"] == "full" else e
+    _rewrite(home, damage, "events.jsonl")
+    raw = {**ONE, "guardrails": [{"kpi": "picked_count", "min": 1}]}
+    for goal in (ONE, raw):
+        assert _refused(home, _goal(home, goal), capsys).startswith(f"run {RUN}: its events cannot be read: ")
+
+
+def test_a_damaged_re_evaluation_is_one_sentence(home, capsys):
+    row = next(r for r in _rows(home) if _full(r) and r["operator"] != "human-seed")
+    (_run_dir(home) / "reevaluations.jsonl").write_text(json.dumps({
+        "id": row["id"], "prior_runs": 1, "score": 1.0, "kpis": [1]}) + "\n", encoding="utf-8")
+    assert _refused(home, _goal(home, ONE), capsys).startswith(f"run {RUN}: its rows cannot be read: ")
+
+
+def test_a_study_file_or_a_harness_that_cannot_be_read_is_one_sentence(home, capsys):
+    goal, run_dir = _goal(home, ONE), _run_dir(home)
+    own = (run_dir / "study.yaml").read_bytes()
+    for text in (b"study: [", b"\xff\xfe\x00", b"study: 7", b"5", b"study: 1\ncases: {training: 5}"):
+        (run_dir / "study.yaml").write_bytes(text)
+        assert _refused(home, goal, capsys).startswith(f"run {RUN}: its study.yaml cannot be read: "), text
+    (run_dir / "study.yaml").write_bytes(own)
+    (home / "studies" / SLUG / "harness" / "harness.yaml").write_text("harness: [", encoding="utf-8")
+    assert _refused(home, goal, capsys).startswith(f"run {RUN}: its harness cannot be read: ")
+
+
 def test_values_too_far_apart_to_be_ranked_are_a_sentence(home, capsys):
     other = next(r["id"] for r in _rows(home) if _full(r) and not r["gated"] and r["operator"] != "human-seed")
     _rewrite(home, lambda r: {**r, "kpis": {**r["kpis"], "value_moved": 1.7e308 if r["id"] == other else -1.7e308}}
@@ -740,3 +778,129 @@ def test_the_levels_are_anchored_with_the_start_s_values_per_case(home, monkeypa
     monkeypatch.setattr(tradeoff, "document", lambda **kw: given.update(kw) or real(**kw))
     rerank(home / "studies" / SLUG, RUN, _goal(home, LEVELS))
     assert given["per_case"] == _own_pool(home)[3] and given["per_case"]["total"]
+
+
+# -- re-evaluations that lack a measure, two runs per case ---------------------------------
+
+
+def _reevaluated(home: Path, row: dict, lacking: list[tuple[str, ...]]) -> None:
+    """`reevaluations.jsonl` with one entry per item of `lacking`: the row's numbers, without those measures."""
+    entries = [{"id": row["id"], "generation": 1, "seed": 2000 + n, "stage": "full", "prior_runs": 1 + n,
+                "score": row["score"], "kpis": {k: v for k, v in row["kpis"].items() if k not in gone}, "at": "x"}
+               for n, gone in enumerate(lacking)]
+    (_run_dir(home) / "reevaluations.jsonl").write_text(
+        "".join(json.dumps(e) + "\n" for e in entries), encoding="utf-8")
+
+
+def test_a_combination_counts_the_runs_its_least_measured_measure_has(home, capsys):
+    """Three runs again, none of which counted the items: that number is still of one run."""
+    row = next(r for r in _rows(home) if _full(r) and not r["gated"] and r["operator"] != "human-seed")
+    work = _run_dir(home) / "work" / "noise.json"
+    kept = json.loads(work.read_text(encoding="utf-8"))
+    stage = kept["stages"]["full"]
+    stage["repeatable"] = False
+    stage["kpis"]["picked_count"]["across"] = {"(calibration)": {"runs": 3, "mean": 2.0, "var": 0.01}}
+    work.write_text(json.dumps(kept), encoding="utf-8")
+    gone = ("picked_count",)
+
+    def read() -> tuple[int, float]:
+        doc = _document(home, TWO, capsys)
+        point = next(p for p in doc["points"] if p["id"] == row["id"])
+        return next(r.runs for r in pool(_run_dir(home), limits=None).rows if r.id == row["id"]), point["noise_pct"]["picked_count"]
+
+    runs, once = read()
+    assert runs == 1 and once > 0
+    _reevaluated(home, row, [gone, gone, gone])
+    assert read() == (1, pytest.approx(once))
+    _reevaluated(home, row, [(), (), ()])
+    assert read() == (4, pytest.approx(once / 2))
+    _reevaluated(home, row, [(), gone, gone])
+    assert read()[0] == 2, "the one that carries it, and the first run"
+
+
+def test_a_late_run_that_carries_a_measure_alone_is_pooled_unevenly_and_counts_no_more_than_it_tells(home):
+    """The row's mean weighs the old value with the three runs the entry says: (3 a + b) / 4 has the variance of
+    1.6 runs, less than the two behind it."""
+    row = next(r for r in _rows(home) if _full(r) and not r["gated"] and r["operator"] != "human-seed")
+    _reevaluated(home, row, [("picked_count",), ("picked_count",), ()])
+    assert next(r.runs for r in pool(_run_dir(home), limits=None).rows if r.id == row["id"]) == 1
+
+
+def test_a_measure_a_row_never_had_does_not_lower_its_runs(home):
+    row = next(r for r in _rows(home) if _full(r) and not r["gated"] and r["operator"] != "human-seed")
+    _rewrite(home, lambda r: {**r, "kpis": {k: v for k, v in r["kpis"].items() if k != "picked_count"}}
+             if r["id"] == row["id"] else r)
+    _reevaluated(home, row, [(), ()])
+    assert next(r.runs for r in pool(_run_dir(home), limits=None).rows if r.id == row["id"]) == 3
+
+
+def test_a_measure_nothing_was_estimated_of_has_no_noise_rather_than_0(home, capsys):
+    """`noise_pct` 0 says two equal combinations always read the same; null, that nobody knows."""
+    work = _run_dir(home) / "work" / "noise.json"
+    kept = json.loads(work.read_text(encoding="utf-8"))
+    assert kept["stages"]["full"]["repeatable"] is True
+
+    def noise() -> dict:
+        doc = _document(home, TWO, capsys)
+        return next(p for p in doc["points"] if p["id"] == doc["start"]["id"])["noise_pct"]
+
+    assert noise()["picked_count"] == 0.0 == noise()["total"], "a repeatable stage: a measured 0"
+    kept["stages"]["full"]["repeatable"] = False
+    del kept["stages"]["full"]["kpis"]["picked_count"]
+    work.write_text(json.dumps(kept), encoding="utf-8")
+    assert noise()["picked_count"] is None and noise()["total"] is not None
+    kept["stages"]["full"].update(repeatable=True, kpis={}, vectors={})
+    work.write_text(json.dumps(kept), encoding="utf-8")
+    assert noise()["total"] == 0.0
+    work.unlink()
+    assert noise() == {"total": None, "picked_count": None, "value_moved": None}
+    doc = _document(home, TWO, capsys)
+    assert any(p["on_curve"] for p in doc["points"])
+
+
+def test_two_runs_per_case_are_judged_one_by_one_and_averaged_per_case(home, capsys):
+    path = _run_dir(home) / "evolvekit.yaml"
+    config = yaml.safe_load(path.read_text(encoding="utf-8"))
+    stage = config["evaluate"]["stages"][-1]
+    stage["seeds"] = 2
+    path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    start = next(r["id"] for r in _rows(home) if r["operator"] == "human-seed")
+    raw = {**ONE, "guardrails": [{"kpi": "total", "max": 1000}]}
+    full = {r["id"] for r in _rows(home) if _full(r)}
+    doc = _document(home, raw, capsys)
+    assert {p["broke"] for p in doc["points"] if p["id"] in full} == {"Total was not recorded"}, "its second runs are missing"
+
+    once = [e for e in _lines(_run_dir(home) / "events.jsonl") if e["type"] == "eval_finished" and e["stage"] == "full"]
+    again = [{**e, "seed": 1, "kpis": {**e["kpis"], "total": e["kpis"]["total"] + (2 if e["instance"] == "s0" else 4)}}
+             for e in reversed(once)]
+    again = [{**e, "kpis": {**e["kpis"], "total": 5000.0}} if e["candidate_id"] != start and e["instance"] == "s1" else e
+             for e in again]
+
+    def write(events):
+        (_run_dir(home) / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+
+    write([*again, *once])
+    assert pool(_run_dir(home), limits=None).per_case["total"] == [21.5 + 1, 25.0 + 2]
+    doc = _document(home, raw, capsys)
+    broke = {p["id"]: p["broke"] for p in doc["points"] if p["id"] in full}
+    assert broke.pop(start) is None and set(broke.values()) == {"Total = 5,000 on s1 (limit: at most 1,000)"}
+
+    del stage["instances"]  # a stage of one command: its runs have no case
+    stage.update(inputs=["../../cases/s0.json"], command=stage["command"].replace("{instance}", "{inputs}"))
+    for key in ("normalize", "workers", "retries", "pin_cpus"):
+        stage.pop(key, None)
+    path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    write([{k: v for k, v in e.items() if k not in ("instance", "attempt")} for e in [*once, *again]
+           if e["instance"] == "s1"])
+    doc = _document(home, raw, capsys)
+    broke = {p["id"]: p["broke"] for p in doc["points"] if p["id"] in full}
+    assert broke.pop(start) is None and set(broke.values()) == {"Total = 5,000 (limit: at most 1,000)"}
+
+
+def test_a_failed_second_writing_of_the_start_does_not_hide_the_first(home, capsys):
+    first = next(r for r in _rows(home) if r["operator"] == "human-seed")
+    with (_run_dir(home) / "runs.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({**first, "rejected": True, "last_failure": "it fell over", "kpis": {}}) + "\n")
+    doc = _document(home, ONE, capsys)
+    assert doc["start"]["id"] == first["id"] and doc["start"]["values"]["picked_count"] == first["kpis"]["picked_count"]
+    assert next(p for p in doc["points"] if p["id"] == first["id"])["full_data"]
