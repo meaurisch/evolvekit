@@ -584,3 +584,12 @@ def test_a_name_the_engine_uses_cannot_be_a_kept_one(minimal_raw, tmp_path, name
     raw["evaluate"]["kept_kpis"] = [name]
     with pytest.raises(ConfigError, match=r"evaluate\.kept_kpis\[0\]"):
         build(raw, tmp_path)
+
+
+def test_an_archive_axis_cannot_be_a_kept_measure(minimal_raw, tmp_path):
+    raw = copy.deepcopy(minimal_raw)
+    raw["search"] = {"archive": {"descriptors": [{"kpi": "complexity"}, {"kpi": "speed"}]}}
+    build(raw, tmp_path)
+    raw["evaluate"]["kept_kpis"] = ["speed"]
+    with pytest.raises(ConfigError, match=r"search\.archive\.descriptors\[1\]\.kpi: 'speed' is in evaluate\.kept_kpis"):
+        build(raw, tmp_path)

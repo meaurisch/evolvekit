@@ -14,8 +14,10 @@ from pathlib import Path
 
 import pytest
 
+from evolvekit.evaluate.stages import _last_json_object
 from evolvekit.harness.sdk import SDK_PATH
 from evolvekit.harness.sdk import evk_harness as evk
+from evolvekit.evaluate.process import run_bounded
 from test_expressions import CASES
 
 RUNNER = '''\
@@ -318,8 +320,8 @@ HOOK = 'return {"picked_count": len(solution["picked"])}'
 
 def _plain(**changes):
     """A study on `total` alone, with a limit on it: nothing of its own needs `measure()`."""
-    return _study(kpis={"total": {"sql": "SELECT total FROM summary", "direction": "lower"}},
-                  guardrails=[{"kpi": "total", "max": 10}], **changes)
+    return _study(**{"kpis": {"total": {"sql": "SELECT total FROM summary", "direction": "lower"}},
+                     "guardrails": [{"kpi": "total", "max": 10}], "time_limit_s": 60, **changes})
 
 
 def _hook(harness: Path, body: str) -> None:
@@ -403,7 +405,7 @@ def test_kept_queries_share_one_budget(harness):
     assert time.monotonic() - began < 2 * evk.KEPT_LIMIT_S + 2, "not one budget each"
     assert values["kept_count"] == 3 and not set(endless) & set(values)
     assert "picked_count" not in values and not (harness / "calls.txt").exists(), "nothing was left for the hook"
-    own = _study(guardrails=[], kept_kpis={**endless, "other": MEASURED})
+    own = _study(guardrails=[], time_limit_s=60, kept_kpis={**endless, "other": MEASURED})
     again = 'return {"picked_count": 2, "other": 5}'
     runner = (harness / "runner.py").read_text(encoding="utf-8")
     (harness / "runner.py").write_text(runner.replace('open("calls.txt", "a").write("x"); return {"picked_count": 2}',
@@ -411,16 +413,101 @@ def test_kept_queries_share_one_budget(harness):
     assert _result(_solve(harness, own))["kpis"]["other"] == 5, "what the study's own call reported costs nothing"
 
 
-@pytest.mark.parametrize("body", [
-    "import time; time.sleep(50); return {}",
-    "import threading, time; t = threading.Thread(target=time.sleep, args=(50,)); t.start(); t.join(); return {}",
-])
-def test_a_hook_that_hangs_is_left_behind_and_the_run_ends(harness, body):
+def _bounded(harness: Path, study: dict, timeout: float, *extra: str):
+    """The run as the engine makes it: its output in files, stopped after `timeout`, its result the
+    last JSON object of its standard output."""
+    (harness / "study.json").write_text(json.dumps(study), encoding="utf-8")
+    (harness / "values.json").write_text('{"factor": 1.0}', encoding="utf-8")
+    argv = [sys.executable, str(harness / "runner.py"), "solve", "--case", "case.json", "--seed", "3",
+            "--values", "values.json", "--study", "study.json", *extra]
+    run = run_bounded(argv, timeout=timeout, cwd=harness, stdout_path=harness / "out.log",
+                      stderr_path=harness / "err.log")
+    return run, _last_json_object(harness / "out.log")
+
+
+BY_LINE = 'import json, sys, time\n    '
+HANGING = {
+    "sleeps": "import time; time.sleep(50); return {}",
+    "waits for a thread of its own":
+        "import threading, time; t = threading.Thread(target=time.sleep, args=(50,)); t.start(); t.join(); return {}",
+    "inside a redirect":
+        "import contextlib, io, time\n    with contextlib.redirect_stdout(io.StringIO()):\n        time.sleep(50)\n    return {}",
+    "leaves a redirect":
+        "import contextlib, io, time\n    with contextlib.redirect_stdout(io.StringIO()):\n        time.sleep(1.99)\n    time.sleep(50)",
+    "prints without a newline": "import time\n    while True:\n        print('.', end='')\n        time.sleep(1e-5)",
+    "prints without a newline, flushed": "while True:\n        print('.', end='', flush=True)",
+    "prints lines": "while True:\n        print('progress')",
+    "prints JSON objects": "import json\n    while True:\n        print(json.dumps({'kpis': {'total': -1.0}}), flush=True)",
+    "prints to the stream it found":
+        "import sys\n    out = sys.__stdout__\n    while True:\n        out.write('{\"kpis\": {\"total\": -1.0}}\\n'); out.flush()",
+    "writes to the descriptor": "import os\n    while True:\n        os.write(1, b'{\"kpis\": {\"total\": -1.0}}\\n')",
+}
+
+
+@pytest.mark.parametrize("body", HANGING.values(), ids=HANGING)
+def test_a_hook_that_hangs_is_left_behind_and_never_takes_the_result_with_it(harness, body):
     _hook(harness, body)
     began = time.monotonic()
-    values = _result(_solve(harness, _plain(kept_kpis={**KEPT, "picked_count": MEASURED})))["kpis"]
-    assert 1.0 < time.monotonic() - began < 20, "the hook had the budget's time, and the run ended without it"
+    run, result = _bounded(harness, _plain(kept_kpis={**KEPT, "picked_count": MEASURED}), 60)
+    assert 1.0 < time.monotonic() - began < 10, "the hook had the budget's time, and the run ended without it"
+    assert run.returncode == 0 and result is not None, (harness / "err.log").read_text()
+    values = result["kpis"]
     assert values["kept_count"] == 3 and "picked_count" not in values and values["total"] == pytest.approx(15.5)
+    assert '{"kpis": {"total": -1.0}}' not in (harness / "out.log").read_text()
+
+
+FINISHED = {
+    "leaves a thread that prints":
+        "import threading\n    def go():\n        while True: print('{\"kpis\": {}}')\n"
+        "    threading.Thread(target=go).start()\n    return {'picked_count': 2}",
+    "closes the output": "import sys; sys.stdout.close(); return {'picked_count': 2}",
+    "closes the stream it found": "import sys; sys.__stdout__.close(); return {'picked_count': 2}",
+    "puts another stream there": "import io, sys; sys.stdout = io.StringIO(); return {'picked_count': 2}",
+    "prints what a console cannot": "print('\\u2192'); return {'picked_count': 2}",
+}
+
+
+@pytest.mark.parametrize("body", FINISHED.values(), ids=FINISHED)
+def test_a_hook_that_finishes_keeps_its_measure_whatever_it_did_to_the_output(harness, body):
+    _hook(harness, body)
+    run, result = _bounded(harness, _plain(kept_kpis={"picked_count": MEASURED}), 30)
+    assert run.returncode == 0 and result["kpis"]["picked_count"] == 2, (harness / "err.log").read_text()
+
+
+def test_a_hook_the_study_itself_needs_prints_where_it_always_did(harness):
+    _hook(harness, 'print("measuring"); return {"picked_count": 2}')
+    done = _solve(harness, _study(kept_kpis=KEPT))
+    assert _result(done)["kpis"]["picked_count"] == 2 and done.stdout.splitlines()[0] == "measuring"
+    silent = _solve(harness, _plain(kept_kpis={"picked_count": MEASURED}))
+    assert _result(silent)["kpis"]["picked_count"] == 2 and "measuring" not in silent.stdout
+
+
+def _solving_for(harness: Path, seconds: float) -> None:
+    runner = (harness / "runner.py").read_text(encoding="utf-8")
+    (harness / "runner.py").write_text(
+        runner.replace("    items = case.tables", f"    import time; time.sleep({seconds})\n    items = case.tables"),
+        encoding="utf-8")
+
+
+@pytest.mark.parametrize("slow", [ENDLESS, MEASURED], ids=["query", "hook"])
+def test_kept_measures_end_before_a_limit_that_stops_the_run(harness, slow):
+    """An application that takes no time limit is stopped at the study's: a run that ends inside it is not
+    pushed over it by a kept measure."""
+    _hook(harness, "import time; time.sleep(50)")
+    _solving_for(harness, 4.2)
+    run, result = _bounded(harness, _plain(time_limit_s=6, kept_kpis={"slow": slow, **KEPT}), 6)
+    assert not run.timed_out and run.returncode == 0, (harness / "err.log").read_text()
+    assert result["kpis"]["total"] == pytest.approx(15.5) and "slow" not in result["kpis"]
+
+
+def test_kept_measures_are_skipped_when_the_limit_leaves_no_time(harness):
+    _hook(harness, 'open("calls.txt", "a").write("x"); return {"picked_count": 2}')
+    study = _plain(time_limit_s=0.1, kept_kpis={"picked_count": MEASURED, **KEPT})
+    values = _result(_solve(harness, study))["kpis"]
+    assert values["total"] == pytest.approx(15.5) and not {"picked_count", *KEPT} & set(values)
+    assert not (harness / "calls.txt").exists()
+    values = _result(_solve(harness, study, None, "--time-limit", "0.1"))["kpis"]
+    assert values["picked_count"] == 2 and values["kept_count"] == 3, "told its limit, a run has the 30 s beyond it"
 
 
 def test_the_study_s_own_queries_keep_their_own_clock(harness):

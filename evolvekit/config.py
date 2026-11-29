@@ -1774,7 +1774,7 @@ PARAMETER_AXES = 2
 
 
 def _default_parameter_axes(config: "Config") -> "Config":
-    """`search.archive.descriptors` against `problem.parameters`.
+    """`search.archive.descriptors` against `problem.parameters` and `evaluate.kept_kpis`.
 
     Given: every `param` axis must name a declared parameter. Not given, with a
     declared space: the first two parameters (one when there is one), 4 fixed
@@ -1787,6 +1787,11 @@ def _default_parameter_axes(config: "Config") -> "Config":
     if archive.descriptors_given:
         for index, axis in enumerate(archive.descriptors):
             if axis.param is None:
+                if axis.kpi in config.evaluate.kept_kpis:
+                    raise ConfigError(
+                        f"search.archive.descriptors[{index}].kpi: {axis.kpi!r} is in evaluate.kept_kpis; "
+                        "a kept measure is only recorded, so it cannot shape the search"
+                    )
                 continue
             path = f"search.archive.descriptors[{index}].param"
             if space is None:

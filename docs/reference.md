@@ -802,7 +802,8 @@ the study's own ([what a run writes](#harnesses-and-studies)).
 - A run that does not report it does not fail. It is then absent: a stage's value of a kept measure is
   there only when every run of the stage reported it, and a value of an earlier stage (a screen) never
   stays on a row of a later one.
-- The objective, a level, a weight, a penalty's or a gate's KPI cannot be named here, nor
+- The objective, a level, a weight, a penalty's or a gate's KPI cannot be named here, nor a KPI that
+  an axis of `search.archive.descriptors` names, nor
   `guardrail_violation`, `solve_s`, `runtime_s`, `complexity`, `static_problems`, or a name that ends
   in `_raw`, `_per_instance` or `_pct_of_baseline`: the config is refused with a sentence.
 
@@ -2487,8 +2488,10 @@ stops `wait` and `watch`, never the run.
   `study-run.json` (what the harness's runner reads: the study's own measures
   under `kpis`, and every other measure the harness declares under
   `kept_kpis`, which the runner reports on every run too; they are computed
-  after the study's own, within 2 seconds together, and one that cannot be
-  computed is left out and fails nothing; a name
+  after the study's own, within 2 seconds together (less when the run is
+  closer than that to the limit it is stopped at; the runner knows the limit
+  from `--time-limit`, else from `time_limit_s`, so a stage `timeout` set by
+  hand below either is not seen), and one that cannot be computed is left out and fails nothing; a name
   [`evaluate.kept_kpis`](#measures-that-are-only-recorded-evaluatekept_kpis)
   refuses is not among them), a copy of `study.yaml`
   as it was when the run started (its results and any later final check

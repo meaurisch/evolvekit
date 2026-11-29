@@ -54,6 +54,9 @@ import threading
 import time
 import traceback
 
+STARTED = time.monotonic() - time.process_time()
+"""About when this process started: the CPU time it had used when the SDK was imported, before that."""
+
 SDK_VERSION = 1
 
 EXIT_OK = 0
@@ -67,8 +70,8 @@ QUERY_LIMIT_S = 2.0
 KEPT_LIMIT_S = 2.0
 """How long one run's kept measures may take, all of them together."""
 
-_LEFT_BEHIND = []
-"""The threads of `measure()` hooks that did not finish in the kept measures' time."""
+KEPT_RESERVE_S = 0.5
+"""What kept measures leave of the run's time, for the start and the end of the process."""
 
 APP = sys.executable
 """The application: `--app` for a program harness, this interpreter otherwise."""
@@ -646,36 +649,80 @@ def _kpis(study, db, clock, measured):
     return values, notes
 
 
-def _measure_aside(hook, case, solution, tables, limit_s):
-    """What the runner's `measure` reports when only kept measures need it: run
-    in a thread of its own and waited for at most `limit_s`. A hook that raises
-    or does not finish in time reports nothing, and the run goes on."""
-    found = {}
+class _Aside:
+    """The runner's `measure`, when only kept measures need it: called in a
+    thread of its own and waited for at most `limit_s`.
 
-    def call():
+    While it runs, standard output -- `sys.stdout` and the descriptor under it
+    -- goes nowhere, and it stays so when the hook is left behind, still
+    running or with a thread of its own still running. The run's result is
+    written with `emit`, straight to the descriptor held here, so nothing the
+    hook does or still does can hide it or take its place."""
+
+    def __init__(self, hook, case, solution, tables, limit_s):
+        self.measured = {}
+        self.left_behind = False
+        running = set(threading.enumerate())
+        stream = sys.stdout
+        stream.flush()
+        sink = open(os.devnull, "w", encoding="utf-8", errors="replace")
+        self._fd = os.dup(1)
+        _ASIDE.append(self)
+        os.dup2(sink.fileno(), 1)
+        sys.stdout = sink
+
+        def call():
+            try:
+                self.measured = hook(case, solution, tables) or {}
+            except (Exception, SystemExit):  # noqa: BLE001 - a kept measure never fails the run
+                pass
+
+        thread = threading.Thread(target=call, daemon=True)
         try:
-            found["measured"] = hook(case, solution, tables)
-        except (Exception, SystemExit):  # noqa: BLE001 - a kept measure never fails the run
-            pass
+            thread.start()
+            thread.join(limit_s)
+        finally:
+            if any(other not in running for other in threading.enumerate()):
+                self.left_behind = True
+            else:
+                try:
+                    stream.flush()  # what the hook wrote to the stream it found goes nowhere too
+                    os.dup2(self._fd, 1)
+                    sys.stdout = stream
+                except (OSError, ValueError):  # the hook closed it
+                    self.left_behind = True
 
-    thread = threading.Thread(target=call, daemon=True)
-    thread.start()
-    thread.join(limit_s)
-    sys.stdout.write("\n")  # whatever the hook printed, the result stays on a line of its own
-    if thread.is_alive():
-        _LEFT_BEHIND.append(thread)
-        return {}
-    return found.get("measured") or {}
+    def emit(self, line):
+        data = ("\n" + line + "\n").encode("utf-8")
+        while data:
+            data = data[os.write(self._fd, data):]
 
 
-def _kept_kpis(study, db, clock, measured_once):
+_ASIDE = []
+"""The `_Aside` of this run, once it has one."""
+
+
+def _stopped_after(study, args):
+    """The seconds after which evolvekit stops this run, or None when the run was
+    told none. A runner that is given `--time-limit` is stopped 30 s after 1.5
+    times that; without it the application does not stop itself, and is stopped
+    at the study's limit."""
+    if args.time_limit is not None:
+        return 1.5 * float(args.time_limit) + 30.0
+    return float(study.get("time_limit_s") or 0) or None
+
+
+def _kept_kpis(study, db, clock, measured_once, stopped_after=None):
     """The values of the study's `kept_kpis`: recorded, and read by nothing here.
 
     Each is computed on its own, and one that cannot be computed is left out,
-    silently. They share one budget of KEPT_LIMIT_S: the SQL first, then
+    silently. They share one budget, KEPT_LIMIT_S or what is left of a run that
+    is stopped `stopped_after` seconds from its start: the SQL first, then
     `measured_once(seconds left)`, what the `measure` hook reported."""
     kept = study.get("kept_kpis") or {}
     deadline = time.monotonic() + KEPT_LIMIT_S
+    if stopped_after is not None:
+        deadline = min(deadline, STARTED + stopped_after - KEPT_RESERVE_S)
     clock["at"] = deadline - QUERY_LIMIT_S  # one clock over them all: query_value() below never resets it
     values, measured = {}, None
     # The SQL first (False sorts before True), so that a hook that hangs costs the hook's measures alone.
@@ -750,7 +797,7 @@ def run_solve(hooks, args):
     def measured_once(left_s):
         if needed:
             return measured
-        return _measure_aside(_hook(hooks, "measure"), case, solution, tables, left_s) if left_s > 0 else {}
+        return _Aside(_hook(hooks, "measure"), case, solution, tables, left_s).measured if left_s > 0 else {}
 
     clock = guard(db)
     try:
@@ -760,12 +807,16 @@ def run_solve(hooks, args):
         values_out["guardrail_violation"] = guardrail_violation(guardrails, values_out)
         values_out["solve_s"] = round(solve_s, 3)
         if study.get("kept_kpis"):
-            for name, value in _kept_kpis(study, db, clock, measured_once).items():
+            for name, value in _kept_kpis(study, db, clock, measured_once, _stopped_after(study, args)).items():
                 values_out.setdefault(name, value)
     finally:
         db.close()
     feedback = _feedback(values_out, study, notes + kpi_notes, broken)
-    print(json.dumps({"kpis": values_out, "text_feedback": feedback}, allow_nan=False))
+    result = json.dumps({"kpis": values_out, "text_feedback": feedback}, allow_nan=False)
+    if _ASIDE:
+        _ASIDE[-1].emit(result)
+    else:
+        print(result)
     return EXIT_OK
 
 
@@ -891,10 +942,10 @@ def main(hooks, argv=None):
         traceback.print_exc(file=sys.stderr)
         sys.stderr.write("error: {}: {}\n".format(type(exc).__name__, exc))
         code = EXIT_OTHER
+    if _ASIDE and _ASIDE[-1].left_behind:
+        # A measure() left behind still runs, and the interpreter's own shutdown could
+        # wait for it (a thread it started) or crash on it. The result is written: end here.
+        os._exit(code)
     sys.stdout.flush()
     sys.stderr.flush()
-    if any(thread.is_alive() for thread in _LEFT_BEHIND):
-        # A measure() left behind still runs, and the interpreter's own shutdown could
-        # wait for it (a thread it started) or crash on it. The result is printed: end here.
-        os._exit(code)
     sys.exit(code)
