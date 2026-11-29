@@ -177,6 +177,28 @@ The estimate. At a moment during the search, with `d_1..d_k` the finished rounds
 
 - [ ] **Step 1:** failing test `test_every_made_up_study_gives_the_documents_without_errors` (parametrised by state; asserts `life.note` for quiet, silent and gone; the decision for use, keep, worse and single; the counts for big). **Step 2:** implement. **Step 3:** pass. **Step 4: commit** `Made-up studies in every state, to look at and to test on`.
 
+### Task 7: The keys the page's plan found missing (built before Task 6)
+
+**Files:**
+- Modify: `evolvekit/app/tries.py`, `combinations.py`, `progress.py`, `jobs.py`, `verdict.py`, `evolvekit/status.py`, `docs/app.md`, `docs/reference.md`, `evolvekit/skills/shared/evolvekit.md`
+- Test: `tests/test_app_tries.py`, `test_app_combinations.py`, `test_app_progress.py`, `test_app_results.py`, `test_verdict.py`, `test_status.py`
+
+**Interfaces.** Each key below is new and only added; nothing existing changes meaning.
+
+- Digest (`GET …/tries`), on the timeline's active seconds beside the wall hours of today: `end_s` on every combination, `start_s` on every entry of `running`, `restarts_s`, `rounds[].start_s`, `best_line[].s`.
+- `results.measures` (and the document's) and `results.kpis[]`: `change_pct`, positive when better by the measure's own direction, over the held-back cases; on the goal's row it is the decision's `mean_pct` (the strip's number) and on no row a figure the decision holds back (a group's pending answer).
+- `results` gains the verdict's `measure` (the measure the answer is read on, with its `direction`, `label`, `unit`) and `numbers_from` as the document has them; `by_case.held[]` gains `outcome` (the document's `by_case[].outcome`, absent while a group's answer is held back).
+- `spent` gains `tokens` (`tokens_in` + `tokens_out`), per group summed as the others.
+- `runs.reasons[]` gains `ids: [{id, n}]`, the combinations it counts, in the table's order; `len(ids) == combinations`.
+- `results.rules` gains one sentence per guardrail in the words the table's `why` uses (*Late stops at most 5.*); `results.context` gains `application` (`{name, version}`) and `harness` (`{title, version}`) as the run itself recorded them (its own `study.yaml` copy or `job.json`; `null` where it recorded none, never today's study), and `cases: {training: [...], test: [...]}`.
+- `ran` gains `used_s` and `used` (its words), and its `combinations` is counted as `how_it_ran` counts them (one function), so the two sentences agree.
+- `time` gains `started` and `ended`, the clocks' words (`"Mon 20:00"`, with the date when it is more than six days ago: `"Mon 24 Nov 20:00"`), by Decision 17.
+- `life` gains `over_limit_of_s`, the time limit of the run `over_limit_s` speaks of (`health.over_limit_of_s`), `null` with it.
+- The status route gains `stopping`: true while a stop request is out for a live run.
+
+- [ ] **Step 1:** failing tests, one per key and per *absent/null* rule; `test_the_digests_seconds_are_the_timelines` on a run with two sessions days apart; `test_a_held_groups_results_give_no_new_figure`.
+- [ ] **Step 2:** fail. **Step 3:** implement. **Step 4:** pass, with the files' other tests. **Step 5:** docs. **Step 6: commit** `The keys the Study page's plan found missing`.
+
 ## Decisions
 
 Rulings on the builder check (2026-11-29). Where one differs from a task's text above, the ruling wins.
@@ -199,3 +221,4 @@ Rulings on the builder check (2026-11-29). Where one differs from a task's text 
 16. **What artboard 4 needs besides section 9 (Task 3).** `life` also has `silent_s` (seconds since the heartbeat, `null` unless `note` is `silent`), `reported_s` (= `heartbeat_interval_s`, for *it reports every 10 s*) is not added: the page formats `heartbeat_interval_s`. `life.words` while `silent` is `"last report 02:56"` and `life.ended` is `"Tue 02:56"` (the weekday and time of the last report) while `gone`, else `null`. Where the job's own error sentence says what likely happened (*a restart or sleep*), the page shows that sentence; it writes none.
 17. **Clocks.** Every clock the server writes for the page is local time with an English weekday written from a fixed list (never `strftime("%a")`, which follows the machine's language).
 18. **What the finished strip and the header need (Task 3).** The status route also gives `time.started_at` and `time.ended_at` (ISO; `ended_at` `null` while live) and `ran`: `{line, rounds_done, rounds_planned, combinations}` on a run that is not live and did search, else `null`; `line` is the one line of facts of *How it ran*: `"All 14 rounds · 163 combinations · 17 h 42 min"`, or `"6 of 14 rounds · 61 combinations · 7 h 10 min"` when it did not run them all. Combinations are the table's rows (`counts.all`).
+19. **Task 7** comes from the builder check on plan 3b (2026-11-30), which found keys the page needs and 3a did not plan: it is built after Task 5 and before Task 6. `ran.combinations` follows `how_it_ran`'s count (the table also counts combinations that were never run, and says so in its chips).
