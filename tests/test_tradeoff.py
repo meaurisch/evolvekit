@@ -1091,6 +1091,20 @@ def test_the_document_says_the_curve_s_size_and_nothing_of_noise_when_there_is_n
     ]
 
 
+def test_a_note_about_one_combination_is_in_the_singular():
+    rows = [a_row("s0", cost=100.0, drift=-20.0), a_row("free", cost=0.0, drift=-30.0)]
+    doc = document(study="s", goal=Goal((COST, DRIFT)), start=START, rows=rows, noise={}, rules=RULES)
+    for said in ("1 of 2 combinations with full-case results is on the curve",
+                 "1 combination has a value of cost at or below 0, which cannot be compared as a percentage"):
+        assert said in doc["notes"], doc["notes"]
+    late = a_row("s0", cost=100.0, late=1.0)
+    doc = document(study="s", goal=Goal((COST,)), start=START, rows=[late, rows[1]], noise={}, rules=RULES)
+    assert "1 of 2 combinations has late stops" in doc["notes"]
+    doc = document(study="s", goal=Goal((COST,)), start=START, rows=rows[:1], noise={}, rules=RULES)
+    assert doc["notes"][:2] == ["1 of 1 combination reached the full cases",
+                                "1 of 1 combination with full-case results is on the curve"]
+
+
 def test_a_positive_measure_s_value_at_or_below_0_is_counted_in_a_note():
     rows = [*twelve(), a_row("free", cost=0.0, speed=50.0, drift=-20.0, late=0.0),
             a_row("less", cost=-1.0, speed=50.0, drift=-20.0, late=0.0), a_row("seen", full=False, cost=0.0)]

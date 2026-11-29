@@ -843,14 +843,20 @@ def document(
     }
 
 
+def _count(number: int, of: int | None = None) -> str:
+    """"1 combination", "2 combinations", "1 of 3 combinations"."""
+    noun = "combination" if (number if of is None else of) == 1 else "combinations"
+    return f"{number} {noun}" if of is None else f"{number} of {of} {noun}"
+
+
 def _notes(
     goal: Goal, start: Start, rows: Sequence[Row], full: Sequence[Row], reading: Mapping[str, Measure],
     says: Mapping[str, str], noise: Mapping[str, MeasureNoise], on_curve: int,
 ) -> list[str]:
     """What a reader of the document must know, in sentences."""
     found = [
-        f"{len(full)} of {len(rows)} combinations reached the full cases",
-        f"{on_curve} of {len(full)} combinations with full-case results are on the curve",
+        f"{_count(len(full), len(rows))} reached the full cases",
+        f"{_count(on_curve, len(full))} with full-case results {'is' if on_curve == 1 else 'are'} on the curve",
     ]
     if any(noise.get(m.kpi, MeasureNoise()).sigma > 0 for m in goal.measures):
         found.append(
@@ -862,11 +868,11 @@ def _notes(
             found.append(f"the starting point has no {says[kpi]}, so nothing can be compared with it on that")
         having = sum(_number(row.kpis.get(kpi)) is not None for row in full)
         if having < len(full):
-            found.append(f"{having} of {len(full)} combinations have {says[kpi]}")
+            found.append(f"{_count(having, len(full))} {'has' if having == 1 else 'have'} {says[kpi]}")
         below = sum(number <= 0 for number in (_number(row.kpis.get(kpi)) for row in full) if number is not None)
         if below and unit_of(m, start) == "log":
-            found.append(
-                f"{below} combinations have a value of {says[kpi]} at or below 0, which cannot be compared as a percentage")
+            found.append(f"{_count(below)} {'has' if below == 1 else 'have'} a value of {says[kpi]} at or below 0, which "
+                         "cannot be compared as a percentage")
         pairs = ((_number(row.kpis.get(kpi)), _number(row.shown.get(kpi))) for row in full)
         if any(compared is not None and shown is not None and compared != shown for compared, shown in pairs):
             found.append(f"{says[kpi]} is compared per case, each case counting the same")
