@@ -64,7 +64,7 @@ from evolvekit.lock import lock_owner_alive, pid_alive
 from evolvekit.search.params import current_values, declared_ranges
 from evolvekit.stats import log_gain, paired_summary, pct_from_log, per_instance_means, ranks, spearman
 
-__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "render_text"]
+__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "life_note", "render_text"]
 
 SCHEMA = 2
 
@@ -82,8 +82,35 @@ its process is alive means the process is not getting to run."""
 OVERDUE_GRACE_S = 60.0
 """An evaluation still in flight this long after its own timeout is stuck."""
 
+QUIET_AFTER_RUNS = 2.0
+"""A live run that has finished nothing for this many typical run lengths is
+quiet: it is working, but later than its own pace says it should be."""
+
 LOG_TAIL = 40
 SEED_OPERATOR = "human-seed"
+
+
+def life_note(health: Mapping[str, Any], *, stopped_by_person: bool = False) -> str:
+    """How a run is doing, in one word, from its `health`: `gone` (the process
+    died, or a run that is not live was cut off and no person stopped it),
+    `silent` (alive but it stopped reporting, or a run is far past its limit),
+    `quiet` (running, but nothing has finished for `QUIET_AFTER_RUNS` typical
+    runs), else `ok`. While the AI writes changes and nothing is in flight,
+    nothing can finish, so a run in that phase is never quiet."""
+    state = health.get("state")
+    if state == "crashed" or (state == "interrupted" and not stopped_by_person):
+        return "gone"
+    if state == "stalled":
+        return "silent"
+    typical, quiet = health.get("typical_run_s"), health.get("quiet_s")
+    writing = health.get("phase") == "breeding" and not (health.get("evaluations") or {}).get("in_flight")
+    if (
+        state == "running" and not writing
+        and isinstance(typical, (int, float)) and isinstance(quiet, (int, float))
+        and quiet > QUIET_AFTER_RUNS * typical
+    ):
+        return "quiet"
+    return "ok"
 
 
 # --------------------------------------------------------------------------
@@ -762,7 +789,8 @@ class _Run:
             self._stage_in_progress(last_items, in_flight) if closing is None and alive else None
         )
         elapsed = self._elapsed(sessions, live)
-        return {
+        open_typical = (stage_now or {}).get("typical_run_s")
+        health = {
             "state": state,
             "detail": detail,
             "pid": pid or None,
@@ -785,6 +813,7 @@ class _Run:
                 "done": sum(1 for e in finished if e.get("ok")),
                 "cached": sum(1 for e in finished if e.get("ok") and e.get("cached")),
                 "failed": sum(1 for e in finished if not e.get("ok")),
+                "total": len(finished),
                 "in_flight": len(in_flight),
                 # Started and never finished: stopped with the run, or cut off
                 # by a session that ended without a word. Paid for, not failed.
@@ -797,7 +826,48 @@ class _Run:
             "stage": stage_now,
             "eta": self._budget_capped(self._eta(last_planned, done_generations, live is not None, stage_now), elapsed),
             "limits": self._limits(last_planned, done_generations, elapsed),
+            "longest": self._longest(in_flight),
+            "over_limit_s": self._over_limit_s(in_flight),
+            "quiet_s": self._quiet_s(sessions.get(live, []) if live else None),
+            "typical_run_s": open_typical if open_typical is not None else self._last_typical_run_s(),
         }
+        health["note"] = life_note(health)
+        return health
+
+    @staticmethod
+    def _longest(in_flight: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+        """The run in flight with the largest share of its own limit, else the
+        one running longest."""
+        if not in_flight:
+            return None
+        limited = [f for f in in_flight if f.get("timeout_s")]
+        pick = (
+            max(limited, key=lambda f: f["running_s"] / f["timeout_s"])
+            if limited else max(in_flight, key=lambda f: f["running_s"])
+        )
+        return {"running_s": pick["running_s"], "timeout_s": pick.get("timeout_s")}
+
+    @staticmethod
+    def _over_limit_s(in_flight: Sequence[Mapping[str, Any]]) -> float | None:
+        over = [f["running_s"] - f["timeout_s"] for f in in_flight if f.get("timeout_s")]
+        return max(over) if over and max(over) > 0 else None
+
+    def _quiet_s(self, items: Sequence[Mapping[str, Any]] | None) -> float | None:
+        """Seconds since the live session last finished a run, or since its
+        first event when it has finished none."""
+        if items is None:
+            return None
+        finished = next((e for e in reversed(items) if e.get("type") == "eval_finished"), None)
+        since = _parse_ts((finished or items[0]).get("ts"))
+        return max(0.0, (self.now - since).total_seconds()) if since else None
+
+    def _last_typical_run_s(self) -> float | None:
+        """The typical run of the last stage that has one."""
+        for stage in reversed(self.described.get("stages") or []):
+            typical = self._typical_run_s(stage.get("id"))
+            if typical is not None:
+                return typical
+        return None
 
     def _budget_capped(self, eta: dict[str, Any], elapsed_s: float) -> dict[str, Any]:
         """The generations' estimate, unless `budget.max_hours` ends the run
