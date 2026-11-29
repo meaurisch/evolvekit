@@ -404,7 +404,9 @@ One tab for what today is spread over Details and Set up (artboard 12):
   exists): the full width of its tab, under the same strip. It uses the same combination numbers as
   the table: a point picked there is a row here, and the other way round. The strip names a chosen
   point only after the final check has judged it. From Overview, *See the trade-off* on a measure
-  that got worse.
+  that got worse. That design (pull request 91, branch `v2/1-tradeoffs`) allows up to three checked
+  picks in one study: each checked pick's row in the table then carries its own decision, and the
+  strip follows what that design says about which one it names.
 - **AI** (stage 4): its own tab. This stage already gives it: *AI so far* on Overview while running,
   the totals in *What it cost*, and a column *Proposed by AI* in the table, off by default, present
   only when the document says who proposed a combination.
