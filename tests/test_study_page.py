@@ -164,7 +164,7 @@ def test_the_header_says_the_dates_and_the_goal_of_every_study(drawn, study_docu
             assert f"Study · {time['started']} to {time['ended']} " in said, (state, said)
         elif time["started"]:
             assert f"Study · started {time['started']} " in said, (state, said)
-        assert "goal: lower tour length" in said, (state, said)
+        assert ("goals: lower tour length, then lower longest leg" if state == "levels" else "goal: lower tour length") in said, (state, said)
 
 
 # ---------------------------------------------------------------------------

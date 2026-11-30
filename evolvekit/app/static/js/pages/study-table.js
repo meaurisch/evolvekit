@@ -504,7 +504,7 @@
   function kindShown() { return ((S.st.status || {}).group || {}).name || ""; }
   function tools(p) {
     function opens(which, words, o) { return EK.button(words, Object.assign({ kind: "secondary", size: "s", act: "pop", arg: which, cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-" + which }, o)); }
-    var find = html`<form class="combo-find" data-submit="find-number"><input type="text" class="input" id="find-number" inputmode="numeric" placeholder="Find a number" aria-label="Find a combination by its number" autocomplete="off"><span class="field-msg is-error" id="find-error" role="alert"></span></form>`;
+    var find = html`<form class="combo-find" data-submit="find-number"><input type="text" class="input" id="find-number" inputmode="numeric" data-input="find-typed" placeholder="Find a number" aria-label="Find a combination by its number" autocomplete="off"><span class="field-msg is-error" id="find-error" role="alert"></span></form>`;
     var only = S.isCode() ? "" : html`<button type="button" class="combo-switch" role="switch" id="only-changes" aria-checked="${own().onlyChanges ? "true" : "false"}" data-act="only-changes"><i aria-hidden="true"></i><span>Only changes</span></button>`;
     var csv = EK.link("Save as .csv", { href: csvHref(), download: true, cls: "pill-btn combo-csv", attrs: { title: "Every combination, whatever the filter shows" } });
     var controls = p.phone ? html`<div class="combo-controls">${opens("sort", html`<span class="sort-words">${p.sort.words}</span><span class="sort-way" aria-hidden="true">${p.sort.way}</span>`, { label: p.sort.label, cls: "pill-btn combo-sort" })}${opens("filter", "Filter")}${only}</div>
@@ -770,7 +770,14 @@
         var said = !text ? "" : row ? "" : /^\d+$/.test(text) ? notHere(text) : "Type a number.";
         syncText(document.getElementById("find-error"), said);
         if (said) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
-        if (row) S.comboDrawer(row.id);
+        if (!row) return;
+        input.value = "";  // the next number is typed into an empty field
+        S.comboDrawer(row.id);
+      },
+      /** What was wrong with a number is said until the next typing. */
+      "find-typed": function (input) {
+        syncText(document.getElementById("find-error"), "");
+        input.removeAttribute("aria-invalid");
       },
       pop: function (el) { openPop(arg(el)); },
       /** Cancel, or Done: a filter that was not added is let go (Escape keeps what was typed). */

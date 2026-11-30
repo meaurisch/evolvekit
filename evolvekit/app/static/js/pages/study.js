@@ -347,6 +347,27 @@
       .then(function (r) { if (!r.ok) throw new Error("The settings file could not be read"); return r.text(); });
   }
   function goalOf() { return (S.st.results && S.st.results.goal) || (S.st.status && S.st.status.goal) || null; }
+  /** The goals in order of importance, `{label, higher}`: as the run compares them (`best.levels`), before it has begun as
+      the study has them; none where there is one goal, or the run does not say (its study may have been changed since). */
+  function goalsOf() {
+    var own = ["queued", "starting"].indexOf(S.st.status.phase) >= 0 ? (S.st.doc.study.goal || {}).levels : null;
+    var levels = (S.st.status.best || {}).levels || own || [], kpis = (S.st.results || {}).kpis || [];
+    return levels.length < 2 ? [] : levels.map(function (l) {
+      var k = kpis.filter(function (x) { return x.name === l.kpi; })[0] || {}, h = ((S.st.h || {}).kpis || {})[l.kpi] || {};
+      return { label: k.says || h.label || l.kpi, higher: /^(higher|maximi[sz]e)$/.test(l.direction) };
+    });
+  }
+  /** "goal: lower tour length"; with two or more "goals: lower tour length, then lower longest leg". A measure's name inside
+      the sentence: "Longest leg" is "longest leg", "CO2 share" stays (the first is the server's, `goal.says`). */
+  function goalLine() {
+    var goal = goalOf(), goals = goalsOf();
+    function words(higher, says) { return (higher ? "higher " : "lower ") + says; }
+    if (!goal || !(goal.says || goal.label)) return "";
+    if (!goals.length) return "goal: " + words(goal.direction === "higher", goal.says || goal.label);
+    return "goals: " + goals.map(function (g, i) {
+      return words(g.higher, i ? g.label.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, function (w) { return w.toLowerCase(); }) : goal.says || goal.label);
+    }).join(", then ");
+  }
   function hasExport(name) { return ((S.st.results && S.st.results.downloads) || []).some(function (d) { return d.name === name; }); }
   /** Where the run's report opens in the browser. */
   function reportHref() { return EK.withToken(EK.studyPath(S.st.slug, "/download/report?run=" + EK.q(S.st.run) + groupQ() + "&view=1")); }
@@ -376,10 +397,10 @@
   function header() {
     var t = S.st.tries, tuned = ((t && t.parameters) || []).length, cases = ((S.st.doc.study.cases || {}).training || []).length;
     var runs = S.st.doc.runs || [];
-    var goal = goalOf();
+    var goal = goalLine();
     // A code study changes code: its header counts no settings (its fixed ones are not tuned).
     var sub = (tuned && !isCode() ? EK.plural(tuned, "setting") + " · " : "") + EK.plural(cases, "study case") + " · " + heldCount() + " held back"
-      + (goal && (goal.says || goal.label) ? " · goal: " + (goal.direction === "higher" ? "higher " : "lower ") + (goal.says || goal.label) : "");
+      + (goal ? " · " + goal : "");
     var lines = headLines(runs, S.st.run, (S.st.doc.state || {}).earlier || null);
     return html`${EK.titleBlock(dates(), S.st.doc.study.name, sub,
       html`<div class="actions">${EK.link("Past runs (" + runs.length + ")", { act: "runs" })}${EK.link("Set up", { href: "#/setup/" + EK.q(S.st.slug) })}</div>`)}${lines.map(function (line) {
@@ -930,7 +951,7 @@
 
   Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
-    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
+    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, goalsOf: goalsOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
     slot: slot, drawView: drawView, drawWaiting: drawWaiting, whenFree: whenFree, beat: beat, watchRuns: watchRuns, showKind: showKind, address: address, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();

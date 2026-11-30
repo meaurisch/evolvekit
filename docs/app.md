@@ -358,9 +358,9 @@ must keep), **Data changes** and AI help.
 
 <!-- picture: overview-running -->
 
-The page is, from the top: the header (when the run ran, what it studies, *Past
-runs*, *Set up*), notices, the **status strip**, on a run per kind of case a
-chip per kind, and the tabs: **Overview**, **Combinations**, **Settings** (a
+The page is, from the top: the header (when the run ran, what it studies, its goal or
+its goals in order of importance, *Past runs*, *Set up*), notices, the **status
+strip**, on a run per kind of case a chip per kind, and the tabs: **Overview**, **Combinations**, **Settings** (a
 code study: **Code**), **Cases**, **The run**, with two or more goals
 **Trade-off** and with AI help **AI**. The strip is whole on Overview; on every
 other tab it is one row, with one button (*Stop*, or *Save settings file*). The
@@ -619,7 +619,8 @@ muted, and its tooltip says today's on those very cases.
 - **Columns** chooses which are shown, or *Only settings changed on this page*;
   *Only changes* puts a dot where a setting is as today. A line under the table
   says how many settings are further right.
-- **Find a number** opens a combination wherever it is.
+- **Find a number** opens a combination wherever it is, and is empty again for
+  the next.
 - **Pick** up to two with the tick boxes (a third lets the first go). They stay
   picked, are ringed in every plot (in a code study marked in Code), and *Compare
   the two* puts them side by side.

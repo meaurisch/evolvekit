@@ -92,7 +92,8 @@ main { outline: none; }
 
 .title-block { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .title-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.title-main h1 { outline: none; overflow-wrap: anywhere; }
+.title-main h1 { outline: none; }
+.title-main h1, .title-main p { overflow-wrap: anywhere; }
 .title-block .type-label { color: var(--ink-2); }
 .section-title { font: var(--type-title); }
 

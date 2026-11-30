@@ -1552,6 +1552,29 @@ def test_the_header_says_when_the_run_started_and_ended_and_the_goal():
     assert "goal: higher share on time" in out["higher"] and "goal" not in out["none"]
 
 
+def test_the_header_says_every_goal_in_the_order_the_run_compares_them():
+    """Two or more goals: the run's own (`best.levels`), in the words of one goal; before a run has begun, the study's."""
+    out = _study("""
+      function head(o) { study(o); return String(S.header()).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " "); }
+      var two = [{kpi: "length", direction: "minimize"}, {kpi: "leg", direction: "minimize"}], kpis = [{name: "length", says: "Tour length"}, {name: "leg", says: "Longest leg"}, {name: "share", says: "CO2 share"}];
+      var own = [{kpi: "length", direction: "lower"}, {kpi: "leg", direction: "lower"}];
+      process.stdout.write(JSON.stringify({
+        two: head({levels: own, status: {best: {levels: two}}, results: {kpis: kpis}}),
+        three: head({status: {best: {levels: two.concat([{kpi: "share", direction: "maximize"}])}}, results: {kpis: kpis}}),
+        early: head({status: {best: {levels: two}}}),
+        queued: head({levels: own, status: {phase: "queued"}}),
+        edited: head({levels: own, status: {phase: "done"}}),
+        one: head({status: {best: {levels: null}}, results: {kpis: kpis}}),
+        none: head({levels: own, status: {goal: null}})}));""")
+    assert "1 held back · goals: lower tour length, then lower longest leg " in out["two"]
+    assert "goals: lower tour length, then lower longest leg, then higher CO2 share " in out["three"]
+    assert "goals: lower tour length, then lower leg " in out["early"], "before the results are read, the measure's own name"
+    assert "goals: lower tour length, then lower leg " in out["queued"]
+    assert "goal: lower tour length " in out["edited"] and "leg" not in out["edited"], "the study may have been changed since that run"
+    assert "goal: lower tour length " in out["one"] and "goal" not in out["none"]
+    assert "overflow-wrap: anywhere" in _css(".title-main h1, .title-main p"), "wrapped, never cut"
+
+
 def test_every_place_says_a_combinations_one_figure():
     """Ruling 18: the hover card, the drawer and the Settings panels show `change_pct`, the strip's figure (the
     change of the plain averages), where the mean of the cases' changes (`pct`) could differ by tenths."""

@@ -584,6 +584,22 @@ def test_a_number_that_is_not_in_the_run_says_so():
     assert out[5] == ["g000-c0004", "g000-c0000"], "whatever the page or the filter, the starting point too"
 
 
+def test_find_a_number_is_empty_again_once_it_has_opened_one_and_what_was_wrong_stays_until_the_next_typing():
+    out = _tab(document(), """
+      var els = {"find-number": {value: "", attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; }, removeAttribute: function (k) { delete this.attrs[k]; }}, "find-error": {textContent: ""}};
+      document.getElementById = function (id) { return els[id] || null; };
+      S.comboDrawer = function () {};
+      var input = els["find-number"], acts = S.combinationActs();
+      function now() { return [input.value, els["find-error"].textContent, input.attrs["aria-invalid"] || ""]; }
+      function find(text) { input.value = text; acts["find-number"](); return now(); }
+      var opened = find("4"), wrong = find("900"), again = find("900");
+      input.value = "90"; acts["find-typed"](input); var typed = now();
+      process.stdout.write(JSON.stringify([opened, wrong, again, typed, /id="find-number"[^>]*data-input="find-typed"/.test(tab())]));""")
+    assert out[0] == ["", "", ""], "opened: empty for the next one"
+    assert out[1] == out[2] == ["900", "No combination 900 in this run", "true"], "what is wrong is there to correct"
+    assert out[3] == ["90", "", ""] and out[4], "the next typing takes the sentence away, and not what is typed"
+
+
 def test_the_links_of_the_page_keep_its_other_keys():
     out = _tab(document(), """
       S.st.group = "long haul";

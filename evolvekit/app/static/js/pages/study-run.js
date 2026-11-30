@@ -58,10 +58,10 @@
   }
   /** The goal and its direction; goals in order of importance, as the run compared them, one after the other. */
   function goalWords() {
-    var goal = S.goalOf(), levels = (S.st.status.best || {}).levels || [], kpis = (S.st.results || {}).kpis || [];
-    function words(label, direction) { return label + ", " + (/^(higher|maximi[sz]e)$/.test(direction) ? "higher" : "lower") + " is better"; }
-    if (levels.length > 1) return levels.map(function (l) { return words((kpis.filter(function (k) { return k.name === l.kpi; })[0] || {}).says || l.kpi, l.direction); }).join(", then ");
-    return goal && goal.kpi ? words(goal.label || goal.says || goal.kpi, goal.direction) : "";
+    var goal = S.goalOf(), goals = S.goalsOf();
+    function words(label, higher) { return label + ", " + (higher ? "higher" : "lower") + " is better"; }
+    if (goals.length) return goals.map(function (g) { return words(g.label, g.higher); }).join(", then ");
+    return goal && goal.kpi ? words(goal.label || goal.says || goal.kpi, goal.direction === "higher") : "";
   }
   /** Every setting that is tuned with today's value: the results' (the run's own), else the tries'. */
   function tunedSettings() {
