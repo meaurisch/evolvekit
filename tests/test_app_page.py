@@ -2446,6 +2446,27 @@ def test_the_bar_of_a_measure_goes_right_where_right_is_better():
     assert "width" not in parts[4] and words[4].endswith(" worse: higher") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
 
 
+def test_the_words_of_a_study_on_home_are_lines_of_text():
+    """Its classes are its own: those of the Study page's cards (a heading with its link at the far end, and small print)
+    would pull a sentence with figures in it apart."""
+    out = _study("""
+      process.stdout.write(String(JSON.stringify(String(EK.studyCard({slug: "t", name: "Tours", kicker: "Keep", href: "#", head: "Not proven on 5 cases: 1.3 % lower",
+        note: "An earlier run says use"})))));""")
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert '<p class="type-body home-head">Not proven on <span class="fig">5' in out and '<p class="type-small home-note">' in out
+    assert "card-head" not in out and "card-note" not in out
+    for name in ("home-head", "home-note"):
+        rules = re.findall(rf"[^{{}}]*\.{name}\b[^{{}}]*\{{([^}}]*)\}}", css)
+        assert rules and not [r for r in rules if "display" in r or "font:" in r or "color" in r], name
+
+
+def test_the_two_figures_with_an_arrow_stand_each_over_its_own_label():
+    """The list is label, figure, label, figure: the rows alone would set the first figure over the second label (a grid
+    that flows by columns goes on to the next one for an item further up)."""
+    assert "grid-row: 1" in _css(".fact-pair dd") and "grid-row: 2" in _css(".fact-pair dt")
+    assert "grid-column: 1" in _css(".fact-pair > :nth-child(-n+2)") and "grid-column: 2" in _css(".fact-pair > :nth-child(n+3)")
+
+
 def test_the_runs_that_failed_are_counted_by_reason():
     out = _study("""
       function bar(r) { return String(EK.failBar(r)); }

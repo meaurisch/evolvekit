@@ -53,6 +53,21 @@ def call(app: AppServer, method: str, path: str, body: bytes | dict | None = Non
     return response.status, (json.loads(data) if kind.startswith("application/json") else data)
 
 
+def test_a_page_that_asks_for_everything_at_once_is_not_turned_away(tmp_path):
+    """A browser opens a connection per script; one that the system refuses leaves the page without that script
+    (*Cannot read properties of undefined*). Nothing is accepted here yet, so they all have to wait in the queue."""
+    server = AppServer(tmp_path / "home", port=0)
+    waiting = []
+    try:
+        for _ in range(40):
+            waiting.append(socket.create_connection(("127.0.0.1", server.port), timeout=5))
+    finally:
+        for connection in waiting:
+            connection.close()
+        server.stop()
+    assert len(waiting) == 40
+
+
 # ---------------------------------------------------------------------------
 # security
 # ---------------------------------------------------------------------------

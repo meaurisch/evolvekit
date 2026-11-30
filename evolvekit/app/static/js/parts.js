@@ -258,10 +258,10 @@
           <h2 class="type-heading"><a class="card-link" href="${c.href}">${c.name}</a></h2></div>
         ${c.menu ? html`<div class="menu-wrap">${EK.iconButton("more", "More for " + c.name, { act: "menu", arg: menuId, haspopup: "menu", expanded: "false", cls: "card-more" })}
           ${EK.menu("Study", c.menu, menuId)}</div>` : ""}</div>
-      <div class="card-mid"><div class="card-words"><p class="type-body card-head">${EK.figures(c.head || "")}</p>
+      <div class="card-mid"><div class="card-words"><p class="type-body home-head">${EK.figures(c.head || "")}</p>
         ${c.why ? html`<p class="type-small card-why">${c.why}</p>` : ""}
         ${c.sub ?html`<p class="type-small ink-2">${c.sub}</p>` : ""}
-        ${c.note ? html`<p class="type-small card-note">${EK.figures(c.note)}</p>` : ""}</div>
+        ${c.note ? html`<p class="type-small home-note">${EK.figures(c.note)}</p>` : ""}</div>
         ${c.pepper ? html`<div class="card-pepper">${EK.pepper(c.pepper, 48)}</div>` : ""}</div>${vis}${actions}</article>`;
   };
 

@@ -207,8 +207,8 @@ textarea.input { padding: 10px 12px; min-height: 88px; line-height: 1.4; resize:
 .card-more { margin: -10px -10px 0 0; }
 .card-mid { display: flex; gap: 12px; align-items: flex-end; }
 .card-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.card-head { font-weight: 600; }
-.card-note, .head-note, .card-why { overflow-wrap: anywhere; }
+.card-head, .home-head { font-weight: 600; }
+.card-note, .home-note, .head-note, .card-why { overflow-wrap: anywhere; }
 .head-note { margin: 4px 0 0; }
 .card-pepper { flex: none; margin: -6px -4px 0 0; }
 .card-vis { padding-top: 4px; }
@@ -745,7 +745,9 @@ body.drawer-dims main { opacity: .5; }
 .fact-value { font: 400 30px/36px var(--serif); }
 .fact-value .of { font-size: 18px; color: var(--ink-2); }
 /* Two figures with an arrow between, each over its own label. */
-.chart-fact.fact-pair { display: grid; grid: auto auto / auto-flow auto; justify-content: start; gap: 2px 10px; }
+.chart-fact.fact-pair { display: grid; justify-content: start; gap: 2px 10px; }
+.fact-pair > :nth-child(-n+2) { grid-column: 1; }
+.fact-pair > :nth-child(n+3) { grid-column: 2; }
 .fact-pair dd { grid-row: 1; }
 .fact-pair dt { grid-row: 2; font: var(--type-small); letter-spacing: 0; }
 .fact-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; font: var(--type-small); color: var(--ink-2); }

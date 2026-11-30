@@ -90,7 +90,7 @@ def test_home_and_the_study_page_say_the_earlier_use(tmp_path):
       EK.pepper = EK.pepper || function () {{ return ""; }};  // the butterfly's drawing is another script's
       var c = EK.cardOf({json.dumps({"slug": "tours", "name": "Tours", **card})});
       process.stdout.write(JSON.stringify({{note: c.note, html: String(EK.studyCard(c))}}));""")
-    assert out["note"] == says and "card-note" in out["html"] and "An earlier run" in out["html"]
+    assert out["note"] == says and "home-note" in out["html"] and "An earlier run" in out["html"]
     runs = [{"id": FIRST, "branch": {"line": "Branch b pushed to origin"}}, {"id": SECOND}]
     lines = _node(_page_function(STUDY_PAGE, "headLines"), f"""
       var earlier = {json.dumps(card["earlier"])}, runs = {json.dumps(runs)};
