@@ -2033,6 +2033,9 @@ def test_the_band_on_the_accent_uses_the_accents_own_ink():
     for selector in (".on-accent .rb-label, .on-accent .rb-label .is-losing, .on-accent .rb-sides", ".study-strip.is-accent"):
         assert "color: var(--on-accent)" in _css(selector), selector
     assert "var(--critical)" not in _css(".range-band.on-accent .rb-range.is-losing")
+    # The primary button: the pair at rest, and the same under the pointer (dark's ink is light, and read 2.06:1 there).
+    rest, over = _css(".btn.on-accent.btn-primary"), _css(".btn.on-accent.btn-primary:hover")
+    assert "background: var(--on-accent); color: var(--accent);" in rest and "background: var(--on-accent);" in over and "color" not in over.replace("background-color", "")
     for theme in (tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")]):
         colour = dict(re.findall(r"--([a-z0-9-]+): (#[0-9A-F]{6})", theme))
         assert _contrast(colour["on-accent"], colour["accent"]) >= 4.5

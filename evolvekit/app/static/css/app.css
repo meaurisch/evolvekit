@@ -118,7 +118,7 @@ main { outline: none; }
 .btn.on-accent.btn-primary { background: var(--on-accent); color: var(--accent); }
 .btn.on-accent.btn-secondary, .btn.on-accent.btn-quiet { color: var(--on-accent); border-color: var(--on-accent); }
 .btn.on-accent:hover { background: rgba(26, 18, 24, .12); }
-.btn.on-accent.btn-primary:hover { background: var(--ink-1); }
+.btn.on-accent.btn-primary:hover { background: var(--on-accent); }
 @media (max-width: 759.98px) { .btn-s { min-height: 44px; } }
 .icon-btn { width: 44px; height: 44px; flex: none; border: 0; background: transparent; border-radius: var(--radius-1); display: grid; place-items: center; color: var(--ink-1); }
 .icon-btn:hover { background: var(--surface-panel); }

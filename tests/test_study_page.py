@@ -20,7 +20,7 @@ DRAW = """
   /** A study's documents on the page, as `render` and `load` put them there. */
   function open(d, view) {
     S.st = {slug: "t", run: d.status.run, group: "", view: view || "overview", chosen: null, doc: d.study, h: d.harness, status: d.status,
-            tries: d.tries, results: d.results};
+            tries: d.tries, results: d.results, owed: !!d.owed};
     if (d.tries && d.tries.cases) EK.caseNames(d.tries.cases);
     if (d.results && d.results.best_id && d.status.phase !== "search") S.st.chosen = d.results.best_id;
   }
@@ -826,7 +826,8 @@ def _kinds(document: dict[str, Any], decision: str, line: str) -> dict[str, Any]
 
 
 def _answers(docs: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Every state a strip with an answer can be in: the made-up library's, and those it has no study of."""
+    """Every state a strip with an answer can be in: the made-up library's, and those it has no study of (`owed`: the
+    results on the page are those of the search, for the run's own have not arrived)."""
     use, keep = docs["use"], docs["keep"]
     old = {"posterior": False, "range90": None}
     none = {k: None for k in ("mean", "ci95", "range90", "chance", "chance_words", "worst_pct", "why_keep")}
@@ -834,6 +835,8 @@ def _answers(docs: dict[str, Any]) -> dict[str, dict[str, Any]]:
     stopped = _changed(docs["check"], phase="stopped", stage=None, can_check=True)
     stopped["status"]["timeline"][-1]["state"] = "cut"
     stopped["results"]["final"] = {"state": "stopped", "line": "The final check was stopped before it finished.", "advice": "Continue it."}
+    kinds_stopped = _changed(docs["per-group"], phase="stopped", stage=None, group={"phase": "stopped"}, timeline=stopped["status"]["timeline"])
+    kinds_stopped["results"]["final"] = {**stopped["results"]["final"]}
     no_why, searched = {"why_not_search": None}, [s for s in keep["status"]["timeline"] if not s.get("check")]
     not_run = _final(keep, {**skipped, "not_run": True, "line": "The search did not run: there was no time for its first round."},
                      {"why_not_search": None, "learned_pct": None}, can_continue=True, rounds={"done": 0}, timeline=keep["status"]["timeline"][:1])
@@ -853,6 +856,8 @@ def _answers(docs: dict[str, Any]) -> dict[str, dict[str, Any]]:
         "kinds-use": _kinds(docs["per-group"], "use", "Per kind of case: use the new settings for every group."),
         "kinds-keep": _kinds(docs["per-group"], "keep", "Per kind of case: not every group is shown to beat today's settings."),
         "kinds-waiting": _kinds(docs["per-group"], "pending", "Per kind of case: the final check of long-haul has not finished."),
+        "kinds-stopped": kinds_stopped,
+        "kinds-owed": {**_kinds(docs["per-group"], "use", "Per kind of case: not read yet."), "owed": True},
         "bakeoff-keep": _final(docs["bakeoff"], {**none, "state": "unclear", "decision": "keep", "line": "No branch is shown to beat today's code.", "advice": "Keep it."}),
         "warm": _final(use, None, {"against_defaults": {"line": "On the same held-back cases, against the harness defaults: 5.8 % lower.", "note": "The same runs."}}),
     }
@@ -861,6 +866,22 @@ def _answers(docs: dict[str, Any]) -> dict[str, dict[str, Any]]:
 def _offered(strip: str) -> list[str]:
     """What the strip's buttons say, in their order, links drawn as buttons among them."""
     return [_words(text) for _, text in re.findall(r'<(a|button) [^>]*class="btn [^>]*>(.*?)</\1>', strip, re.S)]
+
+
+def _plain(markup: str) -> str:
+    """The text of the markup as it is, its whitespace too."""
+    return html.unescape(re.sub(r"<[^>]*>", "", markup))
+
+
+def _told(document: dict[str, Any]) -> list[str]:
+    """What a strip with an answer says in the documents' words: the headline, then (as paragraphs) why, and the advice."""
+    final, kinds = document["results"]["final"], document["results"].get("per_group")
+    if document.get("owed"):
+        return ["No answer yet"]
+    if kinds and document["status"]["phase"] == "stopped":
+        return [final["line"], "A run per kind of case cannot carry on yet: start the study again."]
+    said = kinds or final
+    return [said["line"], *(x for x in ("" if kinds else final.get("why_keep"), said.get("advice")) if x)]
 
 
 def _note(strip: str) -> str:
@@ -879,13 +900,10 @@ def test_an_answers_strip_is_the_verdicts_line_why_and_advice_word_for_word(answ
     documents, *sizes = answers
     for strips in sizes:
         for state, got in strips.items():
-            final, kinds = documents[state]["results"]["final"], documents[state]["results"].get("per_group")
-            said = kinds or final
-            head = re.search(r'<h2 class="strip-verdict">(.*?)</h2>', got["strip"], re.S)[1]
-            assert re.sub(r"\s", "", html.unescape(re.sub(r"<[^>]*>", "", head))) == re.sub(r"\s", "", said["line"]), state
-            paragraphs = [_words(p) for p in re.findall(r"<p(?: [^>]*)?>(.*?)</p>", got["strip"], re.S)]
-            told = [x for x in ("" if kinds else final.get("why_keep"), said.get("advice")) if x]
-            assert paragraphs[:len(told)] == [re.sub(r"\s+", " ", x) for x in told], (state, paragraphs)
+            line, *told = _told(documents[state])
+            assert _plain(re.search(r'<h2 class="strip-verdict">(.*?)</h2>', got["strip"], re.S)[1]) == line, state
+            paragraphs = [_plain(p) for p in re.findall(r"<p(?: [^>]*)?>(.*?)</p>", got["strip"], re.S)]
+            assert paragraphs[:len(told)] == told, (state, paragraphs)
             assert got["strip"].count("<section") == 1 and "study-strip" in got["strip"], state
             for wrong in ("undefined", "NaN", "[object", ">null<", "status-strip", "interval-strip", "run-timeline"):
                 assert wrong not in got["strip"], (state, wrong)
@@ -973,6 +991,7 @@ def test_every_finished_state_keeps_its_buttons(answers):
         "skipped": ["Search for longer", report], "skipped-over": [report], "not-run": ["Continue for 18 h more", report], "missing": [report],
         "stopped": ["Continue the check"],
         "kinds-use": [report, "Copy a summary"], "kinds-keep": [report, "Copy a summary"], "kinds-waiting": [report, "Copy a summary"],
+        "kinds-stopped": ["Start it again"], "kinds-owed": [],
     }
     for strips in (wide, phone):
         assert {state: _offered(got["strip"]) for state, got in strips.items()} == table
@@ -1020,7 +1039,8 @@ def test_how_it_ran_is_the_finished_timeline_and_one_line(answers):
     said, ran = _words(wide["not-run"]["strip"]), documents["not-run"]["status"]["ran"]
     assert "No round ran · no final check" in said and ran["line"] not in said
     assert f"The search did not run · {ran['used']}" in said, "what it ran, not the time until someone looked"
-    for state in ("kinds-use", "kinds-keep", "kinds-waiting"):
+    for state in ("kinds-use", "kinds-keep", "kinds-waiting", "kinds-stopped", "kinds-owed"):
+        assert documents[state]["status"]["timeline"], "there is one to mistake for the run's"
         assert "How it ran" not in _words(wide[state]["strip"]) and 'class="rtl"' not in wide[state]["strip"], "the times there are one kind's"
     assert 'class="rtl"' in wide["bakeoff"]["strip"] and "rtl-seg is-cut is-check" in wide["stopped"]["strip"]
 
@@ -1044,8 +1064,7 @@ def test_an_answer_without_the_new_keys_draws(study_documents):
         for state, got in _strips(before, phone=phone).items():
             for wrong in ("undefined", "NaN", "[object", ">null<", 'class="rtl"', "Why keep, when"):
                 assert wrong not in got["strip"], (state, wrong)
-            final = before[state]["results"].get("per_group") or before[state]["results"]["final"]
-            assert re.sub(r"\s", "", final["line"]) in re.sub(r"\s", "", _words(got["strip"])), state
+            assert _told(before[state])[0] in _plain(got["strip"]), state
     got = _strips(before)
     assert "range-band" in got["use"]["strip"] and _offered(got["use"]["strip"])[0] == "Save settings file"
     assert "14 of 14 rounds · no final check" in _words(got["skipped"]["strip"]), "the status document's own figures, nothing added"

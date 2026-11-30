@@ -58,8 +58,8 @@
     // found (since when the best has stood), idle (no pulse), blank (no timeline), note ("quiet", "silent" or "gone": its
     // tint, its sign and its timeline), stop (the compact strip's button, where the whole one has another), folded}.
     // Without one it is an answer: {tone, mark, kicker, head, why, sub, range, label (over the range, in place of its
-    // name), under (the sentence under it), keptWhy (`EK.whyKeep`'s figures), ran (false: not how it ran; or the words in
-    // place of its line), rule (the rule's line and its (i)), told (the note's last sentence)}.
+    // name), under (the sentence under it), keptWhy (`EK.whyKeep`'s figures), ran (the words in place of how it ran's
+    // line), rule (the rule's line and its (i)), told (the note's last sentence)}.
     var x = { tone: "panel", mark: "open", kickerTone: "accent", tag: "", range: null, caption: "", acts: [], rule: false };
     var report = s.phase === "done" && !S.unread() && S.hasExport("report") ? { text: "Open the report", kind: "secondary", href: S.reportHref(), target: "_blank" } : null;
     var copy = { text: "Copy a summary", kind: "secondary", act: "copy-summary" };
@@ -115,7 +115,7 @@
       var pg = S.perGroup();
       Object.assign(x, { tone: pg.decision === "use" ? "accent" : "panel", mark: EK.markOf({ kind: "finished", decision: pg.decision }), kickerTone: "",
         kicker: "Per kind of case · " + EK.plural(pg.groups.length, "group"), head: pg.line || "No answer yet", sub: pg.advice || "",
-        ran: false, rule: true, acts: [report, copy] });
+        rule: true, acts: [report, copy] });
     } else if (d === "use") {
       Object.assign(x, { tone: "accent", mark: "use", kickerTone: "", kicker: "Use it · final check on " + EK.plural(f.n || S.heldCount(), "case"), head: verdictHead(f),
         sub: verdictSub(f), range: EK.shownRange(f) || [f.mean, null, null], rule: true,
@@ -423,7 +423,7 @@
       case: the times the document has are one kind's. */
   function howItRan(x) {
     var s = S.st.status, t = s.time || {}, line = x.ran || (s.ran || {}).line || "", drawn = EK.ranTimeline({ segments: s.timeline, started: t.started, ended: t.ended });
-    if (x.ran === false || (!drawn && !line)) return "";
+    if (s.group || (!drawn && !line)) return "";
     return html`<div class="strip-ran"><span class="type-label">How it ran</span>${drawn}${line ? html`<span class="type-small">${line}</span>` : ""}</div>`;
   }
   /** What is spoken when it changes: the state word and the headline, never the figures of every second. */
