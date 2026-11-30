@@ -1217,6 +1217,7 @@ def test_a_study_keeps_every_measure_of_every_run_and_searches_as_it_did_without
     job = run_study(folder, "r1", log=lambda _m: None)
     run_dir = folder / "runs" / "r1"
     assert job["phase"] == "done", job
+    assert job["search"]["best_id"] and job["final"]["comparison"] and not (run_dir / "tradeoff.json").exists()
     rows = list(read_jsonl(run_dir / "runs.jsonl"))
     full = [row for row in rows if "full" in row["stages_reached"]]
     assert len(full) == len(rows) == 9

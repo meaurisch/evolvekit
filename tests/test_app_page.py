@@ -1266,3 +1266,47 @@ def test_setup_says_a_trade_off_goal_in_words():
     assert out["two"] == {"kicker": "Goal", "act": "goal", "value": "A trade-off between deliveries per hour and waiting",
                           "sub": "On the 2 study cases; 1 more held back for the final check."}
     assert out["three"]["value"] == "A trade-off between deliveries per hour, PyVRP's cost and waiting"
+
+
+def test_a_card_of_a_trade_off_names_no_one_way_and_no_best():
+    """The measures of a trade-off have ways of their own: "on cost and speed (lower)" would be of neither."""
+    goal = '{says: "cost and speed", label: "Cost and speed", direction: "lower", tradeoff: true}'
+    out = _node("var goal = " + goal + """, run = {slug: "t", name: "T", kind: "running", phase: "search", rounds: {done: 1, planned: 4}, goal: goal};
+      var live = EK.cardOf(run), found = EK.cardOf(Object.assign({}, run, {tradeoff_says: "5 combinations on the trade-off"}));
+      var stopped = EK.cardOf({slug: "t", name: "T", kind: "stopped", phase: "stopped", rounds: {done: 2, planned: 4}, goal: goal,
+                               tradeoff_says: "1 combination on the trade-off"});
+      var one = EK.cardOf(Object.assign({}, run, {goal: {says: "cost", direction: "lower"}}));
+      process.stdout.write(JSON.stringify({on: EK.goalWords(goal), answer: EK.answerWords({decision: "skipped", goal: goal, what: "settings"}),
+        live: live.head, found: found.head, sub: found.sub, stopped: stopped.head, one: one.head}));""")
+    assert out == {"on": " on cost and speed", "live": "Nothing on the trade-off yet",
+                   "found": "5 combinations on the trade-off so far", "sub": "Not checked yet",
+                   "stopped": "1 combination on the trade-off", "one": "Nothing better yet",
+                   "answer": {"head": "No point of the trade-off has been checked", "sub": "Keep today’s settings for now."}}
+
+
+def test_the_study_page_of_a_trade_off_names_the_measure_of_a_figure_and_no_best():
+    out = _node(*(_page_function(STUDY_PAGE, name) for name in ("goalOf", "trades", "tradeHead", "searchFigure", "searchChange",
+                                                                "foundWords")), """
+      var goal = {says: "cost and speed", first: "cost", direction: "lower", tradeoff: true};
+      var st = {results: null, status: {goal: goal, best: {line: "So far 5 combinations."}}, tries: {best: []}};
+      var said = [trades(), tradeHead(), searchChange(4.8), foundWords()];
+      st.status = {goal: {says: "cost", direction: "lower"}, best: {}};
+      process.stdout.write(JSON.stringify(said.concat([trades(), searchChange(4.8), foundWords()])));""")
+    assert out == [True, "A trade-off between cost and speed", "4.8 % lower cost (not checked)", "So far 5 combinations.",
+                   False, "4.8 % lower (not checked)", ""]
+    strip = _strip_branches(STUDY_PAGE)
+    assert strip.count("head: trades() ? tradeHead()") == 2, "searching and stopped"
+    assert "!s.group && !trades()" in _page_function(STUDY_PAGE, "nextSteps"), "no result to start a study from"
+
+
+def test_compare_says_that_a_trade_off_has_no_checked_point():
+    out = _node(*(_page_function(COMPARE_PAGE, name) for name in ("sideKind", "checked", "answer", "overlap", "goalText",
+                                                                  "verdictHead")), """
+      var t = {goal: {says: "cost and speed", direction: "lower", tradeoff: true}, final: {state: "skipped"}, what: "settings"};
+      var one = {goal: {says: "cost", direction: "lower"}, final: {state: "missing"}, improvement_pct: null};
+      process.stdout.write(JSON.stringify([answer(t), goalText(t.goal), goalText(one.goal),
+        verdictHead({same_goal: true, a: t, b: t})[2], verdictHead({same_goal: true, a: t, b: one})[2],
+        verdictHead({same_goal: true, a: one, b: one})[2]]));""")
+    assert out == [["none", "No point of the trade-off has been checked", "Keep today’s settings for now."],
+                   "Cost and speed: a trade-off", "Cost, lower", "No point of either trade-off has been checked.",
+                   "The other number is on its own cases.", "Both numbers are on their own cases."]

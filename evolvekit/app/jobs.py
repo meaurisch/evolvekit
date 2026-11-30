@@ -34,11 +34,12 @@ from evolvekit.app.prices import price_of
 from evolvekit.app.store import safe_relative
 from evolvekit.app import verdict as verdict_doc
 from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py; callers read them here too
-    _better_word, _chance_of, _chance_words, _decision_of, _final_words, _pct,
+    NOT_CHECKED, _better_word, _chance_of, _chance_words, _decision_of, _final_words, _pct,
 )
 from evolvekit.confirm import BASELINE, read_on_row
 from evolvekit.evaluate.balance import HELD_OPEN
 from evolvekit.evaluate.process import scrubbed_environment
+from evolvekit.evaluate.tradeoff import GIVES_UP
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_events, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, STUDY_RUN
@@ -757,6 +758,7 @@ def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None
     run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is running", 409)
+    _chosen(run_study_of(root, run_dir))
     job = phase(run_dir)
     if is_per_group(run_dir, job):
         raise AppError(PER_GROUP_ALONE, 409)
@@ -797,7 +799,8 @@ def _duration(seconds: float | None) -> str:
 
 def _goal(study: Study, harness: Harness) -> dict[str, Any]:
     """The goal a run's numbers are in, and its words. Of a trade-off the first
-    measure, with the words of all of them and `tradeoff`."""
+    measure (`kpi`, `direction`, `first` its words), with `says` and `label`
+    the words of all of them, and `tradeoff`: no `direction` goes with those."""
     if study.measures:
         words = []
         for measure in study.measures:
@@ -808,7 +811,7 @@ def _goal(study: Study, harness: Harness) -> dict[str, Any]:
         says = ", ".join(words[:-1]) + (" and " if words[:-1] else "") + words[-1]
         first = study.measures[0]
         return {"kpi": first.kpi, "says": says, "label": says[:1].upper() + says[1:], "direction": first.direction,
-                "tradeoff": True}
+                "first": words[0], "tradeoff": True}
     level = study.goal[0] if study.goal else None
     if level is None:
         return {"kpi": "", "says": "the goal", "direction": "lower"}
@@ -817,6 +820,13 @@ def _goal(study: Study, harness: Harness) -> dict[str, Any]:
     except KeyError:
         says = level.kpi
     return {"kpi": level.kpi, "says": _in_sentence(says), "label": says, "direction": level.direction}
+
+
+def _card_goal(goal: dict[str, Any]) -> dict[str, Any]:
+    """The goal as a card has it: its words and, unless it is a trade-off
+    (`tradeoff`), the way that goes with them."""
+    return {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction"),
+            **({"tradeoff": True} if goal.get("tradeoff") else {})}
 
 
 def _in_sentence(label: str) -> str:
@@ -860,9 +870,6 @@ def _baseline(study: Study, harness: Harness, seed: dict[str, Any] | None) -> st
             for name, change in study.data.items())
         parts.append("the data as it is" if neutral else "your starting data changes")
     return " and ".join(parts)
-
-
-NOT_CHECKED = "No point of the trade-off has been checked."
 
 
 def _rows(run_dir: Path) -> list[dict[str, Any]]:
@@ -948,6 +955,61 @@ def _closest(run_dir: Path, finished: bool = False, rows: list[dict[str, Any]] |
     so_far = "" if finished else " so far"
     return (f" {len(tried)} tried{so_far}; the closest came within {gap:.1f} % of it." if gap > 0.05
             else f" {len(tried)} tried{so_far}; the closest matched it.")
+
+
+def _on_the_trade_off(progress: dict[str, Any]) -> int:
+    """How many combinations the search found on the curve (the status document's
+    `progress.tradeoff`): the starting point is none of them."""
+    start = (progress.get("baseline") or {}).get("id")
+    return sum(1 for i in (progress.get("tradeoff") or {}).get("ids") or [] if i != start)
+
+
+def _tradeoff_says(count: int) -> str:
+    return f"{count} combination{'s' if count != 1 else ''} on the trade-off"
+
+
+def _tradeoff_line(progress: dict[str, Any], start_words: str, learned: str, finished: bool, final: dict[str, Any]) -> str:
+    """What the search of a run that trades measures found, from the status
+    document's `progress`: how many combinations there are on the curve and how
+    far each measure goes along it, on the cases learned from. It claims no
+    more: nothing was checked."""
+    tradeoff = progress.get("tradeoff") or {}
+    if verdict_doc._not_run(final):
+        return f"Nothing on the trade-off: {final.get('skipped') or 'the search did not run'}."
+    if not tradeoff.get("available"):
+        why = tradeoff.get("why")
+        return f"Nothing on the trade-off: {why}." if finished and why else f"Nothing on the trade-off{'' if finished else ' yet'}."
+    count = _on_the_trade_off(progress)
+    if not count:
+        return (f"The search found no combination on the trade-off besides {start_words}. No point has been checked."
+                if finished else "Nothing on the trade-off yet.")
+    reached, without = [], []
+    for m in tradeoff.get("measures") or []:
+        end, way = (tradeoff.get("best") or {}).get(m["kpi"]) or {}, _better_word(m["direction"])
+        gain, pct, says = end.get("gain"), end.get("gain_pct"), _in_sentence(str(m["says"]))
+        if not isinstance(gain, (int, float)) or not gain > 0:
+            without.append(f"{way} on {says}")
+        elif pct is None:
+            reached.append(f"{says} up to {gain:.3g} {m.get('unit') or ''}".rstrip() + f" {way}")
+        else:
+            reached.append(f"{says} up to {pct:.1f} % {way}" if pct >= 0.05 else f"{says} less than 0.1 % {way}")
+    none = f"none is {' or '.join(without)}" if without else ""
+    far = f"{', '.join(reached)} than {start_words}, {learned}" if reached else f"{none} than {start_words}, {learned}"
+    found = f"{'The search found' if finished else 'So far'} {count} combination{'s' if count != 1 else ''}"
+    return (f"{found} no other beats on every measure: {far}" + (f"; {none}" if reached and none else "")
+            + ". No point has been checked.")
+
+
+def _gated_line(rows: list[dict[str, Any]]) -> str:
+    """The combinations that do not count, in a sentence for those that broke a
+    guardrail and one for those that gave up more of a traded measure than the
+    study allows (`at_worst`)."""
+    gated = [str(r["gated"]) for r in rows if r.get("gated")]
+    gave = [reason for reason in gated if reason.startswith(GIVES_UP)]
+    on = list(dict.fromkeys(_in_sentence(reason.split(" on ", 1)[-1]) for reason in gave))
+    said = [(len(gated) - len(gave), "broke a guardrail"), (len(gave), f"gave up too much on {' or '.join(on)}")]
+    return " ".join(f"{n} combination{'s' if n != 1 else ''} {did} and {'do' if n != 1 else 'does'} not count."
+                    for n, did in said if n)
 
 
 def _resumed_search(job: dict[str, Any]) -> bool:
@@ -1105,6 +1167,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                and verdict_doc._check_of(run_dir, final_state)[0] is not None)
     if HELD_OPEN in (document.get("errors") or []):
         best_line = HELD_OPEN[:1].upper() + HELD_OPEN[1:] + "."
+    elif goal.get("tradeoff"):
+        best_line = _tradeoff_line(progress, start_words, learned, finished, final_state)
     elif pct is None or verdict in ("none", None) or (pct or 0) <= 0:
         best_line = (f"No combination beat {start_words}." if finished
                      else f"No combination has beaten {start_words} yet.") + _closest(run_dir, finished, rows)
@@ -1119,8 +1183,9 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                      + ("The final check's verdict is the answer on the cases the search never saw." if checked
                         else "It was not checked on cases the search never saw."))
     levels = (progress.get("levels") or {})
-    series = [[s.get("elapsed_s"), s.get("improvement_pct")] for s in progress.get("series") or []
-              if s.get("elapsed_s") is not None]
+    # Of a trade-off there is no one figure to draw.
+    series = [] if goal.get("tradeoff") else [[s.get("elapsed_s"), s.get("improvement_pct")]
+                                              for s in progress.get("series") or [] if s.get("elapsed_s") is not None]
 
     stage = health.get("stage") or {}
     written = writing(run_dir, job) if not stage else None
@@ -1165,7 +1230,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                    else "Searching for better " + ("code" if study.code is not None else _what(study)) + "."),
         "check": ("Checking each branch against the starting point on the held-back cases." if job.get("bakeoff")
                   else "Checking the best on the cases the search never saw."),
-        "done": "Finished.",
+        "done": "Finished: no point has been checked." if goal.get("tradeoff") else "Finished.",
         "stopped": ("Stopped before the branches were compared." if bakeoff_refs else
                     "Stopped." + (f" {job['search'].get('stop_reason')}." if (job.get("search") or {}).get("stop_reason") else "")),
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
@@ -1200,16 +1265,16 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
                                        float((_read(run_dir / STUDY_RUN) or {}).get("time_limit_s") or study.limits.time_per_case_s)),
         "gated": gated,
-        "gated_line": (f"{gated} combination{'s' if gated != 1 else ''} broke a guardrail and {'do' if gated != 1 else 'does'} not count."
-                       if gated else ""),
+        "gated_line": _gated_line(rows),
         "busy_line": ("Other programs kept this computer busy during the study. A run with a time limit then finds a "
                       "little less than it would alone, so close heavy programs while a study runs." if busy else ""),
         "final": job.get("final"),
         "bakeoff": job.get("bakeoff"),
         "bakeoff_refs": bakeoff_refs,
         # A run stopped before its search began has a `search` but no runs, and nothing to check.
+        # Nor has a trade-off, of which no point has been chosen.
         "can_check": (bool(job.get("search")) and job.get("phase") in ("stopped", "failed") and bool(study.test)
-                      and (run_dir / "runs.jsonl").is_file()),
+                      and not study.measures and (run_dir / "runs.jsonl").is_file()),
         "can_resume": can_resume(run_dir, job),
         "can_continue": can_continue(run_dir, job),
         "dashboard": f"/studies/{root.name}/runs/{run}/dashboard/",
@@ -1442,7 +1507,9 @@ def _summary_text(data: dict[str, Any]) -> str:
     lines += [
         f"Set-up: {_number(context['time_per_case_s'])} s per case, {_duration(context['hours'] * 3600)} in total; "
         f"the search learned from {len(learned)} case{'s' if len(learned) != 1 else ''}"
-        + (f" and was checked on {len(held)} held-back case{'s' if len(held) != 1 else ''}" if held else "") + "."
+        + ("" if not held else f"; {len(held)} held-back case{'s were' if len(held) != 1 else ' was'} not run"
+           if (data.get("goal") or {}).get("tradeoff") else
+           f" and was checked on {len(held)} held-back case{'s' if len(held) != 1 else ''}") + "."
         + (f" Compared with {context['compared_with']}." if context.get("compared_with") else ""),
         f"Search{of}: {data['headline']}",
         f"Final check{of}: {final['line']}",
@@ -2195,7 +2262,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     run gave exactly the starting point's result -- for a bake-off, every
     branch's; `branch`, what `study pr` made for it (`branch_of`); `check_stopped` for a final check
     stopped before it decided.
-    `best_pct` is `verdict.best_so_far`'s figure, `best_says` that figure in words."""
+    `best_pct` is `verdict.best_so_far`'s figure, `best_says` that figure in words; a run that trades
+    measures has neither, and `tradeoff_says` in their place, how many combinations its trade-off has."""
     state = job.get("phase")
     try:
         study = run_study_of(root, run_dir)
@@ -2209,7 +2277,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     document = (document_of(run_dir) or {}) if wants and document_of is not None and (run_dir / "events.jsonl").exists() else {}
     last = ((document.get("health") or {}).get("generation") or {}).get("last_finished")
     facts: dict[str, Any] = {"phase": state, "what": _kind_of(study),
-                             "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
+                             "goal": _card_goal(goal),
                              "rounds": {"done": max(0, int(last)) if isinstance(last, int) else 0,
                                         "planned": int(plan.get("rounds") or 0)}}
     # The best so far as `study status`, the status document and the app's strip all say it.
@@ -2218,6 +2286,9 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
         facts["best_pct"] = pct
         if _best_says(pct, goal):
             facts["best_says"] = _best_says(pct, goal)
+    on = _on_the_trade_off(document.get("progress") or {}) if goal.get("tradeoff") else 0
+    if on:
+        facts["tradeoff_says"] = _tradeoff_says(on)
     if state == "queued":
         waiting = _waiting_for(root)
         return {"kind": "queued", "run": run_dir.name, "line": "queued" + (f" · after {waiting}" if waiting else ""),
@@ -2247,6 +2318,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             if pct is not None and pct > 0:
                 # Not "better": nothing claims that before the final check does.
                 line += f" · {_best_says(pct, goal)} so far, not checked yet"
+            elif on:
+                line += f" · {_tradeoff_says(on)} so far, not checked yet"
         facts.update({"left_s": left, "hours": hours, "continued": _continued(job) or bool(job.get("resumed_at")),
                       "finish_at": finish_at,
                       # Which: more time asked for ("Continued: 10 min more"), or a restart after a stop or a
@@ -2360,7 +2433,7 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
     except Exception:  # noqa: BLE001 - a card must render even for a damaged study
         pinned, goal = study, {"says": "the goal", "direction": "lower"}
     card = {"kind": "finished", "run": run_dir.name, "line": line, "phase": state, "what": _kind_of(pinned),
-            "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
+            "goal": _card_goal(goal),
             "rounds": {"done": 0, "planned": 0}, "decision": decision, "mean": None, "ci95": None, "range90": None,
             "chance": None, "n": int((document.get("held_back") or {}).get("cases") or 0), "group": words, "per_group": True}
     if tone:

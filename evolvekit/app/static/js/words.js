@@ -37,9 +37,11 @@
     return s && s.what === "data" ? "Keep today’s data" : s && s.what === "code" ? "Keep today’s code" : "Keep today’s settings";
   };
 
-  /** "on cost as PyVRP counts it (lower)": the goal's measure and which way is better. */
+  /** "on cost as PyVRP counts it (lower)": the goal's measure and which way is better; a trade-off's
+      measures each have their own way, so it says none. */
   EK.goalWords = function (goal) {
     if (!goal || !(goal.says || goal.label)) return "";
+    if (goal.tradeoff) return " on " + (goal.says || goal.label);
     return " on " + (goal.says || goal.label) + " (" + (goal.direction === "higher" ? "higher" : "lower") + ")";
   };
   /** The verdict in a word or two, for a kicker: the headline itself is the number. */
@@ -54,6 +56,7 @@
     if (d === "worse") return { head: EK.better(mean) + on, sub: EK.keepWords(s) + "." };
     if (d === "single") return { head: (mean != null ? EK.better(mean) : "A number") + on + " on one case", sub: "One case gives no range, so no answer." };
     if (d === "skipped" && s.not_run) return { head: "The search did not run", sub: (s.verdict && s.verdict.line) || "Continue it to give the search its time." };
+    if (d === "skipped" && (s.goal || {}).tradeoff) return { head: "No point of the trade-off has been checked", sub: EK.keepWords(s) + " for now." };
     if (d === "skipped") return { head: "Nothing beat the starting point", sub: EK.keepWords(s) + "." };
     return { head: "No answer", sub: s.line || "" };
   };
@@ -134,7 +137,8 @@
       } else {
         c.kicker = s.phase === "starting" ? "Starting" : "Running" + (round ? " · " + round : "");
         // The best so far in `study status`'s words (the server's `best_says`), on the cases it learned from.
-        c.head = s.best_says ? "Best so far: " + s.best_says : "Nothing better yet";
+        c.head = (s.goal || {}).tradeoff ? (s.tradeoff_says ? EK.capital(s.tradeoff_says) + " so far" : "Nothing on the trade-off yet")
+          : s.best_says ? "Best so far: " + s.best_says : "Nothing better yet";
         c.sub = (s.best_says ? "On the cases it learned from, not checked yet" : "Not checked yet") + (s.finish_at ? " · done around " + s.finish_at : "");
       }
       c.timeline = { rounds: r.planned || Math.max(1, (r.done || 0) + 1), done: r.done || 0, running: s.phase === "check" ? null : (r.done || 0) + 1,
@@ -173,7 +177,7 @@
       }
     } else if (s.kind === "stopped") {
       c.kicker = s.check_stopped ? "Final check stopped" : "Stopped" + (r.done ? " · round " + (r.done + 1) : "");
-      c.head = s.check_stopped ? "No answer yet" : s.best_says ? "Best so far: " + s.best_says : "Stopped by you";
+      c.head = s.check_stopped ? "No answer yet" : s.tradeoff_says ? EK.capital(s.tradeoff_says) : s.best_says ? "Best so far: " + s.best_says : "Stopped by you";
       c.sub = s.check_stopped ? "The runs so far are kept." : s.best_says ? "On the cases it learned from, not checked yet" : "Not checked yet";
       c.timeline = { rounds: r.planned || Math.max(1, r.done || 1), done: r.done || 0, stoppedAt: (r.done || 0) + 1 };
     } else if (s.kind === "failed") {

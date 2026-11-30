@@ -199,6 +199,10 @@
     return says + " on the cases it learned from";
   }
 
+  /** A study that trades measures has no best: its line (`best.line`) says what is on the trade-off. */
+  function trades() { return !!(goalOf() || {}).tradeoff; }
+  function tradeHead() { return "A trade-off between " + (goalOf().says || "its measures"); }
+
   function strip() {
     var s = st.status, d = decisionOf(), f = (st.results && st.results.final) || {}, keep = EK.keepWords({ what: whatOf() });
     var x = { tone: "panel", mark: "open", kickerTone: "accent", tag: "", right: "timeline", range: null, caption: "", acts: [], rule: false };
@@ -211,10 +215,11 @@
     } else if (s.phase === "starting") {
       Object.assign(x, { kicker: "Starting", head: "Measuring " + keep.replace(/^Keep /, "").replace("today’s", "today’s"), sub: s.now || "Getting ready.",
         caption: isBakeoff() ? "Then " + branchCount() + " against it on the held-back cases, with no search"
+          : trades() ? "Then the search" + ((s.rounds || {}).planned ? ", " + EK.plural(s.rounds.planned, "round") : "")
           : (s.rounds || {}).planned ? "Then " + EK.plural(s.rounds.planned, "round") + " and the final check" : "Then the search and the final check", acts: [{ text: "Stop", kind: "secondary", act: "stop" }] });
     } else if (s.phase === "search") {
       var b = bestPct();
-      Object.assign(x, { kicker: (cardState().continued ? "Searching again · " : "Searching · ") + roundWord(), head: b ? "Best so far: " + bestSays() : "Nothing better yet",
+      Object.assign(x, { kicker: (cardState().continued ? "Searching again · " : "Searching · ") + roundWord(), head: trades() ? tradeHead() : b ? "Best so far: " + bestSays() : "Nothing better yet",
         tag: b ? "Not checked yet" : "", sub: searchSub(s, foundWords()),
         caption: EK.capital(roundWord()) + (s.time && s.time.finish_at ? " · done around " + s.time.finish_at : left ? " · " + left : ""),
         acts: [{ text: "Stop", kind: "secondary", act: "stop" }] });
@@ -232,8 +237,8 @@
         acts: [s.can_resume ? { text: "Continue where it stopped", act: "resume" } : null, { text: "Start it again", kind: "secondary", act: "restart" }].filter(Boolean) });
     } else if (s.phase === "stopped" && !(f.state === "stopped")) {
       var b2 = bestPct();
-      Object.assign(x, { kickerTone: "", kicker: "Stopped by you · " + roundWord().replace(/ of \d+$/, ""), head: b2 ? "Best so far: " + bestSays() : "Stopped before a better one",
-        tag: b2 ? "Not checked yet" : "", sub: s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.",
+      Object.assign(x, { kickerTone: "", kicker: "Stopped by you · " + roundWord().replace(/ of \d+$/, ""), head: trades() ? tradeHead() : b2 ? "Best so far: " + bestSays() : "Stopped before a better one",
+        tag: b2 ? "Not checked yet" : "", sub: trades() && (s.best || {}).line ? s.best.line : s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.",
         caption: EK.capital(roundWord()) + (s.time && s.time.used ? " · stopped at " + s.time.used : ""), stoppedAt: true,
         acts: [s.can_check ? { text: "Run the final check", act: "check" } : null, s.can_resume ? { text: "Carry on", kind: s.can_check ? "secondary" : "primary", act: "resume" } : null].filter(Boolean) });
     } else if (perGroup() && s.phase === "done") {
@@ -323,8 +328,9 @@
       its `advice` the sentence under it, verbatim, so the page and the terminal say the same. */
   function verdictHead(f) { return f.line || "No answer yet"; }
   function verdictSub(f) { return f.advice || ""; }
-  /** "Found 14 min ago, on the 10 study cases." for the best so far, from the tries. */
+  /** "Found 14 min ago, on the 10 study cases." for the best so far, from the tries; of a trade-off what is on it. */
   function foundWords() {
+    if (trades()) return (st.status.best || {}).line || "";
     var t = st.tries, best = t && (t.best || []).slice(-1)[0];
     if (!best || best.id === t.base) return "";
     var ago = Math.max(0, t.now_h - best.h);
@@ -438,10 +444,15 @@
     }
     return html`<pre class="diff mono" tabindex="0"><span class="diff-body">${rows}</span></pre>`;
   }
+  /** A combination's figure from the search; of a trade-off the first measure's, which it names. */
+  function searchFigure(v) {
+    var g = goalOf() || {};
+    return EK.change(v, g.direction) + (g.tradeoff ? " " + g.first : "");
+  }
   /** A search figure in the goal's own direction word ("4.8 % lower"), never "better": only the final check says that. */
   function searchChange(v) {
     if (v == null || !isFinite(v)) return "did not finish";
-    return EK.change(v, (goalOf() || {}).direction) + " (not checked)";
+    return searchFigure(v) + " (not checked)";
   }
   function cardLines(p) {
     var c = combo(p.id);
@@ -506,7 +517,7 @@
       return html`<div class="setting-panel"><h3>${labelOf(p.name)}</h3><span class="type-small ink-2">${sp.good || "Today: " + EK.valueText(p, p.default)}</span>${EK.raw(sp.svg)}</div>`;
     });
     // The band in the goal's own direction word, and not checked: nothing claims "better" before the final check (J6).
-    var g = goalOf() || {}, band = "values in tries over 1 % " + (g.direction === "higher" ? "higher" : "lower") + (g.says ? " " + g.says : "") + " (not checked)";
+    var g = goalOf() || {}, band = "values in tries over 1 % " + (g.direction === "higher" ? "higher" : "lower") + (g.says ? " " + (g.first || g.says) : "") + " (not checked)";
     return html`<p class="type-small ink-2">${EK.plural(params.length, "setting")} tuned, the ones that moved the result most first. The band: ${band}.</p>
       <div class="settings-grid">${panels}</div>
       ${params.length > 6 && !st.showAllSettings ? html`<p>${EK.link("Show all " + params.length, { act: "all-settings" })}</p>` : ""}`;
@@ -602,7 +613,7 @@
   function chipFigure(c) {
     var r = st.results, best = c && r && r.best_id === c.id && r.learned_pct != null;
     var now = c && st.status && isLive() && st.status.best && st.status.best.id === c.id && st.status.best.pct != null;
-    return { pct: best ? r.learned_pct : now ? st.status.best.pct : null, direction: (goalOf() || {}).direction,
+    return { pct: best ? r.learned_pct : now ? st.status.best.pct : null, direction: (goalOf() || {}).direction, of: (goalOf() || {}).first,
       after: c ? chipAfter(decisionOf(), r && r.best_id, c, ["done", "stopped", "failed"].indexOf(st.status.phase) >= 0) : null };
   }
   /** Once the final check has decided, the chip says no figure (a figure there reads as a live search):
@@ -724,6 +735,7 @@
       ${keepIt ? html`<p class="type-body strong">Nothing to change: ${EK.keepWords({ what: whatOf() }).replace(/^Keep /, "keep ")}${(r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : ""}.</p>
         <p class="type-small ink-2">${notRun ? "The search did not run, so there is nothing it found to show."
           : code && isBakeoff() ? "Keep today’s code: no branch is shown to beat it."
+          : trades() ? "No point of the trade-off has been checked, so there is none to hand over."
           : code ? "Keep today’s code. Below it is the change that came closest: not proven on held-back cases, so not recommended."
           : "Hand over today’s settings. Below them is what the search found: not proven on held-back cases, so not recommended."}</p>` : ""}
       ${changedTable()}
@@ -737,7 +749,8 @@
     var s = st.status, out = [];
     continueActs("Continue for " + EK.hours(continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
-    if ((s.phase === "done" || s.phase === "stopped") && !s.group) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
+    // Nor has a trade-off, of which no point has been chosen.
+    if ((s.phase === "done" || s.phase === "stopped") && !s.group && !trades()) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
     if (!s.group) out.push(EK.link("Compare with…", { href: "#/compare?a=" + EK.q(st.slug + "/" + st.run) }));
     return html`<section class="section" aria-labelledby="next-title"><h2 id="next-title">What next</h2><div class="actions">${out}</div></section>`;
@@ -1056,7 +1069,7 @@
       var per = c.cases[st.tries.full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
       var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
       var parent = d.parent_id && combo(d.parent_id);
-      var body = html`<p class="type-body strong">${c.excluded ? "Excluded: " + c.excluded : c.failed || c.pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct != null ? chipFigure(c).pct : c.pct, chipFigure(c).direction)) + " on the cases it learned from"
+      var body = html`<p class="type-body strong">${c.excluded ? "Excluded: " + c.excluded : c.failed || c.pct == null ? "Did not finish" : EK.capital(searchFigure(chipFigure(c).pct != null ? chipFigure(c).pct : c.pct)) + " on the cases it learned from"
           + (chipFigure(c).after ? "; the final check’s verdict is the answer" : ", not checked")}</p>
         <p class="type-small ink-2">${lookWords(c)}${parent ? " · comes from combination " + (parent.base ? (c.diff_stat ? "0, today’s code" : "0, today’s settings") : parent.n) : ""}</p>
         <div class="sub-section"><h3 class="type-heading">What it changed</h3>

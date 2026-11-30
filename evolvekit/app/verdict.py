@@ -37,7 +37,10 @@ only on a warm-started study whose final check answered, sets the same held-back
 those of the latest study that started from the harness defaults (`against_defaults_of`):
 information about the same runs, by the same rule, never another answer. `spent`, on a run
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
-`{requests, line}` for a provider that counts requests. The page
+`{requests, line}` for a provider that counts requests. `tradeoff`, only on
+a run that trades measures, is its trade-off document in the study folder: no
+point of it was checked, so such a run's decision is `skipped`, `measure` the
+first of its measures, and nothing here speaks for any point. The page
 (`jobs.results`), the command line and the report all render from it, so they
 cannot disagree.
 
@@ -91,6 +94,8 @@ NUMBERS = ("mean_pct", "ci95_pct", "range90_pct", "worst_pct", "chance", "chance
 _NO_ANSWER = ("pending", "stopped", "skipped")
 _STAYED_BEST = "starting point stayed the best"
 """What `execute._final_check` records when no combination beat the start."""
+NOT_CHECKED = "No point of the trade-off has been checked."
+"""What a run that trades measures says of its final check (`execute.NOT_CHECKED`)."""
 _NOT_RUN = "the search did not run"
 """What `execute._final_check` records when the search stopped before its first round (`execute.NOT_RUN`)."""
 DOWNLOADS = "downloads"
@@ -259,6 +264,9 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
     # Anything but "use" says the action outright, as the page does: keep today's settings, then why.
     keep = {"settings": "Keep today's settings", "data changes": "Keep today's data",
             "code change": "Keep today's code"}.get(what, "Keep today's settings and data")
+    if goal.get("tradeoff") and comparison is None and not (final.get("skipped") and _not_run(final)):
+        return {"state": "skipped" if final.get("skipped") else "missing", "line": NOT_CHECKED,
+                "advice": f"{keep} for now: choosing a point and checking it comes with a later version."}
     if baseline and what not in ("data changes", "code change"):
         keep += f" ({baseline})"
     if final.get("skipped") and _not_run(final):
@@ -673,6 +681,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
         # figures are in `candidates`, with its ref.
         document["by_case"], document["changed"] = [], []
     document["files"] = _files(root, run_dir)
+    if goal.get("tradeoff") and final.get("tradeoff"):
+        document["tradeoff"] = (run_dir / str(final["tradeoff"])).relative_to(root).as_posix()
     document.update({"started_at": job.get("started_at") or (facts["started"].isoformat() if facts["started"] else None),
                      "finished_at": facts["finished_at"], "elapsed_s": facts["used_s"],
                      "rounds": (job.get("search") or {}).get("generations"), "combinations": facts["tried"]})

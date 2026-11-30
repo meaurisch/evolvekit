@@ -510,6 +510,10 @@ def test_the_dashboard_hands_out_no_best_of_a_trade_off(films):
     assert page.count(leaderboard.RANKED) == 1 and "First at equal weights" in page
     assert "const copy = tr ? null :" in page
     assert page.count("improvement(base, ") == 4 and page.count("(tr ? \"\" : ") == 2, "the detail and the point of a chart too"
+    for words in ('traded(doc) ? "finished, nothing added to the trade-off" : "finished, no improvement"',
+                  "const isBest = !traded(doc) && p.id === doc.best?.id", '${traded(doc) ? FIRST : "best"} ${val(current.best)}',
+                  '"Per instance", traded(doc) ? "The goal is a trade-off: no candidate is the best." : '):
+        assert page.count(words) == 1, words
     document = build_status(films / "done")
     assert document["objective"]["tradeoff"] is True
     for doc, is_one in ((document, False), ({**document, "objective": {**document["objective"], "tradeoff": None}}, True)):

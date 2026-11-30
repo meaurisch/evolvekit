@@ -1993,6 +1993,8 @@ def cmd_study(args: argparse.Namespace) -> int:
               f"{folder / 'runs' / job['run_id'] / final['comparison']}")
     elif final.get("skipped"):
         print(f"final check: {final['skipped']}")
+        if final.get("tradeoff"):
+            print(f"the trade-off: {folder / 'runs' / job['run_id'] / final['tradeoff']}")
     return 0 if job["phase"] in ("done", "stopped") else 1
 
 

@@ -106,6 +106,7 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `changed` | the settings and data changes of the best combination: from, to |
 | `candidates` | only on a `study bakeoff` run: one entry per branch in the order given (`ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance`, or `same: true` and no figures when every run of the branch gave exactly today's result; `by_case`, the branch's held-back rows as in `by_case` above); the run's own `line` names the chosen branch as one of N, or says none is shown to beat the starting point, or -- when no run of any branch differed -- says so; a branch at the starting commit says it is today's code |
 | `files` | the exports that exist in `runs/<id>/downloads/` |
+| `tradeoff` | only on a finished study that trades measures: its trade-off document, `runs/<id>/tradeoff.json`; `decision` is then `skipped`, `line` "No point of the trade-off has been checked.", `measure` the first of its measures, and there are no exports: say that, and name no point of it as the one to take |
 | `started_at`, `finished_at`, `elapsed_s` | when and how long |
 | `rounds`, `combinations` | how much the search tried |
 | `planned` | `rounds`, `combinations`: what the plan said the search would try (not on a bake-off) |
@@ -124,7 +125,7 @@ The `decision` values:
 | `single` | only one held-back case, too few to decide |
 | `pending` | no final check yet |
 | `stopped` | the final check was stopped |
-| `skipped` | the final check was skipped (such as no held-back cases, or a search that did not run: `not_run`); see `reason` |
+| `skipped` | the final check was skipped (such as no held-back cases, a search that did not run: `not_run`, or a study that trades measures: `tradeoff`); see `reason` |
 
 `line` and `advice` are the only sentences an agent repeats. `how_it_ran`, when there is one, claims nothing:
 pass it on when the plan's rounds did not all run. `why_keep` claims no gain either: it says why there is none, and
@@ -132,7 +133,7 @@ goes right after `line` when there is one. `spent`'s `line` claims nothing eithe
 
 ## The trade-off document
 
-`study rerank --json` prints it. It is no verdict: no point of it was checked on the held-back cases.
+A study that trades measures writes it as `runs/<id>/tradeoff.json` when its search ends, also when it was stopped, with notes that say no point was checked, how the search ended and how many combinations broke a limit; `study rerank --json` prints it for any goal. It is no verdict: no point of it was checked on the held-back cases.
 
 | Key | Holds |
 |---|---|
@@ -146,7 +147,7 @@ goes right after `line` when there is one. `spent`'s `line` claims nothing eithe
 
 A re-rank reorders what the search found under its own goal; a combination that only reached the quick look cannot be on the curve.
 
-The status document of a study that trades measures has the curve while it runs, `progress.tradeoff`: `available` (`false` with a `why` for any other study), `measures`, `curve` (how many combinations), `ids`, `best` (per measure `id`, `gain` in its `unit`, `gain_pct`) and `series` (per round `generation`, `curve`, `changed`, `best_gain_pct`). Its scores are all under one fixed balance, for the order of a list only: they say nothing of which combination to take, and `improvement.pct` is `null`. While `errors` says that the scores are not shown for now, ask again. Its `run_started` event has the `measures` with their words; its other events carry no score.
+The status document of a study that trades measures has the curve while it runs, `progress.tradeoff`: `available` (`false` with a `why` for any other study), `measures`, `curve` (how many combinations), `ids`, `best` (per measure `id`, `gain` in its `unit`, `gain_pct`) and `series` (per round `generation`, `curve`, `changed`, `best_gain_pct`). Its scores are all under one fixed balance, for the order of a list only: they say nothing of which combination to take, and `improvement.pct` is `null`. While `errors` says that the scores are not shown for now, ask again. In `study status --json` of such a study `goal` has `tradeoff: true` (`says` names all the measures, `first` the first, and `direction` is the first one's alone: never say it with the others), `best.pct` is `null` and `best.line` says what is on the trade-off so far; `study rerank` and these files are all there is to do with it: there is no final check to ask for. Its `run_started` event has the `measures` with their words; its other events carry no score.
 
 ## Rules
 

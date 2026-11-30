@@ -2696,6 +2696,21 @@ stops `wait` and `watch`, never the run.
   over 12 at 8 a round, in 1.1 % and 4.1 % at 2 a round. Spread evenly over
   the whole quarter disc, 0.5 % and 1.6 % (5.9 % and 16 % at 2).
 
+  **A trade-off study ends with its curve.** It has no one answer, so it ends
+  without a final check and without exports: the run is `done` with *no point of
+  the trade-off has been checked* (the verdict document's `decision` is
+  `skipped`), `job.json`'s `search.best_id` is `null`, and `runs/<id>/` has
+  `tradeoff.json`, the trade-off document under the study's own goal
+  ([app.md](app.md#for-developers)). It is the one `study rerank` writes for the
+  same goal, with three more notes: that no point has been checked on the
+  held-back cases, how many rounds the search ran and how it ended, and how many
+  combinations broke a limit. It is written whenever a search ends, also one that
+  was stopped, resumed or given more time, but not when it was aborted or its
+  starting point has no full-case results. A document that cannot be written is
+  a line in the log; `study rerank` can make it later. The starting point's
+  settings stay the ones to keep: choosing a point and checking it comes with a
+  later version. The time a settled search saved is not spent.
+
   When a search has settled, `job.json`'s `search` has `converged: true`, `flat_rounds`, `window`
   and `used_s` (the active seconds when it ended). **The time saved is the
   final check's allowance for its one extension**: the check's time left
@@ -2804,7 +2819,10 @@ Unknown keys are refused by name.
   have: a combination that breaks one says `Late stops = 3 on depot-7 (limit:
   at most 0)`, and one whose runs lack the measure says `Late stops was not
   recorded`. Later runs of the best (`reevaluations.jsonl`) have no events, so
-  they are not judged again. When a measure of the goal does not count broken
+  they are not judged again. Under the study's own limits (no `guardrails` in
+  the goal file) a combination the search kept out stays out; one it kept out
+  for what it loses on a traded measure says `gives up more than 8 % on Cost`.
+  When a measure of the goal does not count broken
   rules (its `guard` in the harness) and no limit in force is on the measure
   that does, a note names the limit to add.
 - **The document** is `runs/<id>/tradeoff.<name>.json`, `<name>` the goal

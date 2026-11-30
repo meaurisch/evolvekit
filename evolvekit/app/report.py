@@ -246,7 +246,7 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
 
     # The paths stay relative to the study folder; the section's first line says which folder that is.
     out += ["", "## Files" + (f", in the study folder {Path(root).resolve()}" if root is not None else ""), ""]
-    files = verdict.get("files") or []
+    files = [*(verdict.get("files") or []), *([verdict["tradeoff"]] if verdict.get("tradeoff") else [])]
     out += [f"- {path}" for path in files] if files else ["No files yet."]
     if drop_empty:
         out = _without_empty(out)

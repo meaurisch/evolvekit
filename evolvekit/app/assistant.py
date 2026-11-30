@@ -399,7 +399,8 @@ def _run_words(status: dict[str, Any], results: dict[str, Any]) -> dict[str, Any
         }),
         "results": _drop_empty({
             "headline": results.get("headline"),
-            "goal": f"{goal.get('says')} ({goal.get('direction')} is better)" if goal.get("kpi") else "",
+            "goal": (f"a trade-off between {goal.get('says')}" if goal.get("tradeoff") else
+                     f"{goal.get('says')} ({goal.get('direction')} is better)") if goal.get("kpi") else "",
             "final check": _drop_empty({
                 "line": final.get("line"), "advice": final.get("advice"), "state": final.get("state"),
                 "chance of a gain": final.get("chance_words") or final.get("chance"),

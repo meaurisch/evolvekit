@@ -34,7 +34,8 @@ from evolvekit.config import MAX_LEVELS, ConfigError, EvaluateConfig, StageConfi
 from evolvekit.evaluate import tradeoff
 from evolvekit.evaluate.noise import NOISE_FILE, Noise
 from evolvekit.evaluate.signature import round_significant
-from evolvekit.evaluate.tradeoff import Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin, over_limit
+from evolvekit.evaluate.tradeoff import (GIVES_UP, Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin,
+                                         over_limit)
 from evolvekit.events import read_events
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG
@@ -44,7 +45,8 @@ from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, finite_with
 from evolvekit.leaderboard import read_reevaluations, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 
-__all__ = ["CANNOT", "Pool", "measures_of", "parse_goal", "pool", "rerank", "words"]
+__all__ = ["CANNOT", "NoStart", "Pool", "document_of", "measures_of", "parse_goal", "pool", "rerank", "study_goal",
+           "words", "write"]
 
 NO_START = "the starting point has no full-case results in this run, so nothing can be compared with it"
 BREAKS = "breaks a limit"
@@ -56,6 +58,10 @@ CANNOT = (
     "the held-back cases are the same.",
 )
 """What a re-rank cannot do, under the command's output."""
+
+
+class NoStart(HarnessError):
+    """The run's starting point has no full-case results (`NO_START`)."""
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +198,12 @@ def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list
             min=None if entry.get("min") is None else _amount(entry["min"], f"{path}.min"),
         ))
     return goal, limits
+
+
+def study_goal(study: Study, harness: Harness) -> Goal:
+    """The goal of a study that trades measures, as a goal file that names the
+    same measures has it."""
+    return parse_goal({"goal": study.to_yaml()["goal"]}, study, harness)[0]
 
 
 def _goal_file(path: Path) -> Mapping[Any, Any]:
@@ -445,7 +457,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
     # The last written with full data: a later writing of it that failed hides nothing.
     first = next((row for row in reversed(raw) if row.get("operator") == SEED_OPERATOR and has_full_data(row, final.id)), None)
     if first is None:
-        raise HarnessError(NO_START)
+        raise NoStart(NO_START)
     start_id, asked = str(first["id"]), _asked(final)
     written = {str(row["id"]): row for row in raw}
     normalised = objective if final.normalize == "baseline" else None
@@ -473,6 +485,8 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
             return None
         if limits is not None:
             return f"{BREAKS} of the study"  # what stopped it before the full cases, where `limits` cannot be judged
+        if str(row.get("gated") or "").startswith(GIVES_UP):
+            return str(row["gated"])  # an `at_worst` of the search's goal: a sentence of its own
         return (_broken(own, study.guardrails, rules, asked)[0] if full else None) or BREAKS
 
     rows, counted = [], []
@@ -548,6 +562,24 @@ def _unguarded(goal: Goal, limits: Sequence[Guardrail], study: Study, harness: H
     return found
 
 
+def document_of(found: Pool, goal: Goal, *, study: str, limits: list[Guardrail] | None = None,
+                notes: Iterable[str] = ()) -> dict[str, Any]:
+    """The trade-off document of a pool read under `limits`, with `notes` after
+    its own."""
+    unguarded = _unguarded(goal, found.study.guardrails if limits is None else limits, found.study, found.harness, found.rules)
+    try:
+        return tradeoff.document(study=study, goal=goal, start=found.start, rows=found.rows, noise=found.noise,
+                                 rules=found.rules, per_case=found.per_case, notes=[*unguarded, *notes])
+    except ValueError as exc:
+        raise HarnessError(str(exc)) from None
+
+
+def write(path: Path, document: Mapping[str, Any]) -> Path:
+    """`document` at `path`, in one step."""
+    _atomic_write(path, json.dumps(document, indent=2, allow_nan=False) + "\n")
+    return path
+
+
 def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     """The run `run_id` of the study in `root` under the goal of `goal_file`:
     the document's path and the document. The path is
@@ -557,17 +589,9 @@ def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     run_dir = _run_dir(root, run_id)
     raw = _goal_file(goal_file)
     goal, limits = parse_goal(raw, _study(root, run_dir), _harness(root, run_dir))
-    found = pool(run_dir, limits=limits)
-    notes = _unguarded(goal, found.study.guardrails if limits is None else limits, found.study, found.harness, found.rules)
-    try:
-        document = tradeoff.document(study=root.name, goal=goal, start=found.start, rows=found.rows, noise=found.noise,
-                                     rules=found.rules, per_case=found.per_case, notes=notes)
-    except ValueError as exc:
-        raise HarnessError(str(exc)) from None
+    document = document_of(pool(run_dir, limits=limits), goal, study=root.name, limits=limits)
     stem = re.sub(r"[^A-Za-z0-9_-]", "", goal_file.stem) or "goal"
-    path = run_dir / f"tradeoff.{stem}.json"
-    _atomic_write(path, json.dumps(document, indent=2, allow_nan=False) + "\n")
-    return path, document
+    return write(run_dir / f"tradeoff.{stem}.json", document), document
 
 
 # ---------------------------------------------------------------------------

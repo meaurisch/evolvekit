@@ -443,13 +443,14 @@
   };
 
   /** ChosenChip: the one chosen combination, carried across the views. */
-  /* The figure as the report says it: one decimal, the measure's direction (o.direction), and
-     o.pct in place of the combination's own when the page has the verdict document's figure. */
+  /* The figure as the report says it: one decimal, the measure's direction (o.direction) -- and its
+     name (o.of), when it is one of several -- and o.pct in place of the combination's own when the
+     page has the verdict document's figure. */
   EK.chosenChip = function (c, o) {
     if (!c) return html`<span class="type-small ink-3 chip-hint">Click a dot to follow it</span>`;
     o = o || {};
     var pct = o.pct != null ? o.pct : c.pct;
-    var said = c.failed || pct == null ? "did not finish" : EK.change(pct, o.direction);
+    var said = c.failed || pct == null ? "did not finish" : EK.change(pct, o.direction) + (o.of ? " " + o.of : "");
     // After the final check's decision (o.after): its word on the checked one, no figure on any.
     var text = c.excluded ? html` · excluded: ${c.excluded}` : o.after != null ? html`${o.after ? " · " + o.after : ""}`
       : html` · ${said}<span class="wide-only"> on the cases it learned from, not checked</span>`;

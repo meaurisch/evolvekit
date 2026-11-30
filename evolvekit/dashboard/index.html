@@ -547,7 +547,7 @@ function renderHealth(doc) {
           g.state !== "planned" && isNum(g.best_objective) ? h("div", { class: "m" }, (traded(doc) ? FIRST + " " : "best so far ") + num(g.best_objective)) : null, g.failed ? h("div", { class: "m" }, g.failed + " failed evaluation(s)") : null));
         node.addEventListener("pointerleave", hideTip); return node; })),
     h("div", { class: "legend" }, h("span", null, h("i", { style: { width: "12px", height: "10px", background: "var(--accent)", borderRadius: "3px" } }), traded(doc) ? "added to the trade-off" : "moved the best"),
-      h("span", null, h("i", { style: { width: "12px", height: "10px", background: "var(--neutral)", borderRadius: "3px" } }), "finished, no improvement"),
+      h("span", null, h("i", { style: { width: "12px", height: "10px", background: "var(--neutral)", borderRadius: "3px" } }), traded(doc) ? "finished, nothing added to the trade-off" : "finished, no improvement"),
       ["running", "stalled"].includes(he.state) ? h("span", null, h("i", { style: { width: "12px", height: "10px", boxShadow: "inset 0 0 0 1.5px var(--accent)", borderRadius: "3px" } }), "in progress")
         : gens.some((g) => g.state === "current") ? h("span", null, h("i", { style: { width: "12px", height: "10px", boxShadow: "inset 0 0 0 1.5px var(--critical)", borderRadius: "3px" } }), "where the run stopped") : null,
       h("span", null, h("i", { style: { width: "12px", height: "10px", boxShadow: "inset 0 0 0 1px var(--hair-strong)", borderRadius: "3px" } }), "planned"),
@@ -851,7 +851,7 @@ function drawStrip(item, doc, width) {
   svg.append(s("text", { x: W - m.r, y: H - 2, "text-anchor": "end" }, item.name + (item.log ? " (log scale)" : "") + " →"));
   pts.forEach((p, i) => {
     if (!isNum(p.position)) return;
-    const isBest = p.id === doc.best?.id, g = s("g", { class: "hit" });
+    const isBest = !traded(doc) && p.id === doc.best?.id, g = s("g", { class: "hit" });
     g.append(s("circle", { cx: X(p, i), cy: Y(p.objective), r: 12, fill: "transparent" }),
              s("circle", { cx: X(p, i), cy: Y(p.objective), r: isBest ? 5.5 : 3.5, fill: isBest ? "var(--accent)" : "var(--ink-3)", stroke: "var(--surface)", "stroke-width": 2 }));
     g.addEventListener("pointermove", (e) => showTip(e, h("b", null, p.id), h("div", null, item.name + " = " + val(p.value)), h("div", { class: "m" }, (doc.objective?.name || "objective") + " " + num(p.objective))));
@@ -894,13 +894,13 @@ function renderParameters(doc) {
     h("div", { style: { marginTop: "16px" } }, h("div", { class: "sub" }, h("h3", null, current.name + " — every value tried")), holder,
       h("div", { class: "cover", style: { marginLeft: "58px", marginRight: "16px", gridTemplateColumns: `repeat(${current.coverage.length}, 1fr)` }, title: current.coverage_labels ? "How many candidates took each value" : "How many candidates fell in each tenth of the declared range" + (current.log ? " (log scale)" : "") },
         current.coverage.map((c, i) => h("i", { style: c ? { background: `var(--seq-${Math.max(1, Math.ceil(5 * c / maxCount))})` } : {}, title: (current.coverage_labels ? current.coverage_labels[i] + ": " : "") + c + " candidate(s)" }))),
-      h("div", { class: "note", style: { marginTop: "6px" } }, (current.help ? current.help + ". " : "") + `${current.distinct_values} distinct value(s) tried in ${current.levels ? "{" + rangeText(current) + "}" : `[${num(current.low)}, ${num(current.high)}]` + (current.log ? " on a log scale" : "")}; default ${val(current.default)}, best ${val(current.best)}. The strip shows where the search has been — empty cells are unexplored.` + (current.levels ? " Dashed lines are each value’s mean." : "")))];
+      h("div", { class: "note", style: { marginTop: "6px" } }, (current.help ? current.help + ". " : "") + `${current.distinct_values} distinct value(s) tried in ${current.levels ? "{" + rangeText(current) + "}" : `[${num(current.low)}, ${num(current.high)}]` + (current.log ? " on a log scale" : "")}; default ${val(current.default)}, ${traded(doc) ? FIRST : "best"} ${val(current.best)}. The strip shows where the search has been — empty cells are unexplored.` + (current.levels ? " Dashed lines are each value’s mean." : "")))];
 }
 
 /* --------------------------------------------------------------- instances */
 function renderInstances(doc) {
   const ins = doc.instances || {};
-  const head = cardHead("instances", "Per instance", "Where does the best candidate win against the baseline, and where does it lose?",
+  const head = cardHead("instances", "Per instance", traded(doc) ? "The goal is a trade-off: no candidate is the best." : "Where does the best candidate win against the baseline, and where does it lose?",
     ins.available ? seg([[false, "Bars"], [true, "Table"]], ui.instTable, (val) => { ui.instTable = val; ui.signatures.instances = null; render(); }) : null);
   if (!ins.available) return [head, h("div", { class: "empty" }, ins.why || "Not available.")];
   if (ins.best_id === ins.baseline_id) return [cardHead("instances", "Per instance", "Where does the best candidate win against the baseline, and where does it lose?"),

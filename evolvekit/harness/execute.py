@@ -93,6 +93,7 @@ __all__ = [
     "study_harness",
     "run_test",
     "write_exports",
+    "write_tradeoff",
     "ExportFailed",
 ]
 
@@ -382,14 +383,15 @@ def run_study(
                          on_round=_round_hook(run_dir, job, plan, min_big_steps=_min_big_steps(config),
                                               min_rounds=_min_rounds(config), traded=_trades(config),
                                               log=log)).run()
-        job.update(search=_searched(job, summary, summary.generations))
+        job.update(search=_searched(job, summary, summary.generations, traded=_trades(config)))
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
             return job.state
+        written = _write_tradeoff(root, run_dir, study, log)
         if summary.stop_reason == "stopped on request":
             job.finish("stopped")
             return job.state
-        _final_check(study, plan, config, run_dir, job, log)
+        _final_check(study, plan, config, run_dir, job, log, tradeoff=written)
     except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended
         job.finish("failed", error=f"{type(exc).__name__}: {exc}")
         raise
@@ -872,7 +874,8 @@ def final_check(root: str | Path, run_id: str, *, seeds: int | None = None,
     plan = _check_plan(stored, study, check_seeds=checks)
     try:
         config = load_config(run_dir / CONFIG)
-        _final_check(study, plan, config, run_dir, job, log, extend=seeds is None)
+        written = _write_tradeoff(root, run_dir, study, log)
+        _final_check(study, plan, config, run_dir, job, log, extend=seeds is None, tradeoff=written)
     except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended
         job.finish("failed", error=f"{type(exc).__name__}: {exc}")
         raise
@@ -907,7 +910,14 @@ def _min_rounds(config: Any) -> int:
     return max(CONVERGE_MIN_ROUNDS, len(getattr(score, "measures", None) or ()) + 1)
 
 
-def _searched(job: Job, summary: Any, generations: int) -> dict[str, Any]:
+def _best_id(summary: Any, traded: bool) -> str | None:
+    """The search's best, for `job.json`; None of a run that trades measures
+    (`traded`): its driver's best is the first under the last round's balance,
+    and no combination is such a study's answer."""
+    return summary.best.id if summary.best and not traded else None
+
+
+def _searched(job: Job, summary: Any, generations: int, *, traded: bool = False) -> dict[str, Any]:
     """`job.json`'s `search` once the driver has returned: how it stopped, and,
     when the round hook ended it because it settled (`summary.converged`),
     what the hook wrote of that (`CONVERGED_KEYS`) -- kept, not overwritten,
@@ -926,7 +936,7 @@ def _searched(job: Job, summary: Any, generations: int) -> dict[str, Any]:
     else:
         kept = {}
     return {"stop_reason": reason, "generations": generations,
-            "best_id": summary.best.id if summary.best else None, "aborted": summary.aborted, **kept}
+            "best_id": _best_id(summary, traded), "aborted": summary.aborted, **kept}
 
 
 def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
@@ -1056,14 +1066,15 @@ def resume_study(
         hook = _round_hook(run_dir, job, _stored_plan(stored, config), min_big_steps=_min_big_steps(config),
                            min_rounds=_min_rounds(config), traded=_trades(config), log=log)
         summary = Driver(config, run_dir=run_dir, log=log, on_round=hook).run()
-        job.update(search=_searched(job, summary, before + summary.generations))
+        job.update(search=_searched(job, summary, before + summary.generations, traded=_trades(config)))
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
             return job.state
+        written = _write_tradeoff(root, run_dir, study, log)
         if summary.stop_reason == "stopped on request":
             job.finish("stopped")
             return job.state
-        _final_check(study, _check_plan(stored, study), config, run_dir, job, log)
+        _final_check(study, _check_plan(stored, study), config, run_dir, job, log, tradeoff=written)
     except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended
         job.finish("failed", error=f"{type(exc).__name__}: {exc}")
         raise
@@ -1138,15 +1149,16 @@ def continue_study(
         summary = Driver(config, run_dir=run_dir, log=log).run(generations=rounds)
         job.update(search={
             "stop_reason": summary.stop_reason, "generations": before + summary.generations,
-            "best_id": summary.best.id if summary.best else None, "aborted": summary.aborted,
+            "best_id": _best_id(summary, _trades(config)), "aborted": summary.aborted,
         })
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
             return job.state
+        written = _write_tradeoff(root, run_dir, study, log)
         if summary.stop_reason == "stopped on request":
             job.finish("stopped")
             return job.state
-        _final_check(study, _check_plan(stored, study), config, run_dir, job, log)
+        _final_check(study, _check_plan(stored, study), config, run_dir, job, log, tradeoff=written)
     except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended
         job.finish("failed", error=f"{type(exc).__name__}: {exc}")
         raise
@@ -1273,6 +1285,79 @@ def _time_left(job: Job, plan: Plan) -> Callable[[], float]:
     return lambda: hours * 3600.0 - (datetime.now(timezone.utc) - started).total_seconds()
 
 
+TRADEOFF = "tradeoff.json"
+"""`runs/<id>/tradeoff.json`: the trade-off document of a run that trades measures (`write_tradeoff`)."""
+NOT_CHECKED = "no point of the trade-off has been checked"
+"""What is recorded in place of such a run's final check: which point to check is a person's choice."""
+
+
+def _ended_words(search: dict[str, Any]) -> str:
+    """How many rounds a search ran and how it ended, in plain words, for the
+    trade-off document; the engine's own reason for anything there are none for."""
+    rounds, reason = search.get("generations"), str(search.get("stop_reason") or "").strip().rstrip(".")
+    if not isinstance(rounds, int) or isinstance(rounds, bool):
+        return ""
+    ran = f"the search ran {rounds} round{'s' if rounds != 1 else ''}"
+    why = ""
+    if reason.startswith(("generations exhausted", "the run directory already holds its")):
+        why = "the planned rounds were done"
+    elif reason.startswith(("converged", "stop.patience reached: no combination added")):
+        why = "it settled: no round added to the trade-off beyond the noise"
+    elif reason.startswith("time limit"):
+        why = "its time was used"
+    elif reason.startswith(("budget.max_usd", "budget.max_tokens", "the AI budget was used up")):
+        why = "the AI budget was used up"
+    elif reason.startswith("budget.max_full_evals_per_day"):
+        why = "the day's limit on full runs was reached"
+    elif reason.startswith("stopped on request"):
+        why = "it was stopped"
+    return f"{ran} and ended because {why}" if why else f"{ran} and ended ({reason})" if reason else ran
+
+
+def write_tradeoff(root: Path, run_dir: Path, study: Study, harness: Harness) -> Path | None:
+    """The run's trade-off document under the study's own goal, as
+    `runs/<id>/tradeoff.json`: what `study rerank` makes of the same goal, and
+    in its notes that nothing was checked, how the search ended (`job.json`)
+    and how many combinations broke a limit. Its path; None when the study
+    trades no measures or its starting point has no full-case results."""
+    from evolvekit.harness import rerank  # it reads runs through this module
+
+    if not study.measures:
+        return None
+    goal = rerank.study_goal(study, harness)
+    try:
+        found = rerank.pool(run_dir, limits=None)
+    except rerank.NoStart:
+        return None
+    ended = _ended_words((read_job(run_dir) or {}).get("search") or {})
+    document = rerank.document_of(found, goal, study=root.name, notes=[
+        "no point has been checked on the held-back cases", *([ended] if ended else [])])
+    broke = sum(1 for point in document["points"] if point["broke"])
+    if broke:
+        document["notes"].append(f"{broke} combination{'s' if broke != 1 else ''} broke a limit you set")
+    return rerank.write(run_dir / TRADEOFF, document)
+
+
+def _write_tradeoff(root: Path, run_dir: Path, study: Study, log: Callable[[str], None]) -> Path | None:
+    """`write_tradeoff` once a search has ended, stopped on request included:
+    the run ends as it would have without the document, which `study rerank`
+    can make again. When none is written, one of an earlier end of the search
+    does not stay in its place."""
+    if not study.measures:
+        return None
+    written = None
+    try:
+        written = write_tradeoff(root, run_dir, study, study_harness(root))
+    except Exception as exc:  # noqa: BLE001 - the search is done; a document is never worth failing it
+        log(f"the trade-off could not be written: {exc}")
+    if written is None:
+        try:
+            (run_dir / TRADEOFF).unlink(missing_ok=True)
+        except OSError as exc:
+            log(f"an earlier {TRADEOFF} could not be removed: {exc}")
+    return written
+
+
 NOT_CHOSEN = "no combination has been chosen yet"
 """Why nothing is exported of a run that trades measures: no one combination is its answer."""
 
@@ -1363,19 +1448,24 @@ def _write_exports(run_dir: Path, log: Callable[[str], None], up: str = UP) -> N
 
 
 def _final_check(study: Study, plan: Plan, config: Any, run_dir: Path, job: Job, log: Callable[[str], None], *,
-                 extend: bool = True, up: str = UP) -> None:
+                 extend: bool = True, up: str = UP, tradeoff: Path | None = None) -> None:
     """The best against the starting point on the held-back cases; with
     `extend`, more runs per case while time remains and the answer is open.
     `up` is the way from the run's folder to the study's (`GROUP_UP` for a
     group's folder of a per-group run). A search that stopped before its
     first round has nothing to check, and says so (`not_run_words`): never
-    that the starting point stayed the best, which no round looked into."""
-    search = job.state.get("search") or {}
+    that the starting point stayed the best, which no round looked into. Of a
+    study that trades measures nothing is checked or exported: no combination
+    is its answer, and it ends with its curve (`tradeoff`, its document)."""
+    search, traded = job.state.get("search") or {}, _trades(config)
     if search.get("generations") == 0 and search.get("stop_reason") != NO_SEARCH:
-        if read_jsonl(run_dir / "runs.jsonl"):
+        if read_jsonl(run_dir / "runs.jsonl") and not traded:
             _write_exports(run_dir, log, up)  # today's settings, as for any finished run
         job.finish("done", final={"skipped": f"{NOT_RUN}: {not_run_words(search.get('stop_reason'))}",
                                   "not_run": True})
+        return
+    if traded:
+        job.finish("done", final={"skipped": NOT_CHECKED, **({"tradeoff": tradeoff.name} if tradeoff else {})})
         return
     if not study.test:
         _write_exports(run_dir, log, up)

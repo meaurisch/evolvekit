@@ -579,7 +579,7 @@ def test_the_goal_of_a_trade_off_is_its_first_measure_and_says_both(tmp_path):
     study = Study.parse(_with(goal={"measures": [{"kpi": "picked_count", "direction": "higher"},
                                                  {"kpi": "total", "direction": "lower"}]}))
     assert jobs._goal(study, harness) == {
-        "kpi": "picked_count", "direction": "higher", "tradeoff": True,
+        "kpi": "picked_count", "direction": "higher", "first": "items picked", "tradeoff": True,
         "says": "items picked and total", "label": "Items picked and total"}
     study.measures.append(GoalMeasure("heavy", "lower"))
     assert jobs._goal(study, harness)["says"] == "items picked, total and weight of the heavy items"
@@ -587,3 +587,51 @@ def test_the_goal_of_a_trade_off_is_its_first_measure_and_says_both(tmp_path):
     assert jobs._goal(study, harness)["says"] == "items picked, total and gone", "a measure that went says its name"
     one = Study.parse(_with(goal={"levels": [{"kpi": "total", "direction": "lower"}]}))
     assert jobs._goal(one, harness) == {"kpi": "total", "says": "total", "label": "Total", "direction": "lower"}
+
+
+def _progress(ids, **best):
+    """`progress` of a status document with a trade-off between cost and deliveries per hour (lateness: 0 at the start)."""
+    measures = {"cost": ("Cost", "lower", "%"), "speed": ("deliveries per hour", "higher", "%"), "late": ("lateness", "lower", "h")}
+    return {"baseline": {"id": "s"}, "tradeoff": {
+        "available": True, "why": "", "curve": len(ids), "ids": ids,
+        "measures": [{"kpi": kpi, "says": measures[kpi][0], "direction": measures[kpi][1], "unit": measures[kpi][2]} for kpi in best],
+        "best": {kpi: {"id": "a", "gain": gain, "gain_pct": pct} for kpi, (gain, pct) in best.items()}}}
+
+
+SAID = ("the starting point (Toy's own defaults)", "on the 2 cases the search learns from (one run each)")
+
+
+@pytest.mark.parametrize("progress, finished, line", [
+    (_progress(["s", "a", "b"], cost=(2.0, 2.0), speed=(4.06, 4.06)), False,
+     "So far 2 combinations no other beats on every measure: cost up to 2.0 % lower, deliveries per hour up to 4.1 % higher than "
+     f"{SAID[0]}, {SAID[1]}. No point has been checked."),
+    (_progress(["a"], cost=(2.0, 2.0), speed=(0.0, 0.0)), True,
+     f"The search found 1 combination no other beats on every measure: cost up to 2.0 % lower than {SAID[0]}, {SAID[1]}; "
+     "none is higher on deliveries per hour. No point has been checked."),
+    (_progress(["a"], cost=(-1.0, -1.0), speed=(-3.0, -3.0)), True,
+     "The search found 1 combination no other beats on every measure: none is lower on cost or higher on deliveries per hour "
+     f"than {SAID[0]}, {SAID[1]}. No point has been checked."),
+    (_progress(["a"], late=(0.25, None), cost=(0.03, 0.03)), True,
+     "The search found 1 combination no other beats on every measure: lateness up to 0.25 h lower, cost less than 0.1 % lower than "
+     f"{SAID[0]}, {SAID[1]}. No point has been checked."),
+    (_progress(["s"], cost=(0.0, 0.0)), False, "Nothing on the trade-off yet."),
+    (_progress(["s"], cost=(0.0, 0.0)), True,
+     f"The search found no combination on the trade-off besides {SAID[0]}. No point has been checked."),
+    ({}, False, "Nothing on the trade-off yet."),
+    ({}, True, "Nothing on the trade-off."),
+    ({"tradeoff": {"available": False, "why": "the run ended before the starting point had finished the full cases"}}, True,
+     "Nothing on the trade-off: the run ended before the starting point had finished the full cases."),
+])
+def test_what_is_on_a_trade_off_in_words(progress, finished, line):
+    assert jobs._tradeoff_line(progress, *SAID, finished, {}) == line
+    assert not {"better", "use", "best"} & set(line.replace(",", "").split())
+
+
+def test_a_combination_that_gave_up_too_much_broke_no_guardrail():
+    broke, gave = {"gated": "guardrail_violation 1 > 0"}, {"gated": "gives up more than 8 % on Waiting on site"}
+    assert jobs._gated_line([{"gated": None}]) == ""
+    assert jobs._gated_line([broke]) == "1 combination broke a guardrail and does not count."
+    assert jobs._gated_line([broke, broke, gave]) == ("2 combinations broke a guardrail and do not count. "
+                                                      "1 combination gave up too much on waiting on site and does not count.")
+    assert jobs._gated_line([gave, {"gated": "gives up more than 3 on Cost"}, gave]) == (
+        "3 combinations gave up too much on waiting on site or cost and do not count.")

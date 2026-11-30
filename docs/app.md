@@ -814,7 +814,24 @@ by how much one combination improved: `improvement.pct` is `null`, `instances`
 is not available, `status`'s `best.id` and `best.pct` and the results'
 `learned_pct` and `best_id` are `null`, the
 results' `changed` change nothing, the tries' `best` is empty and no settings
-are downloaded, since no combination has been chosen. `run_started` of such a
+are downloaded, since no combination has been chosen. Such a run ends without a
+final check: `final` of `status` (as of `job.json`) is `{"skipped": "no point of
+the trade-off has been checked", "tradeoff": "tradeoff.json"}`, without
+`tradeoff` when the document could not be written, and `job.json`'s
+`search.best_id` is `null`. `status` then says "Finished: no point has been
+checked.", its `best.line` how many combinations are on the curve and how far
+each measure goes along it on the cases learned from ("Nothing on the trade-off
+yet." before there is one; the starting point is not counted), its `series` is
+empty, `can_check` is `false` (`final-check` answers 409), and its `gated_line` says
+of a combination that loses more than an `at_worst` that it *gave up too much on*
+that measure, never that it broke a guardrail. `goal`, wherever it is (`status`,
+`results`, a card's facts, a side of `compare`), has `tradeoff: true`, a key no
+other study's has: `says` and `label` then name all the measures and `direction`
+is the first one's alone, so it is never said with them; `status` and `results`
+also have `first`, the first measure's words, for a figure that is of it alone
+(a try's). A card that shows how far the run got has `tradeoff_says` ("5
+combinations on the trade-off") in place of `best_says`, and `compare`'s
+`same_goal` asks for the same measures, each the same way. `run_started` of such a
 run has its `measures`, with their words. While `work/balance.json` is held
 open by another program the document has no scores and its `errors` say so,
 `status`'s `best.line` says it, and the app asks again at the next look). Managing studies: `DELETE
@@ -905,6 +922,7 @@ names:
 | `candidates` | only on a bake-off's run (`study bakeoff`): one entry per branch in the order given, `ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance` — each against the starting point by the same rule; `same: true` and no figures on a branch whose every run gave exactly today's result; `by_case`, the branch's held-back rows in the keys of `by_case` (none on a branch at the starting commit) |
 | `groups` | only on a run per kind of case (`per_group: true`): `{name: document}`, each group's own verdict document built from its folder `runs/<id>/groups/<slug>/` (with `group`; a group whose search has not begun is `pending`). The run's own document then has no figures, `levels`, `learned_from` or `changed` of its own: its `decision` is `pending` or `stopped` while a group has no answer, `use` only when every group checked on two or more held-back cases says use, `single` when no group has two, else `keep`. With several groups they are judged together: a group's *use* is read only once every group is checked, Holm's step-down over the groups then decides which of those *use*s stand (until then such a group is `pending`, *Its answer is read once every kind of case is checked.*); `held_back` counts every group's cases, `by_case` holds every group's rows, each with its `group`, `rule` adds the top-level rule, `rule_lines` are the sentences of `rule.md`, and `spent` (with AI) is every group's together |
 | `files` | the exports in `runs/<id>/downloads/`, relative to the study folder |
+| `tradeoff` | only on a finished run that trades measures: its trade-off document, `runs/<id>/tradeoff.json`, relative to the study folder (the report lists it under *Files*). Nothing of such a run was checked: `decision` is `skipped`, `line` "No point of the trade-off has been checked.", `advice` "Keep today's settings for now: …", `measure` the first of its measures, and `files` and `changed` are empty |
 | `started_at`, `finished_at`, `elapsed_s`, `rounds`, `combinations` | how it ran |
 | `planned` | `{"rounds", "combinations"}` the plan promised; not on a bake-off |
 | `time_note` | only when the study's time per case is below the harness's own: "Tuned at 5 s a case; PyVRP's own time is 1 min: settings found here may not hold at a longer time limit." — Set up says it too (the Time row and the plan's notes), and the report's *How it ran* |
@@ -914,11 +932,14 @@ names:
 | `why_keep` | only on a `keep` whose held-back cases all moved the goal's way while its range still allows a loss: one sentence after `line` that says why it is still keep, "Every held-back case was lower (3.1 % and 8.2 %), but with only 2 cases the range is too wide to rule out a loss: hold back more cases for a firmer answer." (up to three cases' figures, else "Every one of the N held-back cases was lower"); never on `use`, `worse`, a keep with no difference or a goal with levels (the range there is the level the answer is read on, while the held-back rows are the first measure's), and never a gain; on a check limited by its cases (`limited_by`) a keep says that instead. `results` carries it (and its `final`, and the text to paste after its *Final check* line), a finished card's `verdict`, the report and `study verdict` say it after the line |
 | `spent` | only on a run with AI help: what its AI spent, from the run's `usage.jsonl`: `{"usd", "cap_usd", "line"}` with the line "AI: $0.87 of $1.00", or `{"requests", "line"}` ("AI: 14 requests") for a provider that counts requests; a fact, not a claim |
 
-**The trade-off document.** `evolvekit study rerank NAME --goal FILE` writes
-`runs/<id>/tradeoff.<name>.json` and prints it with `--json`
-(`evolvekit/harness/rerank.py` reads the run, `evolvekit/evaluate/tradeoff.py`
-builds the document). It holds no verdict: nothing in it was checked on the
-held-back cases. Its keys keep the engine's names:
+**The trade-off document.** A study that trades measures writes
+`runs/<id>/tradeoff.json` whenever its search ends, also when it was stopped
+(`execute.write_tradeoff`), under its own goal; its `points` on the curve are
+those of the search and of `progress.tradeoff`. `evolvekit study rerank NAME
+--goal FILE` writes `runs/<id>/tradeoff.<name>.json` under another goal, or the
+same one, and prints it with `--json` (`evolvekit/harness/rerank.py` reads the
+run, `evolvekit/evaluate/tradeoff.py` builds the document). It holds no verdict:
+nothing in it was checked on the held-back cases. Its keys keep the engine's names:
 
 | Key | Holds |
 |---|---|
@@ -929,7 +950,7 @@ held-back cases. Its keys keep the engine's names:
 | `points` | one entry per combination that was run, the starting point among them: `id`, `settings` (name to value), `round`, `values` (every measure the study and the harness declare, in its own units), `gain_pct` (against the starting point in percent, positive in the goal's direction; in the declared one for a measure that is not in the goal; `null` where a percentage says nothing), `noise_pct` (on the same scale: two equal combinations read further apart than this about 16 % of the time; `null` where nothing was estimated), `full_data`, `on_curve`, `beaten_by` (a combination of the curve that beats it, or `null`), `broke` (the limit it breaks, in words, or `null`) and `rank` (from 1; `null` when it is not ranked, and for every point of two or three measures without a balance). Without full data `values`, `gain_pct` and `noise_pct` are empty: those cases were others |
 | `suggested` | points of the curve worth a look, `{"id", "why"}`: "lowest …" or "best …" per measure, and "the bend". Nothing is chosen by it |
 | `picks` | `allowed` (3) and `used`, the combinations picked for a final check |
-| `notes` | what a reader must know, in sentences: how many combinations reached the full cases and how many are on the curve, whether the noise was counted and for which measure of the goal it is not known, how many have a measure, which are compared per case, and which measure of the goal does not count broken rules |
+| `notes` | what a reader must know, in sentences: how many combinations reached the full cases and how many are on the curve, whether the noise was counted and for which measure of the goal it is not known, how many have a measure, which are compared per case, and which measure of the goal does not count broken rules; in `tradeoff.json` also that no point was checked, how many rounds the search ran and how it ended, and how many combinations broke a limit |
 
 The page is plain HTML, CSS and JavaScript with no build step, under
 `evolvekit/app/static/`: `app.html` (the shell), `css/tokens.css` (every
