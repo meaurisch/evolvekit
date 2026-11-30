@@ -462,6 +462,7 @@ body.drawer-dims main { opacity: .5; }
 .one .chg-options .opt-a { border: 1.5px solid var(--ink-1); background: var(--ink-1); color: var(--surface-page); }
 .one .chg-options .opt-a.is-use { background: var(--accent); color: var(--on-accent); }
 .one .chg-options .opt-b { border: 2px solid var(--ink-1); color: var(--ink-1); }
+.pair-row .is-today::before { content: ""; display: inline-block; width: 2px; height: 12px; margin-right: 7px; background: currentColor; vertical-align: -1px; }
 .pair-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-top: 12px; border-top: 1px solid var(--line-rule); }
 .pair-more .fold { display: contents; }
 .pair-more .fold-body { flex: 1 0 100%; order: 1; }
@@ -469,8 +470,8 @@ body.drawer-dims main { opacity: .5; }
 .pair-same > * { margin: 0; padding: 6px 0; border-top: 1px solid var(--line-rule); }
 .pair-same dd { font: 500 13px/20px var(--mono); text-align: right; }
 .pair-same > :nth-child(-n+2) { border-top: 0; }
-.pair-cases, .pair-code { display: flex; flex-direction: column; gap: 14px; }
-.pair-cases > div, .pair-code > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pair-cases { display: flex; flex-direction: column; gap: 14px; }
+.pair-cases > div, .pair-code { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pair-cases > div > div { display: flex; flex-direction: column; gap: 6px; }
 .pair-cases p, .pair-code p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 /* side by side, on a phone */

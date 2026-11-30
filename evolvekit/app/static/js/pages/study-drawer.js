@@ -219,7 +219,7 @@
     var d = { st: st, id: id, group: st.group, kind: S.kindShown(), item: item, detail: null, tries: 0, folds: {}, asks: false, wrong: "", slots: SLOTS, refresh: follow };
     if (item.base) d.folds["one-failed"] = true;
     EK.openDrawer({ kind: "combination", title: titleOf(item), kicker: true, wide: true, acts: drawerActs(d),
-      body: bodyOf(d),
+      body: bodyOf(d), back: function () { back(id); },
       onClose: function () {
         if (st.drawer === d) st.drawer = null;
         if (S.st === st) S.openIs(null);
@@ -227,6 +227,11 @@
     st.drawer = d;
     S.openIs(item.n);
     return ask(d);
+  }
+  /** Where the focus goes when what opened the drawer is gone: the row of the combination, what opens two, the combinations, the tab. */
+  function back(id) {
+    var to = id && EK.$('#combo-rows a[data-arg="' + id + '"]') || EK.$('main [data-act="compare-two"]') || document.getElementById("combo-scroll") || document.getElementById("combo-rows") || EK.$(".tab.is-on");
+    if (to) to.focus({ preventScroll: true });
   }
   /** Bring the drawer that is open, of one combination or of two, to what came: the parts that are others, with what is
       open, focused and scrolled in it. */
@@ -280,19 +285,20 @@
       note: toggle.bind(null, d, "one-cases"),
       compare: function () { d.asks = true; put(d); document.getElementById("compare-number").focus(); },
       "compare-cancel": function () { d.asks = false; d.wrong = ""; put(d); document.getElementById("compare-ask").focus(); },
-      /** The two are picked, and side by side, over the tab it was opened on. */
+      /** The two are side by side, over the tab it was opened on, and picked. */
       "compare-go": function () {
+        if (!S.rowOf(d.id)) { refreshDrawer(); return; }  // it left the run since it was drawn, which is said
         var found = compareWith(d, document.getElementById("compare-number").value.trim());
         if (!found.row) { d.wrong = found.wrong; put(d); document.getElementById("compare-number").focus(); return; }
+        if (!S.pairDrawer(d.id, found.row.id)) return;
         S.st.picks = [d.id, found.row.id];
         S.holdCards(S.drawView);
         S.sayTable(d.item.n + " and " + found.row.n + " are picked");
-        S.pairDrawer(d.id, found.row.id);
       }
     });
   }
 
   /** What the side by side (study-pair.js) has of it. */
-  var kit = { itemOf: itemOf, checked: checked, direction: direction, section: section, ran: ran, tuned: tuned, over: over, whileThere: whileThere, detailOf: detailOf, body: bodyOf, put: put, toggle: toggle };
+  var kit = { itemOf: itemOf, checked: checked, direction: direction, section: section, ran: ran, tuned: tuned, over: over, whileThere: whileThere, detailOf: detailOf, body: bodyOf, put: put, toggle: toggle, back: back };
   Object.assign(S, { comboDrawer: comboDrawer, refreshDrawer: refreshDrawer, drawerKit: kit });
 })();

@@ -59,16 +59,24 @@
   }
   /** What is asked for now, if anything: the whole of a run that goes, or whose results are owed; of one that is over the
       combinations alone, when they are owed. Nothing while the poll before is still out; one that has not answered for
-      30 s is given up: what it asked for is let go, and lands nothing. Whatever a poll does, the runs are asked for. The times are
-      the page's own, which a clock that is set back does not stop. */
-  var POLL_MS = 30000;
+      30 s is given up: what it still asks for is let go, what had come of it lands, and the next one has twice the time (240 s at
+      most), so that a slow server is shown; one that answers within 30 s has 30 s again. Whatever a poll does, the runs are asked
+      for. The times are the page's own, which a clock that is set back does not stop. */
+  var POLL_MS = 30000, POLL_MOST = 240000;
   function beat() {
     var st = S.st, now = performance.now();
     if (!st.status) return;
-    var out = st.polling && now - st.polling.at < POLL_MS, poll = out ? null : isLive() || st.owed ? load.bind(null, false) : st.rowsOwed && now >= st.rowsAt ? loadRows : null;
+    var limit = st.pollLimit || POLL_MS, out = st.polling && now - st.polling.at < limit, poll = out ? null : isLive() || st.owed ? load.bind(null, false) : st.rowsOwed && now >= st.rowsAt ? loadRows : null;
     if (poll) {
-      if (st.polling) st.polling.control.abort();
-      var mine = st.polling = { at: now, control: new AbortController() }, over = function () { if (st.polling === mine) st.polling = null; };
+      if (st.polling) {
+        st.polling.control.abort();
+        st.pollLimit = Math.min(limit * 2, POLL_MOST);
+      }
+      var mine = st.polling = { at: now, control: new AbortController() }, over = function () {
+        if (st.polling !== mine) return;
+        st.polling = null;
+        if (performance.now() - mine.at < POLL_MS) st.pollLimit = POLL_MS;
+      };
       new Promise(function (answer) { answer(poll({ signal: mine.control.signal })); })
         .then(function () { over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, over)  // the next poll tries again
         .catch(function (err) { console.error(err); });
@@ -205,21 +213,22 @@
       ended (those asked for beside it may be from before), and all four are put on the page at once. Results
       that could not be read are owed (`st.owed`): the ones on the page stay, unless they are another group's, and
       the next load asks again; combinations the same (`st.rowsOwed`). A 409 is an answer: there are none (no kind of case has begun), until the status wants
-      them anew. An answer that comes after a later one's is dropped; what was given up (`o.signal`) lands nothing. */
+      them anew. An answer that comes after a later one's is dropped; of a load that is given up (`o.signal`) what had come
+      lands, when the status is among it: the rest is owed, and the tries stay. */
   function load(first, o) {
     var st = S.st, path = EK.studyPath(st.slug), q = runQ(), group = st.group, before = st.status, asked = st.asked = (st.asked || 0) + 1;
     function results() { return EK.get(path + "/results" + q, o).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
     function rows() { return readRows(path, q, before, o); }
     return Promise.all([
       EK.get(path + "/status" + q, o),
-      EK.get(path + "/tries" + q, o).catch(function () { return null; }),
+      EK.get(path + "/tries" + q, o).catch(function () { return o && o.signal && o.signal.aborted ? undefined : null; }),
       first ? results() : null,
       rows()
     ]).then(function (r) {
       var ended = before && goes(before.phase) && !goes(r[0].phase);
       return Promise.all([r[0], r[1], first || !(st.owed || wantsResults(before, r[0])) ? r[2] : results(), ended ? rows() : r[3]]);
     }).then(function (r) {
-      if (asked < st.landed || givenUp(o)) return;
+      if (asked < st.landed) return;
       st.landed = asked;
       st.groupLanded = group;  // the kind that was asked for: what came may be another's, where the server knows none of that name
       if (r[2]) {
@@ -237,13 +246,12 @@
       st.status = r[0];
       if (st.waiting && st.waiting !== (r[0].life || {}).note) st.waiting = null;
       if (!st.run) st.run = r[0].run;
-      st.tries = r[1];
+      if (r[1] !== undefined || !same) st.tries = r[1] || null;
       if (st.tries && st.tries.cases) EK.caseNames(st.tries.cases);
       st.rowsTries = 0;
       landRows(st, r[3], same);
     });
   }
-  function givenUp(o) { return !!(o && o.signal && o.signal.aborted); }
   function groupOf(s) { return ((s || {}).group || {}).name || ""; }
   /** The combinations' document: `{doc}` (none on a bake-off, and where the answer is a 409), or `{owed}`. */
   function readRows(path, q, status, o) {
@@ -275,7 +283,7 @@
   function loadRows(o) {
     var st = S.st, group = st.group, asked = st.asked = (st.asked || 0) + 1;
     return readRows(EK.studyPath(st.slug), runQ(), st.status, o).then(function (found) {
-      if (!givenUp(o) && S.st === st && EK.isCurrent(st.gen) && st.group === group && st.asked === asked) landRows(st, found, true);
+      if (S.st === st && EK.isCurrent(st.gen) && st.group === group && st.asked === asked) landRows(st, found, true);
     });
   }
   /** Whether the results are fetched again, from the status before and the new one: always while the final check

@@ -1935,7 +1935,7 @@ def test_keep_waiting_folds_until_the_state_changes():
     """`waiting` is the note it was pressed in; a status with another note ends it."""
     out = _node(_page_function(STUDY_PAGE, "acts"), _page_function(STUDY_PAGE, "load"), """
       function runsDrawer() {} function branchesDrawer() {} function runQ() { return ""; } function wantsResults() { return false; } function goes() { return true; }
-      S.reconcileTable = function () {}; function readRows() { return Promise.resolve({doc: null}); } function landRows() {} function givenUp() { return false; } function groupOf() { return ""; }
+      S.reconcileTable = function () {}; function readRows() { return Promise.resolve({doc: null}); } function landRows() {} function groupOf() { return ""; }
       var drawn = 0, note = "silent"; function drawStrip() { drawn += 1; }
       EK.get = function (p) { return Promise.resolve(/status/.test(p) ? {run: "r1", phase: "search", life: {note: note}} : null); };
       S.st = {slug: "t", run: "r1", status: {phase: "search", life: {note: "silent"}}, waiting: null};
@@ -2791,7 +2791,7 @@ BEAT = """
 
 def test_a_poll_that_never_answers_stops_the_page_for_30_s_and_no_longer():
     """One poll at a time; after 30 s without an answer the next one goes out, and the one that hung, should it answer all the
-    same, neither lands nor lets a third out beside it."""
+    same, lets no third out beside it."""
     out = _study(BEAT, """
       async function go() {
         var seen = [];
@@ -2806,11 +2806,11 @@ def test_a_poll_that_never_answers_stops_the_page_for_30_s_and_no_longer():
         process.stdout.write(JSON.stringify(seen));
       }
       go();""")
-    assert out == [1, 1, 2, 2, None, 2, "new", 3], "what hung was given up, and the one that is out still holds the next"
+    assert out == [1, 1, 2, 2, "old", 2, "new", 3], "what hung answers first: it is the newest there is, and the one that is out still holds the next"
 
 
-def test_a_poll_that_is_given_up_lets_its_requests_go_and_lands_nothing():
-    """All of what it asked for, the part that had come included: a status of then beside combinations that are owed."""
+def test_a_poll_that_is_given_up_lets_its_requests_go_and_what_had_come_of_it_lands():
+    """The status and the tries that had come; tries that had not leave those there; without a status nothing lands."""
     out = _study(BEAT, """
       async function go() {
         var held = [];
@@ -2826,10 +2826,51 @@ def test_a_poll_that_is_given_up_lets_its_requests_go_and_lands_nothing():
         await beat(30000); await settle(); seen.push(held.slice(), S.st.status.n, S.st.rowsOwed, signals.filter(Boolean).every(function (s) { return !s.aborted; }));
         S.st.status.phase = "done"; S.st.owed = false; S.st.rowsOwed = true; S.st.rowsAt = 0; hangs = true; await beat(2500); hangs = false;
         await beat(30000); seen.push(held.length, S.st.rowsOwed);
+        // One whose tries hang, and one whose status does.
+        S.st.polling = null; S.st.pollLimit = 0; S.st.status.phase = "search"; S.st.tries = {kept: true, cases: []};
+        var get = EK.get, which = /tries/;
+        EK.get = function (path, o) { return which && which.test(path) && !/runs$/.test(path) ? new Promise(function (yes, no) { o.signal.addEventListener("abort", function () { no(new Error("aborted")); }); }) : get(path, o); };
+        await beat(2500); var was = S.st.status.n; which = /status/; await beat(30000); seen.push(S.st.status.n > was, (S.st.tries || {}).kept);
+        was = S.st.status.n; which = null; EK.get = function () { return new Promise(function () {}); }; await beat(60000); seen.push(S.st.status.n === was);
         process.stdout.write(JSON.stringify(seen));
       }
       go();""")
-    assert out == [1, True, 4, 1, ["let go"], 3, False, True, 2, False], "a poll's status, tries, combinations and results carry its signal"
+    assert out == [1, True, 4, 1, ["let go"], 3, False, True, 2, False, True, True, True], "a poll's status, tries, combinations and results carry its signal"
+
+
+def test_a_server_that_takes_35_s_is_shown_and_one_that_hangs_is_waited_for_ever_longer():
+    out = _study(BEAT, """
+      async function go() {
+        // Every answer takes 35 s: at each beat what is due is answered.
+        var due = [], landed = [], began = [];
+        EK.get = function (path, o) {
+          if (/runs$/.test(path)) return new Promise(function () {});
+          if (/status/.test(path)) { asked += 1; began.push(now); }
+          var n = asked;
+          return new Promise(function (yes, no) {
+            due.push({at: now + 35000, go: function () { yes(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}, n: n} : /combinations/.test(path) ? {rows: [], counts: {}, measures: [], settings: [], start: {}} : null); }});
+            o.signal.addEventListener("abort", function () { no(new Error("aborted")); });
+          });
+        };
+        for (var i = 0; i < 100; i++) {
+          due.filter(function (d) { return d.at <= now + 2500; }).forEach(function (d) { d.go(); }); due = due.filter(function (d) { return d.at > now + 2500; });
+          await settle(); if (S.st.status.n !== landed[landed.length - 1]) landed.push(S.st.status.n);
+          await beat(2500);
+        }
+        var slow = landed.length; began = []; S.st.polling = null; S.st.pollLimit = 0;
+        EK.get = function (path) { if (/status/.test(path)) began.push(now); return new Promise(function () {}); };
+        var start = now; for (i = 0; i < 400; i++) await beat(2500);
+        var waits = began.slice(1).map(function (t, k) { return (t - began[k]) / 1000; });
+        EK.get = function (path) { return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}, n: 1} : null); };
+        await beat(240000); await beat(2500); began = [];
+        EK.get = function (path) { if (/status/.test(path)) began.push(now); return new Promise(function () {}); };
+        await beat(2500); await beat(27500); await beat(2500);
+        process.stdout.write(JSON.stringify([slow, waits, began.length]));
+      }
+      go();""")
+    assert out[0] >= 4, "in 250 s, after the first that was given up; with the results it takes 70 s"
+    assert out[1][:5] == [30, 60, 120, 240, 240], "and never longer"
+    assert out[2] == 2, "one that answers soon: 30 s again"
 
 
 def test_a_clock_that_is_set_back_stops_neither_the_polls_nor_the_runs():

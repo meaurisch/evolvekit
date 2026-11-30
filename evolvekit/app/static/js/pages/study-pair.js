@@ -54,8 +54,9 @@
     if (code() || !rowsDoc().settings.length) return "";
     var of = settingsOf(d), a = sides(d)[0].name;
     if (of.without) {
-      var waits = of.without.every(function (s) { return s.item.row.state === "running"; });
-      return waits ? "The values of " + names(of.without) + " are not written yet." : "The run kept no values of " + names(of.without) + ".";
+      var read = of.without.filter(function (s) { return s.item.row.settings; });  // one of the tries alone: its values are not read
+      var waits = read.filter(function (s) { return s.item.row.state === "running"; }), none = read.filter(function (s) { return waits.indexOf(s) < 0; });
+      return [waits.length ? "The values of " + names(waits) + " are not written yet." : "", none.length ? "The run kept no values of " + names(none) + "." : ""].filter(Boolean).join(" ");
     }
     var n = of.differ.length, all = n + of.same.length, many = EK.plural(all, noun());
     if (!all) return "";
@@ -89,52 +90,61 @@
   function todayOf(row) { return (row.state === "full" ? (rowsDoc().start || {}).measures : row.today) || {}; }
   function measured(side) { return !side.item.base && Object.keys(side.item.row.measures || {}).length > 0; }
   function has(side, m) { return !side.item.base && (side.item.row.measures || {})[m.name] != null; }
-  /** Its cases with a result, as one text; and on how many its measures are, in words. */
+  function changed(side) { return !side.item.base && side.item.row.change_pct != null; }
+  /** Whether its figures are of every study case: a full look's, or those of a row that ran on all of them. */
+  function onAll(row) { return row.state === "full" || row.on != null && !!row.cases && row.on === row.cases.of; }
+  /** On how many cases its figures are; null where that is not known. */
+  function onHow(row) { return row.on != null ? row.on : onAll(row) && row.cases ? row.cases.of : null; }
+  /** The cases its figures are of, as one text: those with a result, where they are as many; "" where the row does not name them. */
   function casesOf(row) {
     var list = ((row.cases || {}).by_case || []).filter(function (c) { return c.outcome != null && c.outcome !== "failed"; });
-    return list.map(function (c) { return c.case; }).join("\u0001");
+    return list.length && list.length === row.on ? list.map(function (c) { return c.case; }).join("\u0001") : "";
   }
-  function onHow(row) { return row.on != null ? row.on : row.state === "full" && row.cases ? row.cases.of : null; }
-  function different(two) {
-    var rows = two.filter(measured).map(function (s) { return s.item.row; });
-    if (rows.length < 2 || rows.every(function (r) { return r.state === "full"; })) return false;
-    var oneIsFull = rows.some(function (r) { return r.state === "full"; });
-    return oneIsFull || rows[0].on !== rows[1].on || casesOf(rows[0]) !== casesOf(rows[1]);
+  /** Whether the figures of these sides are of the same cases ("same", and of one alone), of others ("other"), or nobody knows (""). */
+  function sameCases(list) {
+    if (list.length < 2) return "same";
+    var a = list[0].item.row, b = list[1].item.row;
+    if (onAll(a) && onAll(b)) return "same";
+    if (onHow(a) == null || onHow(b) == null) return "";
+    if (onHow(a) !== onHow(b)) return "other";
+    return !casesOf(a) || !casesOf(b) ? "" : casesOf(a) === casesOf(b) ? "same" : "other";
   }
   /** Which cases their figures are of. */
   function onWords(list) {
     var row = list[0].item.row, of = onHow(row), they = list.length > 1;
-    if (list.every(function (s) { return s.item.row.state === "full"; })) return "on the cases " + (they ? "they" : "it") + " learned from";
-    return they ? "on the same " + (of == null ? "cases" : EK.plural(of, "case")) : of == null ? "on the cases it ran" : of === 1 ? "on the one case it ran" : "on the " + EK.plural(of, "case") + " it ran";
+    if (list.every(function (s) { return onAll(s.item.row); })) return "on the cases " + (they ? "they" : "it") + " learned from";
+    return they ? "on the same " + EK.plural(of, "case") : of == null ? "on the cases it ran" : of === 1 ? "on the one case it ran" : "on the " + EK.plural(of, "case") + " it ran";
   }
   /** One measure: the goal by its change where each has one, right where it goes the goal's way; else by the values. */
   function measureRow(m, two, apart) {
-    var there = two.filter(function (s) { return has(s, m) || m.goal && s.item.row.change_pct != null; }), dir = kit.direction();
-    var pct = m.goal && there.every(function (s) { return s.item.row.change_pct != null; }), unit = m.unit ? " " + m.unit : "";
+    var there = two.filter(function (s) { return has(s, m) || m.goal && changed(s); }), dir = kit.direction();
+    var pct = m.goal && there.every(changed), unit = m.unit ? " " + m.unit : "";
+    if (!pct) there = there.filter(function (s) { return has(s, m); });
     function today(s) { return todayOf(s.item.row)[m.name]; }
     function point(s) {
       var v = !there.length || there.indexOf(s) < 0 ? null : pct ? s.item.row.change_pct : s.item.row.measures[m.name];
       var text = v == null ? "" : pct ? EK.change(v, dir) : EK.value(v);
-      return { key: s.key, name: s.name, value: v, text: text, use: kit.checked(s.item.row) === "use", kind: s.item.row.state !== "full" ? "few" : !pct || text === "the same" ? "" : v > 0 ? "good" : "bad" };
+      return { key: s.key, name: s.name, value: v, text: text, use: kit.checked(s.item.row) === "use", kind: !onAll(s.item.row) ? "few" : !pct || text === "the same" ? "" : v > 0 ? "good" : "bad" };
     }
     var ts = there.map(function (s) { return { key: apart ? s.key : "", value: pct ? 0 : today(s), text: today(s) == null ? "" : EK.value(today(s)) + (pct ? unit : "") }; });
-    return EK.pairRow({ label: m.label + (pct || !m.unit ? "" : " (" + m.unit + ")"), points: two.filter(function (s) { return !s.item.base; }).map(point), todays: apart ? ts : ts.slice(0, 1), pct: pct, join: !apart });
+    var one = ts.filter(function (t) { return t.text; })[0] || ts[0];
+    return EK.pairRow({ label: m.label + (pct || !m.unit ? "" : " (" + m.unit + ")"), points: two.filter(function (s) { return !s.item.base; }).map(point), todays: apart ? ts : one ? [one] : [], pct: pct, join: !apart });
   }
   function measuresSlot(d) {
     var two = sides(d), doc = rowsDoc(), list = doc.measures.slice().sort(function (a, b) { return (b.goal ? 1 : 0) - (a.goal ? 1 : 0); });
-    var goal = S.table.goalOf(doc), with_ = two.filter(function (s) { return measured(s) || s.item.row.change_pct != null; }), apart = different(two);
+    var goal = S.table.goalOf(doc), with_ = two.filter(function (s) { return measured(s) || changed(s); }), cases = sameCases(with_), apart = cases !== "same";
     if (!S.st.combos) return "";
     if (!with_.length) {
       return kit.section("Measures", "", html`<p class="type-small ink-2">${d.today ? two[0].name + " has no result." : "Neither has a result."}</p>`);
     }
-    var rows = list.filter(function (m) { return two.some(function (s) { return has(s, m) || m === goal && s.item.row.change_pct != null; }); }).map(function (m) { return measureRow(Object.assign({}, m, { goal: m === goal }), two, apart); });
-    var line = !apart ? "" : html`<p class="type-small ink-2">They ran on different cases (${with_.map(function (s) { var n = onHow(s.item.row); return s.name + ": " + (n == null ? "some" : EK.plural(n, "case")); }).join(", ")}). Today is marked for each, above the line for ${two[0].name} and below it for ${two[1].name}.</p>`;
+    var rows = list.filter(function (m) { return two.some(function (s) { return has(s, m) || m === goal && changed(s); }); }).map(function (m) { return measureRow(Object.assign({}, m, { goal: m === goal }), two, apart); });
+    var line = !apart ? "" : html`<p class="type-small ink-2">${cases === "other" ? "They ran on different cases (" + with_.map(function (s) { return s.name + ": " + EK.plural(onHow(s.item.row), "case"); }).join(", ") + "). " : ""}Today is marked for each, above the line for ${two[0].name} and below it for ${two[1].name}.</p>`;
     return kit.section("Measures", apart ? "" : html`<span class="card-sub">${onWords(with_)}</span>`, html`${line}<div class="chgs">${rows}</div>`);
   }
 
   // ------------------------------------------------------------------ settings
   function settingsSlot(d) {
-    if (code()) return codePart(d);
+    if (code()) return kit.section(d.today ? "What it changed" : "What they changed", "", codeOf(d, sides(d)[0]));
     var two = sides(d), of = settingsOf(d);
     if (of.without || !of.differ.length) return "";
     var rows = of.differ.map(function (s) {
@@ -146,14 +156,13 @@
     });
     return kit.section(EK.capital(noun()) + "s that differ", html`<span class="card-sub" aria-hidden="true">${(d.today ? [two[0].name] : [two[0].name, two[1].name]).concat("today").join(" · ")}</span>`, html`<div class="chgs">${rows}</div>`);
   }
-  /** A code study: each one's change, by its lines, and the diff on a press. */
-  function codePart(d) {
-    return kit.section(d.today ? "What it changed" : "What they changed", "", html`<div class="pair-code">${sides(d).map(function (s) {
-      var row = s.item.row, stat = (s.item.known || {}).diff_stat || row.diff_stat, some = stat && (stat.added || stat.removed || (typeof stat.files === "number" ? stat.files : (stat.files || []).length));
-      var said = s.item.base ? "Today’s code" : stat ? S.diffWords(stat) : row.state === "running" ? "Its change is not written yet." : "The run kept no change of it.";
-      return html`<div><p class="type-small">${marker(s)}<b>${s.name}</b> <span class="ink-2">${said}</span></p>${some ? fold(d, "pair-diff-" + s.key, "Show the change", diffOf(d, s.item.id)) : ""}</div>`;
-    })}</div>`);
+  /** A code study: one's change, by its lines, and the diff on a press. Each has a slot, so that one that comes leaves the other alone. */
+  function codeOf(d, s) {
+    var row = s.item.row, stat = (s.item.known || {}).diff_stat || row.diff_stat, some = stat && (stat.added || stat.removed || (typeof stat.files === "number" ? stat.files : (stat.files || []).length));
+    var said = s.item.base ? "Today’s code" : stat ? S.diffWords(stat) : row.state === "running" ? "Its change is not written yet." : "The run kept no change of it.";
+    return html`<div class="pair-code"><p class="type-small">${marker(s)}<b>${s.name}</b> <span class="ink-2">${said}</span></p>${some ? fold(d, "pair-diff-" + s.key, "Show the change", diffOf(d, s.item.id)) : ""}</div>`;
   }
+  function codeSlot(d) { return code() ? codeOf(d, sides(d)[1]) : ""; }
   function diffOf(d, id) {
     var got = d.diffs[id];
     if (!got) return html`<p class="type-small ink-2">Reading it…</p>`;
@@ -199,21 +208,17 @@
   }
 
   // ------------------------------------------------------------------ the drawer
-  var SLOTS = { "pair-head": headSlot, "pair-measures": measuresSlot, "pair-settings": settingsSlot, "pair-more": moreSlot };
-  /** Where the focus goes when what opened it is gone: what opens it now, else the combinations, else the tab. */
-  function back() {
-    var to = EK.$('main [data-act="compare-two"]') || document.getElementById("combo-scroll") || document.getElementById("combo-rows") || EK.$(".tab.is-on");
-    if (to) to.focus({ preventScroll: true });
-  }
-  /** Open two combinations, by their ids; of one that is not in the run, or the starting point, nothing. */
+  var SLOTS = { "pair-head": headSlot, "pair-measures": measuresSlot, "pair-settings": settingsSlot, "pair-code-b": codeSlot, "pair-more": moreSlot };
+  /** Open two combinations, by their ids, and say whether it did: not of one that is not in the run, nor the starting point. */
   function pairDrawer(a, b) {
     var st = S.st, items = [a, b].map(kit.itemOf);
-    if (st.groupLanded != null && st.group !== st.groupLanded) return;  // another kind of case is on its way
-    if (a === b || !items[0] || !items[1] || items[0].base || items[1].base) return;
+    if (st.groupLanded != null && st.group !== st.groupLanded) return false;  // another kind of case is on its way
+    if (a === b || !items[0] || !items[1] || items[0].base || items[1].base) return false;
     var d = { st: st, ids: [a, b], group: st.group, kind: S.kindShown(), items: items, gone: {}, today: false, folds: {}, diffs: {}, asking: {}, slots: SLOTS, refresh: refresh };
-    EK.openDrawer({ kind: "pair", title: "Side by side", kicker: true, wide: true, acts: pairActs(d), body: kit.body(d), back: back,
+    EK.openDrawer({ kind: "pair", title: "Side by side", kicker: true, wide: true, acts: pairActs(d), body: kit.body(d), back: function () { kit.back(null); },
       onClose: function () { if (st.drawer === d) st.drawer = null; } });
     st.drawer = d;
+    return true;
   }
   /** Bring it to the rows that came; one that is not there any more stays as it was, and says so. */
   function refresh(d) {
@@ -225,12 +230,12 @@
     });
     kit.put(d);
   }
-  var FOLDS = { "pair-same": "pair-more", "pair-cases": "pair-more", "pair-diff-a": "pair-settings", "pair-diff-b": "pair-settings" };
+  var FOLDS = { "pair-same": "pair-more", "pair-cases": "pair-more", "pair-diff-a": "pair-settings", "pair-diff-b": "pair-code-b" };
   /** A fold opens in place; a diff's is asked for then. */
   function press(d, el) {
     var id = el.getAttribute("data-arg");
     kit.toggle(d, FOLDS[id], el);
-    if (!d.folds[id] || FOLDS[id] !== "pair-settings") return;
+    if (!d.folds[id] || FOLDS[id] === "pair-more") return;
     askDiff(d, d.items[id === "pair-diff-b" ? 1 : 0].id);
     kit.put(d);
   }

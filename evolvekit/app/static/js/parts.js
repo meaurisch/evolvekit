@@ -761,11 +761,11 @@
     function is(p, v) { return p && String(p.value) === String(v); }
     function todayFor(p) { return todays.filter(function (t) { return t.key === p.key && t.text; })[0]; }
     var a = points.filter(function (p) { return p.key === "a"; })[0], b = points.filter(function (p) { return p.key === "b"; })[0];
-    var options = all.some(function (v) { return typeof v === "boolean"; }) ? [[false, "off"], [true, "on"]] : (o.choices || []).length && o.choices.length <= 6 ? o.choices.map(function (v) { return [v, String(v)]; }) : null;
+    var options = all.some(function (v) { return typeof v === "boolean"; }) ? [[false, "off"], [true, "on"]] : (o.choices || []).length && o.choices.length <= 6 ? o.choices.map(function (v) { return [v, EK.value(v)]; }) : null;
     if (options) {
       track = html`<div class="chg-options" aria-hidden="true">${options.map(function (v) {
-        var on = is(a, v[0]) ? a : is(b, v[0]) ? b : null;
-        return html`<span class="opt-${on ? on.key : todays.some(function (t) { return is(t, v[0]); }) ? "today" : "other"}${on && on.use ? " is-use" : ""}">${v[1]}</span>`;
+        var on = is(a, v[0]) ? a : is(b, v[0]) ? b : null, now = todays.some(function (t) { return is(t, v[0]); });
+        return html`<span class="opt-${on ? on.key : now ? "today" : "other"}${on && on.use ? " is-use" : ""}${now ? " is-today" : ""}">${v[1]}</span>`;
       })}</div>`;
     } else if (all.length && all.every(number) && (!o.range || number(o.low) && number(o.high) && o.high > o.low)) {
       var ends = o.range ? o : { low: Math.min.apply(null, all), high: Math.max.apply(null, all) }, on = onRange(ends, all);
