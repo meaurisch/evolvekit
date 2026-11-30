@@ -366,9 +366,9 @@ if __name__ == "__main__":
   process ends at once, with no `atexit` functions run and no temporary folders
   removed. So does one that leaves a thread running. When `runner.py` has put an
   object without a `fileno()` in `sys.stdout`, a `measure` cut off this way that
-  still writes to descriptor 1 itself can spoil the run's result, and that
-  object's `flush()` has to write everything out. Keep `measure` short, and
-  let it leave nothing behind.
+  still writes to that object's own output or to descriptor 1 can spoil the
+  run's result, and that object's `flush()` has to write everything out. Keep
+  `measure` short, and let it leave nothing behind.
 - **Errors are sentences.** `raise evk.InvalidValues("…")` for a value the
   application cannot take, or a data change that leaves an impossible case —
   it ends the run with exit code 2, before any solving, and the search moves

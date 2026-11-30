@@ -498,7 +498,10 @@ def test_a_hook_left_behind_shares_no_lock_and_no_stream_with_the_rest_of_the_ru
             me = threading.current_thread()
             touched[me] = touched.get(me, 0) + 1
 
+    spinning = []
+
     def hook(case, solution, tables):
+        spinning.append(threading.current_thread())
         while not stop.is_set():
             print("progress")
 
@@ -515,6 +518,8 @@ def test_a_hook_left_behind_shares_no_lock_and_no_stream_with_the_rest_of_the_ru
             by = dict(touched)  # now: closing the stream for good, later, is not part of the run
         finally:
             stop.set()
+            for thread in spinning:
+                thread.join(10)
             sys.setswitchinterval(interval)
             os.dup2(real, 1)
             os.close(real)
@@ -531,6 +536,7 @@ def test_a_hook_that_finishes_gives_back_the_stream_and_the_interval(tmp_path, m
         sys.stdout.reconfigure(encoding="utf-8")
         said.append(sys.stdout.write("x→") + sys.stdout.buffer.write(b"abc"))
         said.append((sys.stdout.writable(), sys.stdout.isatty(), sys.stdout.encoding))
+        said.append((sys.stdout.name, sys.stdout.mode, sys.stdout.line_buffering))
         os.write(sys.stdout.fileno(), b"nowhere")
         return {"picked_count": 2}
 
@@ -543,8 +549,23 @@ def test_a_hook_that_finishes_gives_back_the_stream_and_the_interval(tmp_path, m
             os.dup2(real, 1)
             os.close(real)
     assert aside.measured == {"picked_count": 2} and not aside.left_behind
-    assert said == [5, (True, False, "utf-8")] and sys.getswitchinterval() == pytest.approx(interval)
+    assert said == [5, (True, False, "utf-8"), (os.devnull, "w", False)] and sys.getswitchinterval() == pytest.approx(interval)
     assert (tmp_path / "out.log").read_text() == ""
+
+
+def test_what_the_application_wrote_to_stderr_is_out_before_the_hook_starts(monkeypatch):
+    """The process may end at once after the hook; a file's stderr is not written line by line everywhere."""
+    flushed, seen, real = [], [], os.dup(1)
+    monkeypatch.setattr(evk, "_ASIDE", [])
+    monkeypatch.setattr(sys, "stderr", argparse.Namespace(flush=lambda: flushed.append(1)))
+    try:
+        evk._Aside(lambda case, solution, tables: seen.extend(flushed), None, None, {}, 5.0)
+        monkeypatch.setattr(sys, "stderr", None)  # nothing to flush costs nothing
+        assert evk._Aside(lambda case, solution, tables: {"a": 1}, None, None, {}, 5.0).measured == {"a": 1}
+    finally:
+        os.dup2(real, 1)
+        os.close(real)
+    assert seen == [1]
 
 
 FINISHED = {

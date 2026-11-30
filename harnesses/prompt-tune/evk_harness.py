@@ -671,8 +671,11 @@ class _Nowhere(io.TextIOBase):
     starts its wait over before it would ask for the interpreter. A file's lock
     is one more thing the hook could hold."""
 
+    name = os.devnull
+    mode = "w"
     encoding = "utf-8"
     errors = "replace"
+    line_buffering = False
 
     def __init__(self, descriptor):
         self._descriptor = descriptor
@@ -715,6 +718,10 @@ class _Aside:
         running = set(threading.enumerate())
         stream = sys.stdout
         stream.flush()
+        try:
+            sys.stderr.flush()  # what was said so far: the process may end at once after the hook
+        except Exception:  # noqa: BLE001 - there is none, or it is closed
+            pass
         try:
             under = stream.fileno()
         except Exception:  # noqa: BLE001 - a stream of the runner's own
