@@ -11,7 +11,7 @@ Both skills, `evolvekit-study` and `evolvekit-harness`, read this file: the word
 | held-back case | a case kept out of the search and used only in the final check | test instance |
 | starting point | today's settings and data (in a code study, today's code: the starting commit), what the result is compared with | baseline |
 | measure | a number the application reports about a solution, with a direction (lower or higher is better) | KPI |
-| goal | the measures in order of importance, and which way each should go | |
+| goal | the measures in order of importance (`goal.levels`), or two or three that pull against each other (`goal.measures`, a trade-off), and which way each should go | |
 | rule | a limit a solution must keep, or the fixed rule the final check decides by | |
 | combination | one set of values to try for the settings and data that may change; in a code study, one change to the open files | candidate |
 | round | one pass of the search over a group of combinations | generation |
@@ -132,6 +132,8 @@ pass it on when the plan's rounds did not all run. `why_keep` claims no gain eit
 goes right after `line` when there is one. `spent`'s `line` claims nothing either: it may be quoted beside them.
 
 ## The trade-off document
+
+A study that trades measures says so in its `study.yaml`, with two or three entries under `goal.measures` in place of `goal.levels`: each `kpi` (an entry of `kpis`), `direction` (`lower` or `higher`, no default) and, for a limit, `at_worst` (`"10 %"` of the starting point's value or a number in the measure's units: the most a combination may lose on it). Write it only when the engineer names measures that pull against each other and wants the whole trade-off; it ends with a curve, no final check and no exports. It goes with no code study, no schedule and no run per kind of case.
 
 A study that trades measures writes it as `runs/<id>/tradeoff.json` when its search ends, also when it was stopped, with notes that say no point was checked, how the search ended and how many combinations broke a limit; `study rerank --json` prints it for any goal. It is no verdict: no point of it was checked on the held-back cases.
 

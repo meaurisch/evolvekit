@@ -42,8 +42,9 @@ def test_the_demo_harness_loads_with_its_templates():
     assert harness.recommended == ["neighbours", "restart_after", "accept_worse", "init"]
 
 
-@pytest.mark.parametrize("folder", sorted(p for p in (ROOT / "harnesses").iterdir() if (p / "harness.yaml").is_file()))
-def test_every_built_in_harness_carries_the_current_sdk(folder):
+@pytest.mark.parametrize("folder", sorted(p.parent for name in ("harnesses", "examples") for p in (ROOT / name).glob("*/harness.yaml")),
+                         ids=lambda p: p.name)
+def test_every_harness_of_the_repository_carries_the_current_sdk(folder):
     assert (folder / "evk_harness.py").read_bytes().replace(b"\r\n", b"\n") == SDK_PATH.read_bytes().replace(b"\r\n", b"\n")
 
 

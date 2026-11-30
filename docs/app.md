@@ -298,7 +298,11 @@ opens a drawer on the right (full screen on a phone):
 - **Goal** — what counts as better, from the harness's own measures, or a
   fill-in-the-blank measure whose choices come from your cases (*Share of
   tasks done by a vehicle class*), and an optional second goal that breaks
-  ties within 1 %.
+  ties within 1 %. A study whose `study.yaml` or template has
+  [`goal.measures`](reference.md#a-trade-off-evaluatescoremeasures) shows the
+  goal in words, *A trade-off between deliveries per hour and cost*, and nothing
+  more: the measures are changed in `study.yaml`, and choosing a measure in the
+  drawer and pressing *Done* puts that one goal in the trade-off's place.
 - **Time** — the time per case (the application stops itself then; a run
   still going at 1.5 × that + 30 s counts as failed), the total time, runs
   per case, retries, and optional AI search help with a cap. Experts can set
