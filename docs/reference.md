@@ -2705,9 +2705,16 @@ stops `wait` and `watch`, never the run.
   same goal, with three more notes: that no point has been checked on the
   held-back cases, how many rounds the search ran and how it ended, and how many
   combinations broke a limit. It is written whenever a search ends, also one that
-  was stopped, resumed or given more time, but not when it was aborted or its
-  starting point has no full-case results. A document that cannot be written is
-  a line in the log; `study rerank` can make it later. The starting point's
+  was stopped, resumed or given more time, but not when it was aborted, its
+  starting point has no full-case results or nothing but the starting point ran;
+  a search that goes on first removes the one of its earlier end. A document that
+  cannot be written or removed is a line in the log; `study rerank` can make it
+  later. The verdict document's `tradeoff` names it (`null` while there is none),
+  and has no `rule`: no point is judged by it. Before the run the plan says that
+  the final check's time is kept for checking a point and that none is checked
+  yet. The app's documents have `goal.tradeoff: true`, and `goal.first` is the
+  words of the first measure, the only one `goal.direction` goes with
+  ([app.md](app.md#for-developers)). The starting point's
   settings stay the ones to keep: choosing a point and checking it comes with a
   later version. The time a settled search saved is not spent.
 

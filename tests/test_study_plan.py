@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-from evolvekit.harness.plan import Plan, make_plan
+from evolvekit.harness.plan import Plan, make_plan, plan_notes
 
 
 def _plan(**kwargs):
@@ -798,3 +798,23 @@ def test_how_often_a_trade_off_study_is_called_settled(monkeypatch, tmp_path):
         share = settled_share(monkeypatch, tmp_path, trials=trials, **how)
         print(f"{what}: called settled {share:.2%} +- {math.sqrt(share * (1 - share) / trials):.2%}")
         assert least <= share <= most, what
+
+
+def test_the_plan_of_a_trade_off_keeps_the_check_s_time_and_promises_none():
+    now = datetime(2026, 11, 8, 5, 38)
+    one, traded = make_plan(**{**GATE, "test": 1}), make_plan(**{**GATE, "test": 1}, traded=True)
+    assert "a final check on 1 held-back case with " in one.summary(now) and one.summary(now).endswith(THIN.replace("2 held-back cases", "1 held-back case"))
+    said = traded.summary(now)
+    assert "kept for checking a point on 1 held-back case (no point is checked yet); done around" in said
+    assert "final check" not in said and "unlikely" not in said and traded.notes == [] == traded.to_json()["notes"]
+    assert {**one.to_json(), "notes": []} == traded.to_json(), "the numbers are the same, and no key is new"
+    assert "no point can be checked (no case is held back)" in make_plan(**{**GATE, "test": 0}, traded=True).summary(now)
+    assert plan_notes(1) and plan_notes(1, traded=True) == []
+
+
+def test_a_blocked_plan_of_a_trade_off_holds_back_cases_for_a_point():
+    blocked = {"training": 1, "test": 40, "runs_per_case": 1, "time_limit_s": 60, "hours": 0.5, "workers": 1}
+    one, traded = make_plan(**blocked), make_plan(**blocked, traded=True)
+    assert any(way.endswith("for the final check.") for way in one.ways_out)
+    assert [way.replace("for the final check.", "to check a point on.") for way in one.ways_out] == list(traded.ways_out)
+    assert "final check" not in traded.summary()

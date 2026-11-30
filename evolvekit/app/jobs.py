@@ -990,7 +990,8 @@ def _tradeoff_line(progress: dict[str, Any], start_words: str, learned: str, fin
         if not isinstance(gain, (int, float)) or not gain > 0:
             without.append(f"{way} on {says}")
         elif pct is None:
-            reached.append(f"{says} up to {gain:.3g} {m.get('unit') or ''}".rstrip() + f" {way}")
+            size, unit = _number(gain), f" {m['unit']}" if m.get("unit") else ""
+            reached.append(f"{says} less than 0.0001{unit} {way}" if "e" in size else f"{says} up to {size}{unit} {way}")
         else:
             reached.append(f"{says} up to {pct:.1f} % {way}" if pct >= 0.05 else f"{says} less than 0.1 % {way}")
     none = f"none is {' or '.join(without)}" if without else ""
@@ -1227,6 +1228,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "starting": "Starting.",
         "search": ("Searching on, with more time." if _continued(job)
                    else "Searching again, from where it stopped." if job.get("resumed_at")
+                   else "Searching along the trade-off." if goal.get("tradeoff")
                    else "Searching for better " + ("code" if study.code is not None else _what(study)) + "."),
         "check": ("Checking each branch against the starting point on the held-back cases." if job.get("bakeoff")
                   else "Checking the best on the cases the search never saw."),
@@ -1256,7 +1258,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         # What the run's AI spent so far, of its cap (`verdict.ai_spent`); None for a run without AI.
         "spent": verdict_doc.ai_spent(run_dir, study, job),
         # What to hear before and while the study runs, besides the plan: too few held-back cases for a firm answer.
-        "notes": plan_notes(len(study.test)),
+        "notes": plan_notes(len(study.test), traded=bool(study.measures)),
         # After the first round: how many of the planned rounds the pace so far buys, when fewer (`pace`).
         "pace": pace(progress.get("series") or [], plan, job),
         "now": now_line,
@@ -1677,7 +1679,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
     rules = [c.says for c in study.constraints]
 
-    changed = verdict_doc._changed(root, study, harness, seed, best)
+    # Of a trade-off none: the starting point's settings are not what its search found.
+    changed = [] if study.measures else verdict_doc._changed(root, study, harness, seed, best)
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
@@ -1935,6 +1938,10 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
                       + (f"<h3>Which cases get which settings</h3><div class='card'><ul>{rule}</ul></div>" if rule else "")
                       + f"<h2>The group {esc(kinds['group'])}</h2><p class='help'>Everything below is the group "
                       f"{esc(kinds['group'])}'s alone: its search, its final check and its figures.</p>")
+    # A trade-off has no one combination whose changes could be listed.
+    changed_html = "" if goal.get("tradeoff") else (
+        f"<h2>What changed{esc(of)}</h2>\n<div class=\"card wrap\"><table><thead><tr><th>What</th><th>Before</th><th>Now</th></tr>"
+        f"</thead><tbody>{changed_rows}</tbody></table></div>")
     # The verdict's line leads the page: the final check's card says it again only for one group of a run per
     # kind of case (whose own line it is), or when there is no account of the runs to give instead.
     final_words = esc(final["line"]) if kinds or not check_note else ""
@@ -1987,11 +1994,10 @@ pre {{ white-space:pre-wrap; word-break:break-word; margin:0; font:13px/1.5 ui-m
 <div class="card wrap"><table><thead><tr><th rowspan="2">Measure</th><th class="n group" colspan="2">Cases the search learned from</th><th class="n group" colspan="2">Held-back cases</th></tr>
 <tr><th class="n">Start</th><th class="n">Best</th><th class="n">Start</th><th class="n">Best</th></tr></thead>
 <tbody>{kpi_rows}</tbody></table></div>
-<h2>What changed{esc(of)}</h2>
-<div class="card wrap"><table><thead><tr><th>What</th><th>Before</th><th>Now</th></tr></thead><tbody>{changed_rows}</tbody></table></div>
+{changed_html}
 {rules_html}
 {attached_html}
-<p class="meta">The search learned from: {esc(learned)}. Held back for the final check: {esc(held)}.</p>
+<p class="meta">The search learned from: {esc(learned)}. {"Held back, and not run" if goal.get("tradeoff") else "Held back for the final check"}: {esc(held)}.</p>
 </main></body></html>
 """
 

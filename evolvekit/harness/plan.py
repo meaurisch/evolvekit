@@ -94,11 +94,12 @@ distinguishable" is the likely outcome even for a real gain; "Hold back more
 instances than that for a claim"."""
 
 
-def plan_notes(test_cases: int) -> list[str]:
+def plan_notes(test_cases: int, *, traded: bool = False) -> list[str]:
     """What a study should hear before it runs, besides the plan: with fewer
     than THIN_CHECK_CASES held-back cases (but some), that a "use" is unlikely.
-    A note, not a warning: the study may run as it is."""
-    if not 0 < test_cases < THIN_CHECK_CASES:
+    A note, not a warning: the study may run as it is. One that trades measures
+    (`traded`) hears none of it: no point of a trade-off is checked yet."""
+    if traded or not 0 < test_cases < THIN_CHECK_CASES:
         return []
     return [f"With {test_cases} held-back case{'s' if test_cases != 1 else ''} a 'use' is unlikely: the worst case "
             "stays wide. Hold back more cases for a firmer answer."]
@@ -157,11 +158,13 @@ class Plan:
     """One round as the rounds so far measured it (`replan`): their median evaluation plus the AI's seconds."""
     measured_ai_child_s: float | None = None
     """The AI's seconds per child as the rounds so far measured them (`replan`)."""
+    traded: bool = False
+    """The study trades measures: the final check's time is kept for checking a point, and none is checked yet."""
 
     @property
     def notes(self) -> list[str]:
         """`plan_notes` for this plan's held-back cases."""
-        return plan_notes(self.test_cases)
+        return plan_notes(self.test_cases, traded=self.traded)
 
     @property
     def max_hours(self) -> float:
@@ -184,7 +187,8 @@ class Plan:
     def summary(self, now: datetime | None = None, *, when: str | None = None) -> str:
         """The plan in words, for the study's Limits step. A study with AI says
         the time it assumes for each AI change, and a study with too few
-        held-back cases for a firm answer ends with that note (`notes`).
+        held-back cases for a firm answer ends with that note (`notes`); one that
+        trades measures says what its check's time is kept for (`traded`).
         `when` replaces "done around 17:34": a study with a schedule says when
         it starts and ends on its windows (`scheduler.plan_window`)."""
         if self.blocked:
@@ -196,6 +200,12 @@ class Plan:
             f"with {self.check_seeds} run{'s' if self.check_seeds != 1 else ''} each (≈ {_minutes(self.final_check_s)})"
             if self.test_cases else "no final check (no case is held back)"
         )
+        if self.traded:
+            check = (
+                f"{_minutes(self.final_check_s)} kept for checking a point on {self.test_cases} held-back "
+                f"case{'s' if self.test_cases != 1 else ''} (no point is checked yet)"
+                if self.test_cases else "no point can be checked (no case is held back)"
+            )
         assumes = f" (assumes about {self.ai_change_s:g} s for each AI change)" if self.ai_change_s else ""
         return " ".join([
             f"about {self.rounds} round{'s' if self.rounds != 1 else ''}, about {self.combinations} combinations "
@@ -394,12 +404,14 @@ def make_plan(
     pin_cpus: tuple[int, ...] | list[int] | None = None,
     overrides: Mapping[str, Any] | None = None,
     operators: Mapping[str, float] | None = None,
+    traded: bool = False,
 ) -> Plan:
     """The plan for a study (see the module docstring). `overhead_s` is what a
     run takes beyond its time limit (loading the case, starting the
     interpreter), from the preview; `measured_s` is the preview's whole run,
     for an application that does not stop itself; `operators` the search's
-    operator shares, whose AI time each round pays (`ai_seconds`)."""
+    operator shares, whose AI time each round pays (`ai_seconds`); `traded`
+    changes the plan's words only (`Plan.traded`)."""
     n, m, r = max(1, training), max(0, test), max(1, runs_per_case)
     overrides = dict(overrides or {})
     if workers is None:
@@ -437,7 +449,7 @@ def make_plan(
     blocked, ways_out, way_fixes = "", (), ()
     if chosen is None:
         chosen = (min(CHILDREN), 3, _layout(shape, min(CHILDREN), 3, screening))
-        ways = _ways(shape, screening)
+        ways = _ways(shape, screening, "to check a point on" if traded else "for the final check")
         ways_out = tuple(text for text, _ in ways)
         way_fixes = tuple(fix for _, fix in ways if fix is not None)
         blocked = BLOCKED_REASON + " " + " ".join(ways_out)
@@ -473,15 +485,15 @@ def make_plan(
         search_s=max(0.0, layout["search"]), seed_round_s=layout["seed"], round_s=layout["round"],
         check_seeds=check_seeds, hours=shape.hours, test_cases=m, blocked=blocked, ways_out=ways_out,
         way_fixes=way_fixes,
-        adjusted=tuple(adjusted), ai_change_s=ai_seconds(operators)[1], ai_child_s=shape.ai_s,
+        adjusted=tuple(adjusted), ai_change_s=ai_seconds(operators)[1], ai_child_s=shape.ai_s, traded=traded,
     )
     return plan
 
 
-def _ways(shape: _Shape, screening: bool) -> list[tuple[str, dict[str, Any] | None]]:
+def _ways(shape: _Shape, screening: bool, why_held: str) -> list[tuple[str, dict[str, Any] | None]]:
     """Three concrete ways to at least 3 rounds, each changing one thing: its
     sentence (`Plan.ways_out`) and the fix a button makes of it
-    (`Plan.way_fixes`), or None."""
+    (`Plan.way_fixes`), or None. `why_held`: what cases are held back for."""
     ways: list[tuple[str, dict[str, Any] | None]] = []
     for n in range(shape.n - 1, 0, -1):
         trial = replace(shape, n=n, workers=max(1, min(shape.workers, n * shape.r)))
@@ -493,7 +505,7 @@ def _ways(shape: _Shape, screening: bool) -> list[tuple[str, dict[str, Any] | No
         # long. Fewer held-back cases shorten it.
         for m in range(shape.m - 1, -1, -1):
             if _layout(replace(shape, m=m), min(CHILDREN), 3, screening)["rounds"] >= MIN_ROUNDS:
-                ways.append((f"Hold back at most {m} case{'s' if m != 1 else ''} for the final check.", None))
+                ways.append((f"Hold back at most {m} case{'s' if m != 1 else ''} {why_held}.", None))
                 break
     if shape.accepts_time_limit:
         limit = shape.time_limit_s

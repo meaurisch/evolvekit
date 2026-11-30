@@ -38,9 +38,10 @@ those of the latest study that started from the harness defaults (`against_defau
 information about the same runs, by the same rule, never another answer. `spent`, on a run
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
 `{requests, line}` for a provider that counts requests. `tradeoff`, only on
-a run that trades measures, is its trade-off document in the study folder: no
-point of it was checked, so such a run's decision is `skipped`, `measure` the
-first of its measures, and nothing here speaks for any point. The page
+a run that trades measures, is its trade-off document in the study folder (None
+while it has none): no point of it was checked, so once such a run is done its
+decision is `skipped`, `measure` is the first of its measures, there is no
+`rule`, and nothing here speaks for any point. The page
 (`jobs.results`), the command line and the report all render from it, so they
 cannot disagree.
 
@@ -620,6 +621,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     branch's held-back rows come from `check_runs`, the final check's runs)."""
     from evolvekit.app import jobs
 
+    from evolvekit.harness.execute import tradeoff_of
+
     final = job.get("final") or {}
     goal = jobs._goal(study, harness)
     decision = _decision_word(words, final)
@@ -661,7 +664,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     # A search that did not run learned nothing: no figure, not even "the same" (persona p5, J1).
     document["learned_from"] = {"cases": len(study.training),
                                 "pct": learned_pct if named and not words.get("not_run") else None}
-    document["rule"] = words.get("rule") or RULE_WORDS
+    if not goal.get("tradeoff"):  # whose rule decides nothing: no point of it is checked
+        document["rule"] = words.get("rule") or RULE_WORDS
     document["by_case"] = _held_rows(result, held)
     # Not with goals in order of importance: the range is the level the answer is read on, but the
     # held-back rows are the first measure's, so "every case improved" would not be the level read.
@@ -681,8 +685,9 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
         # figures are in `candidates`, with its ref.
         document["by_case"], document["changed"] = [], []
     document["files"] = _files(root, run_dir)
-    if goal.get("tradeoff") and final.get("tradeoff"):
-        document["tradeoff"] = (run_dir / str(final["tradeoff"])).relative_to(root).as_posix()
+    if goal.get("tradeoff"):
+        name = tradeoff_of(run_dir, job)
+        document["tradeoff"] = (run_dir / name).relative_to(root).as_posix() if name else None
     document.update({"started_at": job.get("started_at") or (facts["started"].isoformat() if facts["started"] else None),
                      "finished_at": facts["finished_at"], "elapsed_s": facts["used_s"],
                      "rounds": (job.get("search") or {}).get("generations"), "combinations": facts["tried"]})

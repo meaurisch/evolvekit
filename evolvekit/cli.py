@@ -1193,7 +1193,7 @@ def _study_library_command(command: str, args: argparse.Namespace) -> int:
         print("ready: no problems")
         study = home.load(slug)[1]
         print(_plan_line(study))
-        for note in plan_notes(len(study.test)):  # a note, not a problem: the study runs as it is
+        for note in plan_notes(len(study.test), traded=bool(study.measures)):  # a note, not a problem: the study runs as it is
             print(f"note: {note}")
         _say_next(args, f"study start {slug}")
         return 0
@@ -1374,6 +1374,8 @@ def _say_verdict(document: dict) -> None:
         print(f"  {name}: {own.get('line', '')}")
     if document.get("advice"):
         print(document["advice"])
+    if document.get("tradeoff"):
+        print(f"the trade-off: {document['tradeoff']}")  # a study that trades measures ends with its curve
     if (document.get("against_defaults") or {}).get("line"):
         print(document["against_defaults"]["line"])  # a warm-started study: the same runs against the harness defaults
     if document.get("how_it_ran"):
@@ -1993,8 +1995,8 @@ def cmd_study(args: argparse.Namespace) -> int:
               f"{folder / 'runs' / job['run_id'] / final['comparison']}")
     elif final.get("skipped"):
         print(f"final check: {final['skipped']}")
-        if final.get("tradeoff"):
-            print(f"the trade-off: {folder / 'runs' / job['run_id'] / final['tradeoff']}")
+    if study.measures and execute.tradeoff_of(folder / "runs" / job["run_id"], job):
+        print(f"the trade-off: {folder / 'runs' / job['run_id'] / execute.TRADEOFF}")
     return 0 if job["phase"] in ("done", "stopped") else 1
 
 

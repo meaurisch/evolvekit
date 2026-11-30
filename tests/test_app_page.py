@@ -1297,6 +1297,11 @@ def test_the_study_page_of_a_trade_off_names_the_measure_of_a_figure_and_no_best
     strip = _strip_branches(STUDY_PAGE)
     assert strip.count("head: trades() ? tradeHead()") == 2, "searching and stopped"
     assert "!s.group && !trades()" in _page_function(STUDY_PAGE, "nextSteps"), "no result to start a study from"
+    table = _page_function(STUDY_PAGE, "changedTable")
+    assert table.index('if (trades()) return "";') < table.index("No changes."), "nothing changed is a claim about a result"
+    plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
+    assert '(o.of ? "up by its change in " + o.of + " (not checked)" : "up by how much better")' in plots
+    assert STUDY_PAGE.count("of: (goalOf() || {}).first") == 2, "the chip's figure and a setting's panel"
 
 
 def test_compare_says_that_a_trade_off_has_no_checked_point():

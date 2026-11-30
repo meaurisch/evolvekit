@@ -492,6 +492,7 @@
       plotPoints = [{ el: "tries", points: p.points }];
       return html`${say ? html`<p class="type-body view-say">${say}</p>` : ""}${EK.raw(p.svg)}${EK.triesLegend(t, { family: family })}`;
     }
+    var onFirst = trades() ? ", on " + goalOf().first : "";
     if (st.view === "cases") {
       var cv = EK.casesView(Object.assign({}, t, caseGroupRows()), { W: W, phone: phone, chosen: st.chosen });
       plotPoints = [{ el: "cases", points: cv.points }];
@@ -500,8 +501,8 @@
       return html`<div class="cases-wrap">${EK.raw(cv.svg)}</div>
         <div class="plot-legend"><span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.2" style="fill:var(--ink-1)"/></svg>full look</span>
         <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/></svg>quick look</span>
-        <span>right column: tries ahead of today on that case (not checked)</span></div>
-        ${weakest ? html`<p class="type-small ink-2">Hardest case: ${EK.shortCase(weakest[0])}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked).</p>` : ""}`;
+        <span>right column: tries ahead of today on that case (not checked)${onFirst}</span></div>
+        ${weakest ? html`<p class="type-small ink-2">Hardest case: ${EK.shortCase(weakest[0])}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked)${onFirst}.</p>` : ""}`;
     }
     if (st.view === "code") { plotPoints = []; return codeView(t); }
     if (!st.paramOrder || st.paramOrder.length !== (t.parameters || []).length) {
@@ -512,9 +513,9 @@
     var cols = phone ? 1 : W > 1100 ? 3 : 2, pw = Math.floor((W - (cols - 1) * 16) / cols) - 28;
     plotPoints = [];
     var panels = shown.map(function (p) {
-      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, chosen: st.chosen, label: labelOf(p.name) });
+      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, chosen: st.chosen, label: labelOf(p.name), of: (goalOf() || {}).first });
       plotPoints.push({ el: "setting", setting: p.name, points: sp.points });
-      return html`<div class="setting-panel"><h3>${labelOf(p.name)}</h3><span class="type-small ink-2">${sp.good || "Today: " + EK.valueText(p, p.default)}</span>${EK.raw(sp.svg)}</div>`;
+      return html`<div class="setting-panel"><h3>${labelOf(p.name)}</h3><span class="type-small ink-2">${(!trades() && sp.good) || "Today: " + EK.valueText(p, p.default)}</span>${EK.raw(sp.svg)}</div>`;
     });
     // The band in the goal's own direction word, and not checked: nothing claims "better" before the final check (J6).
     var g = goalOf() || {}, band = "values in tries over 1 % " + (g.direction === "higher" ? "higher" : "lower") + (g.says ? " " + (g.first || g.says) : "") + " (not checked)";
@@ -701,6 +702,7 @@
 
   // ------------------------------------------------------------------ below the views
   function changedTable() {
+    if (trades()) return "";  // no one combination whose changes could be listed
     var ch = ((st.results || {}).changed || []).filter(function (c) { return c.changed; });
     if (isCode()) return codeChange(ch);
     // A search that did not run found nothing and kept nothing as best (persona p5, J1).

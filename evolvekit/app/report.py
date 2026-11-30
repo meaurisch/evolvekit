@@ -196,19 +196,20 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
     else:
         out.append("No cases were checked.")
 
-    out += ["", "## What changed (recommended)" if verdict.get("decision") == "use"
-            else "## What changed (found, not recommended)", ""]
     changed = verdict.get("changed") or []
     if changed:
         kind = "Code change" if any(c.get("name") == "code" for c in changed) else "Setting or data change"
-        out += _table([kind, "From", "To"], [[c["label"], c["from"], c["to"]] for c in changed])
+        found = _table([kind, "From", "To"], [[c["label"], c["from"], c["to"]] for c in changed])
     elif candidates and verdict.get("decision") == "keep":
-        out.append("Today's code stays; each branch's change is its own commit, named above.")
+        found = ["Today's code stays; each branch's change is its own commit, named above."]
     elif kinds:
-        out.append("Each kind of case has its own: settings_by_group.json holds each group's settings, today's where "
-                   "the group's own line does not say use.")
+        found = ["Each kind of case has its own: settings_by_group.json holds each group's settings, today's where "
+                 "the group's own line does not say use."]
     else:
-        out.append("Nothing changed.")
+        found = ["Nothing changed."]
+    if "tradeoff" not in verdict:  # a trade-off has no one combination whose changes could be listed
+        out += ["", "## What changed (recommended)" if verdict.get("decision") == "use"
+                else "## What changed (found, not recommended)", "", *found]
 
     learned, held = verdict.get("learned_from") or {}, verdict.get("held_back") or {}
     ran = [f"Cases learned from: {learned['cases']}" + (f" ({_change(learned['pct'], direction)} on the cases the search learned from, not checked)"

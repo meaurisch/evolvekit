@@ -813,12 +813,15 @@ document's scores are all under one fixed balance, the view, so nothing says
 by how much one combination improved: `improvement.pct` is `null`, `instances`
 is not available, `status`'s `best.id` and `best.pct` and the results'
 `learned_pct` and `best_id` are `null`, the
-results' `changed` change nothing, the tries' `best` is empty and no settings
+results' `changed` is empty, the tries' `best` is empty and no settings
 are downloaded, since no combination has been chosen. Such a run ends without a
 final check: `final` of `status` (as of `job.json`) is `{"skipped": "no point of
 the trade-off has been checked", "tradeoff": "tradeoff.json"}`, without
-`tradeoff` when the document could not be written, and `job.json`'s
-`search.best_id` is `null`. `status` then says "Finished: no point has been
+`tradeoff` when there is no document (it could not be written, or nothing but the
+starting point ran), and `job.json`'s `search.best_id` is `null`. Its plan has
+the same numbers as any other's and other words: the final check's time is kept
+for checking a point, and no point is checked yet, so `notes` (the plan's, the
+study's and `status`'s) are empty. `status` then says "Finished: no point has been
 checked.", its `best.line` how many combinations are on the curve and how far
 each measure goes along it on the cases learned from ("Nothing on the trade-off
 yet." before there is one; the starting point is not counted), its `series` is
@@ -831,7 +834,7 @@ is the first one's alone, so it is never said with them; `status` and `results`
 also have `first`, the first measure's words, for a figure that is of it alone
 (a try's). A card that shows how far the run got has `tradeoff_says` ("5
 combinations on the trade-off") in place of `best_says`, and `compare`'s
-`same_goal` asks for the same measures, each the same way. `run_started` of such a
+`same_goal` asks for the same measures, each the same way, in any order. `run_started` of such a
 run has its `measures`, with their words. While `work/balance.json` is held
 open by another program the document has no scores and its `errors` say so,
 `status`'s `best.line` says it, and the app asks again at the next look). Managing studies: `DELETE
@@ -916,13 +919,13 @@ names:
 | `numbers_from` | with goals in order of importance: `{"level", "kpi", "unit", "deciding"}`, the level whose figures `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` and `chance` are |
 | `limited_by` | `"cases"` when the final check found that only more held-back cases could firm the answer up (the runs' own noise is a small part of what keeps it open), so it added no runs; on a keep, `why_keep` then says so |
 | `learned_from` | `{"cases", "pct"}`: the cases the search learned from, labelled as such |
-| `rule` | the fixed rule, in words |
+| `rule` | the fixed rule, in words; not on a run that trades measures |
 | `by_case` | one row per held-back case: `name`, `start`, `best`, `change_pct`, `outcome` (`better`, `worse`, `same`, `failed`) |
 | `changed` | the settings and data changes of the best combination: `name`, `label`, `from`, `to` |
 | `candidates` | only on a bake-off's run (`study bakeoff`): one entry per branch in the order given, `ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance` — each against the starting point by the same rule; `same: true` and no figures on a branch whose every run gave exactly today's result; `by_case`, the branch's held-back rows in the keys of `by_case` (none on a branch at the starting commit) |
 | `groups` | only on a run per kind of case (`per_group: true`): `{name: document}`, each group's own verdict document built from its folder `runs/<id>/groups/<slug>/` (with `group`; a group whose search has not begun is `pending`). The run's own document then has no figures, `levels`, `learned_from` or `changed` of its own: its `decision` is `pending` or `stopped` while a group has no answer, `use` only when every group checked on two or more held-back cases says use, `single` when no group has two, else `keep`. With several groups they are judged together: a group's *use* is read only once every group is checked, Holm's step-down over the groups then decides which of those *use*s stand (until then such a group is `pending`, *Its answer is read once every kind of case is checked.*); `held_back` counts every group's cases, `by_case` holds every group's rows, each with its `group`, `rule` adds the top-level rule, `rule_lines` are the sentences of `rule.md`, and `spent` (with AI) is every group's together |
 | `files` | the exports in `runs/<id>/downloads/`, relative to the study folder |
-| `tradeoff` | only on a finished run that trades measures: its trade-off document, `runs/<id>/tradeoff.json`, relative to the study folder (the report lists it under *Files*). Nothing of such a run was checked: `decision` is `skipped`, `line` "No point of the trade-off has been checked.", `advice` "Keep today's settings for now: …", `measure` the first of its measures, and `files` and `changed` are empty |
+| `tradeoff` | only on a run that trades measures: its trade-off document, `runs/<id>/tradeoff.json`, relative to the study folder, also of a run that was stopped (the report lists it under *Files*, `study verdict` and `study run` name it); `null` while there is none (the search goes, it was aborted, or nothing but the starting point ran). Nothing of such a run was checked: there is no `rule`, `decision` is `skipped` once it is done, `line` "No point of the trade-off has been checked.", `advice` "Keep today's settings for now: …", `measure` the first of its measures, and `files` and `changed` are empty |
 | `started_at`, `finished_at`, `elapsed_s`, `rounds`, `combinations` | how it ran |
 | `planned` | `{"rounds", "combinations"}` the plan promised; not on a bake-off |
 | `time_note` | only when the study's time per case is below the harness's own: "Tuned at 5 s a case; PyVRP's own time is 1 min: settings found here may not hold at a longer time limit." — Set up says it too (the Time row and the plan's notes), and the report's *How it ran* |

@@ -617,6 +617,12 @@ SAID = ("the starting point (Toy's own defaults)", "on the 2 cases the search le
     (_progress(["s"], cost=(0.0, 0.0)), False, "Nothing on the trade-off yet."),
     (_progress(["s"], cost=(0.0, 0.0)), True,
      f"The search found no combination on the trade-off besides {SAID[0]}. No point has been checked."),
+    (_progress(["a"], late=(1234.5, None), cost=(2.0, 2.0)), False,
+     "So far 1 combination no other beats on every measure: lateness up to 1,234.5 h lower, cost up to 2.0 % lower than "
+     f"{SAID[0]}, {SAID[1]}. No point has been checked."),
+    (_progress(["a"], late=(2e-7, None)), False,
+     "So far 1 combination no other beats on every measure: lateness less than 0.0001 h lower than "
+     f"{SAID[0]}, {SAID[1]}. No point has been checked."),
     ({}, False, "Nothing on the trade-off yet."),
     ({}, True, "Nothing on the trade-off."),
     ({"tradeoff": {"available": False, "why": "the run ended before the starting point had finished the full cases"}}, True,

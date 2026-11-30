@@ -259,6 +259,7 @@ def plan_for(study: Study, harness: Harness, measured: dict[str, Any], *, hours:
         time_limit_s=float(study.limits.time_per_case_s), hours=float(study.budget.hours if hours is None else hours),
         overhead_s=float(measured.get("overhead_s") or 0.0), measured_s=float(measured.get("wall_s") or study.limits.time_per_case_s),
         accepts_time_limit=harness.time_limit.accepts, overrides=overrides, operators=operators,
+        traded=bool(study.measures),
     )
 
 
@@ -1061,6 +1062,7 @@ def resume_study(
     job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
     for old in ("error", "final", "check"):  # how the last session ended; this one says anew
         job.state.pop(old, None)
+    _drop_tradeoff(run_dir, study, log)
     try:
         config = load_config(run_dir / CONFIG)
         hook = _round_hook(run_dir, job, _stored_plan(stored, config), min_big_steps=_min_big_steps(config),
@@ -1133,9 +1135,11 @@ def continue_study(
     job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
     for old in ("error", "final", "check"):  # how the last session ended; this one says anew
         job.state.pop(old, None)
+    _drop_tradeoff(run_dir, study, log)
     # The same moment as `resumed_at`: a resume after this one is younger.
     job.update(continued_at=job.state["resumed_at"], hours_added=hours)
-    log(f"continuing runs/{run_id} for {hours:g} h more: {rounds} round(s), then the final check again")
+    log(f"continuing runs/{run_id} for {hours:g} h more: {rounds} round(s), then "
+        f"{'the trade-off' if study.measures else 'the final check'} again")
     try:
         config = load_config(run_dir / CONFIG)
         used_h = active_seconds(read_events(run_dir)) / 3600.0
@@ -1319,7 +1323,8 @@ def write_tradeoff(root: Path, run_dir: Path, study: Study, harness: Harness) ->
     `runs/<id>/tradeoff.json`: what `study rerank` makes of the same goal, and
     in its notes that nothing was checked, how the search ended (`job.json`)
     and how many combinations broke a limit. Its path; None when the study
-    trades no measures or its starting point has no full-case results."""
+    trades no measures, its starting point has no full-case results, or
+    nothing but the starting point was run."""
     from evolvekit.harness import rerank  # it reads runs through this module
 
     if not study.measures:
@@ -1329,10 +1334,12 @@ def write_tradeoff(root: Path, run_dir: Path, study: Study, harness: Harness) ->
         found = rerank.pool(run_dir, limits=None)
     except rerank.NoStart:
         return None
+    if all(row.id == found.start.id for row in found.rows):
+        return None
     ended = _ended_words((read_job(run_dir) or {}).get("search") or {})
     document = rerank.document_of(found, goal, study=root.name, notes=[
         "no point has been checked on the held-back cases", *([ended] if ended else [])])
-    broke = sum(1 for point in document["points"] if point["broke"])
+    broke = sum(1 for point in document["points"] if point["broke"] and point["id"] != found.start.id)
     if broke:
         document["notes"].append(f"{broke} combination{'s' if broke != 1 else ''} broke a limit you set")
     return rerank.write(run_dir / TRADEOFF, document)
@@ -1342,7 +1349,7 @@ def _write_tradeoff(root: Path, run_dir: Path, study: Study, log: Callable[[str]
     """`write_tradeoff` once a search has ended, stopped on request included:
     the run ends as it would have without the document, which `study rerank`
     can make again. When none is written, one of an earlier end of the search
-    does not stay in its place."""
+    does not stay in its place (`_drop_tradeoff`)."""
     if not study.measures:
         return None
     written = None
@@ -1351,11 +1358,27 @@ def _write_tradeoff(root: Path, run_dir: Path, study: Study, log: Callable[[str]
     except Exception as exc:  # noqa: BLE001 - the search is done; a document is never worth failing it
         log(f"the trade-off could not be written: {exc}")
     if written is None:
-        try:
-            (run_dir / TRADEOFF).unlink(missing_ok=True)
-        except OSError as exc:
-            log(f"an earlier {TRADEOFF} could not be removed: {exc}")
+        _drop_tradeoff(run_dir, study, log)
     return written
+
+
+def _drop_tradeoff(run_dir: Path, study: Study, log: Callable[[str], None]) -> None:
+    """Removes the trade-off document of an earlier end of the run's search."""
+    if not study.measures:
+        return
+    try:
+        (run_dir / TRADEOFF).unlink(missing_ok=True)
+    except OSError as exc:
+        log(f"an earlier {TRADEOFF} could not be removed: {exc}")
+
+
+def tradeoff_of(run_dir: Path, job: dict[str, Any]) -> str | None:
+    """The file name of the trade-off document of a run in the state `job`:
+    of one that is done the one it ended with, of one that stopped or failed
+    the one that is there; None while it goes."""
+    if job.get("phase") == "done":
+        return (job.get("final") or {}).get("tradeoff")
+    return TRADEOFF if job.get("phase") in ("stopped", "failed") and (run_dir / TRADEOFF).is_file() else None
 
 
 NOT_CHOSEN = "no combination has been chosen yet"
@@ -1458,14 +1481,15 @@ def _final_check(study: Study, plan: Plan, config: Any, run_dir: Path, job: Job,
     study that trades measures nothing is checked or exported: no combination
     is its answer, and it ends with its curve (`tradeoff`, its document)."""
     search, traded = job.state.get("search") or {}, _trades(config)
+    written = {"tradeoff": tradeoff.name} if tradeoff else {}
     if search.get("generations") == 0 and search.get("stop_reason") != NO_SEARCH:
         if read_jsonl(run_dir / "runs.jsonl") and not traded:
             _write_exports(run_dir, log, up)  # today's settings, as for any finished run
         job.finish("done", final={"skipped": f"{NOT_RUN}: {not_run_words(search.get('stop_reason'))}",
-                                  "not_run": True})
+                                  "not_run": True, **written})
         return
     if traded:
-        job.finish("done", final={"skipped": NOT_CHECKED, **({"tradeoff": tradeoff.name} if tradeoff else {})})
+        job.finish("done", final={"skipped": NOT_CHECKED, **written})
         return
     if not study.test:
         _write_exports(run_dir, log, up)

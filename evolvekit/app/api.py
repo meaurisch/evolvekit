@@ -286,7 +286,7 @@ def _document(req: Request, slug: str) -> dict[str, Any]:
     clock = scheduler.clock_of(req.home)
     if clock.simulated:  # a rehearsal: Set up says a window's hours on its clock and in real time
         document["clock"] = {"line": clock.words(), "speed": clock.speed}
-    document["notes"] = plan_notes(len(study.test))  # too few held-back cases for a firm answer, before any run
+    document["notes"] = plan_notes(len(study.test), traded=bool(study.measures))  # too few held-back cases for a firm answer, before any run
     return document
 
 

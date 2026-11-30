@@ -343,7 +343,7 @@
       points.push({ id: q[2].id, x: q[0], y: q[1], setting: p.name });
     });
     var label = o.label || p.name;
-    var aria = label + ": each dot is a try, across the value it used, up by how much better; dashed is today’s value";
+    var aria = label + ": each dot is a try, across the value it used, " + (o.of ? "up by its change in " + o.of + " (not checked)" : "up by how much better") + "; dashed is today’s value";
     var good = g0 != null ? "Good: " + valueText(p, g0) + " to " + valueText(p, g1) : "";
     return { svg: '<svg class="plot" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="setting" data-setting="' + esc(p.name) + '">' + out.join("") + "</svg>", points: points, good: good };
   };

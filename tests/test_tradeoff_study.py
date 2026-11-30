@@ -13,17 +13,19 @@ import json
 import shutil
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
-from evolvekit.app import jobs, report
+from evolvekit.app import assistant, jobs, report, work
+from evolvekit.app.api import _document as study_document
 from evolvekit.app.compare import compare
 from evolvekit.app.store import Home
 from evolvekit.app.verdict import build_verdict
 from evolvekit.cli import main
 from evolvekit.evaluate.balance import BALANCE_FILE, BalanceBook
-from evolvekit.harness import execute
+from evolvekit.harness import execute, rerank
 from evolvekit.harness.execute import (continue_study, final_check, read_job, resume_study, run_study, study_harness)
 from evolvekit.harness.study import load_study, save_study
 from evolvekit.ledger import read_jsonl
@@ -198,13 +200,15 @@ def test_the_verdict_document_is_skipped_and_claims_nothing(root, capsys):
     document = build_verdict(root, "r1")
     assert (document["decision"], document["line"], document["advice"]) == ("skipped", LINE, ADVICE)
     assert document["reason"] == SKIPPED and document["tradeoff"] == "runs/r1/tradeoff.json"
-    assert "mean_pct" not in document and document["files"] == [] and document["changed"] == []
+    assert "mean_pct" not in document and "rule" not in document
+    assert document["files"] == [] and document["changed"] == []
     text = report.render_report(document, jobs.results(root, "r1", build_status), root=root)
-    for word in ("nothing better", "nothing was held back", "stayed the best", "Probably"):
+    for word in ("nothing better", "nothing was held back", "stayed the best", "Probably", "95 %", "What changed",
+                 "Nothing changed"):
         assert word not in json.dumps(document) + text
     capsys.readouterr()
     assert main(["study", "verdict", SLUG, "--home", str(root.parents[1])]) == 0
-    assert capsys.readouterr().out.splitlines()[:2] == [LINE, ADVICE]
+    assert capsys.readouterr().out.splitlines() == [LINE, ADVICE, "the trade-off: runs/r1/tradeoff.json"]
 
 
 def test_the_state_line_and_study_status_say_that_no_point_was_checked(root, capsys):
@@ -240,8 +244,36 @@ def test_the_results_the_report_and_the_summary_do_not_say_a_case_was_checked(ro
     assert "was checked on" not in results["summary_text"] and "1 held-back case was not run" in results["summary_text"]
     page = jobs.report_html(results)
     assert "nothing was held back" not in page and LINE in page
+    assert "What changed" not in page and "Held back, and not run: s2." in page and "Held back for the final check" not in page
     markdown = report.render_report(build_verdict(root, "r1"), results, root=root)
     assert markdown.splitlines()[-1] == "- runs/r1/tradeoff.json"
+
+
+def test_the_starting_point_is_not_handed_out_as_what_the_search_found(root):
+    results = jobs.results(root, "r1", build_status)
+    assert results["changed"] == [] and "kept as they were" not in results["summary_text"]
+    said = json.dumps(assistant._run_words(jobs.status(root, "r1", build_status), results))
+    assert "(kept)" not in said and "what changed" not in said and "95 %" not in said + results["summary_text"]
+
+
+def test_no_place_promises_a_check_of_a_trade_off(root, capsys, monkeypatch):
+    """Before the run, while it goes and after it: the time of a check is kept, and no point is checked yet."""
+    home = root.parents[1]
+    assert jobs.status(root, "r1", build_status)["notes"] == []
+    server = SimpleNamespace(status_document=build_status)
+    monkeypatch.setattr(work, "preview_state", lambda *args: None)
+    monkeypatch.setattr(work, "test_run_state", lambda *args: None)
+    assert study_document(SimpleNamespace(home=Home(home), server=server), SLUG)["notes"] == []
+    for command in (["check", SLUG], ["compile", SLUG]):
+        assert main(["study", *command, "--home", str(home)]) == 0
+        said = capsys.readouterr().out
+        assert "is unlikely" not in said and "a final check" not in said, said
+    assert "kept for checking a point on 1 held-back case (no point is checked yet)" in said
+    plan = execute.plan_for(load_study(root), study_harness(root), {})
+    assert plan.notes == [] == plan.to_json()["notes"] and "a final check" not in plan.summary()
+    logged: list[str] = []
+    continue_study(root, "r1", hours=0.0005, log=logged.append)
+    assert [line for line in logged if line.endswith(", then the trade-off again")]
 
 
 def test_a_compare_reads_the_goal_as_a_trade_off(root):
@@ -262,6 +294,15 @@ def test_a_trade_off_and_another_goal_that_starts_with_the_same_measure_are_not_
     assert both["same_goal"] is False
 
 
+def test_the_order_of_a_trade_off_s_measures_makes_no_other_goal(root):
+    shutil.copytree(root / "runs" / "r1", root / "runs" / "r2")
+    pinned = root / "runs" / "r2" / "study.yaml"
+    document = yaml.safe_load(pinned.read_text(encoding="utf-8"))
+    document["goal"]["measures"].reverse()
+    pinned.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
+    assert compare(Home(root.parents[1]), f"{SLUG}/r1", f"{SLUG}/r2")["same_goal"] is True
+
+
 def test_no_final_check_can_be_asked_for_while_no_point_is_chosen(root):
     with pytest.raises(jobs.AppError, match="no combination has been chosen yet"):
         jobs.resume_final_check(Home(root.parents[1]), root, "r1")
@@ -274,6 +315,8 @@ def test_a_run_that_is_not_done_says_it_too(root):
     (run / "job.json").write_text(json.dumps({**job, "phase": "stopped"}), encoding="utf-8")
     document = build_verdict(root, "r1")
     assert (document["line"], document["advice"], document["decision"]) == (LINE, ADVICE, "pending")
+    assert document["tradeoff"] == "runs/r1/tradeoff.json", "a stopped run has one too"
+    assert report.render_report(document).splitlines()[-1] == "- runs/r1/tradeoff.json"
     said = jobs.status(root, "r1", build_status)
     assert said["can_check"] is False and said["best"]["line"].startswith("The search found ")
 
@@ -289,7 +332,9 @@ def test_a_live_run_says_what_is_on_the_trade_off_so_far(root, monkeypatch):
     card = jobs.run_line(root, None, run, lambda _d: document)
     assert card["line"].endswith(f" · {noun} on the trade-off so far, not checked yet") and "best_says" not in card
     assert card["tradeoff_says"] == f"{noun} on the trade-off"
-    line = jobs.status(root, "r1", lambda _d: document)["best"]["line"]
+    said = jobs.status(root, "r1", lambda _d: document)
+    line = said["best"]["line"]
+    assert said["sentence"] == "Searching along the trade-off." and build_verdict(root, "r1")["tradeoff"] is None
     assert line.startswith(f"So far {noun} no other beats") and "the search learns from" in line
     assert line.endswith(" No point has been checked.")
     (run / "runs.jsonl").write_text("", encoding="utf-8")
@@ -346,7 +391,86 @@ def test_a_document_that_cannot_be_written_is_a_line_in_the_log_and_never_a_fail
     job = run_study(root, "r1", log=said.append)
     assert job["phase"] == "done" and job["final"] == {"skipped": SKIPPED}
     assert [line for line in said if line.startswith("the trade-off could not be written: ")]
-    assert "tradeoff" not in build_verdict(root, "r1")
+    assert build_verdict(root, "r1")["tradeoff"] is None
+
+
+def test_an_earlier_document_does_not_stay_where_none_could_be_written(root, monkeypatch):
+    run = root / "runs" / "r1"
+
+    def refuse(path, document):
+        raise PermissionError("it is open in another program")
+
+    monkeypatch.setattr(rerank, "write", refuse)
+    said: list[str] = []
+    assert execute._write_tradeoff(root, run, load_study(root), said.append) is None
+    assert said == ["the trade-off could not be written: it is open in another program"] and not (run / "tradeoff.json").exists()
+
+
+def held(monkeypatch):
+    """`tradeoff.json` held open by another program: it cannot be removed."""
+    own = Path.unlink
+
+    def unlink(self, *args, **kw):
+        if self.name == "tradeoff.json":
+            raise PermissionError("held open")
+        return own(self, *args, **kw)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+
+
+def test_a_document_held_open_is_a_line_in_the_log(root, monkeypatch):
+    held(monkeypatch)
+    monkeypatch.setattr(rerank, "write", lambda path, document: (_ for _ in ()).throw(PermissionError("held open")))
+    said: list[str] = []
+    job = final_check(root, "r1", log=said.append)
+    assert job["phase"] == "done" and job["final"] == {"skipped": SKIPPED}
+    assert "an earlier tradeoff.json could not be removed: held open" in said
+    assert build_verdict(root, "r1")["tradeoff"] is None, "what is there is of an earlier end"
+
+
+@pytest.mark.parametrize("again", [lambda root, log: resume_study(root, "r1", log=log),
+                                   lambda root, log: continue_study(root, "r1", hours=0.001, log=log)],
+                         ids=["resumed", "continued"])
+@pytest.mark.parametrize("locked", [False, True])
+def test_a_search_that_is_aborted_writes_no_document_and_leaves_no_earlier_one(root, monkeypatch, again, locked):
+    run = root / "runs" / "r1"
+    aborted = SimpleNamespace(stop_reason="provider failing", generations=0, best=None, aborted=True, converged=False)
+    monkeypatch.setattr("evolvekit.search.driver.Driver.run", lambda self, *args, **kw: aborted)
+    if locked:
+        held(monkeypatch)
+    said: list[str] = []
+    job = again(root, said.append)
+    assert job["phase"] == "failed" and "final" not in job
+    assert (run / "tradeoff.json").exists() is locked
+    assert ("an earlier tradeoff.json could not be removed: held open" in said) is locked
+
+
+def test_a_first_search_that_is_aborted_writes_no_document(tmp_path, monkeypatch):
+    root = a_study(tmp_path, TWO, generations=1)
+    from evolvekit.search.driver import Driver
+
+    own = Driver.run
+
+    def run(self, *args, **kw):
+        summary = own(self, *args, **kw)
+        summary.aborted = True
+        return summary
+
+    monkeypatch.setattr(Driver, "run", run)
+    assert run_study(root, "r1", **QUIET)["phase"] == "failed"
+    assert not (root / "runs" / "r1" / "tradeoff.json").exists()
+
+
+def test_a_start_that_breaks_a_limit_is_not_counted_among_the_combinations(root):
+    run = root / "runs" / "r1"
+    before = the_document(run)["notes"][-1]
+    rows = [{**r, "gated": "guardrail_violation 1 > 0"} if r["operator"] == "human-seed" else r
+            for r in read_jsonl(run / "runs.jsonl")]
+    (run / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    execute.write_tradeoff(root, run, load_study(root), study_harness(root))
+    document = the_document(run)
+    assert next(p for p in document["points"] if p["id"] == document["start"]["id"])["broke"]
+    assert document["notes"][-1] == before
 
 
 def test_a_run_without_full_case_results_of_the_start_has_no_document(root):
@@ -361,13 +485,16 @@ def test_a_run_without_full_case_results_of_the_start_has_no_document(root):
 
 def test_a_search_that_did_not_run_says_so_and_exports_nothing(root):
     run = root / "runs" / "r1"
+    start = [r for r in read_jsonl(run / "runs.jsonl") if r["operator"] == "human-seed"]
+    (run / "runs.jsonl").write_text("".join(json.dumps(r) + "\n" for r in start), encoding="utf-8")
     job = read_job(run)
     job["search"].update(generations=0, stop_reason="time limit reached (0.5 h)")
     (run / "job.json").write_text(json.dumps(job), encoding="utf-8")
     said: list[str] = []
     job = final_check(root, "r1", log=said.append)
     assert job["final"]["not_run"] is True and not [line for line in said if "exports" in line]
-    assert not (run / "downloads").exists()
+    assert not (run / "downloads").exists() and not (run / "tradeoff.json").exists(), "nothing ran but the starting point"
+    assert "tradeoff" not in job["final"]
     assert build_verdict(root, "r1")["line"].startswith("The search did not run")
     assert jobs.status(root, "r1", build_status)["best"]["line"].startswith("Nothing on the trade-off: the search did not run")
 
