@@ -32,6 +32,7 @@ from evolvekit.ledger import read_jsonl
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "harnesses" / "demo-tour"
 STATIC = ROOT / "evolvekit" / "app" / "static"
+STUDY_PAGE = "".join(p.read_text(encoding="utf-8") for p in sorted((STATIC / "js" / "pages").glob("study*.js")))
 RUN = "20260101-000000"
 
 
@@ -290,7 +291,7 @@ def test_compare_page_lists_candidates(tmp_path):
     view = js[js.index("function candidatesView"):js.index("function", js.index("function candidatesView") + 10)]
     assert "c.line" in view and "c.ref" in view and "EK.answerWords" not in view and "EK.better" not in view
     assert "query.run" in js and "/verdict?run=" in js
-    study_js = (STATIC / "js" / "pages" / "study.js").read_text(encoding="utf-8")
+    study_js = STUDY_PAGE
     drawer_js = (STATIC / "js" / "drawer.js").read_text(encoding="utf-8")
     assert '"Compare branches"' in study_js and '"/bakeoff"' in drawer_js and "#/compare?run=" in study_js
 
@@ -298,11 +299,11 @@ def test_compare_page_lists_candidates(tmp_path):
 def test_compare_branches_is_offered_whenever_no_run_is_live():
     """Ruling 2: on a code study's page for done, stopped and failed (never while a run is live),
     and on Set up for a code study that has never run; one drawer for both."""
-    study_js = (STATIC / "js" / "pages" / "study.js").read_text(encoding="utf-8")
+    study_js = STUDY_PAGE
     assert 'var BRANCHES_WHEN = ["done", "stopped", "failed"];' in study_js
     gate = study_js[study_js.index("BRANCHES_WHEN.indexOf(s.phase)") - 40:study_js.index('act: "branches" }')]
     assert "isCode()" in gate and 's.phase === "done" && isCode()' not in study_js
-    assert "EK.branchesDrawer(st.slug, heldCount())" in study_js
+    assert "EK.branchesDrawer(S.st.slug, heldCount())" in study_js
     setup_js = (STATIC / "js" / "pages" / "setup.js").read_text(encoding="utf-8")
     never = setup_js[setup_js.index("function neverRunCode"):setup_js.index("function dataSummary")]
     assert "vary().code" in never and "(st.doc.runs || []).length" in never
@@ -427,7 +428,7 @@ def test_a_failed_bakeoff_starts_again_as_itself(tmp_path):
     plain_root, _ = study_with_runs(tmp_path / "plain")
     finished_run(plain_root / "runs" / RUN)
     assert jobs.status(plain_root, RUN, build_status)["bakeoff_refs"] is None
-    study_js = (STATIC / "js" / "pages" / "study.js").read_text(encoding="utf-8")
+    study_js = STUDY_PAGE
     restart = study_js[study_js.index("restart: function"):study_js.index('"continue": function')]
     assert '"/bakeoff"' in restart and "bakeoff_refs" in restart and '"/start"' in restart
     assert "The branches were not compared" in study_js and "Comparing branches" in study_js

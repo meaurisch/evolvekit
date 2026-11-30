@@ -189,7 +189,8 @@ def test_every_route_the_old_page_used_is_still_reachable():
 # the verdict: rendered from the results document, never composed on the page
 # ---------------------------------------------------------------------------
 
-STUDY_PAGE = (STATIC / "js" / "pages" / "study.js").read_text(encoding="utf-8")
+STUDY_PAGE = "".join(p.read_text(encoding="utf-8") for p in sorted((STATIC / "js" / "pages").glob("study*.js")))
+"""The Study page is one page in five files (`study.js` and `study-*.js`)."""
 
 
 def _strip_branches(source: str) -> str:
@@ -233,7 +234,7 @@ def test_no_figure_on_the_study_page_says_better():
     assert "EK.better" not in chip and "on the cases it learned from, not checked" in chip
     assert "EK.change(x.change_pct" in STUDY_PAGE, "the held-back table: one decimal, the measure's direction"
     assert "mean of the paired runs" in STUDY_PAGE, "the table's column says what its figure is"
-    drawer = STUDY_PAGE[STUDY_PAGE.index("function comboDrawer"):STUDY_PAGE.index("function runsDrawer")]
+    drawer = _page_function(STUDY_PAGE, "comboDrawer")
     assert "EK.better" not in drawer, "the combination drawer: one decimal and the direction, in every row"
     assert "Details shows" not in STUDY_PAGE and "${r.final.line}" not in STUDY_PAGE, "the line is the headline, once"
 
@@ -309,7 +310,7 @@ def _node(*parts: str):
     if not node:
         pytest.skip("node is not on PATH")
     scripts = [(STATIC / "js" / name).read_text(encoding="utf-8") for name in ("core.js", "parts.js", "words.js")]
-    script = "\n".join([NODE_GLOBALS, *scripts, "var EK = window.EK, html = EK.html;", *parts])
+    script = "\n".join([NODE_GLOBALS, *scripts, "var EK = window.EK, html = EK.html, S = (EK.study = {});", *parts])
     done = subprocess.run([node, "-"], input=script, capture_output=True, encoding="utf-8", check=False)
     assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
@@ -320,8 +321,8 @@ def test_the_study_page_notices_a_new_run_and_a_runs_end():
     run's verdict and "Past runs (1)", and its runs drawer said "running · 10 min left" of a finished
     run. The page asks the runs route while it is open, live run or not; it moves to a new run when it
     showed the newest one; the header, the notices and an open runs drawer follow every change."""
-    assert 'EK.studyPath(st.slug, "/runs")' in STUDY_PAGE
-    assert "if (!st.status || !isLive()) return;" not in STUDY_PAGE, "the poll no longer stops once no run is live"
+    assert 'EK.studyPath(S.st.slug, "/runs")' in STUDY_PAGE
+    assert "if (!S.st.status || !isLive()) return;" not in STUDY_PAGE, "the poll no longer stops once no run is live"
     watch = _page_function(STUDY_PAGE, "watchRuns")
     assert "newerRun(" in watch and "follow(" in watch and 'EK.drawerKind() === "runs"' in watch
     assert "study-head" in watch and "notices()" in watch
@@ -342,7 +343,7 @@ def test_the_strip_shows_the_one_best_so_far_in_study_status_words():
     `study status` said "0.4 % lower". The strip reads the status document's `best` -- `pct` to decide,
     `says` to say it -- and labels it as the chip does; the Tries line is labelled as what it is."""
     best = _page_function(STUDY_PAGE, "bestPct")
-    assert "st.status.best" in best and "st.tries" not in best and "t.best" not in best
+    assert "S.st.status.best" in best and "S.st.tries" not in best and "t.best" not in best
     body = _strip_branches(STUDY_PAGE)
     assert "bestSays()" in body and "on the cases it learned from" in _page_function(STUDY_PAGE, "bestSays")
     assert "EK.better(b)" not in body and "EK.better(b2)" not in body
@@ -363,7 +364,7 @@ def test_a_code_study_speaks_of_code_not_settings():
       plain: String(EK.viewTabs("tries", null))}));""")
     assert ">Code<" in out["code"] and "Settings" not in out["code"] and 'data-arg="code"' in out["code"]
     assert ">Settings<" in out["plain"], "a settings study keeps its three views"
-    assert "function viewKeys" in STUDY_PAGE and "EK.viewTabs(st.view, phone ? null : counts, viewKeys())" in STUDY_PAGE
+    assert "function viewKeys" in STUDY_PAGE and "EK.viewTabs(S.st.view, phone ? null : counts, viewKeys())" in STUDY_PAGE
     view = _page_function(STUDY_PAGE, "codeView")
     assert "diffWords(c.diff_stat)" in view and 'act: "details"' in view and "EK.better" not in view and ".pct" not in view, \
         "the Code view lists the changes; the figures stay in Tries, on one base"
@@ -386,7 +387,7 @@ def test_the_line_against_the_defaults_is_the_documents_own_under_the_answer():
     """A4.3c: a warm-started study's line against the harness defaults, rendered from the verdict
     document only (its `line` and `note`), right under the answer's advice in the status strip."""
     shown = _page_function(STUDY_PAGE, "againstDefaults")
-    assert "st.results.against_defaults" in shown and "a.line" in shown and "a.note" in shown
+    assert "S.st.results.against_defaults" in shown and "a.line" in shown and "a.note" in shown
     assert "chance" not in shown and "decision" not in shown, "nothing computed on the page"
     strip = _page_function(STUDY_PAGE, "statusStrip")
     assert strip.index('${x.sub || ""}</p>') < strip.index("${againstDefaults(acc)}")
@@ -454,7 +455,7 @@ def test_the_strip_says_the_ai_spend_and_the_pace_while_a_run_searches():
     assert out == {"search": ["AI: $0.42 of $1.00", "At this pace about 2 of the 11 planned rounds will run."],
                    "check": ["AI: $0.42 of $1.00"], "noai": [], "done": []}, out
     strip = _page_function(STUDY_PAGE, "statusStrip")
-    assert "liveFacts(st.status)" in strip and "strip-facts" in strip
+    assert "liveFacts(S.st.status)" in strip and "strip-facts" in strip
     spent = _page_function(STUDY_PAGE, "spentNow")
     assert "r.spent" in spent and "s.spent" in spent, "the verdict's spend once finished, the live one before"
     details = _page_function(STUDY_PAGE, "details")
@@ -596,19 +597,18 @@ def test_the_tries_plot_names_its_own_start_and_marks_excluded_trials():
 
 def test_the_tries_caption_only_calls_the_completed_final_check_candidate_checked():
     out = _node(_page_function(STUDY_PAGE, "decisionOf"), _page_function(STUDY_PAGE, "sayLine"), """
-      var st = {status: {phase: "done"}, chosen: "c1", results: {best_id: "c1", final: {state: "skipped"}}};
-      function isLive() { return false; }
-      function whatOf() { return "settings"; }
+      S.st = {status: {phase: "done"}, chosen: "c1", results: {best_id: "c1", final: {state: "skipped"}}};
+      S.isLive = function () { return false; };
       var t = {best: [], running: []}, skipped = sayLine(t, false);
-      st.results.final = {state: "unclear", decision: "keep"};
+      S.st.results.final = {state: "unclear", decision: "keep"};
       var checked = sayLine(t, false);
-      st.chosen = "c2";
+      S.st.chosen = "c2";
       var other = sayLine(t, false);
-      st.results.final = {state: "stopped"};
+      S.st.results.final = {state: "stopped"};
       var stopped = sayLine(t, false);
-      st.results.final = {state: "missing"};
+      S.st.results.final = {state: "missing"};
       var missing = sayLine(t, false);
-      st.results.final = {};
+      S.st.results.final = {};
       process.stdout.write(JSON.stringify({skipped: skipped, checked: checked, other: other,
         stopped: stopped, missing: missing, noCheck: sayLine(t, false), family: sayLine(t, true)}));""")
     assert out["checked"] == "The checked combination is marked."
@@ -774,10 +774,10 @@ def test_the_study_page_shows_the_rehearsal_notice_too():
     """Persona p4 round 2, I5: under a rehearsal clock only Home said which times follow it; the Study
     page's header said "today 19:41" beside a Monday rehearsal. Its notices begin with the same line."""
     out = _node(_page_function(STUDY_PAGE, "isLive"), _page_function(STUDY_PAGE, "notices"), """
-      var st = {status: {phase: "done"}, run: "r1", doc: {runs: [{id: "r1"}], state: {},
+      S.st = {status: {phase: "done"}, run: "r1", doc: {runs: [{id: "r1"}], state: {},
         clock: {line: "rehearsal clock: Mon 16 Nov 08:39, 120 × real time", speed: 120}}};
       var shown = String(notices());
-      st.doc.clock = undefined;
+      S.st.doc.clock = undefined;
       process.stdout.write(JSON.stringify({shown: shown, plain: String(notices())}));""")
     assert "Rehearsal clock: Mon 16 Nov 08:39, 120 × real time. " + REHEARSAL_TIMES in out["shown"], out
     assert "Rehearsal clock" not in out["plain"]
@@ -848,25 +848,25 @@ def test_more_time_for_a_scheduled_study_says_when():
                      "Search 18 min more in the next window"]
     acts = _page_function(STUDY_PAGE, "continueActs")
     out = _node(*(_page_function(STUDY_PAGE, n) for n in ("continueHours", "continueWords", "continueActs")), """
-      var st = {run: "r1", status: {can_continue: true}, doc: {runs: [{id: "r1"}], study: {budget: {hours: 0.3}, schedule: {windows: []}},
+      S.st = {run: "r1", status: {can_continue: true}, doc: {runs: [{id: "r1"}], study: {budget: {hours: 0.3}, schedule: {windows: []}},
         next_window: {at: "2026-11-21T00:00:00+01:00", edge: "start", words: "Sat 00:00"}, campaign: {state: "complete"}}};
       function texts() { return continueActs("Continue for 18 min more").map(function (a) { return a.text + (a.disabled ? " [off]" : ""); }); }
       var out = {done: texts()};
-      st.continuing = true; out.busy = texts(); st.continuing = false;
-      st.doc.new_run_waits = true; out.waits = texts(); st.doc.new_run_waits = false;
-      st.doc.campaign.state = "armed"; out.armed = texts(); st.doc.campaign.state = "complete";
-      st.status.can_continue = false; out.cannot = texts(); st.status.can_continue = true;
-      st.doc.runs.push({id: "r2"}); out.older = texts(); st.doc.runs.pop();
-      delete st.doc.study.schedule; out.plain = texts();
+      S.st.continuing = true; out.busy = texts(); S.st.continuing = false;
+      S.st.doc.new_run_waits = true; out.waits = texts(); S.st.doc.new_run_waits = false;
+      S.st.doc.campaign.state = "armed"; out.armed = texts(); S.st.doc.campaign.state = "complete";
+      S.st.status.can_continue = false; out.cannot = texts(); S.st.status.can_continue = true;
+      S.st.doc.runs.push({id: "r2"}); out.older = texts(); S.st.doc.runs.pop();
+      delete S.st.doc.study.schedule; out.plain = texts();
       process.stdout.write(JSON.stringify(out));""")
     assert out == {"done": ["Search 18 min more in the next window (Sat 00:00)", "Search now instead"],
                    "busy": ["Search 18 min more in the next window (Sat 00:00) [off]", "Search now instead [off]"],
                    "waits": [], "armed": [], "cannot": [], "older": [], "plain": ["Continue for 18 min more"]}, out
     assert '"Search now instead"' in acts and 'kind: "quiet"' in acts and "new_run_waits" in acts
-    assert "st.continuing" in acts, "drawn disabled while a request is out"
+    assert "S.st.continuing" in acts, "drawn disabled while a request is out"
     run = _page_function(STUDY_PAGE, "continueRun")
     assert "body.now = true" in run and "res.scheduled" in run and "EK.toast(\"done\", res.words)" in run
-    assert "st.continuing = true" in run and run.index("if (st.continuing) return") < run.index("EK.post(")
+    assert "S.st.continuing = true" in run and run.index("if (S.st.continuing) return") < run.index("EK.post(")
     assert '"continue-now": function' in STUDY_PAGE
     assert "continueActs(" in _page_function(STUDY_PAGE, "nextSteps") and "continueActs(" in _page_function(STUDY_PAGE, "strip")
 
@@ -1051,8 +1051,8 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
       document.getElementById = function (id) { return els[id] || null; };
       function isLive() { return false; }
       function header() { return "head"; }
-      function notices() { drawn.notices += 1; return "notice:" + (st.doc.state.campaign || {}).line; }
-      function statusStrip() { drawn.strip += 1; return "strip:" + ((st.doc.campaign || {}).history_by_run || {}).r1; }
+      function notices() { drawn.notices += 1; return "notice:" + (S.st.doc.state.campaign || {}).line; }
+      S.statusStrip = function () { drawn.strip += 1; return "strip:" + ((S.st.doc.campaign || {}).history_by_run || {}).r1; };
       function runsBody() { return ""; }
       function follow() {}
       var runs = [{id: "r1", kind: "finished", line: "finished · not proven"}];
@@ -1060,13 +1060,13 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
         history_line: "Ran in its windows: Sat 00:04 – Sun 09:27", history_by_run: {r1: "Ran in its windows: Sat 00:04 – Sun 09:27"}}};
       EK.get = function () { return Promise.resolve(answer); };
       EK.isCurrent = function () { return true; };
-      var st = {gen: 1, slug: "w", run: "r1", status: {phase: "done"},
+      S.st = {gen: 1, slug: "w", run: "r1", status: {phase: "done"},
         doc: {runs: runs, state: {campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}},
               campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}}};
       watchRuns().then(function () {
         var first = {notice: els["study-notices"].innerHTML, strip: els["strip-slot"].innerHTML, drawn: Object.assign({}, drawn)};
         return watchRuns().then(function () {
-          process.stdout.write(JSON.stringify({first: first, again: drawn, campaign: st.doc.campaign.state}));
+          process.stdout.write(JSON.stringify({first: first, again: drawn, campaign: S.st.doc.campaign.state}));
         });
       });""")
     assert out["first"]["notice"] == "notice:Campaign finished", out
@@ -1088,12 +1088,12 @@ def test_a_scheduled_continue_never_enables_its_button_again_before_the_redraw()
       EK.toast = function (kind, words) { toasts.push(words); };
       EK.studyPath = function (slug, path) { return path; };
       function continueHours() { return 0.3; }
-      var st = {slug: "w", run: "r1"};
+      S.st = {slug: "w", run: "r1"};
       var first = continueRun(false);
       continueRun(false);  // a second click while the first is out: nothing
       first.then(function () {
         continueRun(false);  // and none after the answer, before the redraw
-        process.stdout.write(JSON.stringify({posted: posted, rerendered: rerendered, toasts: toasts, continuing: st.continuing,
+        process.stdout.write(JSON.stringify({posted: posted, rerendered: rerendered, toasts: toasts, continuing: S.st.continuing,
           disabled: buttons.map(function (b) { return b.disabled; })}));
       });""")
     assert out == {"posted": 1, "rerendered": 1, "toasts": ["Scheduled 18 min more for the next window (Sat 00:00)"],
