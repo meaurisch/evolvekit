@@ -1006,7 +1006,7 @@ def test_turning_the_phone_keeps_what_was_chosen_typed_and_open():
 def test_while_the_results_are_owed_no_card_carries_a_decision_and_best_so_far_is_the_live_ones():
     doc = document()
     doc["rows"][1]["checked"] = "keep"
-    out = _cards(doc, "var told = tab(); S.st.owed = true; var owed = tab(); S.st.owed = false; DOC.live = true; DOC.rows[1].checked = null; process.stdout.write(JSON.stringify([told, owed, tab()]));")
+    out = _cards(doc, "var told = tab(); S.st.owed = true; var owed = tab(); S.st.owed = false; DOC.live = true; S.st.status.phase = 'search'; DOC.rows[1].checked = null; process.stdout.write(JSON.stringify([told, owed, tab()]));")
     assert [_plain(_parts(_card(x, 2))["top"]) for x in out] == ["2 Final check: keep", "2 Full look", "2 Best so far"]
     assert sum("Final check" in x for x in re.findall(r"<article.*?</article>", out[0], re.S)) == 1 and "better" not in _plain("".join(out))
 
@@ -1596,6 +1596,11 @@ def test_two_on_different_cases_have_a_today_each_and_a_line_says_so():
     alone = _pair_rows(out[4])
     assert "on the 2 cases it ran" in _plain(out[4]) and _vals(alone["Time (s)"]) == "5 · 6" and "different cases" not in out[4]
     assert "different cases" not in out[5], "one that has no measures ran on none to speak of"
+    doc["rows"][2].update(change_pct=None, today={})
+    doc["rows"][6].update(change_pct=None, on=2)
+    one = _pair(doc, "row(7).on = 2; var seen = [pair(3, 7), pair(7, 3)]; row(7).today = {}; seen.push(pair(3, 7)); process.stdout.write(JSON.stringify(seen));")
+    assert "Today is marked for 7, below the line." in _plain(one[0]) and "Today is marked for 7, above the line." in _plain(one[1]), "of the one that has one"
+    assert "They ran on different cases" in _plain(one[2]) and "Today is marked" not in one[2]
 
 
 def test_what_is_said_of_the_cases_of_two_is_never_more_than_is_known():
@@ -1981,3 +1986,43 @@ def test_the_cards_are_held_under_the_apps_bar_as_high_as_it_is():
         T0 = -500; Y = {}; scrolled = []; at([["a", -140], ["b", 70]]); S.holdCards(function () { Y = {}; at([["a", -140], ["b", 90]]); }); return scrolled.slice(); }
       process.stdout.write(JSON.stringify([move(56), move(64)]));""")
     assert out == [[], [20]], "a card whose last 4 px are under the bar is not one that is read"
+
+
+def test_the_file_and_the_links_are_of_the_kind_of_case_that_is_shown():
+    """A run per kind of case opened without `&group=`: every kind has a combination of each number, and the page may have
+    moved on by the time a link is pressed. The address names the kind only where it was picked, or names a combination."""
+    out = _tab(document(), """
+      S.st.status.group = {name: "b"};
+      var seen = {csv: /download[/]combinations[^"]*/.exec(tab())[0], row: /<a class="link" href="([^"]*)"/.exec(tab())[1], link: S.linkTo({view: "combinations", state: "full"}), q: S.runQ(), report: S.reportHref(), address: S.address()};
+      S.st.table.open = 4; seen.open = S.address();
+      // Another kind was pressed and is on its way: what is there is still of the one that is shown.
+      S.st.group = "a"; S.st.table.open = null; seen.press = [S.linkTo({view: "run"}), S.address(), /download[/]combinations[^"]*/.exec(tab())[0]];
+      S.st.group = ""; S.st.status.group = null; seen.none = [S.linkTo({n: 4}), /download[/]combinations[^"]*/.exec(tab())[0]];
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out["csv"].startswith("download/combinations?run=r1&amp;group=b") and out["row"].endswith("n=2&amp;group=b") and out["link"].endswith("&state=full&group=b")
+    assert out["q"] == "?run=r1" and "group=b" in out["report"], "the polls follow the run"
+    assert out["address"] == "#/study/t?run=r1&view=combinations" and out["open"] == "#/study/t?run=r1&view=combinations&n=4&group=b"
+    assert out["press"][0].endswith("&group=b") and out["press"][1].endswith("&group=a") and "group=b" in out["press"][2]
+    assert "group" not in "".join(out["none"])
+
+
+def test_best_so_far_is_of_a_run_that_goes():
+    """`live` of the document may be of the poll before the run's end was read: the row says what the drawer does."""
+    doc = {**document(), "live": True}
+    out = _tab(doc, "var live = tab(); S.st.status.phase = 'done'; var over = tab(); phone(true); process.stdout.write(JSON.stringify([live, over, tab()]));")
+    assert "Best so far" in out[0] and "Best so far" not in out[1] and "Best so far" not in out[2]
+
+
+def test_a_drawer_over_an_open_sheet_closes_it():
+    """On a phone; a popover of a desktop stands beside the drawer, and stays."""
+    out = _cards(document(), DOM, (STATIC / "js" / "drawer.js").read_text(encoding="utf-8").replace("  var open = null;", "  var open = null; EK.companion = null;", 1), """
+      there = true;
+      var find = document.getElementById; document.getElementById = function (id) { return id === "drawer" ? el("the drawer") : find(id); };
+      EK.drawer = function () { return ""; }; EK.mount = function () {}; document.body = {classList: {add: function () {}, toggle: function () {}}};
+      function pop() { S.combinationActs().pop({getAttribute: function () { return "filter"; }}); el("filter-value").value = "12"; }
+      pop(); EK.openDrawer({title: "x"});
+      var seen = [S.st.table.pop, el("combo-pop").innerHTML, S.st.table.draft.value];
+      phone(false); pop(); EK.openDrawer({title: "x"}); seen.push(S.st.table.pop);
+      S.st = null; phone(true); EK.openDrawer({title: "x"}); seen.push("no study");
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out == [None, "", "12", "filter", "no study"]

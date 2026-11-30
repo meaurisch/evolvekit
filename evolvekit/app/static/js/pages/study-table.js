@@ -455,7 +455,7 @@
   /** Every part of the tab that a poll may change. */
   function parts() {
     var t = own(), d = rowsDoc(), phone = EK.isPhone(), list = T.rows(d, t, study()), all = allColumns(), sort = sorted(), goal = T.goalOf(d) || {}, none = noRows();
-    var words = T.sortWords(d, sort, study()).replace(/, best first$/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live, waits: S.unread(), href: rowHref };
+    var words = T.sortWords(d, sort, study()).replace(/, best first$/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live && S.isLive(), waits: S.unread(), href: rowHref };
     var of = phone ? cards(list, all, words, drawn) : table(list, all, sort, words, drawn), why = reasons();
     return { phone: phone, none: none, table: of.table, columns: columnsWords(all), sort: sortButton(),
       slots: { "combo-reasons": String(why.length ? EK.chips(why, { label: "Show by reason", act: "reason-chip", cls: "is-reasons" }) : ""), "combo-filters": String(EK.filterRow(filterWords())),
@@ -480,7 +480,7 @@
 
   // ------------------------------------------------------------------ the tab
   /** Where the file of the combinations is: of the kind of case that is shown. */
-  function csvHref() { return EK.withToken(EK.studyPath(S.st.slug, "/download/combinations" + S.runQ())); }
+  function csvHref() { return EK.withToken(EK.studyPath(S.st.slug, "/download/combinations" + S.runQ(kindShown()))); }
   function kindShown() { return ((S.st.status || {}).group || {}).name || ""; }
   function tools(p) {
     function opens(which, words, o) { return EK.button(words, Object.assign({ kind: "secondary", size: "s", act: "pop", arg: which, cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-" + which }, o)); }

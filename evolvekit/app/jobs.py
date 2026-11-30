@@ -1780,8 +1780,12 @@ def _combination_file(root: Path, run_dir: Path, harness: Harness, cid: str) -> 
             raise AppError(str(exc), 500) from None
         body = out.read_bytes()
     name = re.sub(r"[^A-Za-z0-9_-]", "-", cid) if number is None else number
-    kind = f"-{run_dir.name}" if run_dir.parent.name == GROUPS else ""
-    return body, "application/json", f"{root.name}{kind}-combination-{name}.json"
+    return body, "application/json", f"{root.name}{_kind_part(run_dir)}-combination-{name}.json"
+
+
+def _kind_part(run_dir: Path) -> str:
+    """What a file of one group's folder is called besides: every group has one of the same name."""
+    return f"-{run_dir.name}" if run_dir.parent.name == GROUPS else ""
 
 
 def download(root: Path, run: str, export: str, document_of: DocumentOf,
@@ -1790,15 +1794,18 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     `settings_by_group` and `rule` are the run's own (written now when they
     are missing); its other downloads are one group's (`group`, as `results`
     reads it). `combinations` is the run's combinations as a file
-    (`combinations.to_csv`), of a live run too, and of a per-group run's group.
+    (`combinations.to_csv`), of a live run too, and of a per-group run's group,
+    whose name the file then carries, as one combination's settings file does.
     `settings_json` is the best's, or the one of `combination`."""
     run_dir = _run_dir(root, run)
     slug = root.name
     if export == "combinations":
         from evolvekit.app import combinations  # it reads runs through this module
 
-        body = combinations.to_csv(combinations.document(root, run, group))
-        return body, "text/csv; charset=utf-8", f"{slug}-combinations.csv"
+        job = phase(run_dir)
+        picked = _group_folder(run_dir, job, group) if is_per_group(run_dir, job) else None
+        body = combinations.to_csv(combinations.document(root, run, picked[0] if picked else group))
+        return body, "text/csv; charset=utf-8", f"{slug}{_kind_part(picked[1] if picked else run_dir)}-combinations.csv"
     harness = load_harness(root / "harness")
     job = phase(run_dir)
     per_group = {d["name"] for d in PER_GROUP_DOWNLOADS}

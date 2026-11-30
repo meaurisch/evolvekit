@@ -115,7 +115,7 @@
     if (list.every(function (s) { return onAll(s.item.row); })) return "on the cases " + (they ? "they" : "it") + " learned from";
     return they ? "on the same " + EK.plural(of, "case") : of == null ? "on the cases it ran" : of === 1 ? "on the one case it ran" : "on the " + EK.plural(of, "case") + " it ran";
   }
-  /** One measure: the goal by its change where each has one, right where it goes the goal's way; else by the values. */
+  /** One measure (what `EK.pairRow` takes): the goal by its change where each has one, right where it goes the goal's way; else by the values. */
   function measureRow(m, two, apart) {
     var there = two.filter(function (s) { return has(s, m) || m.goal && changed(s); }), dir = kit.direction();
     var pct = m.goal && there.every(changed), unit = m.unit ? " " + m.unit : "";
@@ -128,7 +128,13 @@
     }
     var ts = there.map(function (s) { return { key: apart ? s.key : "", value: pct ? 0 : today(s), text: today(s) == null ? "" : EK.value(today(s)) + (pct ? unit : "") }; });
     var one = ts.filter(function (t) { return t.text; })[0] || ts[0];
-    return EK.pairRow({ label: m.label + (pct || !m.unit ? "" : " (" + m.unit + ")"), points: two.filter(function (s) { return !s.item.base; }).map(point), todays: apart ? ts : one ? [one] : [], pct: pct, join: !apart });
+    return { label: m.label + (pct || !m.unit ? "" : " (" + m.unit + ")"), points: two.filter(function (s) { return !s.item.base; }).map(point), todays: apart ? ts : one ? [one] : [], pct: pct, join: !apart };
+  }
+  /** Where today is marked, of two on different cases: of those that have one. */
+  function todayLine(two, rows) {
+    var has = two.filter(function (s) { return rows.some(function (r) { return r.todays.some(function (t) { return t.key === s.key && t.value != null; }); }); });
+    if (has.length > 1) return "Today is marked for each, above the line for " + two[0].name + " and below it for " + two[1].name + ".";
+    return has.length ? "Today is marked for " + has[0].name + ", " + (has[0].key === "a" ? "above" : "below") + " the line." : "";
   }
   function measuresSlot(d) {
     var two = sides(d), doc = rowsDoc(), list = doc.measures.slice().sort(function (a, b) { return (b.goal ? 1 : 0) - (a.goal ? 1 : 0); });
@@ -138,8 +144,8 @@
       return kit.section("Measures", "", html`<p class="type-small ink-2">${d.today ? two[0].name + " has no result." : "Neither has a result."}</p>`);
     }
     var rows = list.filter(function (m) { return two.some(function (s) { return has(s, m) || m === goal && changed(s); }); }).map(function (m) { return measureRow(Object.assign({}, m, { goal: m === goal }), two, apart); });
-    var line = !apart ? "" : html`<p class="type-small ink-2">${cases === "other" ? "They ran on different cases (" + with_.map(function (s) { return s.name + ": " + EK.plural(onHow(s.item.row), "case"); }).join(", ") + "). " : ""}Today is marked for each, above the line for ${two[0].name} and below it for ${two[1].name}.</p>`;
-    return kit.section("Measures", apart ? "" : html`<span class="card-sub">${onWords(with_)}</span>`, html`${line}<div class="chgs">${rows}</div>`);
+    var line = !apart ? "" : html`<p class="type-small ink-2">${cases === "other" ? "They ran on different cases (" + with_.map(function (s) { return s.name + ": " + EK.plural(onHow(s.item.row), "case"); }).join(", ") + "). " : ""}${todayLine(two, rows)}</p>`;
+    return kit.section("Measures", apart ? "" : html`<span class="card-sub">${onWords(with_)}</span>`, html`${line}<div class="chgs">${rows.map(EK.pairRow)}</div>`);
   }
 
   // ------------------------------------------------------------------ settings

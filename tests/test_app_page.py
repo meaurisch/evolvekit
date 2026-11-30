@@ -322,7 +322,7 @@ def test_the_study_page_notices_a_new_run_and_a_runs_end():
     run's verdict and "Past runs (1)", and its runs drawer said "running · 10 min left" of a finished
     run. The page asks the runs route while it is open, live run or not; it moves to a new run when it
     showed the newest one; the header, the notices and an open runs drawer follow every change."""
-    assert 'EK.studyPath(S.st.slug, "/runs")' in STUDY_PAGE
+    assert 'EK.studyPath(st.slug, "/runs")' in STUDY_PAGE
     assert "if (!S.st.status || !isLive()) return;" not in STUDY_PAGE, "the poll no longer stops once no run is live"
     watch = _page_function(STUDY_PAGE, "watchRuns")
     assert "newerRun(" in watch and "follow(" in watch and 'EK.drawerKind() === "runs"' in watch
@@ -995,9 +995,9 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
     """Fix round 1: a campaign that finished while the Study page was open said so only after a
     reload. Each runs poll brings the campaign (its line, when its runs ran); the notice and the
     strip are drawn again when it changed, even with the runs the same."""
-    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "watchRuns", "stripNow", "drawSaid", "drawStrip",
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "askOf", "watchRuns", "stripNow", "drawSaid", "drawStrip",
                                                           "drawHead", "drawNotices", "placeOf", "redraw", "whenFree")), """
-      var held = null;
+      var held = null, POLL_MS = 30000, POLL_MOST = 240000;
       var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}};
       document.getElementById = function (id) { return els[id] || null; };
       function isLive() { return false; }
@@ -2785,8 +2785,7 @@ def test_another_kind_of_case_clears_what_was_picked_when_it_lands():
         return S.load();
       }).then(function () { var kept = note(); name = "b"; return S.load().then(function () { process.stdout.write(JSON.stringify([kept, note()])); }); });""")
     assert out == [[1, 3, True], [0, 1, False]]
-    group = STUDY_PAGE[STUDY_PAGE.index("      group: function (el) {"):STUDY_PAGE.index("      note: function (el) {")]
-    assert "picks" not in group, "not at the press: the table still shows the other kind"
+    assert "picks" not in _page_function(STUDY_PAGE, "showKind"), "not at the press: the table still shows the other kind"
 
 
 def test_a_document_that_comes_late_opens_what_the_address_asked_for_but_never_again():
@@ -2829,7 +2828,7 @@ BEAT = """
   var signals = [];
   globalThis.performance = {now: function () { return now; }};
   EK.get = function (path, o) {
-    if (/runs$/.test(path)) { runs += 1; S.st.runsAt = 0; return new Promise(function () {}); }
+    if (/runs$/.test(path)) { runs += 1; return Promise.reject(new Error("no")); }
     signals.push(o && o.signal);
     if (/status/.test(path)) asked += 1;
     if (/status/.test(path) && hangs) return new Promise(function (yes) { out.push(yes); });
@@ -2866,8 +2865,8 @@ def test_a_poll_that_is_given_up_lets_its_requests_go_and_what_had_come_of_it_la
       async function go() {
         var held = [];
         EK.get = function (path, o) {
-          signals.push(o && o.signal);
           if (/runs$/.test(path)) { runs += 1; return new Promise(function () {}); }
+          signals.push(o && o.signal);
           if (hangs && /combinations/.test(path)) return new Promise(function (yes, no) { o.signal.addEventListener("abort", function () { held.push("let go"); no(new Error("aborted")); }); });
           if (/status/.test(path)) asked += 1;
           return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}, n: asked} : /combinations/.test(path) ? {rows: [], counts: {}, measures: [], settings: [], start: {}} : null);
@@ -2878,7 +2877,7 @@ def test_a_poll_that_is_given_up_lets_its_requests_go_and_what_had_come_of_it_la
         S.st.status.phase = "done"; S.st.owed = false; S.st.rowsOwed = true; S.st.rowsAt = 0; hangs = true; await beat(2500); hangs = false;
         await beat(30000); seen.push(held.length, S.st.rowsOwed);
         // One whose tries hang, and one whose status does.
-        S.st.polling = null; S.st.pollLimit = 0; S.st.status.phase = "search"; S.st.tries = {kept: true, cases: []};
+        S.st.asks = null; S.st.status.phase = "search"; S.st.tries = {kept: true, cases: []};
         var get = EK.get, which = /tries/;
         EK.get = function (path, o) { return which && which.test(path) && !/runs$/.test(path) ? new Promise(function (yes, no) { o.signal.addEventListener("abort", function () { no(new Error("aborted")); }); }) : get(path, o); };
         await beat(2500); var was = S.st.status.n; which = /status/; await beat(30000); seen.push(S.st.status.n > was, (S.st.tries || {}).kept);
@@ -2908,7 +2907,7 @@ def test_a_server_that_takes_35_s_is_shown_and_one_that_hangs_is_waited_for_ever
           await settle(); if (S.st.status.n !== landed[landed.length - 1]) landed.push(S.st.status.n);
           await beat(2500);
         }
-        var slow = landed.length; began = []; S.st.polling = null; S.st.pollLimit = 0;
+        var slow = landed.length; began = []; S.st.asks = null;
         EK.get = function (path) { if (/status/.test(path)) began.push(now); return new Promise(function () {}); };
         var start = now; for (i = 0; i < 400; i++) await beat(2500);
         var waits = began.slice(1).map(function (t, k) { return (t - began[k]) / 1000; });
@@ -2998,3 +2997,60 @@ def test_a_number_asked_for_of_a_run_without_combinations_is_let_go():
       EK.get = function (path) { return /status/.test(path) ? Promise.resolve({run: "r1", phase: "queued", rounds: {}}) : /combinations/.test(path) ? Promise.reject({status: owed ? 500 : 409}) : Promise.resolve(null); };
       S.load().then(function () { var kept = [S.st.toOpen, S.st.table.open]; owed = false; return S.load().then(function () { process.stdout.write(JSON.stringify([kept, S.st.toOpen, S.st.table.open, S.tableKeys(), said])); }); });""")
     assert out == [[4, 4], None, None, {}, []]
+
+
+def test_the_runs_are_asked_for_one_at_a_time_and_given_up_as_a_poll_is():
+    """With everything hung at most one request of the runs is out (a browser has six connections per host), given up after the
+    poll's own times; once the server is back the polls land, and the runs. The end of a run lets the one that is out go."""
+    out = _study(BEAT, """
+      async function go() {
+        var open = [], most = 0, began = [], list = [], hung = true, get = EK.get;
+        EK.get = function (path, o) {
+          if (!/runs$/.test(path)) return hung ? new Promise(function (yes, no) { o.signal.addEventListener("abort", function () { no(new Error("aborted")); }); }) : get(path, o);
+          if (hung) open.push(o.signal);
+          began.push(now);
+          most = Math.max(most, open.filter(function (s) { return !s.aborted; }).length);
+          return hung ? new Promise(function (yes, no) { o.signal.addEventListener("abort", function () { no(new Error("aborted")); }); }) : Promise.resolve({runs: list});
+        };
+        for (var i = 0; i < 200; i++) await beat(2500);
+        var waits = began.slice(1).map(function (t, k) { return (t - began[k]) / 1000; });
+        hung = false; list = [{id: "r1", line: "back"}];
+        for (i = 0; i < 200; i++) await beat(2500);
+        var back = [S.st.status.n > 1, S.st.doc.runs[0].line];
+        // It answers at once again: every beat that is due asks, and none is out.
+        began = []; await beat(2500); await beat(2500); var soon = began.length;
+        hung = true; await beat(2500); began = [];
+        S.st.status.phase = "done"; await beat(2500); var held = began.length;
+        S.watchRuns(true); await settle();
+        process.stdout.write(JSON.stringify({most: most, waits: waits.slice(0, 4), back: back, soon: soon, held: held, anew: [began.length, open.filter(function (s) { return !s.aborted; }).length]}));
+      }
+      go();""")
+    assert out["most"] == 1 and out["waits"] == [30, 60, 120, 240], out
+    assert out["back"] == [True, "back"] and out["soon"] == 2 and out["held"] == 0 and out["anew"] == [1, 1], out
+    assert "watchRuns(true)" in _page_function(STUDY_PAGE, "update"), "the list of before the end is no answer"
+    assert "Date.now" not in _page_function(STUDY_PAGE, "askOf")
+
+
+def test_a_kind_of_case_that_could_not_be_read_goes_back_to_the_one_that_is_shown():
+    out = _study("""
+      study({status: {group: {name: "a", order: ["a", "b", "c"]}}});
+      var said = [], answers = [], chips = {innerHTML: "", contains: function () { return false; }};
+      history = {replaceState: function (a, b, url) { said.push(/group=([^&]*)/.exec(url) ? /group=([^&]*)/.exec(url)[1] : ""); }};
+      EK.toast = function (kind, text) { said.push(kind + ": " + text); };
+      document.getElementById = function (id) { return id === "group-slot" ? chips : null; };
+      S.st.table = S.newTable({}); S.st.groupLanded = ""; S.st.group = "";
+      EK.get = function (path) { return /status/.test(path) ? new Promise(function (yes, no) { answers.push({yes: yes, no: no}); }) : Promise.resolve(null); };
+      function settle() { return new Promise(function (r) { setTimeout(r, 2); }); }
+      function press(name) { S.showKind(name); }
+      async function go() {
+        press("b"); answers.shift().no(new Error("no")); await settle();
+        var back = [S.st.group, /class="btn btn-primary[^>]*data-arg="a"/.test(chips.innerHTML), said.splice(0)];
+        // Two presses: the first that fails leaves the second.
+        press("b"); press("c"); answers.shift().no(new Error("no")); await settle(); var two = [S.st.group, said.splice(0).filter(function (t) { return /error/.test(t); })];
+        answers.shift().no(new Error("no")); await settle(); two.push(S.st.group);
+        process.stdout.write(JSON.stringify({back: back, two: two}));
+      }
+      go();""")
+    assert out["back"] == ["", True, ["b", "", "error: The kind of case b could not be read"]], out
+    assert out["two"] == ["c", [], ""], out
+    assert "showKind(el.getAttribute" in STUDY_PAGE

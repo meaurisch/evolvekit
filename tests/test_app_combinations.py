@@ -832,7 +832,10 @@ def test_a_groups_file_is_the_groups(tmp_path):
     root, _ = per_group_run(tmp_path, {"small": ("use", 2), "large": ("keep", 2)})
     body, kind, name = jobs.download(root, "r1", "combinations", lambda _d: {}, "large")
     assert body == combinations.to_csv(combinations.document(root, "r1", "large"))
-    assert kind == "text/csv; charset=utf-8" and name == f"{root.name}-combinations.csv"
+    assert kind == "text/csv; charset=utf-8" and name == f"{root.name}-large-combinations.csv", "every group has one"
+    shown = combinations.document(root, "r1")
+    body, _, name = jobs.download(root, "r1", "combinations", lambda _d: {})
+    assert body == combinations.to_csv(shown) and name == f"{root.name}-large-combinations.csv", "a finished run's first"
 
 
 # ---------------------------------------------------------------------------

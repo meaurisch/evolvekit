@@ -16,7 +16,8 @@
   EK.openDrawer = function (o) {
     var el = document.getElementById("drawer");
     if (open && open.onClose) open.onClose();
-    EK.alone(null);  // it is over a sheet that is open
+    if (EK.isPhone() && EK.study && EK.study.st) EK.study.closePop();  // a sheet that is open would stay under it
+    EK.alone(null);
     var opener = open ? open.opener : document.activeElement;
     open = { onClose: o.onClose, opener: opener, kind: o.kind || "", dims: !!o.dims, back: o.back };
     el.className = "drawer" + (o.wide ? " is-wide" : "");

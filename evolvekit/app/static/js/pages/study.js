@@ -57,28 +57,36 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { whenFree(function () { S.hoverEscape(); S.st.lastPlot = ""; drawStrip(); drawView(); }); }, 150);
   }
-  /** What is asked for now, if anything: the whole of a run that goes, or whose results are owed; of one that is over the
-      combinations alone, when they are owed. Nothing while the poll before is still out; one that has not answered for
-      30 s is given up: what it still asks for is let go, what had come of it lands, and the next one has twice the time (240 s at
-      most), so that a slow server is shown; one that answers within 30 s has 30 s again. Whatever a poll does, the runs are asked
-      for. The times are the page's own, which a clock that is set back does not stop. */
   var POLL_MS = 30000, POLL_MOST = 240000;
+  /** One ask at a time of a kind ("poll", "runs"), `{at, signal, over}`; null while the one before is still out. One that has
+      not answered for 30 s is given up: what it still asks for is let go, and the next one has twice the time (240 s at most),
+      so that a slow server is shown; one that answers within 30 s has 30 s again. `anew` lets the one that is out go at once.
+      The times are the page's own, which a clock that is set back does not stop. */
+  function askOf(st, kind, anew) {
+    var now = performance.now(), all = st.asks || (st.asks = {}), of = all[kind] || (all[kind] = { out: null, limit: POLL_MS });
+    if (of.out) {
+      if (!anew && now - of.out.at < of.limit) return null;
+      of.out.control.abort();
+      if (!anew) of.limit = Math.min(of.limit * 2, POLL_MOST);
+    }
+    var control = new AbortController(), mine = of.out = { at: now, control: control, signal: control.signal };
+    mine.over = function () {
+      if (of.out !== mine) return;
+      of.out = null;
+      if (performance.now() - now < POLL_MS) of.limit = POLL_MS;
+    };
+    return mine;
+  }
+  /** What is asked for now, if anything: the whole of a run that goes, or whose results are owed; of one that is over the
+      combinations alone, when they are owed; what had come of a poll that is given up lands. Whatever a poll does, the runs
+      are asked for. */
   function beat() {
     var st = S.st, now = performance.now();
     if (!st.status) return;
-    var limit = st.pollLimit || POLL_MS, out = st.polling && now - st.polling.at < limit, poll = out ? null : isLive() || st.owed ? load.bind(null, false) : st.rowsOwed && now >= st.rowsAt ? loadRows : null;
-    if (poll) {
-      if (st.polling) {
-        st.polling.control.abort();
-        st.pollLimit = Math.min(limit * 2, POLL_MOST);
-      }
-      var mine = st.polling = { at: now, control: new AbortController() }, over = function () {
-        if (st.polling !== mine) return;
-        st.polling = null;
-        if (performance.now() - mine.at < POLL_MS) st.pollLimit = POLL_MS;
-      };
-      new Promise(function (answer) { answer(poll({ signal: mine.control.signal })); })
-        .then(function () { over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, over)  // the next poll tries again
+    var poll = isLive() || st.owed ? load.bind(null, false) : st.rowsOwed && now >= st.rowsAt ? loadRows : null, mine = poll && askOf(st, "poll");
+    if (mine) {
+      new Promise(function (answer) { answer(poll({ signal: mine.signal })); })
+        .then(function () { mine.over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, mine.over)  // the next poll tries again
         .catch(function (err) { console.error(err); });
     }
     if (now + 1250 >= st.runsAt) watchRuns();  // the beat nearest the time the route asked for
@@ -111,8 +119,12 @@
     if (group) q.push("group=" + EK.q(group));
     return q.length ? "?" + q.join("&") : "";
   }
-  /** `&group=` for a link that already says `?run=`: the group picked, on a per-group run. */
-  function groupQ() { return S.st.group ? "&group=" + EK.q(S.st.group) : ""; }
+  /** `&group=` for a link that already says `?run=`: the group that is shown, on a per-group run, also when none was picked
+      (the run goes on to another meanwhile, and every group has a combination of each number); or `kind`. */
+  function groupQ(kind) {
+    var group = kind == null ? S.kindShown() || S.st.group : kind;
+    return group ? "&group=" + EK.q(group) : "";
+  }
   /** A per-group run's own words (the results' `per_group`): the group shown, the run's decision,
       line and advice, and each group's line; null for any other run. */
   function perGroup() { return (!unread() && S.st.results && S.st.results.per_group) || null; }
@@ -135,13 +147,17 @@
     if (asked === "settings" || asked === "code") return isCode() ? "code" : "settings";
     return keys.indexOf(asked) >= 0 ? asked : "overview";
   }
-  /** The page's own address with these keys besides the run and the group, the empty ones left out. */
-  function linkTo(keys) {
+  /** The page's own address with these keys besides the run and the group (`groupQ`'s), the empty ones left out. */
+  function linkTo(keys, kind) {
     return "#/study/" + EK.q(S.st.slug) + "?run=" + EK.q(S.st.run) + Object.keys(keys).filter(function (k) { return keys[k] != null && keys[k] !== ""; })
-      .map(function (k) { return "&" + k + "=" + EK.q(keys[k]); }).join("") + groupQ();
+      .map(function (k) { return "&" + k + "=" + EK.q(keys[k]); }).join("") + groupQ(kind);
   }
-  /** The address of what is on screen: the run, the tab, the table's own keys (`state`, `why`, `sort`, `n`) and the group. */
-  function address() { return linkTo(Object.assign({ view: S.st.view }, S.tableKeys())); }
+  /** The address of what is on screen: the run, the tab, the table's own keys (`state`, `why`, `sort`, `n`) and the group that
+      was picked; without one it follows the run, but where it names a combination, which is the shown group's. */
+  function address() {
+    var keys = S.tableKeys();
+    return linkTo(Object.assign({ view: S.st.view }, keys), keys.n == null ? S.st.group : S.st.group || null);
+  }
   function keepAddress() {
     history.replaceState(null, "", location.pathname + location.search + address());
     S.st.at = location.hash;
@@ -165,12 +181,16 @@
     return runs.map(function (r) { return r.id + "\u0001" + r.kind + "\u0001" + r.line + "\u0001" + ((r.branch || {}).line || ""); }).join("\u0002");
   }
   /** Ask for the study's runs as they are now; follow a new run, or bring the header, the notices and
-      an open runs drawer up to date (a run that ended, a run that started while another was shown). */
-  function watchRuns() {
-    var gen = S.st.gen, asked = performance.now();
-    S.st.runsAt = asked + runsDelay(null, !!S.st.status && isLive());  // asked: not again before the next beat
-    return EK.get(EK.studyPath(S.st.slug, "/runs")).then(function (d) {
-      if (!EK.isCurrent(gen)) return;
+      an open runs drawer up to date (a run that ended, a run that started while another was shown). One request at a time
+      (`askOf`); `anew`: the one that is out may be of before, and goes. */
+  function watchRuns(anew) {
+    var st = S.st, gen = st.gen, mine = askOf(st, "runs", anew === true);
+    if (!mine) return Promise.resolve();
+    var asked = mine.at;
+    st.runsAt = asked + runsDelay(null, !!st.status && isLive());  // asked: not again before the next beat
+    return new Promise(function (answer) { answer(EK.get(EK.studyPath(st.slug, "/runs"), { signal: mine.signal })); }).then(function (d) {
+      mine.over();
+      if (S.st !== st || !EK.isCurrent(gen)) return;
       S.st.runsAt = asked + runsDelay(d, !!S.st.status && isLive());
       var old = S.st.doc.runs || [], fresh = d.runs || [];
       var to = newerRun(old, fresh, S.st.run);
@@ -192,7 +212,7 @@
         drawNotices();
         if (EK.drawerKind() === "runs") EK.refreshDrawer({ body: runsBody() });
       });
-    }).catch(function () { /* the next poll tries again */ });
+    }).catch(function () { mine.over(); /* the next poll tries again */ });
   }
   /** How long until the runs route is asked again, in ms: its own `poll_s` (5 while a run of the study
       is live, 10 when none is); before its first answer, the page's guess from the run it shows. */
@@ -482,7 +502,7 @@
     S.refreshDrawer();
     companion();
     openAsked();
-    if (ended) watchRuns();
+    if (ended) watchRuns(true);
   }
 
   // ------------------------------------------------------------------ a press is never redrawn away
@@ -651,6 +671,22 @@
   }
 
   // ------------------------------------------------------------------ actions
+  /** Another kind of case: its tries, cases, settings and own verdict; the run's line stays. One that cannot be read leaves
+      the one that is shown, and says so. */
+  function showKind(name) {
+    var st = S.st;
+    st.group = name;
+    if (st.drawer) EK.closeDrawer();
+    st.lastPlot = "";
+    keepAddress();
+    load(true).then(function () { if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, function () {
+      if (S.st !== st || !EK.isCurrent(st.gen) || st.group !== name || st.groupLanded === name) return;  // another was pressed since, or a poll read it
+      st.group = st.groupLanded || "";
+      keepAddress();
+      whenFree(drawGroups);
+      EK.toast("error", "The kind of case " + name + " could not be read");
+    }).catch(EK.fail);
+  }
   function acts(main) {
     return {
       view: function (el) { showView(el.getAttribute("data-arg"), el.getAttribute("data-arg2"), el); },
@@ -662,14 +698,7 @@
         var btn = EK.$('.tab[data-arg="' + next + '"]', main);
         btn.focus(); btn.click();
       },
-      group: function (el) {
-        // Another kind of case: its tries, cases, settings and own verdict; the run's line stays.
-        S.st.group = el.getAttribute("data-arg");
-        if (S.st.drawer) EK.closeDrawer();
-        S.st.lastPlot = "";
-        keepAddress();
-        load(true).then(function () { if (EK.isCurrent(S.st.gen)) whenFree(update); }).catch(EK.fail);
-      },
+      group: function (el) { showKind(el.getAttribute("data-arg")); },
       note: function (el) {
         var id = el.getAttribute("data-arg");
         S.st.openNotes[id] = !S.st.openNotes[id];
@@ -883,6 +912,6 @@
   Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
     heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
-    slot: slot, drawView: drawView, drawWaiting: drawWaiting, whenFree: whenFree, beat: beat, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
+    slot: slot, drawView: drawView, drawWaiting: drawWaiting, whenFree: whenFree, beat: beat, watchRuns: watchRuns, showKind: showKind, address: address, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();
