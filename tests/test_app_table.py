@@ -1183,7 +1183,7 @@ def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_t
     assert re.findall(r"</i>([^<]*)</span>", legend) == ["2 lower", "1 higher", "1 the same", "1 did not finish", "not run"], "the document has no count of those not run"
     assert "Case by case" not in none, "one that ran on no case has none"
     assert re.findall(r'<i class="is-([a-z]+)" title', higher)[:2] == ["bad", "good"] and 'aria-label="6 cases: 1 higher, 2 lower, ' in higher, "the words stay, the colours follow the goal"
-    assert "Show the 4 cases" in filled and "Show the" not in first, "the cases one by one are the detail's"
+    assert "4 cases one by one" in filled and "one by one" not in first, "the cases one by one are the detail's"
     cells = re.findall(r'<tr><td class="mono">(.*?)</td><td>(.*?)</td></tr>', filled)
     assert cells == [("a", "1.2 % lower"), ("c&lt;i&gt;", "did not finish"), ("d", "not run"), ("e", "the same")]
     assert 'aria-expanded="true" aria-controls="fold-one-cases"' in filled, "few cases are read without a press (W7, two clicks)"
@@ -1268,7 +1268,7 @@ def test_the_drawer_is_drawn_from_the_row_first_and_a_detail_that_cannot_be_read
       function _(m) { return /Try again/.test(m); }
       answers.pop().no(new Error("no")); var rest;
       settle().then(function () { rest = all(); seen.push(_(rest), toasts.slice()); opened.acts.again(); seen.push(asked.length); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 2}]}); return settle(); })
-        .then(function () { seen.push(_(all()), /Show the 1 case/.test(all()), rest); process.stdout.write(JSON.stringify(seen)); });""")
+        .then(function () { seen.push(_(all()), /1 case one by one/.test(all()), rest); process.stdout.write(JSON.stringify(seen)); });""")
     assert out[:6] == ["Combination 1 · round 1", True, True, False, ["/api/studies/t/tries/g000-c0001?run=r1"], [1]]
     assert out[6] is True and out[7] == [] and out[8] == 2 and out[9:11] == [False, True]
     assert "The rest could not be read. Try again" in _plain(out[11])
@@ -1469,7 +1469,7 @@ def test_the_drawer_without_the_combinations_document_is_drawn_from_the_tries():
       answers.pop().yes({parameters: [{name: "x", type: "int", changed: true, default: 1, value: 2, low: 0, high: 4, choices: []}, {name: "y", type: "choice", changed: false, default: "far", value: "far"}], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 2}]});
       settle().then(function () { var d = all(); S.comboDrawer("c3"); process.stdout.write(JSON.stringify([first, d, all()])); });""")
     assert "Full look: 2.0 % lower on the cases it learned from, not checked" in _plain(out[0]) and "Came from today’s settings" in out[0]
-    assert "Moves" in out[1] and "1 → 2" in _plain(out[1]) and "As today: y far" in _plain(out[1]) and "Show the 1 case" in out[1] and "Compare with" not in out[1]
+    assert "Moves" in out[1] and "1 → 2" in _plain(out[1]) and "As today: y far" in _plain(out[1]) and "1 case one by one" in out[1] and "Compare with" not in out[1]
     assert "Left out" in out[2] and "Broke a guardrail" in out[2]
 
 

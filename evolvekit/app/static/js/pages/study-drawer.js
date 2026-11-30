@@ -103,7 +103,7 @@
   function casesSlot(d) {
     var item = d.item, cases = item.row.cases, list = item.base ? [] : ((d.detail || {}).by_case || []).filter(function (c) { return c.outcome != null || ran(cases); }), failed = failedRuns(d);
     var cells = item.base || !ran(cases) ? "" : html`${EK.caseCells(cases, { direction: direction() })}`, legend = !String(cells) ? "" : EK.caseLegend(cases, { direction: direction() });
-    var all = list.length ? fold(d, "cases", "Show the " + EK.plural(list.length, "case"), caseTable(list)) : "";
+    var all = list.length ? fold(d, "cases", EK.capital(EK.plural(list.length, "case")) + " one by one", caseTable(list)) : "";
     var out = failed.length ? fold(d, "failed", "What the failed runs printed", printed(d, failed)) : "";
     if (!String(cells) && !String(all)) return out ? html`<section class="one-sec" aria-label="Failed runs">${out}</section>` : "";
     return section("Case by case", cases ? html`<span class="card-sub">${EK.plural(cases.of, "study case")}</span>` : "", html`${cells}<div class="case-under">${legend}${all}</div>${out}`);
