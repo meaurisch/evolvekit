@@ -27,10 +27,14 @@ from statistics import fmean, variance
 import pytest
 
 from evolvekit.candidate import Candidate
-from evolvekit.config import ArchiveConfig, DescriptorConfig, PromoteRule, StageConfig, StopConfig, build_config
+from evolvekit.config import (
+    ArchiveConfig, DescriptorConfig, MeasureConfig, PromoteRule, ScoreConfig, StageConfig, StopConfig, build_config,
+)
+from evolvekit.evaluate.balance import Balance, BalanceBook
 from evolvekit.evaluate.fanout import Job, _Board
 from evolvekit.evaluate.noise import Noise, record_check
 from evolvekit.evaluate.signature import Behaviour, BehaviourIndex, twin_margins, within
+from evolvekit.evaluate.tradeoff import Measure, balance_score
 from evolvekit.evaluate.types import EvalResult, StageOutcome
 from evolvekit.stats import t_quantile, t_scale
 
@@ -631,6 +635,62 @@ def test_an_infinite_df_is_todays_rule_in_every_margin():
     assert margins["cost"] == pytest.approx(2.0)
     policy.noise_df = archive.noise_df = 2.0
     assert policy.epsilon_now() > 1.0 and archive.margin > 2.0
+
+
+# -- the round's score: how near its estimated sd is to the true one -------------------
+
+
+def _balanced_ratio(tmp_path, rng: random.Random, widths, weights, rho: float, *, sigma=0.02, seeds=3, draws=60) -> float:
+    """The estimated over the true sd of the score of a mean of `seeds` runs, for one
+    pool of 30 candidates on and up to half-way under an outward curve of `widths` (log
+    gains): the noise and the ranges are the product's, the truth is fresh means."""
+    two = (Measure("a", "higher", positive=True), Measure("b", "higher", positive=True))
+    score = ScoreConfig(objective="a", direction="maximize", weights={"a": 1.0},
+                        measures=tuple(MeasureConfig(m.kpi, "maximize", positive=True) for m in two))
+
+    def draw(sd: float) -> tuple[float, float]:
+        z = rng.gauss(0, 1)
+        return sd * z, sd * (rho * z + math.sqrt(1 - rho**2) * rng.gauss(0, 1))
+
+    book, noise = BalanceBook(tmp_path / "balance.json", two, 1, "full"), Noise()
+    noise.book = book
+    noise.set_repeatable("full", False)
+    book.set_start("full", {"a": 100.0, "b": 100.0})
+    pool, rows = [], []
+    for c in range(30):
+        angle, reach = rng.uniform(0, math.pi / 2), rng.uniform(0.5, 1)
+        pool.append((widths[0] * reach * math.cos(angle), widths[1] * reach * math.sin(angle)))
+        runs = [[100.0 * math.exp(g) * (1 + e) for g, e in zip(pool[c], draw(sigma))] for _ in range(seeds)]
+        named = {m.kpi: list(column) for m, column in zip(two, zip(*runs))}
+        kpis = {kpi: fmean(values) for kpi, values in named.items()}
+        noise.observe("full", f"c{c}", StageOutcome(
+            stage_id="full", ok=True, kpis=kpis, kpi_var={kpi: variance(values) for kpi, values in named.items()},
+            seed_runs=named, seed_list=tuple(range(seeds)), runs=seeds))
+        rows.append({"id": f"c{c}", "generation": 1, "stages_reached": ["full"], "kpis": kpis,
+                     "stage_measures": {"full": kpis}, "replicates": seeds})
+    drawn = book.open_round(2, rows, noise=noise)
+    book.current = Balance(2, {"a": weights[0], "b": weights[1]}, drawn.ranges, drawn.front)
+
+    def true_variance(gain) -> float:
+        means = ([g + math.log1p(e) for g, e in zip(gain, draw(sigma / math.sqrt(seeds)))] for _ in range(draws))
+        return variance(balance_score({"a": a, "b": b}, drawn.ranges, book.current.weights, two) for a, b in means)
+
+    return noise.score_sd("full", score, seeds) / math.sqrt(fmean(true_variance(gain) for gain in pool))
+
+
+@pytest.mark.parametrize("widths", [(0.3, 0.3), (0.04, 0.04), (0.3, 0.04)])
+@pytest.mark.parametrize("weights", [(0.95, 0.05), (0.5, 0.5), (0.2, 0.8)])
+def test_the_balanced_scores_sd_from_3_runs_is_0_65_to_1_2_of_the_true_one(tmp_path, widths, weights):
+    """Over 50 pools; measured over 200 (SE at most 0.02): 0.80 to 0.97. The least are
+    (0.04, 0.04) at equal weights, where one run's noise is half of all there is to
+    gain and the two measures' is correlated at -0.7, and (0.3, 0.04) at 0.95. One pool
+    scatters by 0.07 to 0.28, so 50 have an SE of at most 0.04."""
+    for rho in (0.0, -0.7):
+        rng = random.Random(f"{widths}/{weights}/{rho}")
+        ratios = [_balanced_ratio(tmp_path, rng, widths, weights, rho) for _ in range(50)]
+        mean, se = fmean(ratios), math.sqrt(variance(ratios) / len(ratios))
+        print(f"estimated / true sd of the score, gains {widths}, balance {weights}, correlation {rho}: {mean:.3f} (SE {se:.3f})")
+        assert 0.65 <= mean <= 1.2
 
 
 # -- 17d: a stage whose repeatability is not measured compares twins exactly ---------

@@ -15,7 +15,9 @@ import statistics
 import pytest
 
 from evolvekit.config import StageConfig
+from evolvekit.evaluate.balance import Balance, BalanceBook
 from evolvekit.evaluate.noise import CALIBRATION_ID, Noise, record_check
+from evolvekit.evaluate.tradeoff import Measure
 from evolvekit.evaluate.types import StageOutcome
 
 
@@ -338,6 +340,332 @@ def test_a_score_by_levels_has_no_summed_noise():
     level = LevelConfig(kpi="cost", direction="minimize")
     score = ScoreConfig(objective="cost", direction="minimize", weights={"cost": 1.0}, levels=(level,))
     assert noise.score_sd("full", score, seeds=1) == 0.0
+
+
+# -- the score under a balance (`score.measures`) ----------------------------------
+
+
+LOAD = Measure("load", "higher", positive=False)
+COST = Measure("cost", "lower", positive=True)
+MEASURES = (COST, LOAD)
+FINAL = {"cost": 100.0, "load": 5.0}
+
+
+def _measures_score(measures=MEASURES):
+    from evolvekit.config import MeasureConfig, ScoreConfig
+
+    words = {"lower": "minimize", "higher": "maximize"}
+    configs = tuple(MeasureConfig(m.kpi, words[m.direction], positive=m.positive) for m in measures)
+    return ScoreConfig(objective=configs[0].kpi, direction=configs[0].direction, weights={configs[0].kpi: 1.0},
+                       measures=configs)
+
+
+def _book(tmp_path, weights, ranges, *, measures=MEASURES, starts=None, front=()):
+    """A noise and the book of balances it reads, `weights` over `ranges` now."""
+    book = BalanceBook(tmp_path / "balance.json", measures, 7, "full")
+    for stage, values in (starts or {"full": FINAL}).items():
+        book.set_start(stage, values)
+    book.current = Balance(1, dict(weights), dict(ranges), tuple(front))
+    noise = Noise()
+    noise.book = book
+    return noise, book
+
+
+def _seen(noise, cid, key="full", **runs):
+    """One candidate's runs per measure, as a stage with seeds reports them."""
+    noise.observe(key, cid, _out({k: statistics.fmean(v) for k, v in runs.items()},
+                                 kpi_var={k: statistics.variance(v) for k, v in runs.items()}, seed_runs=runs))
+
+
+def _by_hand(fs, ws):
+    """The score written out: the worst-off measure and 5 % of the sum."""
+    return min(f / w if f >= 0 else f * w for f, w in zip(fs, ws)) + 0.05 * sum(fs)
+
+
+HALF = {"cost": 0.5, "load": 0.5}
+UNIT = {"cost": (0.0, 0.2), "load": (0.0, 2.0)}
+POOL = {"a": ([90.0, 80.0], [6.0, 5.5]), "b": ([95.0, 97.0], [6.5, 7.5])}
+
+
+def _pool_scores():
+    weights = (0.3, 0.7)
+    return [[_by_hand(((math.log(100.0) - math.log(c)) / 0.2, (x - 5.0) / 2.0), weights) for c, x in zip(*POOL[cid])]
+            for cid in POOL]
+
+
+def test_a_balanced_score_reads_the_noise_of_its_own_per_run_values(tmp_path):
+    """Two measures, two seeds: the score of every run (the log gain over the seed's
+    100, the difference to its 5), then as for a weighted sum."""
+    noise, _ = _book(tmp_path, {"cost": 0.3, "load": 0.7}, UNIT)
+    for cid, (cost, load) in POOL.items():
+        _seen(noise, cid, cost=cost, load=load)
+    a, b = _pool_scores()
+    expected = statistics.fmean([(a[0] - a[1]) ** 2 / 2, (b[0] - b[1]) ** 2 / 2])
+    assert noise.score_sd("full", _measures_score(), 1) == pytest.approx(math.sqrt(expected))
+    assert noise.score_sd("full", _measures_score(), 4) == pytest.approx(math.sqrt(expected) / 2)
+    assert noise.score_df("full", _measures_score()) == 2, "two candidates of two runs"
+    noise.set_repeatable("full", True)
+    d = [x - y for x, y in zip(a, b)]
+    assert noise.score_sd("full", _measures_score(), 1) ** 2 == pytest.approx(statistics.variance(d) / 2), "two-way"
+    assert noise.score_df("full", _measures_score()) == 1
+
+
+def test_a_weighted_sum_and_one_measure_never_ask_the_balance():
+    class Untouchable:
+        def __getattr__(self, name):
+            raise AssertionError(f"asked the balance for {name}")
+
+    noise = Noise()
+    assert noise.book is None
+    for cid, (cost, load) in POOL.items():
+        _seen(noise, cid, cost=cost, load=load)
+    scores = [_score(), _score({"cost": 2.0, "load": 0.5})]
+    before = [(noise.score_sd("full", s, 2), noise.score_df("full", s)) for s in scores]
+    per_run = [statistics.variance([2 * c + 0.5 * x for c, x in zip(*POOL[cid])]) for cid in POOL]
+    assert before[1][0] == pytest.approx(math.sqrt(statistics.fmean(per_run) / 2))
+    noise._paired_cache.clear()
+    noise.book = Untouchable()
+    assert [(noise.score_sd("full", s, 2), noise.score_df("full", s)) for s in scores] == before
+
+
+def test_without_a_balance_a_balanced_score_has_no_noise(tmp_path):
+    noise, book = _book(tmp_path, HALF, UNIT)
+    for cid, (cost, load) in POOL.items():
+        _seen(noise, cid, cost=cost, load=load)
+        _seen(noise, cid, "screen", cost=cost, load=load)
+    assert noise.score_sd("full", _measures_score(), 1) > 0
+    assert noise.score_sd("screen", _measures_score(), 1) == 0.0, "no starting value there: no gains"
+    assert noise.score_df("screen", _measures_score()) == math.inf
+    book.current = None
+    assert noise.score_sd("full", _measures_score(), 1) == 0.0
+    assert noise.score_df("full", _measures_score()) == math.inf
+    noise.book = None
+    assert noise.score_sd("full", _measures_score(), 1) == 0.0
+    assert noise.score_df("full", _measures_score()) == math.inf
+
+
+def test_measures_that_move_against_each_other_have_the_noise_of_their_joint_score(tmp_path):
+    """Correlation -1 and cancelling in the sum term: f_heat + f_load is the same in
+    every run, so the score moves by 1 / w of the worst-off measure alone."""
+    two = (Measure("heat", "higher"), LOAD)
+    noise, _ = _book(tmp_path, {"heat": 0.5, "load": 0.5}, {"heat": (0.0, 1.0), "load": (0.0, 1.0)}, measures=two,
+                     starts={"full": {"heat": 0.0, "load": 0.0}})
+    e = [0.01, -0.02, 0.005]
+    _seen(noise, "a", heat=[0.2 + x for x in e], load=[0.9 - x for x in e])
+    joint = statistics.stdev(e) / 0.5
+    assert noise.score_sd("full", _measures_score(two), 1) == pytest.approx(joint)
+    apart = statistics.stdev(e) * math.hypot(1 / 0.5 + 0.05, 0.05)
+    assert apart > 1.02 * joint, "what two independent measures would give"
+
+
+def test_a_candidate_with_a_run_that_has_no_gain_is_left_out_of_the_scores_noise(tmp_path):
+    noise, _ = _book(tmp_path, HALF, UNIT)
+    _seen(noise, "a", cost=[90.0, 80.0, 85.0], load=[6.0, 5.5, 5.0])
+    alone = noise.score_sd("full", _measures_score(), 1), noise.score_df("full", _measures_score())
+    _seen(noise, "b", cost=[90.0, 0.0, 85.0], load=[6.0, 5.5, 5.0])
+    assert (noise.score_sd("full", _measures_score(), 1), noise.score_df("full", _measures_score())) == alone
+    assert alone[1] == 2
+
+
+def _calibrated_book(tmp_path, weights, ranges, **more):
+    """Three runs of the seed on an instance a tenth of the stage's size (cost 10, 100)."""
+    noise, book = _book(tmp_path, weights, ranges, **more)
+    noise.calibrate("full", {"cost": [10.0, 10.4, 9.6], "load": [5.0, 5.3, 4.7]}, instance=1, instances=2,
+                    seed_means={"cost": [190.0, 10.0], "load": [5.0, 5.0]})
+    noise.set_repeatable("full", False)
+    shift = math.sqrt(190.0**2 + 10.0**2) / 20.0  # sqrt(sum of squares) / M over the instance's mean
+    cost = [k * shift for k in (0.0, 0.4, -0.4)]  # the stage-level deviations
+    load = [k / math.sqrt(2.0) for k in (0.0, 0.3, -0.3)]
+    assert noise.sd("full", "cost") == pytest.approx(statistics.stdev(cost)), "the hand computation's own check"
+    assert noise.sd("full", "load") == pytest.approx(statistics.stdev(load))
+    return noise, book, cost, load
+
+
+def test_a_calibration_is_read_around_the_starting_point_not_at_its_instances_size(tmp_path):
+    """The stage's cost is ten times the instance's: read where they stand, the runs
+    would be ln 10 of gain away, on another branch of the score."""
+    noise, _, cost, load = _calibrated_book(tmp_path, {"cost": 0.3, "load": 0.7}, UNIT)
+    scores = [_by_hand((-math.log1p(c / 100.0) / 0.2, x / 2.0), (0.3, 0.7)) for c, x in zip(cost, load)]
+    assert noise.score_sd("full", _measures_score(), 1) == pytest.approx(statistics.stdev(scores))
+    assert noise.score_df("full", _measures_score()) == 2
+
+
+def test_a_calibration_is_averaged_over_the_points_of_the_curve_on_2_degrees_of_freedom(tmp_path):
+    noise, book, cost, load = _calibrated_book(tmp_path, {"cost": 0.3, "load": 0.7}, UNIT, front=("p", "q", "unseen"))
+    book.note([{"id": "p", "operator": "lhs", "stage_measures": {"full": {"cost": 90.0, "load": 8.0}}},
+               {"id": "q", "operator": "lhs", "stage_measures": {"full": {"cost": 70.0, "load": 4.5}}}])
+    places = [(0.0, 0.0), (math.log(100.0 / 90.0), 3.0), (math.log(100.0 / 70.0), -0.5)]
+    variances = [statistics.variance([
+        _by_hand(((g - math.log1p(c / 100.0)) / 0.2, (h + x) / 2.0), (0.3, 0.7)) for c, x in zip(cost, load)])
+        for g, h in places]
+    assert noise.score_sd("full", _measures_score(), 1) ** 2 == pytest.approx(statistics.fmean(variances))
+    assert noise.score_df("full", _measures_score()) == 2, "the same three draws at every point"
+    _seen(noise, "a", cost=[90.0, 80.0], load=[6.0, 5.5])
+    assert noise.score_df("full", _measures_score()) == 1, "replicates win over the calibration, as everywhere"
+
+
+def test_a_repeatable_stage_never_reads_the_calibration_into_the_balanced_score(tmp_path):
+    noise, _, _, _ = _calibrated_book(tmp_path, HALF, UNIT)
+    assert noise.score_sd("full", _measures_score(), 1) > 0
+    noise.set_repeatable("full", True)
+    assert noise.score_sd("full", _measures_score(), 1) == 0.0
+    assert noise.score_df("full", _measures_score()) == math.inf
+
+
+@pytest.mark.parametrize(("base", "gain_of"), [
+    (2.0, lambda d: -math.log1p(d / 2.0) if d > -2.0 else -d / 2.0),  # beyond the logarithm: its first order
+    (0.0, lambda d: -d / 100.0),  # no logarithm at all: over the start's value at the final stage
+    (-4.0, lambda d: -d / 100.0),
+])
+def test_a_calibrations_deviation_is_a_gain_over_the_stages_own_start(tmp_path, base, gain_of):
+    """The screen's start is not the final stage's 100 (Decisions 27 and 35)."""
+    noise, _ = _book(tmp_path, HALF, UNIT, starts={"full": FINAL, "screen": {"cost": base, "load": 5.0}})
+    runs = [base - 3.0, base + 1.0, base + 2.0]
+    noise.calibrate("screen", {"cost": runs, "load": [5.0, 5.0, 5.0]}, instance=None, instances=1)
+    noise.set_repeatable("screen", False)
+    scores = [_by_hand((gain_of(d) / 0.2, 0.0), (0.5, 0.5)) for d in (-3.0, 1.0, 2.0)]
+    assert noise.score_sd("screen", _measures_score(), 1) == pytest.approx(statistics.stdev(scores))
+
+
+def _spread_only(noise, key, **variances):
+    """Per-measure estimates without kept runs: what is left when no candidate has
+    runs of every measure."""
+    for kpi, (runs, var) in variances.items():
+        noise.observe(key, kpi, _out({kpi: 1.0}, kpi_var={kpi: var}, runs=runs))
+
+
+WIDE = {"cost": (-0.05, 0.15), "load": (-2.0, 2.0)}
+"""The starting point is at 0.25 of the one and 0.5 of the other."""
+
+
+def test_without_joint_runs_the_balanced_scores_noise_is_its_gradients(tmp_path):
+    """At the start cost is worst off: its slope is 1 / w + 0.05 over the range, the
+    other's 0.05."""
+    noise, _ = _book(tmp_path, HALF, WIDE)
+    _spread_only(noise, "full", cost=(3, 4.0), load=(5, 0.09))
+    expected = math.hypot((2.0 + 0.05) / 0.2 * 2.0 / 100.0, 0.05 / 4.0 * 0.3)
+    assert noise.score_sd("full", _measures_score(), 1) == pytest.approx(expected)
+    assert noise.score_df("full", _measures_score()) == 2, "cost's 2 df, below load's 4"
+    noise.set_repeatable("full", True)
+    assert noise.score_sd("full", _measures_score(), 1) == 0.0, "no pair: no noise, as for one measure"
+    assert noise.score_df("full", _measures_score()) == math.inf
+
+
+def test_the_gradients_noise_at_a_stage_is_over_its_own_start(tmp_path):
+    starts = {"full": FINAL, "screen": {"cost": 10.0, "load": 5.0}, "nothing": {"cost": 0.0, "load": 5.0}}
+    noise, _ = _book(tmp_path, HALF, WIDE, starts=starts)
+    for stage, unit in (("screen", 10.0), ("nothing", 100.0)):
+        _spread_only(noise, stage, cost=(3, 0.04))
+        assert noise.score_sd(stage, _measures_score(), 1) == pytest.approx((2.0 + 0.05) / 0.2 * 0.2 / unit)
+        assert noise.score_df(stage, _measures_score()) == 2, "load has no noise and so no say"
+
+
+def test_the_gradients_noise_is_the_mean_over_the_points(tmp_path):
+    noise, book = _book(tmp_path, HALF, WIDE, front=("p",))
+    book.note([{"id": "p", "operator": "lhs", "stage_measures": {"full": {"cost": 90.0, "load": 3.5}}}])
+    _spread_only(noise, "full", cost=(3, 4.0), load=(5, 0.09))  # at p load is worst off
+    at_start = ((2.0 + 0.05) / 0.2 * 0.02) ** 2 + (0.05 / 4.0 * 0.3) ** 2
+    at_p = (0.05 / 0.2 * 0.02) ** 2 + ((2.0 + 0.05) / 4.0 * 0.3) ** 2
+    assert noise.score_sd("full", _measures_score(), 1) ** 2 == pytest.approx((at_start + at_p) / 2)
+
+
+def test_the_gradient_is_the_scores_finite_difference_at_50_points_off_its_kinks():
+    from evolvekit.evaluate.noise import _first_order
+    from evolvekit.evaluate.tradeoff import balance_score
+
+    rng, three, seen = random.Random(5), (COST, LOAD, Measure("heat", "higher")), 0
+    while seen < 50:
+        cuts = sorted(rng.uniform(0, 0.85) for _ in range(2))
+        weights = [0.05 + share for share in (cuts[0], cuts[1] - cuts[0], 0.85 - cuts[1])]
+        low = [rng.uniform(-1, 0) for _ in three]
+        ranges = {m.kpi: (lo, lo + rng.uniform(0.05, 2)) for m, lo in zip(three, low)}
+        balance = Balance(1, dict(zip([m.kpi for m in three], weights)), ranges)
+        gain = {m.kpi: rng.uniform(ranges[m.kpi][0] - 0.5, ranges[m.kpi][1] + 0.5) for m in three}
+        h = {m.kpi: 1e-6 * (ranges[m.kpi][1] - ranges[m.kpi][0]) for m in three}
+        f = {k: (gain[k] - lo) / (hi - lo) for k, (lo, hi) in ranges.items()}
+        parts = sorted(f[k] / w if f[k] >= 0 else f[k] * w for k, w in balance.weights.items())
+        if min(abs(x) for x in f.values()) < 1e-3 or parts[1] - parts[0] < 1e-3:
+            continue
+        seen += 1
+        slopes = {}
+        for k in gain:
+            up, down = (balance_score({**gain, k: gain[k] + by}, ranges, balance.weights, three) for by in (h[k], -h[k]))
+            slopes[k] = (up - down) / (2 * h[k])
+            assert math.sqrt(_first_order(gain, balance, three, {**dict.fromkeys(gain, 0.0), k: 1.0})) == pytest.approx(
+                slopes[k], rel=1e-5)
+        sds = {k: rng.uniform(0.01, 0.1) for k in gain}
+        assert _first_order(gain, balance, three, sds) == pytest.approx(
+            sum((slopes[k] * sds[k]) ** 2 for k in gain), rel=1e-5), "independent measures add in squares"
+
+
+def test_on_the_mins_kink_the_gradients_noise_is_the_larger_branch_whatever_the_order():
+    from evolvekit.evaluate.noise import _first_order
+
+    heat = Measure("heat", "higher")
+    ranges = {"heat": (0.0, 1.0), "load": (0.0, 1.0)}
+    balance = Balance(1, {"heat": 0.95, "load": 0.05}, ranges)
+    start, sds = {"heat": 0.0, "load": 0.0}, {"heat": 0.1, "load": 0.1}
+    expected = ((1 / 0.05 + 0.05) ** 2 + 0.05**2) * 0.01
+    assert _first_order(start, balance, (heat, LOAD), sds) == pytest.approx(expected)
+    assert _first_order(start, balance, (LOAD, heat), sds) == pytest.approx(expected)
+
+
+def test_on_a_repeatable_stage_the_balanced_scores_noise_is_free_of_what_the_seeds_share(tmp_path):
+    """x = f(c) + g(s) + e on each measure, one measure worst off throughout: the score
+    is linear in the runs, so shared seed effects of any size leave the same residual."""
+    two, rng = (Measure("heat", "higher"), LOAD), random.Random(11)
+    errors = [[(rng.gauss(0, 0.01), rng.gauss(0, 0.01)) for _ in range(3)] for _ in range(5)]
+    found = []
+    for size in (0.0, 0.05):
+        noise, _ = _book(tmp_path, {"heat": 0.5, "load": 0.5}, {"heat": (0.0, 1.0), "load": (0.0, 1.0)}, measures=two,
+                         starts={"full": {"heat": 0.0, "load": 0.0}})
+        noise.set_repeatable("full", True)
+        effects = [(size, -size), (-size, 0.0), (0.0, 2 * size)]
+        for c, mine in enumerate(errors):
+            _seen(noise, f"c{c}", heat=[0.2 + 0.01 * c + g + e for (g, _), (e, _) in zip(effects, mine)],
+                  load=[0.9 + g + e for (_, g), (_, e) in zip(effects, mine)])
+        found.append((noise.score_sd("full", _measures_score(two), 1), noise.score_df("full", _measures_score(two))))
+    table = [[2.05 * e + 0.05 * u for e, u in mine] for mine in errors]
+    grand = statistics.fmean(x for row in table for x in row)
+    columns = [statistics.fmean(column) for column in zip(*table)]
+    ss = sum((x - statistics.fmean(row) - columns[j] + grand) ** 2 for row in table for j, x in enumerate(row))
+    assert found[0][0] == pytest.approx(math.sqrt(ss / 8)) and found[1][0] == pytest.approx(found[0][0])
+    assert found[0][1] == found[1][1] == 8
+
+
+def test_the_balanced_scores_noise_is_read_anew_with_every_balance(tmp_path):
+    """What it was read for is gone with the next round, with the stage's starting
+    values, with the combinations on the curve and with what is known of repeatability."""
+    noise, book = _book(tmp_path, {"cost": 0.3, "load": 0.7}, UNIT)
+    for cid, (cost, load) in POOL.items():
+        _seen(noise, cid, cost=cost, load=load)
+    score = _measures_score()
+
+    def fresh():
+        other = Noise()
+        other.book, other._stages = book, noise._stages
+        return other.score_sd("full", score, 1)
+
+    seen = [noise.score_sd("full", score, 1)]
+    for number in (2, 1):  # as drawn, and no longer the balance of the first line
+        book.open_round(number, [], noise=noise)
+        seen.append(noise.score_sd("full", score, 1))
+        assert seen[-1] == fresh()
+    book.set_start("full", {"cost": 80.0, "load": 5.5})
+    seen.append(noise.score_sd("full", score, 1))
+    assert seen[-1] == fresh()
+    noise.set_repeatable("full", True)
+    seen.append(noise.score_sd("full", score, 1))
+    assert seen[-1] == fresh()
+    assert len(set(seen)) == len(seen), seen
+
+
+def test_the_calibrated_noise_of_the_balanced_score_follows_the_points_that_are_known(tmp_path):
+    """A resumed run sets its balance before it notes the rows of the curve."""
+    noise, book, _, _ = _calibrated_book(tmp_path, {"cost": 0.3, "load": 0.7}, UNIT, front=("p",))
+    before = noise.score_sd("full", _measures_score(), 1)
+    book.note([{"id": "p", "operator": "lhs", "stage_measures": {"full": {"cost": 90.0, "load": 8.0}}}])
+    assert noise.score_sd("full", _measures_score(), 1) != before
 
 
 def test_the_status_shows_each_kpis_noise_and_where_it_came_from():
