@@ -2868,11 +2868,12 @@ stops `wait` and `watch`, never the run.
   estimated that poorly. Three measures over 6 rounds settle in 76 % when
   every combination equals the starting point (8 a round; 50 % with the noise
   estimated that poorly); the others run their planned rounds. In the first
-  six rows all of a round's combinations have the same true value. A search's do
-  not, and it is called settled too early more often: of 60 searches of the
-  two-measure problem of `benchmarks/tradeoff_toys.py` with a noise of 0.1 (6
-  rounds of 8) 57 % ± 6 would have ended before round 6, for 6 points less of its
-  area 10 on average (measured in review, not re-run by a test). **A deterministic study on a smooth curve
+  six rows all of a round's combinations have the same true value. A search's
+  may not, and it may be called settled too early more often: of 110 made-up
+  searches (seeds 500-549 and 700-759 of the two-measure problem of
+  `benchmarks/tradeoff_toys.py`, noise 0.1, 8 a round, 6 rounds) 49 % ± 5 would
+  have stopped before the last round, for 6 points less of the area (measured in
+  review, not re-run by a test). **A deterministic study on a smooth curve
   rarely settles**: without noise every combination that is not reached grows
   the curve, however little, so it runs its planned rounds. It does settle when
   its combinations repeat one another (settings of few choices) or lie on a
