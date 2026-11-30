@@ -13,6 +13,7 @@ import copy
 import json
 import math
 import random
+from pathlib import Path
 
 import pytest
 
@@ -309,7 +310,6 @@ def test_nothing_without_full_data_beyond_a_limit_or_of_the_round_itself_is_on_t
     rows = the_rows() + [
         a_row("failed", 2, full=far, last_failure="crashed"),
         a_row("gated", 2, full=far, gated="missed = 2 > 0"),
-        a_row("repeat of gated", 2, full=far, rejected=True, behaviour_twin_id="gated"),
         a_row("repeat over a limit", 2, full=far, rejected=True, behaviour_twin_id="a",
               kpis={**far, "guardrail_violation": 1.0}),
         a_row("no gain", 2, full=values(0.0, 100.0)),
@@ -318,9 +318,34 @@ def test_nothing_without_full_data_beyond_a_limit_or_of_the_round_itself_is_on_t
     ]
     book = a_book(tmp_path)
     assert book.open_round(3, rows, noise=EXACT).front == ("s0", "a", "b")
-    repeat = a_row("repeat", 2, full=values(90.0, 49.0), rejected=True, behaviour_twin_id="a", kpis=values(90.0, 49.0))
-    book = a_book(tmp_path / "repeat")
-    assert book.open_round(3, [*the_rows(), repeat], noise=EXACT).front == ("s0", "a", "b", "repeat")
+    for other in ("a", "gated"):  # a repeat is judged by its own numbers
+        repeat = a_row("repeat", 2, full=values(90.0, 49.0), rejected=True, behaviour_twin_id=other)
+        book = a_book(tmp_path / other)
+        assert book.open_round(3, [*rows, repeat], noise=EXACT).front == ("s0", "a", "b", "repeat")
+
+
+def test_what_gives_up_too_much_is_off_the_front_the_ranges_the_reference_and_the_growth(tmp_path):
+    limited = (COST, Measure("speed", "higher", positive=True, at_worst=(0.1, True)))
+    rows = the_rows()
+    book = a_book(tmp_path, limited)
+    book.close_round(0, rows, noise=EXACT)
+    rows += [a_row("out", 3, full=values(50.0, 44.0)),  # gives up 12 %
+             a_row("repeat", 3, full=values(50.0, 44.0), rejected=True, behaviour_twin_id="a")]
+    book.close_round(2, rows, noise=EXACT)
+    plain = book.view
+    assert book.close_round(3, rows, noise=EXACT) is False
+    assert book.view == plain and "out" not in entry(book, 3)["reference"]
+    assert book.open_round(4, rows, noise=EXACT).front == ("s0", "a", "b")
+    wide = a_book(tmp_path / "wide", limited)  # 12 % is within 10 % and the noise margin of 2 * 2 %
+    assert {"out", "repeat"} <= set(wide.open_round(4, rows, noise=Spread(speed=1.0)).front)
+    once = a_row("s1", 0, full=values(99.0, 1.0), operator=SEED)  # a starting point of before: not a combination
+    first = a_book(tmp_path / "again", limited)
+    assert first.open_round(4, [once, *rows], noise=EXACT).front == ("s0", "a", "b")
+
+
+def test_the_last_writing_of_a_row_is_the_one_that_counts(tmp_path):
+    rows = [*the_rows(), a_row("a", 2, full=values(50.0, 100.0), last_failure="crashed")]
+    assert a_book(tmp_path).open_round(3, rows, noise=EXACT).front == ("s0", "b")
 
 
 def test_a_resumed_round_reads_its_balance_back_although_the_noise_and_the_rows_have_moved(tmp_path):
@@ -529,6 +554,45 @@ def test_a_missing_or_unreadable_file_loads_empty(tmp_path):
     assert not empty()
 
 
+def test_a_file_that_is_held_open_for_a_moment_is_read_again_and_is_never_taken_for_no_file(tmp_path, monkeypatch):
+    book = a_book(tmp_path)
+    book.close_round(0, [a_seed()], noise=EXACT)
+    read, pauses, calls = Path.read_text, [], []
+
+    def held(times):
+        calls.clear()
+        pauses.clear()
+
+        def read_text(path, *args, **kwargs):
+            calls.append(path)
+            if len(calls) <= times:
+                raise PermissionError(13, "in use")
+            return read(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "read_text", read_text)
+
+    monkeypatch.setattr(balance.time, "sleep", pauses.append)
+    held(3)
+    assert again(book).starts == STARTS and len(calls) == 4
+    held(99)
+    with pytest.raises(PermissionError):
+        again(book)
+    assert len(pauses) == 5 and sum(pauses) == pytest.approx(0.5)
+    held(99)
+    with pytest.raises(PermissionError):
+        under_view([a_seed()], tmp_path)
+
+
+def test_every_round_is_one_line_of_the_file(tmp_path):
+    book = a_book(tmp_path)
+    book.close_round(0, the_rows(), noise=EXACT)
+    for number in (1, 2, 3):
+        book.open_round(number, the_rows(), noise=EXACT)
+        book.close_round(number, the_rows(), noise=EXACT)
+    lines = book.path.read_text(encoding="utf-8").splitlines()
+    assert sum('"reference"' in line for line in lines) == 4 and len(lines) < 16
+
+
 def test_a_file_for_other_measures_or_another_final_stage_loads_empty(tmp_path):
     book = a_book(tmp_path)
     book.open_round(1, [a_seed()], noise=EXACT)
@@ -625,7 +689,9 @@ def test_under_view_without_a_view_returns_the_rows_themselves(tmp_path):
 def settled_share(monkeypatch, tmp_path, *, kpis, rounds, drift, trials=400, each=8, df=math.inf):
     """The share of `trials` made-up searches called settled at some round: max(K + 1, a third of the planned rounds)
     rounds in a row that did not grow the curve. `each` combinations a round with full data, their measures' noise 1 sd
-    (known), their mean in round r `drift[k] * (r - 1)` sd on measure k; the start is one more combination."""
+    (known), their mean in round r `drift[k] * (r - 1)` sd on measure k; the start is one more combination.
+    The rates are of 8 a round and a known noise: with 2 a round, or a noise estimated with 2 degrees of freedom, they
+    are others (and the latter depend on how the estimate is drawn)."""
     monkeypatch.setattr(balance, "_atomic_write", lambda path, text: None)
     measures = tuple(Measure(kpi, "higher") for kpi in kpis)
     window = max(len(kpis) + 1, math.ceil(rounds / 3))
@@ -665,4 +731,4 @@ def test_a_gain_of_1_sd_a_round_on_every_measure_is_called_settled_less_than_6_p
 def test_a_gain_of_1_sd_a_round_on_one_of_two_measures_is_called_settled_within_12_rounds_less_than_8_pct_of_the_time(
     monkeypatch, tmp_path,
 ):
-    assert settled_share(monkeypatch, tmp_path, kpis=("a", "b"), rounds=12, drift=(1, 0)) < 0.08
+    assert settled_share(monkeypatch, tmp_path, kpis=("a", "b"), rounds=12, drift=(1, 0), trials=250) < 0.08

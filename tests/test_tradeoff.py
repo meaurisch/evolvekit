@@ -35,6 +35,7 @@ from evolvekit.evaluate.tradeoff import (
     area_share,
     balance_score,
     beats,
+    breaks_limit,
     corner,
     curve,
     document,
@@ -485,9 +486,9 @@ def test_the_curve_of_3000_combinations_with_900_members_is_quick():
         angle = rng.random() * math.pi / 2
         radius = 1.0 if n % 10 < 3 else rng.uniform(0.2, 0.99)
         pool[str(n)] = {"a": radius * math.cos(angle), "b": radius * math.sin(angle)}
-    began = time.perf_counter()
+    began = time.process_time()
     on, beaten = curve(pool, flat(a=0.0, b=0.0), runs={})
-    assert time.perf_counter() - began < 3.0
+    assert time.process_time() - began < 3.0
     assert len(on) >= 900 and len(on) + len(beaten) == 3000
 
 
@@ -1479,6 +1480,27 @@ def test_what_breaks_at_worst_does_not_stretch_the_balance_s_ranges():
     wild = [*rows, a_row("out", cost=1.0, speed=2.0)]
     assert rank(wild, goal, START, noise={}) == rank(rows, goal, START, noise={})
     assert len(rank(rows, goal, START, noise={})) == 3
+
+
+def test_a_row_breaks_a_limit_by_its_gate_a_violation_it_was_stopped_before_or_what_it_gives_up():
+    measures, bases = (limited(COST, (0.1, True)), SPEED), {"cost": 100.0, "speed": 50.0}
+    twin = {"rejected": True, "behaviour_twin_id": "b"}
+    over, fine = {"a": 1.0, "guardrail_violation": 0.5}, {"a": 1.0, "guardrail_violation": 0.0}
+    lost, kept = {"cost": -math.log(1.2), "speed": 1.0}, {"cost": -math.log(1.05), "speed": -5.0}
+
+    def breaks(gain=kept, margin=0.0, **changes):
+        return breaks_limit(a_full_row(**changes), "full", measures, START, bases, gain, {"cost": margin, "speed": 0.0})
+
+    assert not breaks()
+    assert breaks(gated="missed = 2 > 0") and breaks(gated="missed = 2 > 0", stages_reached=["screen"])
+    assert not breaks(**twin, kpis=fine)  # judged by its own numbers, whatever the one it repeats broke
+    assert breaks(**twin, kpis=over)
+    assert not breaks(kpis=over)  # no repeat: its limits were judged by the search
+    assert not breaks(**twin, kpis=over, stages_reached=["screen"])  # not of every case
+    assert breaks(gain=lost) and breaks(gain=lost, **twin)
+    assert not breaks(gain=lost, margin=0.1)
+    assert not breaks(gain=lost, id="s0")  # the start never gives up too much of itself
+    assert breaks(id="s0", gated="missed = 2 > 0")
 
 
 @pytest.mark.parametrize("measure, at_worst, inside, outside, says", AT_WORST)

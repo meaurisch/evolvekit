@@ -16,8 +16,8 @@ closed round), because scores of two rounds are no numbers of one scale.
     {"schema": 1, "final": "<stage>",
      "measures": [{"kpi", "direction", "positive"}],
      "starts": {stage: {kpi: value}},
-     "rounds": {"<r>": {"weights", "ranges", "front", "changed", "reference"}},
-     "view": {"weights", "ranges"} | null}
+     "view": {"weights", "ranges"} | null,
+     "rounds": {"<r>": {"weights", "ranges", "front", "changed", "reference"}}}
 
 `starts` are the starting point's values per stage: gains at a stage are
 against its own there, in the one unit the final stage's values decide
@@ -32,13 +32,14 @@ from __future__ import annotations
 
 import json
 import random
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from evolvekit.candidate import SEED_OPERATOR
 from evolvekit.evaluate import tradeoff
-from evolvekit.evaluate.tradeoff import Measure, MeasureNoise, Start, has_full_data, is_twin
+from evolvekit.evaluate.tradeoff import Measure, MeasureNoise, Start, breaks_limit, has_full_data
 from evolvekit.ledger import _atomic_write
 
 if TYPE_CHECKING:  # annotations only
@@ -49,6 +50,10 @@ __all__ = ["BALANCE_FILE", "Balance", "BalanceBook", "balance_weights", "measure
 
 BALANCE_FILE = "balance.json"
 SCHEMA = 1
+READ_RETRIES = 5
+READ_PAUSE_S = 0.1
+"""On Windows a file that is being replaced or scanned cannot be read for a
+moment. That is not a run without balances, so it is tried again."""
 
 GOLDEN = 0.6180339887498949
 """1 / the golden ratio: the step of the sequence of two measures."""
@@ -114,6 +119,32 @@ class Balance:
 
 
 # -- the file --------------------------------------------------------------
+
+
+def _text(path: Path) -> str | None:
+    """The file's text; None when there is no file. Whatever else keeps it
+    from being read is an error, not an empty book."""
+    for attempt in range(READ_RETRIES + 1):
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if attempt == READ_RETRIES:
+                raise
+            time.sleep(READ_PAUSE_S)
+    raise AssertionError("not reached")
+
+
+def _compact(value: Any) -> str:
+    return json.dumps(value, allow_nan=False)
+
+
+def _lines(entries: Mapping[str, Any]) -> str:
+    """A JSON object with a line per entry."""
+    if not entries:
+        return "{}"
+    return "{\n" + ",\n".join(f" {_compact(key)}: {_compact(value)}" for key, value in entries.items()) + "\n}"
 
 
 def _finite(value: Any) -> float:
@@ -193,8 +224,9 @@ class BalanceBook:
 
     @classmethod
     def load(cls, path: Path, measures: Iterable[Measure], seed: int, final: str) -> "BalanceBook":
-        """The book kept at `path`; empty when there is none, when it cannot
-        be read whole, or when it is of other measures or another final stage."""
+        """The book kept at `path`; empty when there is none, when any of it
+        is not as it is written, or when it is of other measures or another
+        final stage. An `OSError` when there is one that cannot be read."""
         book = cls(path, measures, seed, final)
         kept = cls._read(book.path)
         if kept is None or kept.final != final or kept._names() != book._names():
@@ -205,7 +237,10 @@ class BalanceBook:
     @classmethod
     def _read(cls, path: Path) -> "BalanceBook | None":
         try:
-            payload = _object(json.loads(path.read_text(encoding="utf-8")))
+            text = _text(path)
+            if text is None:
+                return None
+            payload = _object(json.loads(text))
             if payload["schema"] != SCHEMA or not isinstance(payload["final"], str):
                 return None
             measures = [
@@ -225,7 +260,7 @@ class BalanceBook:
                     book._closed[n] = _read_closed(raw)
             if payload["view"] is not None:
                 book.view = _read_balance(0, _object(payload["view"]), kpis)
-        except (OSError, ValueError, TypeError, KeyError, RecursionError):
+        except (ValueError, TypeError, KeyError, RecursionError):
             return None
         return book
 
@@ -241,11 +276,9 @@ class BalanceBook:
                 entry.update(opened.to_json(), front=list(opened.front))
             if closed is not None:
                 entry.update(changed=closed.changed, reference=list(closed.reference))
-        payload = {
-            "schema": SCHEMA, "final": self.final, "measures": self._names(), "starts": self.starts,
-            "rounds": rounds, "view": None if self.view is None else self.view.to_json(),
-        }
-        _atomic_write(self.path, json.dumps(payload, indent=1, allow_nan=False) + "\n")
+        head = {"schema": SCHEMA, "final": self.final, "measures": self._names(), "starts": self.starts,
+                "view": None if self.view is None else self.view.to_json()}
+        _atomic_write(self.path, _lines(head)[:-2] + f',\n "rounds": {_lines(rounds)}\n}}\n')
 
     # -- the starting point ------------------------------------------------
 
@@ -341,7 +374,7 @@ class BalanceBook:
         self.note(rows)
         if number not in self._opened:
             spread = self._spread(noise)
-            found = self._standing(rows, number - 1)
+            found = self._standing(rows, number - 1, spread)
             front = self._curve(found, spread)
             self._opened[number] = self._over(number, found, front, spread)
             self._save()
@@ -360,7 +393,7 @@ class BalanceBook:
         rows = list(rows)
         self.note(rows)
         spread = self._spread(noise)
-        found = self._standing(rows, number)
+        found = self._standing(rows, number, spread)
         front = self._curve(found, spread)
         if number <= 0:
             changed = True
@@ -371,7 +404,7 @@ class BalanceBook:
             against = [found[i] for i in reference if i in found]
             new = [each for each in found.values() if _generation(each.row) == number]
             runs = min((each.runs for each in (*new, *against)), default=1)
-            margins = {m.kpi: tradeoff.margin_of(spread[m.kpi], runs, tradeoff.SETTLED_Z) for m in self.measures}
+            margins = self._margins(spread, runs, tradeoff.SETTLED_Z)
             changed = tradeoff.grows([each.gain for each in new], [each.gain for each in against], margins)
             if changed:
                 reference = front
@@ -387,30 +420,41 @@ class BalanceBook:
             sd=lambda kpi: noise.sd(self.final, kpi), df=lambda kpi: noise.df(self.final, kpi),
         )
 
-    def _standing(self, rows: Sequence[Mapping[str, Any]], last: int) -> "dict[str, _Standing]":
+    def _standing(
+        self, rows: Sequence[Mapping[str, Any]], last: int, spread: Mapping[str, MeasureNoise]
+    ) -> "dict[str, _Standing]":
         """The combinations up to round `last` that can be on the curve, by
-        id: full data, a gain on every measure, and no limit broken -- also not
-        by one that was stopped as a repeat before its limits were judged: of
-        a combination that broke one, or with a violation of its own."""
-        gated = {row["id"] for row in rows if row.get("gated")}
+        id, as the document has them: full data, a gain on every measure and
+        no limit broken (`tradeoff.breaks_limit`), each as last written; of
+        several writings of the starting point the last with full data."""
+        whole = {str(row["id"]): row for row in rows if _generation(row) <= last}
+        whole = {i: row for i, row in whole.items() if has_full_data(row, self.final)}
+        first = next((row for row in reversed(whole.values()) if row.get("operator") == SEED_OPERATOR), None)
+        start = Start("" if first is None else first["id"], self._known_start().values)
         found: dict[str, _Standing] = {}
-        for row in rows:
-            if _generation(row) > last or row.get("gated") or not has_full_data(row, self.final):
-                continue
-            if is_twin(row) and (
-                row["behaviour_twin_id"] in gated or (row["kpis"].get("guardrail_violation") or 0.0) > 0
-            ):
+        margins: dict[int, dict[str, float]] = {}  # by run count: a t quantile is not cheap
+        for i, row in whole.items():
+            if row.get("operator") == SEED_OPERATOR and row is not first:
                 continue
             values = (row.get("stage_measures") or {}).get(self.final)
             gain = None if values is None else self.gains(self.final, values)
-            if gain is not None:
-                found[str(row["id"])] = _Standing(row, gain)
+            if gain is None:
+                continue
+            each = _Standing(row, gain)
+            runs = each.runs if first is None else min(each.runs, _Standing(first, {}).runs)
+            if runs not in margins:
+                margins[runs] = self._margins(spread, runs)
+            if not breaks_limit(row, self.final, self.measures, start, start.values, gain, margins[runs]):
+                found[i] = each
         return found
+
+    def _margins(self, spread: Mapping[str, MeasureNoise], runs: int, z: float = 2.0) -> dict[str, float]:
+        return {m.kpi: tradeoff.margin_of(spread[m.kpi], runs, z) for m in self.measures}
 
     def _curve(self, found: "Mapping[str, _Standing]", spread: Mapping[str, MeasureNoise]) -> list[str]:
         on, _ = tradeoff.curve(
             {i: each.gain for i, each in found.items()},
-            lambda runs: {m.kpi: tradeoff.margin_of(spread[m.kpi], runs) for m in self.measures},
+            lambda runs: self._margins(spread, runs),
             runs={i: each.runs for i, each in found.items()},
         )
         return on

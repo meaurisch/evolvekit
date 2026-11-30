@@ -34,7 +34,7 @@ from evolvekit.config import MAX_LEVELS, ConfigError, EvaluateConfig, StageConfi
 from evolvekit.evaluate import tradeoff
 from evolvekit.evaluate.noise import NOISE_FILE, Noise
 from evolvekit.evaluate.signature import round_significant
-from evolvekit.evaluate.tradeoff import Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin
+from evolvekit.evaluate.tradeoff import Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin, over_limit
 from evolvekit.events import read_events
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG
@@ -469,8 +469,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
         if limits is not None and full:
             breach, missing = _broken(own, limits, rules, asked)
             return breach or missing
-        violation = _finite((row.get("kpis") or {}).get("guardrail_violation")) or 0.0
-        if not row.get("gated") and not (full and is_twin(row) and violation > 0):
+        if not over_limit(row, final.id):
             return None
         if limits is not None:
             return f"{BREAKS} of the study"  # what stopped it before the full cases, where `limits` cannot be judged

@@ -35,7 +35,8 @@ from evolvekit.stats import margin_log, pct_from_log, t_scale
 __all__ = [
     "Measure", "Start", "MeasureNoise", "unit_of", "gain_of", "gain_from", "gains", "margin_of", "measure_noise",
     "noise_from_rows", "beats", "curve", "grows", "SETTLED_Z", "ranges", "balance_score", "area", "area_share", "corner",
-    "Level", "Goal", "Row", "is_twin", "has_full_data", "loses_too_much", "rank", "suggested", "document",
+    "Level", "Goal", "Row", "is_twin", "has_full_data", "over_limit", "loses_too_much",
+    "gives_up", "breaks_limit", "rank", "suggested", "document",
 ]
 
 SUM_SHARE = 0.05
@@ -579,14 +580,26 @@ def is_twin(row: Mapping[str, Any]) -> bool:
 def has_full_data(row: Mapping[str, Any], final: str) -> bool:
     """Whether the values of a row of `runs.jsonl` are of every case: it
     finished the final stage. A twin that did (`is_twin`) counts: it was run
-    like any other. Whether it breaks a limit is another question."""
+    like any other. Whether it breaks a limit is another question
+    (`breaks_limit`)."""
     kpis = row.get("kpis") or {}
     return (final in (row.get("stages_reached") or []) and (not row.get("rejected") or is_twin(row))
             and not row.get("last_failure") and not row.get("raced_out")
             and bool(kpis) and all(_number(value) is not None for value in kpis.values()))
 
 
-# -- what may be given up --------------------------------------------------
+# -- limits, and what may be given up ----------------------------------------
+
+
+def over_limit(row: Mapping[str, Any], final: str) -> bool:
+    """Whether a row of `runs.jsonl` says itself that it breaks a limit: it
+    was gated, or it is a twin with full data and a violation of its own -- a
+    twin is stopped before its limits are judged, and is judged by its own
+    numbers, not by the combination it repeats."""
+    if row.get("gated"):
+        return True
+    violation = _number((row.get("kpis") or {}).get("guardrail_violation")) or 0.0
+    return violation > 0 and is_twin(row) and has_full_data(row, final)
 
 
 def _lowest_gain(m: Measure, start: Start, base: float) -> float | None:
@@ -631,6 +644,32 @@ def loses_too_much(m: Measure, start: Start, base: float, gain: float, margin: f
     return low is not None and gain < low - margin
 
 
+def gives_up(
+    measures: Sequence[Measure], start: Start, bases: Mapping[str, float | None], gain: Mapping[str, float | None],
+    margins: Mapping[str, float],
+) -> Measure | None:
+    """The first measure on which a combination's `gain` is a loss beyond its
+    `at_worst` (`loses_too_much` over the starting point's `bases`)."""
+    for m in measures:
+        mine, base = gain.get(m.kpi), bases.get(m.kpi)
+        if mine is not None and base is not None and loses_too_much(m, start, base, mine, margins[m.kpi]):
+            return m
+    return None
+
+
+def breaks_limit(
+    row: Mapping[str, Any], final: str, measures: Sequence[Measure], start: Start, bases: Mapping[str, float | None],
+    gain: Mapping[str, float | None], margins: Mapping[str, float],
+) -> bool:
+    """The one rule for a combination with full data that breaks a limit, and
+    so is not on the curve, in its ranges or ranked: `over_limit`, or it
+    `gives_up` too much -- which the starting point (`start.id`) never does.
+    (The document asks both halves apart: it says which.)"""
+    if over_limit(row, final):
+        return True
+    return row.get("id") != start.id and gives_up(measures, start, bases, gain, margins) is not None
+
+
 def _gives_up(m: Measure) -> str:
     """The sentence of a combination beyond `m.at_worst`."""
     value, relative = m.at_worst or (0.0, False)
@@ -657,11 +696,9 @@ def _broken(rows: Sequence[Row], goal: Goal, start: Start, noise: Mapping[str, M
         broke = row.broke
         if broke is None and row.full_data and row.id != start.id:
             margins = _margins(goal, noise)(min(row.runs, first.runs) if first else row.runs)
-            for m in goal.measures:
-                gain, base = gain_of(m, start, row.kpis.get(m.kpi)), bases[m.kpi]
-                if gain is not None and base is not None and loses_too_much(m, start, base, gain, margins[m.kpi]):
-                    broke = _gives_up(m)
-                    break
+            gain = {m.kpi: gain_of(m, start, row.kpis.get(m.kpi)) for m in goal.measures}
+            lost = gives_up(goal.measures, start, bases, gain, margins)
+            broke = None if lost is None else _gives_up(lost)
         found.append(broke)
     return found
 
