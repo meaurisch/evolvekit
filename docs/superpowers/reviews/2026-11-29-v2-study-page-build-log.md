@@ -43,7 +43,6 @@ hold the rulings; the ones a reader of the pull request should know:
 | L8 | A measure's `outcome` follows the study's direction on every goal level, else the harness's; on the goal's row it follows `change_pct`, the strip's number | one document must not call a change a gain and a loss |
 | L9 | `near` is absent when the noise has infinite degrees of freedom (a run that repeats itself) | 0.0 there means *not measured* |
 | L10 | The builder checks of plans 3b and 3c were run while 3a was open and found fourteen keys the page needs that section 9 does not list (Task 7): the digest's active seconds, a measure's `change_pct`, the answer's `measure`, a reason's key, label and combinations, a row's reason and the starting point on the same cases, the run's own versions and cases, the clocks' words, … | the page may calculate nothing |
-
 | L11 | A quick look is no reason a combination went wrong: its row's `reason` is null, *What went wrong* never lists it | it is the search's ordinary way |
 | L12 | `STATUS_FRESH_S` is 5 s, the heartbeat's own interval: a dead run turns to `gone` within 5 s though no file changes, and a 2.5 s poll does not rebuild an unchanged document | `build_status` costs about 1 s on a 6.7 MB log |
 | L13 | A continued or resumed search whose process died names its own best, not the earlier session's (found by the whole-branch review) | strip, table and verdict contradicted each other |
@@ -58,3 +57,6 @@ the status route 30 to 37 ms, 8.6 kB. The sort is measured in 3c.
 each; the whole-branch review found two important faults (L13, L15), fixed in one wave with nine
 minor ones. Left on purpose: the recorded band is a fifth wider than 80 % needs; `progress.py` could
 be split; `reasons` classes raw failure text by the rule today's page has.
+
+**Gate:** `python tasks.py check` on e630156: green, **3787 passed, 5 skipped in 49 min 29 s**, nothing
+beside it (the base: 3446 passed).
