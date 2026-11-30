@@ -204,6 +204,12 @@
     if (h == null) return "";
     return h < 1 ? EK.duration(h * 3600) : (Math.round(h * 10) / 10).toLocaleString("en-GB") + " h";
   };
+  /** Seconds as a clock: "4:50", "1:08:00". */
+  EK.clock = function (seconds) {
+    if (seconds == null || !isFinite(seconds)) return "";
+    var s = Math.max(0, Math.round(seconds)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return (h ? h + ":" + two(m) : m) + ":" + two(s % 60);
+  };
   EK.when = function (stamp) {
     if (!stamp) return "";
     var t = typeof stamp === "number" ? new Date(stamp * 1000) : new Date(stamp);

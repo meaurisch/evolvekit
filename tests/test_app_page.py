@@ -1807,3 +1807,179 @@ def _css(selector: str) -> str:
     found = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
     assert found, selector
     return found[1]
+
+
+# ---------------------------------------------------------------------------
+# v2 stage 3b: when nothing has moved
+# ---------------------------------------------------------------------------
+
+def test_the_page_holds_no_threshold():
+    """Quiet, silent and gone are `life.note`'s alone: no script compares the figures they are made of."""
+    for path in sorted((STATIC / "js").rglob("*.js")):
+        source = path.read_text(encoding="utf-8")
+        for key in ("quiet_s", "silent_s", "over_limit_s", "typical_run_s"):
+            for line in source.splitlines():
+                code = re.sub(r"=>|</?[a-z]+|/>", " ", line)
+                assert not re.search(rf"{key}\b[^,;:?]*[<>]|[<>]=?[^,;:?<>]*\b{key}\b", code), (path.name, line.strip())
+    assert 'life.note' in STUDY_PAGE
+
+
+def test_a_clock_of_seconds():
+    out = _node("""process.stdout.write(JSON.stringify([0, 9.4, 59.7, 290, 300, 938.28, 4080, null, "x"].map(function (s) { return EK.clock(s); })));""")
+    assert out == ["0:00", "0:09", "1:00", "4:50", "5:00", "15:38", "1:08:00", "", ""]
+
+
+def test_the_meter_marks_the_usual_length():
+    out = _node("""process.stdout.write(JSON.stringify([String(EK.meter(290, 300, {accent: true, mark: 180})), String(EK.meter(290, 300)), String(EK.meter(1, null, {mark: 3}))]));""")
+    assert 'left:60.00%' in out[0] and "<b" not in out[1] and out[2] == ""
+
+
+def _still(note: str, segments: str, **o) -> str:
+    """The timeline of a run that is silent or gone."""
+    options = {"now_s": 640, "last_s": 620, "note": note, "steps": [{"s": 100, "pct": 0}, {"s": 150, "pct": 2}], "started": "Mon 20:00",
+               "words": {"now": "now · 14 min silent", "last": "last report 02:56", "cut": "stopped Tue 02:56", "best": ""}, "width": 1168, "phone": False, **o}
+    return _node(f"process.stdout.write(JSON.stringify(String(EK.liveTimeline(Object.assign({json.dumps(options)}, {{segments: {segments}}})))));")
+
+
+def _cut(rounds: int, done: int) -> str:
+    """The segments of a run whose process died in the round after the last one done."""
+    segments = json.loads(_timeline(rounds, done))
+    for s in segments:
+        if s["state"] == "running":
+            s.update(state="cut", end_s=s["start_s"] + 40, runs_planned=None)
+    return json.dumps(segments)
+
+
+@pytest.mark.parametrize("width", [1168, 326])
+@pytest.mark.parametrize("rounds,done", [(0, -1), (1, 0), (14, 5), (60, 3), (60, 58)])
+@pytest.mark.parametrize("note", ["silent", "gone"])
+def test_the_timelines_of_a_still_run_draw(note, rounds, done, width):
+    """Any length and place: every label on the axis, none on another, and nothing that is not a number."""
+    last = (done + 1.4) * 100
+    segments = _timeline(rounds, done) if note == "silent" else _cut(rounds, done)
+    out = _still(note, segments, now_s=last + (30 if note == "silent" else 0), last_s=last, width=width, phone=width < 760)
+    for wrong in ("NaN", "undefined", "null", "Infinity"):
+        assert wrong not in out, wrong
+    labels = [x for x in _labels(out, width) if x[2] != "final check"]
+    assert labels and all(left >= -0.1 and right <= width + 0.1 for left, right, _ in labels), labels
+    for a, b in zip(labels, labels[1:]):
+        assert a[1] <= b[0] + 0.01, (a, b)
+    assert any(x[2].startswith("now · " if note == "silent" else "stopped ") for x in labels), labels
+    assert out.count('class="tl-seg') == rounds + 2
+
+
+def test_a_silent_timeline_says_what_is_known():
+    out = _still("silent", _timeline(14, 5))
+    aria = re.search(r'aria-label="([^"]*)"', out)[1]
+    assert aria == ("Timeline: the starting point and rounds 1 to 5 done, round 6 running, rounds 7 to 14 and the final check to come; "
+                    "last report 02:56, now · 14 min silent; end not known.")
+    assert "tl-last" in out and "tl-now" in out and "is-silent" in out and ">8<" not in out, "what is greyed has no numbers"
+
+
+def test_a_gone_timeline_has_a_cut_and_nothing_after_it():
+    out = _still("gone", _cut(14, 5), now_s=640, last_s=640)
+    aria = re.search(r'aria-label="([^"]*)"', out)[1]
+    assert aria == "Timeline: the starting point and rounds 1 to 5 done, round 6 cut off; stopped Tue 02:56; nothing after it."
+    assert out.count('class="tl-cut"') == 1 and "tl-now" not in out and "tl-gap" not in out and "end not known" not in out
+    assert 'H' in re.search(r'<path d="([^"]*)"', out)[1]
+    without = _still("gone", json.dumps([s for s in json.loads(_timeline(3, 1)) if s["state"] == "done"]), now_s=200, last_s=200)
+    assert out.count('class="tl-cut"') == without.count('class="tl-cut"') == 1, "between two rounds: where it was last heard of"
+
+
+STOP_AND_CONTINUE = """
+  var says = [], posts = [], asked = [], drawn = 0, clock = 0, answers = [], yes = true;
+  function runQ() { return "?run=r1"; }
+  Date.now = function () { return clock; };
+  setTimeout = function (f, ms) { clock += ms; Promise.resolve().then(f); };
+  EK.toast = function (kind, text) { says.push(kind + ": " + text); };
+  EK.fail = function (err) { says.push("failed: " + err.message); };
+  EK.confirm = function (title, sentence, button) { asked.push([title, sentence, button]); return Promise.resolve(yes); };
+  EK.post = function (path, body) { posts.push([path.replace("/api/studies/t", ""), body || null]); return refuse && /stop/.test(path) === (refuse === "stop") ? Promise.reject(new Error("no")) : Promise.resolve({}); };
+  EK.get = function () { var a = answers.length > 1 ? answers.shift() : answers[0]; return a ? Promise.resolve(a) : Promise.reject(new Error("offline")); };
+  EK.rerender = function () { drawn += 1; };
+  var current = true, refuse = "";
+  EK.isCurrent = function () { return current; };
+  function go(phase, list, o) {
+    Object.assign(globalThis, {});
+    says = []; posts = []; asked = []; drawn = 0; clock = 0; answers = list; yes = !(o || {}).no; current = !(o || {}).left; refuse = (o || {}).refuse || "";
+    S.st = {slug: "t", run: "r1", gen: 1, status: {phase: phase, stopping: !!(o || {}).stopping}};
+    stopAndContinue();
+    return new Promise(function (done) { var n = 0; (function wait() { n += 1; if (n > 400) done({says: says, posts: posts, asked: asked, drawn: drawn, clock: clock}); else Promise.resolve().then(wait); })(); });
+  }
+"""
+
+
+def _stopped_and_continued(**cases):
+    """What each `case` (the arguments of `go`) said and asked for."""
+    calls = ", ".join(f"go({args})" for args in cases.values())
+    del calls
+    chain = "".join(f".then(function () {{ return go({args}); }}).then(function (r) {{ out[{json.dumps(name)}] = r; }})" for name, args in cases.items())
+    return _node(_page_function(STUDY_PAGE, "whenStopped"), _page_function(STUDY_PAGE, "stopAndContinue"), STOP_AND_CONTINUE,
+                 f"var out = {{}}; Promise.resolve(){chain}.then(function () {{ process.stdout.write(JSON.stringify(out)); }});")
+
+
+def test_stop_and_continue_asks_to_continue_only_after_it_stopped():
+    live, stopped = '{phase: "search"}', '{phase: "stopped", can_resume: true, can_check: true}'
+    got = _stopped_and_continued(
+        search=f'"search", [{live}, {live}, {stopped}]', check=f'"check", [{{phase: "check"}}, {stopped}]',
+        never=f'"search", [{live}]', offline='"search", [null]', no=f'"search", [{stopped}], {{no: true}}',
+        done=f'"search", [{live}, {{phase: "done"}}]', stopping=f'"search", [{stopped}], {{stopping: true}}',
+        left=f'"search", [{live}, {stopped}], {{left: true}}', last_round='"search", [{phase: "stopped", can_resume: false, can_check: true}]',
+        refused=f'"search", [{stopped}], {{refuse: "stop"}}', refused_start=f'"search", [{stopped}], {{refuse: "start"}}')
+    stop, resume, check = ["/stop?run=r1", None], ["/start", {"resume": "r1"}], ["/final-check?run=r1", None]
+    assert got["search"]["posts"] == [stop, resume] and got["search"]["drawn"] == 1
+    assert got["search"]["says"] == ["done: Stopping…", "done: Stopped. Continuing where it stopped…", "done: Carrying on"]
+    assert got["check"]["posts"] == [stop, check] and got["check"]["says"][-1] == "done: The final check started"
+    assert got["never"]["posts"] == [stop] and got["never"]["drawn"] == 0 and 60000 <= got["never"]["clock"] <= 65000
+    assert got["never"]["says"] == ["done: Stopping…", "error: It has not stopped after 60 s. When it has, continue it here."]
+    assert got["offline"]["posts"] == [stop] and got["offline"]["says"][-1].startswith("error: It has not stopped")
+    assert got["no"]["posts"] == [] and got["no"]["says"] == []
+    assert got["done"]["posts"] == [stop] and got["done"]["says"] == ["done: Stopping…"], "it finished instead: there is nothing to continue"
+    assert got["stopping"]["asked"] == [] and got["stopping"]["posts"] == []
+    assert got["left"]["posts"] == [stop, resume] and got["left"]["drawn"] == 0, "another page is on screen: it still goes on, and is not redrawn"
+    assert got["last_round"]["posts"] == [stop, check], "the search had ended: its check is what there is to go on with"
+    assert got["refused"]["posts"] == [stop] and got["refused"]["says"] == ["failed: no"]
+    assert got["refused_start"]["posts"] == [stop, resume] and got["refused_start"]["says"][-1] == "failed: no"
+    title, sentence, button = got["search"]["asked"][0]
+    assert title == "Stop the study?" and "goes on by itself" in sentence and button == "Stop" and got["check"]["asked"][0][0] == "Stop the final check?"
+
+
+def test_keep_waiting_folds_until_the_state_changes():
+    """`waiting` is the note it was pressed in; a status with another note ends it."""
+    out = _node(_page_function(STUDY_PAGE, "acts"), _page_function(STUDY_PAGE, "load"), """
+      function runsDrawer() {} function branchesDrawer() {} function runQ() { return ""; } function wantsResults() { return false; }
+      var drawn = 0, note = "silent"; function drawStrip() { drawn += 1; }
+      EK.get = function (p) { return Promise.resolve(/status/.test(p) ? {run: "r1", phase: "search", life: {note: note}} : null); };
+      S.st = {slug: "t", run: "r1", status: {phase: "search", life: {note: "silent"}}, waiting: null};
+      var a = acts({}), seen = [];
+      a.waiting(); seen.push(S.st.waiting); a.waiting(); seen.push(S.st.waiting); a.waiting();
+      load().then(function () { seen.push(S.st.waiting); note = "ok"; return load(); }).then(function () { seen.push(S.st.waiting); note = "silent"; return load(); })
+        .then(function () { seen.push(S.st.waiting); process.stdout.write(JSON.stringify([seen, drawn])); });""")
+    assert out == [["silent", None, "silent", None, None], 3]
+
+
+def test_keep_waiting_and_show_keep_the_focus():
+    """The two buttons are one act, so the focus goes from the one to the other when the strip is redrawn (`placeOf`)."""
+    strip = (STATIC / "js" / "pages" / "study-strip.js").read_text(encoding="utf-8")
+    assert strip.count('act: "waiting"') == 2 and '"Keep waiting"' in strip and '"Show"' in strip
+
+
+def _contrast(a: str, b: str) -> float:
+    def light(colour: str) -> float:
+        parts = [int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (p / 12.92 if p <= 0.03928 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    high, low = sorted((light(a), light(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def test_the_tints_of_a_still_strip_are_readable_in_both_themes():
+    """Every ink the tinted strips use on their tint passes WCAG AA for text."""
+    tokens = (STATIC / "css" / "tokens.css").read_text(encoding="utf-8")
+    themes = [tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")]]
+    assert "var(--warning-tint)" in _css(".study-strip.is-silent") and "var(--critical-tint)" in _css(".study-strip.is-gone")
+    for theme in themes:
+        colour = dict(re.findall(r"--([a-z0-9-]+): (#[0-9A-F]{6})", theme))
+        for ground, inks in (("warning-tint", ("ink-1", "ink-2", "warning")), ("critical-tint", ("ink-1", "ink-2", "critical", "accent-ink"))):
+            for ink in inks:
+                assert _contrast(colour[ink], colour[ground]) >= 4.5, (ink, ground, _contrast(colour[ink], colour[ground]))

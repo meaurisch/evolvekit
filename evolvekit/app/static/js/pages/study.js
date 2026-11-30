@@ -162,6 +162,7 @@
         st.results = !r[2].owed ? r[2].doc : group(st.status) === group(r[0]) ? st.results : null;
       }
       st.status = r[0];
+      if (st.waiting && st.waiting !== (r[0].life || {}).note) st.waiting = null;
       if (!st.run) st.run = r[0].run;
       st.tries = r[1];
       if (st.tries && st.tries.cases) EK.caseNames(st.tries.cases);
@@ -494,6 +495,9 @@
           }).catch(EK.fail);
         });
       },
+      "stop-continue": function () { stopAndContinue(); },  // no promise: the act wrapper would disable the button, which would lose the focus
+      // Keep waiting, and Show: the warning of a run that is silent is folded until its note changes (`load`).
+      waiting: function () { S.st.waiting = S.st.waiting ? null : (S.st.status.life || {}).note; drawStrip(); },
       check: function () { EK.post(EK.studyPath(S.st.slug, "/final-check" + runQ())).then(function () { EK.toast("done", "The final check started"); EK.rerender(); }).catch(EK.fail); },
       recheck: function () {
         var r = S.st.results.final.recheck;
@@ -562,6 +566,45 @@
       candidates: function () { EK.go("#/compare?run=" + EK.q(S.st.slug + "/" + S.st.run)); },
       details: function (el) { return S.comboDrawer(el.getAttribute("data-arg")); }
     };
+  }
+
+  // ------------------------------------------------------------------ stop it and continue
+  /** The run's status when it is live no more, asked for every 2.5 s; null when it still is after `seconds`. */
+  function whenStopped(path, q, seconds) {
+    var until = Date.now() + seconds * 1000;
+    return new Promise(function (resolve) {
+      (function ask() {
+        EK.get(path + "/status" + q).catch(function () { return null; }).then(function (s) {
+          if (s && ["queued", "starting", "search", "check"].indexOf(s.phase) < 0) resolve(s);
+          else if (Date.now() >= until) resolve(null);
+          else setTimeout(ask, 2500);  // the page may be left meanwhile: what was promised is still done
+        });
+      })();
+    });
+  }
+  /** Stop a run that is silent and, once its status says that it stopped, ask for what *Continue where it stopped* asks:
+      the search from there, or the final check. A run that does not stop in a minute is not asked for anything more. */
+  function stopAndContinue() {
+    var st = S.st, path = EK.studyPath(st.slug), q = runQ(), checking = st.status.phase === "check";
+    if (st.status.stopping || st.carrying) return;  // asked already
+    EK.confirm(checking ? "Stop the final check?" : "Stop the study?",
+      "Everything so far is kept. When it has stopped it goes on by itself, where it stopped. Keep the app open until then.", "Stop").then(function (yes) {
+      if (!yes) return;
+      st.carrying = true;
+      return EK.post(path + "/stop" + q).then(function () {
+        EK.toast("done", "Stopping…");
+        return whenStopped(path, q, 60);
+      }).then(function (s) {
+        if (!s) { EK.toast("error", "It has not stopped after 60 s. When it has, continue it here."); return; }
+        if (s.phase === "done") return;  // it finished instead
+        var check = checking || (!s.can_resume && s.can_check);
+        EK.toast("done", "Stopped. Continuing where it stopped…");
+        return (check ? EK.post(path + "/final-check" + q) : EK.post(path + "/start", { resume: st.run })).then(function () {
+          EK.toast("done", check ? "The final check started" : "Carrying on");
+          if (EK.isCurrent(st.gen)) EK.rerender();
+        });
+      });
+    }).catch(EK.fail).then(function () { st.carrying = false; });
   }
 
   // ------------------------------------------------------------------ more search time

@@ -114,7 +114,9 @@ def test_the_compact_strip_says_the_whole_strips_headline(drawn, study_documents
         if study_documents[state]["status"]["phase"] == "done":
             assert line and re.sub(r"\s", "", line) in re.sub(r"\s", "", compact), state
         word, head = (_words(re.search(p, sizes["wide"]["compact"], re.S)[1]) for p in (r'<span class="type-label[^>]*>(.*?)</span>', r'<p class="compact-head">(.*?)</p>'))
-        assert word.split(" · ")[0] in whole and head.replace("so far:", "so far").lower() in whole.lower(), (state, word, head, whole)
+        assert word.split(" · ")[0] in whole, (state, word, whole)
+        if state != "quiet":  # its headline stays the running one's; the whole strip says how long it is quiet in that place
+            assert head.replace("so far:", "so far").lower() in whole.lower(), (state, head, whole)
         acts = re.findall(r'data-act="([^"]+)"', sizes["wide"]["compact"])
         assert acts == (["stop"] if state in LIVE else ["save-settings"] if state in ("use", "levels") else []), (state, acts)
         if state in LIVE:
@@ -361,7 +363,8 @@ def test_the_progress_line_never_gives_way_to_when_it_was_found(study_documents)
         for phone in (False, True):
             got = _strips({state: d}, phone=phone)[state]
             assert _reads(got["strip"])["Now"].startswith(f"Round {d['status']['rounds']['current']} of 14")
-            assert d["status"]["best"]["found"]["words"] in _words(got["strip"]), (state, phone)
+            if not (state == "quiet" and phone):  # no best among its readouts, and no room for it on the timeline
+                assert d["status"]["best"]["found"]["words"] in _words(got["strip"]), (state, phone)
             assert got["x"]["sub"] == d["status"]["now"], "the companion too"
 
 
@@ -396,7 +399,7 @@ def test_nothing_on_a_live_strip_says_use_or_better(study_documents):
             for part in ("strip", "compact", "said"):
                 words = _words(got[part]).lower()
                 assert not re.search(r"\b(use|better|worse)\b", words), (state, part, words)
-            if state in ("running", "quiet", "ai-running", "per-group"):
+            if state in ("running", "ai-running", "per-group"):
                 assert "Not checked yet" in got["strip"] and "on cases it learned from" in _words(got["strip"])
 
 
@@ -510,3 +513,258 @@ def test_the_best_so_far_is_the_status_documents_words_everywhere(study_document
 def test_the_final_check_is_said_to_pepper_in_a_sentence_and_left_counts_no_check(study_documents):
     got = _strips({"c": study_documents["check"]})["c"]
     assert got["x"]["sub"] == "Adding runs on 5 held-back cases." and "check included" not in got["strip"]
+
+
+# ---------------------------------------------------------------------------
+# when nothing has moved: `life.note`
+# ---------------------------------------------------------------------------
+
+NOTES = ("quiet", "silent", "gone")
+
+
+def _buttons(strip: str) -> list[str]:
+    """What the strip's buttons say, in their order, its notes apart."""
+    return [_words(b) for b in re.findall(r'<button[^>]*data-act="(?!note)[^>]*>.*?</button>', strip, re.S)]
+
+
+def _in_check(document: dict[str, Any], note: str, **life: Any) -> dict[str, Any]:
+    """The study whose final check runs, with another note."""
+    return _changed(document, life={"note": note, **life})
+
+
+def _gone_in_check(document: dict[str, Any], **status: Any) -> dict[str, Any]:
+    d = _changed(document, **{"phase": "failed", "stage": None, "error": "the run's process ended without finishing", "can_check": True,
+                              "can_resume": False, "life": {"note": "gone", "ended": "Mon 04:12", "words": "last report 04:12"},
+                              "eta": {k: None for k in document["status"]["eta"]}, **status})
+    d["status"]["timeline"][-1]["state"] = "cut"
+    return d
+
+
+def test_the_strip_is_chosen_by_the_note_alone(study_documents):
+    """The same document with another note is another strip; its other figures may say what they like."""
+    d = study_documents["running"]
+    life = {"quiet_s": 99999.0, "typical_run_s": 1.0, "over_limit_s": 9999.0, "over_limit_of_s": 300.0, "silent_s": 99999.0}
+    got = _strips({note: _changed(d, life={**life, "note": note}) for note in ("ok", *NOTES)})
+    assert _words(got["ok"]["strip"]).startswith("Searching last run done") and "pulse" in got["ok"]["strip"]
+    assert _words(got["quiet"]["strip"]).startswith("Searching · quiet, and that is fine ")
+    assert _words(got["silent"]["strip"]).startswith("No sign of life · ") and _words(got["gone"]["strip"]).startswith("Stopped without finishing ")
+    tints = [[c for c in ("is-silent", "is-gone") if c in got[n]["strip"]] for n in ("ok", *NOTES)]
+    assert tints == [[], [], ["is-silent"], ["is-gone"]]
+
+
+def test_a_quiet_strip_says_for_how_long_and_what_the_longest_run_has_left(study_documents):
+    d = study_documents["quiet"]["status"]
+    got = _strips({"q": study_documents["quiet"]})["q"]
+    strip, reads = got["strip"], _reads(got["strip"])
+    assert _words(strip).startswith("Searching · quiet, and that is fine Stop ") and _acts(strip) == ["stop"]
+    assert list(reads) == ["Now", "Quiet for", "Longest run", "Ends"]
+    assert reads["Now"].startswith("Round 6 of 14 ") and reads["Ends"].startswith(d["eta"]["words"] + " give or take")
+    assert reads["Quiet for"] == "15 min a run usually takes 3 min"
+    assert re.fullmatch(r"15:\d\d of 1:08:00 3 runs going · line: usual length", reads["Longest run"])
+    fill, usual = (float(x) for x in re.search(r'class="meter".*?width:([\d.]+)%.*?left:([\d.]+)%', strip, re.S).groups())
+    longest = d["life"]["longest"]
+    assert fill == pytest.approx(100 * longest["running_s"] / longest["timeout_s"], abs=0.01)
+    assert usual == pytest.approx(100 * d["life"]["typical_run_s"] / longest["timeout_s"], abs=0.01)
+    assert "pulse" not in strip and 'class="calm"' in strip and "tl-gap" not in strip and "tl-cut" not in strip
+    assert got["said"].startswith("Searching · quiet, and that is fine. Best so far: 2.5 % lower")
+
+
+def test_a_quiet_final_check_says_so_and_has_no_answer(study_documents):
+    d = study_documents["check"]
+    got = _strips({"c": _in_check(d, "quiet"), "b": _changed(_in_check(d, "quiet"), bakeoff_refs=["a", "b"])})
+    words = _words(got["c"]["strip"])
+    assert words.startswith("Final check · quiet, and that is fine No answer yet Stop the check ")
+    assert list(_reads(got["c"]["strip"])) == ["Now", "Quiet for", "Longest run", "Ends"] and _reads(got["c"]["strip"])["Now"].startswith("33 of 80 runs")
+    assert "range-band" in got["c"]["strip"], "its range so far, as while it runs"
+    assert _words(got["b"]["strip"]).startswith("Comparing branches · quiet, and that is fine ")
+
+
+def test_a_quiet_strip_leaves_out_what_is_not_known(study_documents):
+    d = study_documents["quiet"]
+    got = _strips({"none": _changed(d, in_flight=[], life={"typical_run_s": None, "longest": None}),
+                   "nolimit": _changed(d, life={"typical_run_s": None, "longest": {"running_s": 290.0, "timeout_s": None}})})
+    none, nolimit = _reads(got["none"]["strip"]), _reads(got["nolimit"]["strip"])
+    assert list(none) == ["Now", "Quiet for", "Ends"] and none["Quiet for"] == "15 min"
+    assert nolimit["Longest run"] == "4:50 3 runs going" and 'class="meter"' not in got["nolimit"]["strip"]
+
+
+def test_a_silent_strip_says_what_may_be_stuck_and_what_is_kept(study_documents):
+    d = study_documents["silent"]["status"]
+    got = _strips({"s": study_documents["silent"]})["s"]
+    strip, reads = got["strip"], _reads(got["strip"])
+    assert _words(strip).startswith(f"No sign of life · {d['life']['words']} It may be stuck in round 6 ")
+    assert list(reads) == ["Silent for", "One run", "Ends", "Kept so far"]
+    assert reads["Silent for"] == "14 min it reports every 5 s" and reads["One run"] == "7 min past its 8 min limit"
+    assert reads["Ends"] == "Not known" and reads["Kept so far"] == "5 rounds 53 combinations"
+    assert _buttons(strip) == ["Stop it and continue where it stopped", "Keep waiting"] and _acts(strip) == ["stop-continue", "waiting"]
+    assert "pulse" not in strip and "is-silent" in strip and "tone-warning" in strip
+    assert got["said"] == f"No sign of life · {d['life']['words']}. It may be stuck in round 6"
+    assert "tl-end" not in strip and "tl-band" not in strip and "end not known" in strip
+
+
+def test_a_silent_strip_says_where_it_may_be_stuck(study_documents):
+    d, check = study_documents["silent"], study_documents["check"]
+    got = _strips({"check": _in_check(check, "silent", words="last report 04:12"),
+                   "branches": _changed(_in_check(check, "silent"), bakeoff_refs=["a"], kept=None),
+                   "start": _changed(d, rounds={"current": 0, "done": 0}), "between": _changed(d, rounds={"current": None, "done": 5}),
+                   "nowhere": _changed(d, rounds={"current": None, "done": 0}),
+                   "nothing": _changed(d, life={"words": "", "silent_s": None, "over_limit_s": None, "heartbeat_interval_s": None}, kept=None)})
+    titles = {k: _words(re.search(r'<p class="strip-title">(.*?)</p>', v["strip"], re.S)[1]) for k, v in got.items()}
+    assert titles == {"check": "It may be stuck in the final check", "branches": "It may be stuck in the comparison",
+                      "start": "It may be stuck at the starting point", "between": "It may be stuck after round 5",
+                      "nowhere": "It may be stuck", "nothing": "It may be stuck in round 6"}
+    assert _words(got["nothing"]["strip"]).startswith("No sign of life It may") and list(_reads(got["nothing"]["strip"])) == ["Ends"]
+    assert "range-band" in got["check"]["strip"] and "Kept so far" not in got["branches"]["strip"]
+
+
+def test_one_run_is_said_only_when_one_is_past_its_limit(study_documents):
+    got = _strips({"none": _changed(study_documents["silent"], life={"over_limit_s": None, "over_limit_of_s": None})})
+    assert list(_reads(got["none"]["strip"])) == ["Silent for", "Ends", "Kept so far"]
+
+
+def test_a_silent_run_that_cannot_go_on_by_itself_is_only_stopped(study_documents):
+    """Per kind of case, a bake-off, an armed campaign: nothing is asked to continue (decision 14)."""
+    d = study_documents["silent"]
+    armed, paused = copy.deepcopy(d), copy.deepcopy(d)
+    armed["study"]["campaign"], paused["study"]["campaign"] = {"state": "armed"}, {"state": "paused"}
+    group = _changed(study_documents["per-group"], life={"note": "silent", "words": "last report 04:12"})
+    got = _strips({"armed": armed, "paused": paused, "group": group,
+                   "branches": _changed(_in_check(study_documents["check"], "silent"), bakeoff_refs=["a"])})
+    assert _acts(got["armed"]["strip"]) == _acts(got["group"]["strip"]) == _acts(got["branches"]["strip"]) == ["stop", "waiting"]
+    assert _buttons(got["armed"]["strip"]) == ["Stop", "Keep waiting"] and _buttons(got["branches"]["strip"])[0] == "Stop the check"
+    assert _acts(got["paused"]["strip"]) == ["stop-continue", "waiting"]
+
+
+def test_keep_waiting_folds_the_warning_to_one_line(study_documents):
+    out = _study(DRAW, f"var d = {json.dumps(study_documents['silent'])};", """
+      open(d);
+      function seen() { return String(S.statusStrip()); }
+      var got = {whole: seen()};
+      S.st.waiting = "silent"; got.folded = seen(); got.compact = String(S.compactStrip());
+      S.st.status.stopping = true; got.stopping = seen(); S.st.status.stopping = false;
+      S.st.waiting = null; got.shown = seen();
+      process.stdout.write(JSON.stringify(got));""")
+    words = study_documents["silent"]["status"]["life"]["words"]
+    assert _words(out["folded"]) == f"No sign of life · {words} Show" and _acts(out["folded"]) == ["waiting"]
+    assert 'aria-expanded="false"' in out["folded"] and "is-silent" in out["folded"] and "<dl" not in out["folded"] and 'class="tl' not in out["folded"]
+    assert out["shown"] == out["whole"], "Show brings it back"
+    assert _acts(out["compact"]) == ["stop"] and "It may be stuck in round 6" in _words(out["compact"]), "the other tabs' strip stays as it is"
+    assert _words(out["stopping"]) == f"Stopping {words} Show"
+
+
+def test_the_silent_timeline_is_frozen_at_the_last_report(study_documents):
+    d = study_documents["silent"]["status"]
+    strip = _strips({"s": study_documents["silent"]})["s"]["strip"]
+    end = max(t["end_s"] for t in d["timeline"])
+    last, now = d["life"]["last_s"], d["time"]["now_s"]
+    left, width = (float(x) for x in re.search(r'class="tl-gap" style="left:([\d.]+)%;width:([\d.]+)%', strip).groups())
+    assert left == pytest.approx(100 * last / end, abs=0.02) and width == pytest.approx(100 * (now - last) / end, abs=0.02)
+    running = next(t for t in d["timeline"] if t["state"] == "running")
+    fill = float(re.search(r'is-running"[^>]*><i style="width:([\d.]+)%', strip)[1])
+    assert fill == pytest.approx(100 * (last - running["start_s"]) / (running["end_s"] - running["start_s"]), abs=0.02), "filled up to the last report"
+    dot = float(re.search(r'class="tl-dot" style="left:([\d.]+)%', strip)[1])
+    assert dot == pytest.approx(100 * last / end, abs=0.02), "the best's line ends there too"
+    labels = re.findall(r'<span class="tl-label[^>]*>([^<]*)</span>', strip)
+    assert set(labels) == {d["life"]["words"], "now · 14 min silent", d["time"]["started"], "end not known"}
+
+
+def test_a_gone_strip_says_where_it_ended_why_and_that_nothing_is_lost(study_documents):
+    d = study_documents["gone"]["status"]
+    got = _strips({"g": study_documents["gone"]})["g"]
+    strip, reads = got["strip"], _reads(got["strip"])
+    assert _words(strip).startswith(f"Stopped without finishing · {d['life']['ended']} ") and "The search is no longer running" in _words(strip)
+    assert list(reads) == ["Ended in", "Nothing lost", "Best so far"]
+    assert reads["Ended in"] == "Round 6 " + re.sub(r"\s+", " ", d["error"]), "the job's own sentence, whole"
+    assert reads["Nothing lost"] == "5 rounds kept 53 combinations"
+    assert reads["Best so far"] == f"2.5 % lower tour length, on cases it learned from · {d['best']['found']['words']} Not checked yet"
+    assert _buttons(strip) == ["Continue where it stopped", "Start it again"] and _acts(strip) == ["resume", "restart"]
+    assert "is-gone" in strip and "tone-critical" in strip and "pulse" not in strip and "It failed" not in strip
+    assert got["said"] == f"Stopped without finishing · {d['life']['ended']}. The search is no longer running"
+    cut = next(t for t in d["timeline"] if t["state"] == "cut")
+    at = float(re.search(r'class="tl-cut" style="left:([\d.]+)%', strip)[1])
+    assert at == pytest.approx(100 * cut["end_s"] / max(t["end_s"] for t in d["timeline"]), abs=0.02)
+    assert "tl-now" not in strip and "tl-end" not in strip and f"stopped {d['life']['ended']}" in strip and "to come" not in strip
+
+
+def test_a_gone_final_check_offers_the_check_again(study_documents):
+    d = _gone_in_check(study_documents["check"])
+    got = _strips({"c": d, "settled": _changed(d, can_resume=True)})
+    assert "The final check is no longer running" in _words(got["c"]["strip"]) and _reads(got["c"]["strip"])["Ended in"].startswith("The final check the run")
+    assert _buttons(got["c"]["strip"]) == ["Run the final check now", "Start it again"] and _acts(got["c"]["strip"]) == ["check", "restart"]
+    assert _buttons(got["settled"]["strip"]) == ["Continue where it stopped", "Run the final check now", "Start it again"]
+    primary = [_words(b) for b in re.findall(r'<button[^>]*btn-primary[^>]*>.*?</button>', got["settled"]["strip"], re.S)]
+    assert primary == ["Continue where it stopped"]
+
+
+def test_a_gone_run_without_a_cut_round_ended_after_one(study_documents):
+    d = study_documents["gone"]
+    whole = _changed(d, timeline=[t for t in d["status"]["timeline"] if t["state"] == "done"])
+    first = _changed(d, timeline=[], rounds={"done": 0}, kept={"rounds": 0, "combinations": 0}, best={"pct": None, "found": None, "steps": []})
+    got = _strips({"whole": whole, "first": first})
+    assert _reads(got["whole"]["strip"])["Ended"].startswith("After round 5 the run") and "tl-cut" in got["whole"]["strip"]
+    reads = _reads(got["first"]["strip"])
+    assert reads["Ended"].startswith("At the start the run")
+    assert reads["Kept"] == "0 rounds 0 combinations", "no round is kept, so nothing says that nothing is lost"
+
+
+def test_a_gone_run_per_kind_of_case_and_a_gone_bakeoff_keep_todays_buttons(study_documents):
+    lost = dict(phase="failed", error="the run's process ended without finishing", stage=None, can_resume=False, can_check=False)
+    group = _changed(study_documents["per-group"], **lost, life={"note": "gone", "ended": "Mon 04:12"}, group={"phase": "failed"})
+    over = _changed(group, group={"name": "compact", "phase": "done"}, life={"ended": "Sun 20:20"}, time={"ended": "Sun 20:20"},
+                    timeline=[{"round": 4, "start_s": 0.0, "end_s": 900.0, "state": "done", "runs_done": 33, "runs_planned": 33}])
+    waits = _changed(over, group={"name": "scattered", "phase": "failed"}, timeline=[], rounds={"done": 0, "planned": 0}, kept=None)
+    branches = _gone_in_check(study_documents["check"], bakeoff_refs=["a", "b"], kept=None, best={"pct": None, "found": None})
+    got = _strips({"group": group, "over": over, "waits": waits, "branches": branches})
+    assert _acts(got["group"]["strip"]) == ["restart"] and _acts(got["branches"]["strip"]) == ["restart"]
+    assert "The comparison is no longer running" in _words(got["branches"]["strip"]) and list(_reads(got["branches"]["strip"])) == ["Ended in"]
+    for key in ("over", "waits"):
+        strip = got[key]["strip"]
+        assert _words(strip).startswith("Stopped without finishing ") and "Sun 20:20" not in _words(re.sub(r"<div class=\"tl.*", "", strip, flags=re.S)), key
+        assert "tl-cut" not in strip and _reads(strip)["Ended in"].startswith("long-haul the run"), key
+        assert "Not checked yet" not in strip and "best so far" not in strip.lower(), key
+
+
+def test_a_failure_with_a_message_of_its_own_keeps_its_strip(study_documents):
+    got = _strips({"f": study_documents["failed"]})["f"]["strip"]
+    assert _words(got).startswith("Stopped by an error ") and "is-gone" not in got and "strip-error" in got
+
+
+def test_an_error_of_thirty_lines_on_a_gone_strip_is_whole(study_documents):
+    error = "\n".join(f"line {i} of the trace: C:/runs/{'x' * 60}/{i}.py" for i in range(1, 31))
+    for phone in (False, True):
+        strip = _strips({"g": _changed(study_documents["gone"], error=error)}, phone=phone)["g"]["strip"]
+        assert error in html.unescape(strip)
+
+
+def test_the_compact_strip_of_a_still_run_has_its_word_its_title_and_stop(study_documents):
+    docs = {k: study_documents[k] for k in NOTES}
+    got = _strips({**docs, "check": _in_check(study_documents["check"], "quiet")})
+    said = {k: _words(v["compact"]) for k, v in got.items()}
+    assert said["quiet"] == "Searching · quiet, and that is fine Best so far: 2.5 % lower tour length, on cases it learned from Not checked yet Stop"
+    assert said["check"] == "Final check · quiet, and that is fine No answer yet Stop the check"
+    assert said["silent"] == f"No sign of life · {docs['silent']['status']['life']['words']} It may be stuck in round 6 Stop"
+    assert said["gone"] == f"Stopped without finishing · {docs['gone']['status']['life']['ended']} The search is no longer running"
+    assert "pulse" not in "".join(got[k]["compact"] for k in NOTES) and 'class="calm"' in got["quiet"]["compact"]
+
+
+def test_a_still_run_that_is_stopping_is_not_asked_again(study_documents):
+    for note in ("quiet", "silent"):
+        got = _strips({"s": _changed(study_documents[note], stopping=True)})["s"]
+        assert _words(got["strip"]).startswith("Stopping "), note
+        for part in ("strip", "compact"):
+            assert 'aria-disabled="true"' in re.search(r'<button[^>]*data-act="stop[^>]*>', got[part])[0], (note, part)
+
+
+def test_on_a_phone_a_still_runs_readouts_stack_two_by_two(study_documents):
+    for note in ("quiet", "silent"):
+        strip = _strips({"s": study_documents[note]}, phone=True)["s"]["strip"]
+        assert "is-hero" not in strip and "is-after" not in strip and len(_reads(strip)) == 4, note
+    strip = _strips({"s": study_documents["gone"]}, phone=True)["s"]["strip"]
+    assert list(_reads(strip)) == ["Ended in", "Nothing lost", "Best so far"] and "is-hero" in strip, "the sentence has the whole width"
+    assert strip.index('class="tl') < strip.index("Best so far</dt>")
+
+
+def test_a_still_strip_without_the_new_keys_is_todays(study_documents):
+    old = _strips(_before_3a({k: study_documents[k] for k in NOTES}))
+    assert _words(old["quiet"]["strip"]).startswith("Searching ") and _words(old["silent"]["strip"]).startswith("Searching ")
+    assert _words(old["gone"]["strip"]).startswith("Stopped by an error ") and _acts(old["gone"]["strip"]) == ["resume", "restart"]

@@ -4,9 +4,11 @@
    What it says is `strip()`. While nothing has an answer (queued, starting,
    searching, the final check, stopped by you, stopped by an error) it has a
    state word, and is drawn as a state row with the buttons, readouts, the run's
-   timeline and the facts (`liveStrip`); with an answer it is the verdict. Every
-   figure is a key of the status document (docs/app.md). No part of it is a live
-   region: what is spoken is `said`, the state and the headline alone. */
+   timeline and the facts (`liveStrip`); with an answer it is the verdict. When
+   nothing has moved it is one of three: quiet, silent or gone, which the status
+   document's `life.note` says and nothing on the page. Every figure is a key of
+   the status document (docs/app.md). No part of it is a live region: what is
+   spoken is `said`, the state and the headline alone. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -59,13 +61,17 @@
   function strip() {
     var s = S.st.status, d = S.decisionOf(), f = S.finalOf(), keep = EK.keepWords({ what: S.whatOf() });
     // A `word` makes it a live strip: {word, place (beside the word in the compact strip), life, title, reads, error,
-    // found (since when the best has stood), idle (no pulse), blank (no timeline)}.
+    // found (since when the best has stood), idle (no pulse), blank (no timeline), note ("quiet", "silent" or "gone": its
+    // tint, its sign and its timeline), stop (the compact strip's button, where the whole one has another), folded}.
     var x = { tone: "panel", mark: "open", kickerTone: "accent", tag: "", right: "timeline", range: null, caption: "", acts: [], rule: false };
     var ch = check(), t = s.time || {}, b = bestPct();
     // Goals in order of importance: a best that does not gain on the first goal has no figure, and is not nothing.
     var best = b ? "Best so far: " + bestSays() : (s.best || {}).found ? "Not checked yet" : "Best so far: nothing yet", tag = b ? "Not checked yet" : "";
     var stop = s.phase === "check" ? { text: "Stop the check", kind: "quiet", act: "stop" } : { text: "Stop", kind: "secondary", act: "stop" };
-    if (s.phase === "queued") {
+    var note = (s.life || {}).note;
+    if (note === "gone" && s.phase !== "done") {
+      Object.assign(x, goneStrip(stop));
+    } else if (s.phase === "queued") {
       var after = /^Waiting for '(.+)' to finish\.$/.exec(s.sentence || ""), itself = "It starts by itself. You can close this page.";
       Object.assign(x, { word: "Queued", head: after ? "Starts after " + after[1] : "Waits for its turn", sub: itself,
         reads: [{ label: "Starts", value: after ? "after " + after[1] : "when its turn comes", sub: itself, at: "hero" }, takesRead("once it starts")],
@@ -83,6 +89,9 @@
     } else if ((s.phase === "search" || s.phase === "check") && groupWaits()) {
       Object.assign(x, { word: "Waits for its turn", head: "This kind of case has not begun", sub: s.sentence, idle: true, blank: true,
         life: s.group.current ? "the run is on " + s.group.current : "", acts: [stop] });
+    } else if (note === "silent" && S.isLive()) {
+      Object.assign(x, silentStrip(stop));
+      if (s.phase === "check") Object.assign(x, { range: rangeSoFar(ch), caption: soFarWords("So far, on held-back cases", ch) });
     } else if (s.phase === "search") {
       var round = roundRead();
       Object.assign(x, { word: searchWord(), place: lower(round.value) + (round.of ? " " + round.of : ""), life: lifeWords(), head: best, tag: tag, sub: s.now, found: foundWords(),
@@ -151,6 +160,9 @@
     } else {
       Object.assign(x, { mark: "none", kickerTone: "", kicker: "Finished", head: verdictHead(f), sub: verdictSub(f), acts: [] });
     }
+    if (note === "quiet" && !x.idle && (s.phase === "search" || s.phase === "check")) {
+      Object.assign(x, { note: note, word: x.word + " · quiet, and that is fine", place: "", life: s.phase === "check" ? x.head : "", reads: quietReads(x.reads[0]) });
+    }
     // Why a keep is still keep when every held-back case improved (persona p4, H2): under the line.
     if (s.phase === "done" && f.why_keep) x.why = f.why_keep;
     if (s.group && s.phase === "stopped") {
@@ -167,11 +179,58 @@
     if (s.stopping && S.isLive()) {
       // Asked to stop, and not stopped yet: it is not asked again. The button keeps the focus it was pressed with.
       x.word = "Stopping";
-      x.acts = x.acts.map(function (a) { return a.act === "stop" ? Object.assign({}, a, { attrs: { "aria-disabled": "true" } }) : a; });
+      if (x.note === "silent") x.life = lifeWords();
+      var asked = function (a) { return a.act === "stop" || a.act === "stop-continue" ? Object.assign({}, a, { attrs: { "aria-disabled": "true" } }) : a; };
+      x.acts = x.acts.map(asked);
+      if (x.stop) x.stop = asked(x.stop);
     }
     if (x.word) x.kicker = x.word + (x.place ? " · " + x.place : "");
     return x;
   }
+  // ------------------------------------------------------------------ when nothing has moved
+  /** Silent: how long nothing was heard of it, one run past its limit, and what is kept; to stop it and go on, or to wait.
+      A run that cannot go on from where it stopped (per kind of case, a bake-off), and a campaign's, which goes on in its
+      own windows, is only stopped. */
+  function silentStrip(stop) {
+    var s = S.st.status, life = s.life, words = lifeWords(), title = "It may be stuck" + stuckWords(), kept = keptRead(), waiting = S.st.waiting === "silent";
+    var alone = !!s.group || S.isBakeoff() || (S.st.doc.campaign || {}).state === "armed";
+    return { note: "silent", mark: "silent", kickerTone: "warning", word: "No sign of life" + (words ? " · " + words : ""), title: title, head: title, sub: EK.capital(words),
+      folded: waiting, stop: stop,
+      reads: [life.silent_s != null ? { label: "Silent for", value: EK.duration(life.silent_s), sub: life.heartbeat_interval_s ? "it reports every " + EK.duration(life.heartbeat_interval_s) : "" } : null,
+        life.over_limit_s != null ? { label: "One run", value: EK.duration(life.over_limit_s), sub: "past its " + (life.over_limit_of_s != null ? EK.duration(life.over_limit_of_s) + " " : "") + "limit" } : null,
+        { label: "Ends", value: "Not known", dim: true }, kept ? Object.assign(kept, { label: "Kept so far" }) : null],
+      acts: waiting ? [{ text: "Show", kind: "secondary", act: "waiting", expanded: "false" }]
+        : [alone ? stop : { text: "Stop it and continue where it stopped", act: "stop-continue" }, { text: "Keep waiting", kind: "secondary", act: "waiting" }] };
+  }
+  /** Where it may be stuck: " in round 6", " in the final check"; nothing when it is not known. */
+  function stuckWords() {
+    var s = S.st.status, r = s.rounds || {};
+    if (s.phase === "check") return S.isBakeoff() ? " in the comparison" : " in the final check";
+    return r.current > 0 ? " in round " + r.current : r.current === 0 ? " at the starting point" : r.done ? " after round " + r.done : "";
+  }
+  /** Gone: where it ended and the job's own words for why, what is kept, the best so far; to go on where it stopped, to
+      check what there is, to start again. Of a run per kind of case, a kind it did not end in has none of its own end. */
+  function goneStrip(stop) {
+    var s = S.st.status, life = s.life, g = s.group, elsewhere = !!g && g.name !== g.current, cut = cutSegment(), kept = keptRead();
+    var title = (elsewhere ? "It" : S.isBakeoff() ? "The comparison" : cut && cut.check ? "The final check" : "The search") + " is no longer running";
+    var ended = elsewhere ? { label: "Ended in", value: g.current || "another kind of case" } : endedRead() || { label: "Ended", value: "At the start" };
+    if (kept && kept.value !== "0") Object.assign(kept, { label: "Nothing lost", of: kept.of + " kept" });
+    var acts = [s.can_resume ? { text: "Continue where it stopped", act: "resume" } : null, s.can_check && !S.isBakeoff() ? { text: "Run the final check now", act: "check" } : null,
+      { text: "Start it again", kind: "secondary", act: "restart" }].filter(Boolean).map(function (a, i) { return i ? Object.assign(a, { kind: "secondary" }) : a; });
+    return { note: "gone", mark: "gone", kickerTone: "critical", word: "Stopped without finishing" + (life.ended && !elsewhere ? " · " + life.ended : ""), title: title, head: title,
+      life: elsewhere ? "" : ranFor(), idle: true, frozen: elsewhere, found: elsewhere ? "" : foundWords(), sub: String(s.error || "").split("\n")[0].slice(0, 140),
+      reads: [Object.assign(ended, { sub: s.error || "", at: "hero" }), kept, elsewhere || S.isBakeoff() ? null : bestRead()], acts: S.isLive() ? [stop] : acts };
+  }
+  /** Quiet: what it does now, for how long nothing has finished, how far its longest run is of its limit, and when it ends. */
+  function quietReads(now) {
+    var s = S.st.status, life = s.life, longest = life.longest, going = (s.in_flight || []).length, limit = longest && longest.timeout_s, usual = limit ? life.typical_run_s : null;
+    var ends = endsRead();
+    return [now, life.quiet_s != null ? { label: "Quiet for", value: EK.duration(life.quiet_s), sub: life.typical_run_s != null ? "a run usually takes " + EK.duration(life.typical_run_s) : "" } : null,
+      longest ? { label: "Longest run", value: EK.clock(longest.running_s), of: limit ? "of " + EK.clock(limit) : "", meter: limit ? [longest.running_s, limit, usual] : null,
+        sub: [going ? EK.plural(going, "run") + " going" : "", usual != null ? "line: usual length" : ""].filter(Boolean).join(" · ") } : null,
+      ends ? Object.assign(ends, { at: "pair" }) : null];
+  }
+
   /** The final check's range so far as `EK.rangeBand` takes it; null before there is an estimate. */
   function rangeSoFar(ch) { return EK.shownRange(ch) || (ch && ch.mean != null ? [ch.mean, null, null] : null); }
   /** What stands over that range: where it was measured, and which range it is ("90 % range"). */
@@ -270,9 +329,11 @@
   }
   /** Since when the best has stood: "flat since round 4 (1 h 12 min)". */
   function foundWords() { var best = S.st.status.best || {}; return bestPct() != null && best.found ? best.found.words : ""; }
+  /** The round, or the check, that a run that is over ended in; null when it ended between two. */
+  function cutSegment() { return (S.st.status.timeline || []).filter(function (x) { return x.state === "cut"; }).slice(-1)[0] || null; }
   /** Where a run that is over ended: the round (or the check) that was cut off, else after the last finished round. */
   function endedRead() {
-    var s = S.st.status, cut = (s.timeline || []).filter(function (x) { return x.state === "cut"; }).slice(-1)[0], done = (s.rounds || {}).done;
+    var s = S.st.status, cut = cutSegment(), done = (s.rounds || {}).done;
     if (!cut && !done) return null;
     return { label: cut ? "Ended in" : "Ended", value: !cut ? "After round " + done : cut.check ? "The final check" : cut.round ? "Round " + cut.round : "The starting point", sub: ranFor() };
   }
@@ -291,21 +352,26 @@
       buttons), the error or the readouts, the timeline, the final check's range so far, the facts. */
   function liveStrip(x, facts) {
     var s = S.st.status, t = s.time || {}, phone = EK.isPhone(), width = phone ? Math.max(260, window.innerWidth - 64) : Math.min(1280, window.innerWidth) - 112;
-    var line = x.blank ? "" : EK.liveTimeline({ segments: s.timeline, now_s: t.now_s, eta: s.eta, steps: (s.best || {}).steps, started: t.started, last_s: (s.life || {}).last_s,
-      note: (s.life || {}).note, words: { now: t.ended || (S.isLive() ? "now" : ""), best: x.found }, width: width, phone: phone });
+    var life = s.life || {}, still = x.note === "silent" || x.note === "gone";
+    var line = x.blank || x.folded ? "" : EK.liveTimeline({ segments: s.timeline, now_s: t.now_s, eta: s.eta, steps: (s.best || {}).steps, started: t.started, last_s: life.last_s,
+      note: x.frozen ? "" : x.note, width: width, phone: phone, words: { best: still ? "" : x.found, last: life.words, cut: "stopped" + (life.ended ? " " + life.ended : ""),
+        now: t.ended || (!S.isLive() ? "" : x.note === "silent" && life.silent_s != null ? "now · " + EK.duration(life.silent_s) + " silent" : "now") } });
+    if (x.folded) x = Object.assign({}, x, { reads: [], title: "", range: null });
     // Since when the best has stood is said on the timeline, or under the figure when there is no room for it there.
     var reads = (x.reads || []).filter(Boolean).map(function (r) { return r.found && !line.noted ? Object.assign({}, r, { sub: r.sub + " · " + r.found }) : r; });
     function at(place) { return EK.readouts(reads.filter(function (r) { return (r.at || "pair") === place; }), { cls: "is-" + place }); }
     var acts = x.acts.map(function (a) { return EK.button(a.text, Object.assign({ kind: "primary" }, a)); }), measure = measureOf();
-    return html`<section class="study-strip" aria-label="Status"><div class="strip-row">
-      ${S.isLive() && s.phase !== "queued" && !x.idle ? html`<span class="pulse breathe" aria-hidden="true"></span>` : EK.verdictMark(x.mark, 28)}
-      <div class="strip-state"><span class="type-label${x.kickerTone === "critical" ? " tone-critical" : ""}">${x.word}</span>
+    return html`<section class="study-strip${still ? " is-" + x.note : ""}" aria-label="Status"><div class="strip-row">
+      ${moves(x) ? EK.pulse(x.note === "quiet") : EK.verdictMark(x.mark, 28)}
+      <div class="strip-state"><span class="type-label${x.kickerTone === "critical" || x.kickerTone === "warning" ? " tone-" + x.kickerTone : ""}">${x.word}</span>
         ${x.life ? html`<span class="strip-life">${x.life}</span>` : ""}${x.title ? html`<p class="strip-title">${EK.figures(x.title)}</p>` : ""}</div>
       ${acts.length ? html`<div class="actions">${acts}</div>` : ""}</div>
-      ${x.error ? html`<pre class="strip-error">${x.error}</pre>` : phone ? html`${at("hero")}${at("pair")}` : EK.readouts(reads)}
+      ${x.error ? html`<pre class="strip-error">${x.error}</pre>` : phone ? html`${at("hero")}${at("pair")}` : EK.readouts(reads, { cls: x.note === "gone" ? "is-told" : "" })}
       ${line}${phone && !x.error ? at("after") : ""}
-      ${x.range ? html`<div class="strip-range"><span class="type-label">${x.caption}</span>${EK.rangeBand(x.range, { direction: measure.direction, says: measure.says, width: phone ? width : 440 })}</div>` : ""}${facts}</section>`;
+      ${x.range ? html`<div class="strip-range"><span class="type-label">${x.caption}</span>${EK.rangeBand(x.range, { direction: measure.direction, says: measure.says, width: phone ? width : 440 })}</div>` : ""}${x.folded ? "" : facts}</section>`;
   }
+  /** Whether the strip's sign is the one of a run that goes (a pulse, or the calm ring), and not a mark. */
+  function moves(x) { return S.isLive() && S.st.status.phase !== "queued" && !x.idle && x.note !== "silent"; }
   function statusStrip() {
     var x = strip(), acc = x.tone === "accent", phone = EK.isPhone();
     var facts = liveFacts(S.st.status).concat(runFacts());
@@ -358,9 +424,9 @@
     var x = strip(), s = S.st.status, pg = S.perGroup();
     var decision = s.phase === "done" ? (pg ? pg.decision : S.decisionOf()) : null;
     var short = EK.isPhone() && ["use", "keep", "worse", "single"].indexOf(decision) >= 0;
-    return EK.compactStrip({ accent: x.tone === "accent", live: S.isLive() && s.phase !== "queued" && !x.idle, mark: x.mark, word: short ? EK.verdictWord(decision) : x.kicker, tone: x.kickerTone,
+    return EK.compactStrip({ accent: x.tone === "accent", live: moves(x), note: x.note, mark: x.mark, word: short ? EK.verdictWord(decision) : x.kicker, tone: x.kickerTone,
       head: !short ? x.head : pg ? "" : answerFigures(), tag: short ? "" : x.tag,
-      button: short ? null : x.acts.filter(function (a) { return a.act === "stop" || a.act === "save-settings"; })[0],
+      button: short ? null : x.acts.filter(function (a) { return a.act === "stop" || a.act === "save-settings"; })[0] || x.stop,
       link: short ? { text: "The answer", act: "view", arg: "overview" } : null });
   }
   /** The measure that decided, or will: the results document's, else the goal; `says` is what a sentence calls it. */
