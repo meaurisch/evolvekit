@@ -1164,6 +1164,27 @@ KINDS_OVER = ("kinds-use", "kinds-keep", "kinds-waiting")
 """Of these the kind that is shown has an answer of its own."""
 
 
+def test_the_files_of_a_keep_are_not_taken_for_the_settings_to_keep(drawn):
+    """The harness's files hold what the search found: on every answer but use they stand behind their own words, and the report
+    and the zip do not (persona round 3)."""
+    for state in ("use", "keep", "worse", "single"):
+        card = re.search(r'aria-labelledby="ov-files".*?</section>', drawn[state]["wide"]["views"]["run"], re.S)[0]
+        label = "Found, not recommended:"
+        if state == "use":
+            assert label not in card
+            continue
+        assert card.count(label) == 1, state
+        found, rest = card.split(label)[1].split("report.html", 1)
+        assert "/download/settings_json" in found and "/download/study" not in found, state
+        assert "/download/settings_json" not in card.split(label)[0] and "/download/study" in rest, state
+
+
+def test_the_hardest_case_is_said_with_its_whole_name(drawn, study_documents):
+    words = _words(drawn["use"]["wide"]["views"]["cases"])
+    said = re.search(r"Hardest case: (.+?), ahead of today", words)
+    assert said and said[1] in {name.split("/")[-1].rsplit(".", 1)[0] for name in study_documents["use"]["results"]["context"]["cases"]["training"]}, said
+
+
 def test_the_finished_cards_show_only_with_a_decision(overviews, study_documents):
     """Ruling 17: What changes, Held-back cases and Every measure only when the shown final check decided; else the chart,
     the runs that failed, and, on a done run, what changes headed as not recommended."""

@@ -197,10 +197,14 @@
   function files() {
     var r = S.resultsNow();
     if (!S.st.results || S.st.status.phase !== "done" || S.unread()) return "";
-    var dl = (r.downloads || []).map(function (x) {
-      return EK.link(x.label, { href: EK.withToken(EK.studyPath(S.st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(S.st.run) + S.groupQ())), download: true, icon: EK.gl("file", 18) });
+    var dl = {};
+    (r.downloads || []).forEach(function (x) {
+      dl[x.name] = EK.link(x.label, { href: EK.withToken(EK.studyPath(S.st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(S.st.run) + S.groupQ())), download: true, icon: EK.gl("file", 18) });
     });
     var keepIt = S.decisionOf() !== "use", code = S.isCode(), notRun = !!S.finalOf().not_run;
+    // The harness's files hold what the search found; on every answer but use that stands before them (persona round 3).
+    var found = keepIt && !notRun && (r.changed || []).some(function (c) { return c.changed; });
+    var harness = Object.keys(dl).filter(function (k) { return k !== "report"; }).map(function (k) { return dl[k]; });
     var title = code ? (keepIt ? "Code to keep" : "The code change to use") : (keepIt ? "Settings to keep" : "Settings to use");
     if (S.perGroup()) title += " · " + S.perGroup().group;  // a per-group run: the group shown, by its own verdict
     return EK.card({ id: "files", title: "Files", sub: title }, html`<div class="actions">${keepIt && S.hasExport("settings_json") ? EK.button("Show today’s settings", { act: "show-today" }) : ""}
@@ -208,7 +212,8 @@
         ${code && !S.isBakeoff() && r.best_id && S.combo(r.best_id) ? EK.button("Show the change", { kind: "secondary", act: "details", arg: r.best_id }) : ""}
         ${EK.button("Copy a summary", { kind: "secondary", act: "copy-summary" })}
         ${EK.link("Open the report", { href: S.reportHref(), target: "_blank" })}</div>
-      <div class="link-row">${dl}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div>`);
+      ${harness.length ? html`<div class="link-row">${found ? html`<span class="type-small ink-2">Found, not recommended:</span>` : ""}${harness}</div>` : ""}
+      <div class="link-row">${dl.report || ""}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div>`);
   }
 
   Object.assign(S, { theRun: theRun, spentNow: spentNow, caseDrawer: caseDrawer });
