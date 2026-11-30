@@ -534,6 +534,11 @@ def test_the_final_check_is_said_to_pepper_in_a_sentence_and_left_counts_no_chec
 NOTES = ("quiet", "silent", "gone")
 
 
+def _minutes(seconds: float) -> str:
+    """A duration under an hour as the page says it: the made-up run is as silent as it took to make it."""
+    return f"{int(int(seconds + 0.5) / 60 + 0.5)} min"
+
+
 def _buttons(strip: str) -> list[str]:
     """What the strip's buttons say, in their order, its notes apart."""
     return [_words(b) for b in re.findall(r'<button[^>]*data-act="(?!note)[^>]*>.*?</button>', strip, re.S)]
@@ -606,7 +611,8 @@ def test_a_silent_strip_says_what_may_be_stuck_and_what_is_kept(study_documents)
     strip, reads = got["strip"], _reads(got["strip"])
     assert _words(strip).startswith(f"No sign of life · {d['life']['words']} It may be stuck in round 6 ")
     assert list(reads) == ["Silent for", "One run", "Ends", "Kept so far"]
-    assert reads["Silent for"] == "14 min it reports every 5 s" and reads["One run"] == "7 min past its 8 min limit"
+    assert reads["Silent for"] == f"{_minutes(d['life']['silent_s'])} it reports every 5 s"
+    assert reads["One run"] == f"{_minutes(d['life']['over_limit_s'])} past its 8 min limit"
     assert reads["Ends"] == "Not known" and reads["Kept so far"] == "5 rounds 53 combinations"
     assert _buttons(strip) == ["Stop it and continue where it stopped", "Keep waiting"] and _acts(strip) == ["stop-continue", "waiting"]
     assert "pulse" not in strip and "is-silent" in strip and "tone-warning" in strip
@@ -679,7 +685,7 @@ def test_the_silent_timeline_is_frozen_at_the_last_report(study_documents):
     assert dot == pytest.approx(100 * last / end, abs=0.02), "the best's line ends there too"
     assert ">6<" not in strip[strip.index('class="tl'):], "a number does not read on the hatch"
     labels = re.findall(r'<span class="tl-label[^>]*>([^<]*)</span>', strip)
-    assert set(labels) == {d["life"]["words"], "now · 14 min silent", d["time"]["started"], "end not known"}
+    assert set(labels) == {d["life"]["words"], f"now · {_minutes(d['life']['silent_s'])} silent", d["time"]["started"], "end not known"}
 
 
 def test_a_gone_strip_says_where_it_ended_why_and_that_nothing_is_lost(study_documents):
