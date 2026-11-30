@@ -3138,12 +3138,16 @@ def test_a_kind_of_case_that_could_not_be_read_goes_back_to_the_one_that_is_show
         var back = [S.st.group, /class="btn btn-primary[^>]*data-arg="a"/.test(chips.innerHTML), said.splice(0)];
         // Two presses: the first that fails leaves the second.
         press("b"); press("c"); answers.shift().no(new Error("no")); await settle(); var two = [S.st.group, said.splice(0).filter(function (t) { return /error/.test(t); })];
-        answers.shift().no(new Error("no")); await settle(); two.push(S.st.group);
-        process.stdout.write(JSON.stringify({back: back, two: two}));
+        answers.shift().no(new Error("no")); await settle(); two.push(S.st.group); said = [];
+        // Two quick ones on one kind: the load of the first is given up, which says nothing of the second.
+        press("b"); press("b"); answers.shift().no(new Error("aborted")); await settle(); var same = [S.st.group, said.splice(0).filter(function (t) { return /error/.test(t); })];
+        answers.shift().no(new Error("no")); await settle(); same.push(S.st.group, said.filter(function (t) { return /error/.test(t); }).length);
+        process.stdout.write(JSON.stringify({back: back, two: two, same: same}));
       }
       go();""")
     assert out["back"] == ["", True, ["b", "", "error: The kind of case b could not be read"]], out
     assert out["two"] == ["c", [], ""], out
+    assert out["same"] == ["b", [], "", 1], out
 
 
 def test_a_press_on_a_kind_of_case_is_given_up_as_a_poll_is():

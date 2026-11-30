@@ -690,14 +690,14 @@
   /** Another kind of case: its tries, cases, settings and own verdict; the run's line stays. One that cannot be read leaves
       the one that is shown, and says so. Its load is given up as a poll is, and takes the place of the one that is out. */
   function showKind(name) {
-    var st = S.st, mine = askOf(st, "poll", true);
+    var st = S.st, mine = askOf(st, "poll", true), press = st.kindPress = (st.kindPress || 0) + 1;
     st.group = name;
     if (st.drawer) EK.closeDrawer();
     st.lastPlot = "";
     keepAddress();
     load(true, { signal: mine.signal }).then(function () { mine.over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, function () {
       mine.over();
-      if (S.st !== st || !EK.isCurrent(st.gen) || st.group !== name || st.groupLanded === name) return;  // another was pressed since, or a poll read it
+      if (S.st !== st || !EK.isCurrent(st.gen) || st.kindPress !== press || st.groupLanded === name) return;  // one was pressed since, the same or another, or a poll read it
       st.group = st.groupLanded || "";
       askOf(st, "poll", true).over();  // a poll that began as this was given up asks for the kind that is let go: none of it lands
       st.landed = st.asked = st.asked + 1;

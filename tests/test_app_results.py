@@ -145,6 +145,57 @@ def test_the_status_says_the_rule_that_decided(tmp_path, legacy):
     assert said == (LEGACY_RULE_WORDS if legacy else RULE_WORDS) == jobs.results(root, run_dir.name, build_status)["final"]["rule"]
 
 
+@pytest.mark.parametrize(("what", "direction", "says"), [
+    ("settings", "lower", "that the new settings have a lower real cost than today's."),
+    ("settings", "higher", "that the new settings have a higher real cost than today's."),
+    ("combination of settings and data changes", "lower", "that the new settings and data have a lower real cost than today's."),
+    ("data changes", "lower", "that the changed data has a lower real cost than today's."),
+    ("code change", "lower", "that the change has a lower real cost than today's code."),
+])
+def test_the_note_at_the_rule_says_what_the_chance_is_of(what, direction, says):
+    """What is counted as a gain, in the goal's own words; with several goals, or branches, the rule's measure."""
+    from evolvekit.app.verdict import rule_note
+
+    goal, lead = {**GOAL, "direction": direction}, "The chance of a gain is how likely the final check's runs make "
+    assert rule_note(goal, what) == lead + "it " + says
+    assert rule_note(goal, what, several=True) == lead + "a gain by the rule's measure."
+    assert rule_note({"kpi": "", "says": "the goal", "direction": "lower"}, what) == lead + "a gain by the rule's measure."
+    for said in (rule_note(goal, what), rule_note(goal, what, several=True)):
+        assert "better" not in said and " use" not in said
+
+
+def test_the_note_at_the_rule_is_one_sentence_on_the_status_and_in_the_results(tmp_path):
+    """And there is none where nothing decides: in the results it is beside `rule`, on the status route `null` as `rule` is."""
+    from dataclasses import replace
+
+    from evolvekit.app.verdict import rule_note
+    from evolvekit.harness.study import GoalLevel, load_study, save_study
+    from evolvekit.status import build_status
+
+    root, _ = study_with_runs(tmp_path)
+    run_dir = root / "runs" / "20260101-000000"
+    finished_run(run_dir)
+
+    def said():
+        final = jobs.results(root, run_dir.name, build_status)["final"]
+        assert ("rule" in final) == ("rule_note" in final)
+        return jobs.status(root, run_dir.name, build_status)["rule_note"], final.get("rule_note")
+
+    tour = {"kpi": "tour_length", "says": "tour length", "direction": "lower"}
+    assert said() == (rule_note(tour, "settings"),) * 2 and "a lower tour length than today's." in said()[0]
+    study = load_study(root)
+    save_study(replace(study, goal=[*study.goal, GoalLevel(kpi="longest_leg", direction="lower")]), root)
+    assert said() == (rule_note(tour, "settings", several=True),) * 2
+    save_study(study, root)
+    (run_dir / "bakeoff.json").write_text('{"refs": ["a", "b"]}', encoding="utf-8")
+    assert said() == (rule_note(tour, "settings", several=True),) * 2, "a bake-off"
+    (run_dir / "bakeoff.json").unlink()
+    save_study(replace(study, test=[]), root)
+    finished_run(run_dir, check=False)
+    status, final = said()
+    assert jobs.status(root, run_dir.name, build_status)["rule"] is status is final is None
+
+
 def test_an_answer_read_twice_is_not_checked_a_third_time(tmp_path):
     """Fix round 2 (decision 13b): the app refuses a recheck of an answer read twice, as a conflict."""
     from evolvekit.app import AppError

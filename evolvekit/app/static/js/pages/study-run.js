@@ -39,9 +39,9 @@
     function named(x, name) { return x ? [name, x.version].filter(Boolean).join(" ") : ""; }
     row("Starting point", c.compared_with);
     row("Goal", goalWords());
-    // The rule that decides, before there is an answer too.
+    // The rule that decides, before there is an answer too; behind its (i) what its chance is of, and what the check runs.
     var rule = S.st.status.rule;
-    if (rule) row("Decides", html`${rule} ${S.openNote("decides", "What decides", S.checkWords())}`);
+    if (rule) row("Decides", html`${rule} ${S.openNote("decides", "What decides", [S.st.status.rule_note, S.checkWords()].filter(Boolean).join(" "))}`);
     // Of a run that kept no copy of its study the rules and the runs per case are today's study's, unless it has yet to begin.
     var own = !!cases || ["queued", "starting"].indexOf(S.st.status.phase) >= 0;
     if (own) row((r.rules || []).length === 1 ? "Rule" : "Rules", (r.rules || []).join(" · "));

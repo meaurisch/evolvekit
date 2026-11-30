@@ -403,12 +403,13 @@
       : html`<div class="strip-main">${words}${does}</div>${alone ? "" : html`<div class="strip-side">${measured}${ran}</div>`}`}</section>`;
   }
   function openNote(id, label, text) { return EK.infoNote(id, label, text, !!(S.st.openNotes || {})[id]); }
-  /** What the final check runs, and on which cases: what the chance in the rule is of. */
+  /** What the final check runs, and on which cases. */
   function checkWords() { return "The final check runs the best combination and today’s " + S.whatOf() + " on the held-back cases, which the search never saw."; }
-  /** The rule in one line; behind its (i) the rule's own sentence, what the final check runs, and the range's caption. */
+  /** The rule in one line; behind its (i) the rule's own sentence, what its chance is of, what the final check runs, and the
+      range's caption. */
   function ruleLine(x, dim) {
     var f = S.finalOf();
-    var note = [f.rule || "Use when the chance of a gain is at least 95 %.", checkWords(), x.told ? x.told + "." : ""].filter(Boolean).join(" ");
+    var note = [f.rule || "Use when the chance of a gain is at least 95 %.", f.rule_note || S.st.status.rule_note, checkWords(), x.told ? x.told + "." : ""].filter(Boolean).join(" ");
     return html`<p class="type-small strip-rule${dim}"><span>${f.posterior === false ? "The rule: use it at a 90 % chance or better, worst within 1 %." : "The rule: use it at a 95 % chance or better."}</span> ${openNote("rule", "Why this rule", note)}</p>`;
   }
   /** The final check's range as a band through today, under the name of the range it is; the sentence under it. */

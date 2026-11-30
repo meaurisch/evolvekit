@@ -136,6 +136,32 @@ def test_left_and_ends_are_one_calculation(scene):
     assert status["eta"]["words"] == progress.day_clock(ends), "today's end has its day too"
 
 
+LISTED = " The timeline shows the rounds expected by then."
+
+
+def test_the_words_of_the_end_say_that_the_timeline_lists_fewer_rounds_than_planned(scene, monkeypatch):
+    """Before a round has finished too; not when it lists them all, or more, nor when no round is to come."""
+    fewer = {"hours": (60 + 3.9 * 600) / 3600, "generations": 4}
+    for lengths in ([], [600.0], [600.0, 600.0]):
+        eta = eta_at(scene, searched(scene, lengths, **fewer))
+        assert eta["basis_words"].endswith(LISTED), lengths
+        assert "timeline" not in eta_at(scene, searched(scene, lengths, generations=4))["basis_words"], (lengths, "all 4")
+    settles = searched(scene, [600.0] * 3, generations=9, rounds=9, gains=1)
+    status = scene.status(settles / 60)
+    assert max(s.get("round", 0) for s in status["timeline"]) < 9 and status["eta"]["basis_words"].endswith(" ends sooner." + LISTED)
+    more = searched(scene, [600.0] * 2, generations=6, rounds=3)
+    assert "timeline" not in eta_at(scene, more)["basis_words"], "the engine was given 6, the plan says 3"
+    now = searched(scene, [600.0, 600.0])
+    monkeypatch.setattr(scheduler, "window_left_s", lambda *a, **k: 120.0)
+    assert eta_at(scene, now)["basis_words"].endswith("before the search does." + LISTED)
+
+
+def test_the_words_of_the_end_say_nothing_of_the_rounds_during_the_check(scene):
+    live(scene)
+    checking(scene)
+    assert "timeline" not in scene.status(29.5)["eta"]["basis_words"]
+
+
 def test_a_campaigns_window_ends_it_first(scene, monkeypatch):
     now = searched(scene, [600.0, 600.0])
     monkeypatch.setattr(scheduler, "window_left_s", lambda *a, **k: 120.0)

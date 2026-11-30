@@ -89,7 +89,8 @@
     }
     if (mean != null && r.learned_pct != null) {
       var both = r.learned_pct > 0 && mean > 0 && EK.change(mean, dir) !== "the same";
-      fact("Learned vs held back", (both ? EK.change(r.learned_pct, dir).replace(/ % (lower|higher)$/, "") : EK.change(r.learned_pct, dir)) + " → " + (both ? EK.change(mean, dir).replace(/ (lower|higher)$/, "") : EK.change(mean, dir)));
+      var figure = function (pct) { var words = EK.change(pct, dir); return both ? words.replace(/ (lower|higher)$/, "") : words; };
+      out.push(html`<div class="chart-fact fact-pair"><dt>cases it learned from</dt><dd><span class="fact-value">${figure(r.learned_pct)} →</span></dd><dt>held-back cases</dt><dd><span class="fact-value">${figure(mean)}</span></dd></div>`);
     }
     return out;
   }

@@ -1195,6 +1195,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
     }
     gated = sum(1 for r in rows if r.get("gated"))
+    rule = verdict_doc.rule_of(run_dir, job, study)
     now_keys = progress_now.build(root, run_dir, job, study=study, plan=plan, document=document, document_of=document_of,
                                   rounds=rounds, ended=ended, gone=gone, now=now)
     # One end (`progress.end_of`): what is left until it, and its clock time.
@@ -1215,7 +1216,9 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "rounds": {**rounds, "current": now_keys.pop("current")},
         "goal": goal,
         # The rule that decides, in its own sentence (`verdict.rule_of`), before there is an answer too.
-        "rule": verdict_doc.rule_of(run_dir, job, study),
+        "rule": rule,
+        # What its chance is of (`verdict.rule_note`).
+        "rule_note": verdict_doc.rule_note_of(run_dir, job, study, goal) if rule else None,
         # `says` is the figure in `study status`'s words ("6.1 % lower tour length"), so the page never
         # formats it a second way; `id` is the combination it belongs to.
         "best": {"pct": pct, "id": best_now["id"], "says": _best_says(pct, goal), "verdict": verdict, "line": best_line,
@@ -1625,6 +1628,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     facts = verdict_doc._run_facts(run_dir, job)
     started, used_s = facts["started"], facts["used_s"]
     final = _final_words(job, comparison, goal, what, baseline)
+    if final.get("rule"):
+        final["rule_note"] = verdict_doc.rule_note_of(run_dir, job, study, goal)
     final["recheck"] = (_recheck(final, plan, comparison, used_s,
                                 limited=(job.get("check") or {}).get("limited_by") == "cases")
                         if job.get("phase") == "done" and not job.get("bakeoff") else None)

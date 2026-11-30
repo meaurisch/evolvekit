@@ -1034,12 +1034,19 @@ def test_the_rule_and_the_ranges_caption_are_behind_one_i(answers):
         assert ("The rule: use it at a " in _words(wide[state]["strip"])) == (state in ruled) == ('data-arg="rule"' in wide[state]["strip"]), state
         assert "which the search never saw." not in wide[state]["strip"] and 'data-act="why"' not in wide[state]["strip"], state
     assert _note(opened["use"]["strip"]) == (
-        "Use when the chance of a gain is at least 95 %. The final check runs the best combination and today’s settings on the "
+        "Use when the chance of a gain is at least 95 %. The chance of a gain is how likely the final check's runs make it that the "
+        "new settings have a lower tour length than today's. The final check runs the best combination and today’s settings on the "
         "held-back cases, which the search never saw. Chance about 98 % · 90 % range from 0.8 % better to 5.9 % better.")
     assert _note(opened["keep"]["strip"]).endswith("Chance under 95 % · 90 % range from 0.4 % worse to 3.0 % better.")
     assert _note(opened["same"]["strip"]).endswith("which the search never saw.")
     assert _note(opened["old-use"]["strip"]).startswith("The old rule. ") and _note(opened["old-use"]["strip"]).endswith("saw.")
     assert _note(opened["kinds-use"]["strip"]).endswith("which the search never saw."), "no figure of one kind of case"
+    for state, says in {"code": "it that the change has a lower ", "levels": "a gain by the rule's measure.", "bakeoff": "a gain by the rule's measure.",
+                        "kinds-waiting": "it that the new settings have a lower "}.items():
+        assert f"The chance of a gain is how likely the final check's runs make {says}" in _note(opened[state]["strip"]), state
+    before = _final(documents["use"], {"rule_note": None}, rule_note=None)
+    assert _note(_strips({"b": before}, open_notes="rule")["b"]["strip"]).startswith(
+        "Use when the chance of a gain is at least 95 %. The final check runs "), "a document from before"
     assert "The chance does not decide: it failed 4 runs the starting point finished" in _words(wide["failed-more"]["strip"]), "its sentence stays under the band"
     assert _note(opened["failed-more"]["strip"]).endswith("saw. 90 % range from 0.4 % worse to 3.0 % better.")
 
@@ -1249,17 +1256,17 @@ def test_the_held_back_counts_are_the_documents(overviews):
 
 def test_the_overall_mark_is_the_goals_own_figure_or_absent(overviews):
     """Ruling 9: goals in order of importance read on another level, and no figure: no overall mark, no column of the
-    check in the chart, no *Learned vs held back*."""
+    check in the chart, no pair of figures, learned from and held back."""
     documents, got, _ = overviews
     for state in ("use", "keep", "worse"):
         assert "case-avg" in got[state]["slots"]["held"] and "bc-whisker" in got[state]["slots"]["chart"], state
-        assert "Learned vs held back" in got[state]["slots"]["chart"], state
+        assert "fact-pair" in got[state]["slots"]["chart"], state
     for state in ("levels", "same"):
         assert "bc-check" not in got[state]["slots"]["chart"], state
         assert "case-avg" not in got[state]["slots"]["held"] and "bc-whisker" not in got[state]["slots"]["chart"], state
-        assert "Learned vs held back" not in got[state]["slots"]["chart"], state
-    assert "3.9 → 3.4 %" in _words(got["use"]["slots"]["chart"])
-    assert "2.8 % lower → 1.9 % higher" in _words(got["worse"]["slots"]["chart"])
+        assert "fact-pair" not in got[state]["slots"]["chart"], state
+    assert "cases it learned from 3.9 % → held-back cases 3.4 %" in _words(got["use"]["slots"]["chart"])
+    assert "cases it learned from 2.8 % lower → held-back cases 1.9 % higher" in _words(got["worse"]["slots"]["chart"])
 
 
 def test_near_and_found_are_absent_when_the_document_has_none(overviews):
@@ -1900,8 +1907,9 @@ def test_the_set_up_says_what_decides_in_every_state(run_tabs):
         rule, setup = d["status"]["rule"], got[state]["slots"]["setup"]
         said = _words(setup)
         assert (f"Decides {rule} i" in said) if rule else "Decides" not in said, state
-        assert "which the search never saw." not in setup, state
+        assert "which the search never saw." not in setup and "how likely" not in setup, state
         if rule:
+            assert d["status"]["rule_note"] + " The final check runs the best combination " in _words(opened[state]["slots"]["setup"]), state
             assert re.search(r"The final check runs the best combination and today’s (settings|code|data) on the held-back cases, which the search never saw\.",
                              _words(opened[state]["slots"]["setup"])), state
     assert documents["running"]["status"]["rule"] == "Use when the chance of a gain is at least 95 %."
