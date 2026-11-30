@@ -100,3 +100,9 @@ within the clicks; W9 not reached. The full check is 3d's.
 **Reviews.** Seven tasks, seven reviewers; each found at least one real fault, fixed in one round. The
 whole-branch review: three important (a false *Nothing went wrong* beside *No sign of life*, the reference
 manual, M3), twelve minor; fixed in one wave with the reader's three.
+
+**Gate:** `python tasks.py check` on edd5651: **4026 passed, 5 skipped, 1 failed in 1 h 05 min 57 s**. The
+one is `test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second`, which 3b does not touch
+(`status.py` is unchanged since 3a): 1.37 s of a 1 s limit on a machine that had been at work all night.
+Run alone right after, the base f68cbe8 took 1.03 to 1.09 s and failed it too, 3a's green commit 1.08 to
+1.11 s, this one 1.14 s, then 0.89 and 0.96 s (passed): the machine's speed, not the branch.
