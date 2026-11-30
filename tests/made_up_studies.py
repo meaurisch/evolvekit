@@ -43,10 +43,19 @@ engine's own format and every decision is the app's own. Then the events are lai
 would have run them (`laid_out`), and a state is that run cut at a moment (`Run.write`). Added by hand: what a cut adds
 (a stop, a crash), the AI's part, a diff instead of settings, and the bake-off's `job.json`.
 
+`engine` replaces these parts of the engine while a run is made, so a change of them is a change here:
+`evaluate.stages._execute_once` (the application), `_resolve_parameters` and `static_checks` (the settings of a
+combination), `HostLoad` and `shlex.split` there, `evaluate.cache.EvalCache` (`key`, `load`, `store`),
+`evaluate.fanout.ThreadPoolExecutor`, `events.EventLog.emit` and `ledger.Ledger.write_trace`. The check is made by
+`harness.execute._final_check`, the bake-off's by `confirm`.
+
 **The running states** read as running because a process holds their lock: one small child of this script per study
-(`keep`), which beats, and goes on with the recorded run, a finished run every few seconds, faster than its own clock.
-It ends by itself after `--minutes`, or a moment after a file `stop` appears in HOME; with `--keep-alive` at Ctrl+C.
-After that the study reads as `gone`: make the library again. Delete a library only when its children have ended.
+(`keep`), which beats, and goes on with the recorded run, a finished run every few seconds (`pace_s`), faster than its
+own clock. It ends by itself after `--minutes`, or a moment after a file `stop` appears in HOME; with `--keep-alive` at
+Ctrl+C. After that the study reads as `gone`: make the library again. Delete a library only when its children have ended.
+
+**For tests**: `Library(home).write(states)` makes the library and `close()` ends its children; `documents(library)` are
+the app's documents of every state in it, and the fixture `study_documents` (`conftest.py`) has them once per session.
 
 A study of the library that is started (the app starts `queued` when nothing else runs) fails at once: the made-up
 application only says its version.
@@ -66,9 +75,11 @@ import os
 import random
 import shlex
 import shutil
+import signal
 import socket
 import sys
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
@@ -82,7 +93,8 @@ if str(ROOT) not in sys.path:
 
 import yaml  # noqa: E402
 
-from evolvekit.app import detach  # noqa: E402
+from evolvekit.app import api, detach  # noqa: E402
+from evolvekit.app.server import AppServer, Request  # noqa: E402
 from evolvekit.candidate import Candidate  # noqa: E402
 from evolvekit.config import load_config  # noqa: E402
 from evolvekit.evaluate import cache as eval_cache, fanout, stages as eval_stages  # noqa: E402
@@ -95,7 +107,7 @@ from evolvekit.harness.manifest import load_harness  # noqa: E402
 from evolvekit.harness.plan import Measured, Plan, converged, make_plan, replan, round_records  # noqa: E402
 from evolvekit.harness.study import Study, save_study  # noqa: E402
 from evolvekit.ledger import Ledger, _atomic_write, read_jsonl  # noqa: E402
-from evolvekit.lock import RunLock, pid_alive  # noqa: E402
+from evolvekit.lock import RunLock, pid_alive, pid_started_at  # noqa: E402
 from evolvekit.search.driver import Driver  # noqa: E402
 
 STATES = ("running", "quiet", "silent", "gone", "queued", "check", "use", "keep", "worse", "single", "failed", "stopped",
@@ -604,8 +616,8 @@ class Run:
 class Library:
     """The library being written into `home`: its harness, its tapes (each made once), and a writer per state."""
 
-    def __init__(self, home: Path, *, now: datetime | None = None, minutes: float | None = 30.0) -> None:
-        self.home, self.minutes = Path(home).resolve(), minutes
+    def __init__(self, home: Path, *, now: datetime | None = None, minutes: float | None = 30.0, pace_s: float = 4.0) -> None:
+        self.home, self.minutes, self.pace_s = Path(home).resolve(), minutes, pace_s
         if self.home.exists() and any(self.home.iterdir()):
             raise SystemExit(f"{self.home}: the folder must be new or empty")
         self.now = (now or datetime.now(timezone.utc)).replace(microsecond=0)
@@ -620,13 +632,18 @@ class Library:
         self._tapes: dict[str, Tape] = {}
         self.runs: dict[str, str] = {}
         """state -> the run the state is about."""
-        self.children: list[int] = []
+        self.children: dict[int, datetime | None] = {}
+        """The pid of every process of the children, and when it started: what says later that it is still that one."""
 
     def write(self, states: list[str]) -> None:
         for state in states:
             getattr(self, "_" + state.replace("-", "_"))()
         shutil.rmtree(self.scratch, ignore_errors=True)
-        self._keep_alive()
+        try:
+            self._keep_alive()
+        except BaseException:
+            self.close()
+            raise
 
     # -- what every study has ------------------------------------------------
 
@@ -964,7 +981,7 @@ class Library:
                   "output_tokens": r["tokens_out"], "usd": r["usd"], "priced_from": "provider"}
                  for r in rows if r["id"] in written and times[r["id"]] <= until]
         (run.run_dir / "usage.jsonl").write_text("".join(map(json_line, usage)), encoding="utf-8", newline="\n")
-        self._goes_on("ai-running", run, self._rest(run, until), bred_s=15.0)
+        self._goes_on("ai-running", run, self._rest(run, until), writes=True)
 
     @staticmethod
     def _usd(cid: str) -> float:
@@ -1202,11 +1219,12 @@ class Library:
         return out
 
     def _goes_on(self, state: str, run: Run, rest: list[dict[str, Any]], *, beats: bool = True, folder: Path | None = None,
-                 session: str | None = None, also: list[Path] = (), bred_s: float = 0.0) -> None:
-        """What the child of `state` does: hold the lock of `folder` (the run's, or its check's), beat, and write `rest`."""
+                 session: str | None = None, also: list[Path] = (), writes: bool = False) -> None:
+        """What the child of `state` does: hold the lock of `folder` (the run's, or its check's), beat, and write `rest`:
+        a finished run every `pace_s`, and with `writes` a change of the AI's every fourth of those."""
         write_json(self.home / KEEPERS / f"{state}.json", {
             "folder": str(folder or run.run_dir), "runs": [str(run.run_dir), *map(str, also)], "session": session or run.session,
-            "beats": beats, "bred_s": bred_s, "rest": rest})
+            "beats": beats, "pace_s": self.pace_s, "bred_s": 4 * self.pace_s if writes else 0.0, "rest": rest})
 
     def _keep_alive(self) -> None:
         """Starts the children, and waits until each holds its lock."""
@@ -1215,24 +1233,83 @@ class Library:
             argv = [detach.python_for_runs(), str(Path(__file__).resolve()), str(self.home), "--child", state]
             if self.minutes is not None:
                 argv += ["--minutes", str(self.minutes)]
-            self.children.append(detach.spawn_detached(argv, cwd=ROOT, log=self.home / KEEPERS / f"{state}.log"))
+            self._started(detach.spawn_detached(argv, cwd=ROOT, log=self.home / KEEPERS / f"{state}.log"))
         until = time.monotonic() + 90
-        while not all((self.home / KEEPERS / f"{state}.ready").exists() for state in states):
-            if time.monotonic() > until:
-                raise SystemExit(f"a child did not start: see {self.home / KEEPERS}")
+        waiting = list(states)
+        while waiting:
+            failed = [state for state in waiting if (self.home / KEEPERS / f"{state}.failed").exists()]
+            if failed or time.monotonic() > until:
+                raise SystemExit(f"the child of {(failed or waiting)[0]} did not start: see {self.home / KEEPERS}")
+            for state in [state for state in waiting if (self.home / KEEPERS / f"{state}.ready").exists()]:
+                waiting.remove(state)
+                self._started(int((self.home / KEEPERS / f"{state}.ready").read_text(encoding="utf-8")))
             time.sleep(0.05)
 
-    def close(self) -> None:
-        """Ends the children, by the `stop` file, and waits until they have."""
-        (self.home / "stop").write_text("stop\n", encoding="utf-8")
-        until = time.monotonic() + 20
-        while any(pid_alive(pid) for pid in self.children) and time.monotonic() < until:
+    def _started(self, pid: int) -> None:
+        self.children[pid] = pid_started_at(pid)
+
+    def _living(self) -> list[int]:
+        """The children's processes that still run: a pid that another process has by now is none of them."""
+        return [pid for pid, started in self.children.items() if pid_alive(pid) and pid_started_at(pid) == started]
+
+    def close(self, *, wait_s: float = 60.0) -> None:
+        """Ends the children, by the `stop` file, and waits until they have; one that has not after `wait_s` is ended."""
+        stop = self.home / "stop"
+        stop.write_text("stop\n", encoding="utf-8")
+        until = time.monotonic() + wait_s
+        while self._living() and time.monotonic() < until:
             time.sleep(0.05)
-        (self.home / "stop").unlink()
+        for pid in self._living():
+            if self.children[pid] is not None:  # surely the one that was started
+                with contextlib.suppress(OSError):
+                    os.kill(pid, signal.SIGTERM)
+        until = time.monotonic() + 10
+        while self._living() and time.monotonic() < until:
+            time.sleep(0.05)
+        if self._living():
+            raise RuntimeError(f"still running: {self._living()}; {stop} is left in place to end them")
+        stop.unlink()
+        self.children.clear()
+
+
+DOCUMENTS = {"study": "", "harness": "/harness", "runs": "/runs", "status": "/status", "tries": "/tries", "results": "/results",
+             "combinations": "/combinations", "verdict": "/verdict"}
+"""The documents of a study, and the end of the address the page asks for each."""
+
+
+def documents(library: Library) -> dict[str, dict[str, Any]]:
+    """`{state: {"study", "harness", "runs", "status", "tries", "results", "combinations", "verdict"}}`: what the page
+    gets of every state in `library` now, from the JSON API's own handlers, through JSON as it is sent. The server
+    object never serves (its ticker would start `queued`)."""
+    server = AppServer(library.home, port=0)
+    try:
+        return {state: {name: _asked(server, f"/api/studies/{state}{end}", {} if name in ("study", "harness", "runs") else {"run": run})
+                        for name, end in DOCUMENTS.items()} for state, run in library.runs.items()}
+    finally:
+        server.stop()
+
+
+def _asked(server: AppServer, path: str, query: dict[str, str]) -> Any:
+    """What `GET path` answers, as `AppServer` would serve it."""
+    for method, pattern, handle in api.ROUTES:
+        match = pattern.fullmatch(path)
+        if method == "GET" and match:
+            answer = handle(Request(method="GET", path=path, params=match.groupdict(), query=query, headers={}, body=b"",
+                                    home=server.home, server=server))
+            return json.loads(json.dumps(answer, allow_nan=False))
+    raise LookupError(path)
 
 
 def keep(home: Path, state: str, minutes: float | None) -> None:
-    """The child of one running state (module docstring)."""
+    """The child of one running state (module docstring). One that fails says so in `<state>.failed`."""
+    try:
+        _keep(home, state, minutes)
+    except BaseException:
+        (home / KEEPERS / f"{state}.failed").write_text(traceback.format_exc(), encoding="utf-8")
+        raise
+
+
+def _keep(home: Path, state: str, minutes: float | None) -> None:
     known = json.loads((home / KEEPERS / f"{state}.json").read_text(encoding="utf-8"))
     folder, runs = Path(known["folder"]), [Path(p) for p in known["runs"]]
     began = datetime.now(timezone.utc)
@@ -1245,7 +1322,7 @@ def keep(home: Path, state: str, minutes: float | None) -> None:
         if known["beats"]:
             heart._beats = int(beat["beats"])
             heart.start(**{k: beat[k] for k in ("phase", "generation", "candidate_id", "stage") if k in beat})
-        (home / KEEPERS / f"{state}.ready").write_text("ready\n", encoding="utf-8")
+        _atomic_write(home / KEEPERS / f"{state}.ready", f"{os.getpid()}\n")
 
         def over() -> bool:
             late = minutes is not None and datetime.now(timezone.utc) - began > timedelta(minutes=minutes)
@@ -1262,7 +1339,7 @@ def keep(home: Path, state: str, minutes: float | None) -> None:
         seq = sum(1 for _ in read_jsonl(folder / "events.jsonl"))
         for item in known["rest"]:
             event = item.get("event")
-            if event and not wait({"eval_finished": 4.0, "candidate_bred": known["bred_s"]}.get(event["type"], 0.0)):
+            if event and not wait({"eval_finished": known["pace_s"], "candidate_bred": known["bred_s"]}.get(event["type"], 0.0)):
                 break
             if event:
                 seq += 1
@@ -1298,10 +1375,12 @@ def _changed(path: Path, **changes: Any) -> None:
     if not path.is_file():
         return
     document = {**json.loads(path.read_text(encoding="utf-8")), **changes}
-    for _ in range(50):
+    for tries_left in reversed(range(100)):
         try:
             return _atomic_write(path, json.dumps(document, indent=2) + "\n")
         except OSError:
+            if not tries_left:
+                raise
             time.sleep(0.05)
 
 
