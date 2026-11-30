@@ -467,6 +467,83 @@ def test_a_candidate_with_a_run_that_has_no_gain_is_left_out_of_the_scores_noise
     assert alone[1] == 2
 
 
+def _ten_candidates(tmp_path):
+    """Two measures of which heat is worst off in all ten: two losers first, far below
+    the range and noisy, then eight of which each is better than the one before."""
+    two, rng = (Measure("heat", "higher"), LOAD), random.Random(3)
+    made, _ = _book(tmp_path, {"heat": 0.5, "load": 0.5}, {"heat": (0.0, 1.0), "load": (0.0, 1.0)}, measures=two,
+                       starts={"full": {"heat": 0.0, "load": 0.0}})
+    scores = []
+    for c in range(10):
+        heat, size = (0.2 + 0.02 * c, 0.01) if c >= 2 else (-5.0 + c, 3.0)
+        runs = [(heat + rng.gauss(0, size), 6.0 + rng.gauss(0, 0.01)) for _ in range(3)]
+        _seen(made, f"c{c}", heat=[h for h, _ in runs], load=[x for _, x in runs])
+        scores.append([_by_hand(run, (0.5, 0.5)) for run in runs])
+    return made, _measures_score(two), scores
+
+
+def _residual_variance(table):
+    grand = statistics.fmean(x for row in table for x in row)
+    columns = [statistics.fmean(column) for column in zip(*table)]
+    ss = sum((x - statistics.fmean(row) - columns[j] + grand) ** 2 for row in table for j, x in enumerate(row))
+    return ss / ((len(table) - 1) * (len(columns) - 1))
+
+
+def test_the_balanced_scores_noise_is_that_of_the_8_best_candidates(tmp_path):
+    """The score is flatter or steeper among the losers, which no rule about the top
+    reads: 8 candidates of 3 runs, so 16 df across and 7 · 2 two-way."""
+    noise, score, scores = _ten_candidates(tmp_path)
+    across = statistics.fmean(statistics.variance(row) for row in scores[2:])
+    assert noise.score_sd("full", score, 1) ** 2 == pytest.approx(across)
+    assert noise.score_df("full", score) == 16
+    noise.set_repeatable("full", True)
+    assert noise.score_sd("full", score, 1) ** 2 == pytest.approx(_residual_variance(scores[2:]))
+    assert noise.score_df("full", score) == 14
+
+
+def test_the_best_candidates_are_those_whose_mean_values_score_best(tmp_path):
+    """Not those with the best mean score of a run: at a kink that is the quiet ones.
+    The ninth candidate's runs lie on both sides of it; their mean is the best of all."""
+    two = (Measure("heat", "higher"), LOAD)
+    noise, _ = _book(tmp_path, {"heat": 0.5, "load": 0.5}, {"heat": (0.0, 1.0), "load": (0.0, 1.0)}, measures=two,
+                     starts={"full": {"heat": 0.0, "load": 0.0}})
+    quiet = [[(0.30 - 0.01 * c + d, 0.9) for d in (-0.001, 0.0, 0.001)] for c in range(8)]
+    noisy = [(0.02, 0.62), (0.32, 0.32), (0.62, 0.02)]
+    for c, runs in enumerate([*quiet, noisy]):
+        _seen(noise, f"c{c}", heat=[h for h, _ in runs], load=[x for _, x in runs])
+    scores = [[_by_hand(run, (0.5, 0.5)) for run in runs] for runs in [*quiet[:7], noisy]]
+    assert statistics.fmean(scores[-1]) < min(statistics.fmean(row) for row in scores[:-1])
+    expected = statistics.fmean(statistics.variance(row) for row in scores)
+    assert noise.score_sd("full", _measures_score(two), 1) ** 2 == pytest.approx(expected)
+
+
+def test_candidates_that_tie_for_the_last_place_are_the_same_after_a_resume(tmp_path):
+    """The file keeps its entries by name, so the order they were seen in is no order."""
+    two = (Measure("heat", "higher"), LOAD)
+    noise, book = _book(tmp_path, {"heat": 0.5, "load": 0.5}, {"heat": (0.0, 1.0), "load": (0.0, 1.0)}, measures=two,
+                        starts={"full": {"heat": 0.0, "load": 0.0}})
+    noise.path = tmp_path / "noise.json"
+    for c in reversed(range(10)):
+        _seen(noise, f"c{c}", heat=[0.25 - 0.015625 * c, 0.25, 0.25 + 0.015625 * c], load=[0.75, 0.75, 0.75])
+    noise.save()
+    again = Noise.load(noise.path)
+    again.book = book
+    expected = statistics.fmean((2.05 * 0.015625 * c) ** 2 for c in range(8))
+    for each in (noise, again):
+        assert each.score_sd("full", _measures_score(two), 1) ** 2 == pytest.approx(expected)
+
+
+def test_a_calibration_is_read_while_no_candidate_has_a_usable_run(tmp_path):
+    """Candidates whose runs give no gain are no replicates: the gradient would be read."""
+    noise, _, _, _ = _calibrated_book(tmp_path, HALF, UNIT)
+    calibrated = noise.score_sd("full", _measures_score(), 1), noise.score_df("full", _measures_score())
+    _seen(noise, "a", cost=[90.0, 0.0, 85.0], load=[6.0, 5.5, 5.0])
+    assert (noise.score_sd("full", _measures_score(), 1), noise.score_df("full", _measures_score())) == calibrated
+    _seen(noise, "b", cost=[90.0, 80.0], load=[6.0, 5.5])
+    assert noise.score_df("full", _measures_score()) == 1
+    assert noise.score_sd("full", _measures_score(), 1) != calibrated[0]
+
+
 def _calibrated_book(tmp_path, weights, ranges, **more):
     """Three runs of the seed on an instance a tenth of the stage's size (cost 10, 100)."""
     noise, book = _book(tmp_path, weights, ranges, **more)
@@ -626,10 +703,8 @@ def test_on_a_repeatable_stage_the_balanced_scores_noise_is_free_of_what_the_see
                   load=[0.9 + g + e for (_, g), (_, e) in zip(effects, mine)])
         found.append((noise.score_sd("full", _measures_score(two), 1), noise.score_df("full", _measures_score(two))))
     table = [[2.05 * e + 0.05 * u for e, u in mine] for mine in errors]
-    grand = statistics.fmean(x for row in table for x in row)
-    columns = [statistics.fmean(column) for column in zip(*table)]
-    ss = sum((x - statistics.fmean(row) - columns[j] + grand) ** 2 for row in table for j, x in enumerate(row))
-    assert found[0][0] == pytest.approx(math.sqrt(ss / 8)) and found[1][0] == pytest.approx(found[0][0])
+    assert found[0][0] == pytest.approx(math.sqrt(_residual_variance(table)))
+    assert found[1][0] == pytest.approx(found[0][0])
     assert found[0][1] == found[1][1] == 8
 
 

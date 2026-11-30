@@ -637,13 +637,32 @@ def test_an_infinite_df_is_todays_rule_in_every_margin():
     assert policy.epsilon_now() > 1.0 and archive.margin > 2.0
 
 
-# -- the round's score: how near its estimated sd is to the true one -------------------
+# -- the round's score: how near its estimated sd is to the top's true one --------------
 
 
-def _balanced_ratio(tmp_path, rng: random.Random, widths, weights, rho: float, *, sigma=0.02, seeds=3, draws=60) -> float:
+def _pool(rng: random.Random, kind: str, widths) -> list[tuple[float, float]]:
+    """The true log gains of 30 candidates. "arc": on and up to half-way under an outward
+    curve from the start's end of each measure to the other's, nobody below the start.
+    "mid": the start is the middle of the curve, ten on it and twenty anywhere inside.
+    "below": six as in "arc", and 24 below the start on both measures."""
+    pool = []
+    for c in range(30):
+        angle, reach, shift = rng.uniform(0, math.pi / 2), rng.uniform(0.5, 1), 0.0
+        if kind == "mid":
+            reach, shift = (1.0 if c < 10 else math.sqrt(rng.random())), math.sqrt(0.5)
+        place = (reach * math.cos(angle) - shift, reach * math.sin(angle) - shift)
+        if kind == "below" and c >= 6:
+            place = (-rng.random(), -rng.random())
+        pool.append((widths[0] * place[0], widths[1] * place[1]))
+    rng.shuffle(pool)  # the best are not the first seen
+    return pool
+
+
+def _top_ratio(tmp_path, rng: random.Random, kind: str, widths, weights, rho: float,
+               *, sigma=0.02, seeds=3, draws=40) -> float:
     """The estimated over the true sd of the score of a mean of `seeds` runs, for one
-    pool of 30 candidates on and up to half-way under an outward curve of `widths` (log
-    gains): the noise and the ranges are the product's, the truth is fresh means."""
+    pool: the noise and the ranges are the product's; the truth is fresh means of the 8
+    candidates that score best (the root mean square of their sds)."""
     two = (Measure("a", "higher", positive=True), Measure("b", "higher", positive=True))
     score = ScoreConfig(objective="a", direction="maximize", weights={"a": 1.0},
                         measures=tuple(MeasureConfig(m.kpi, "maximize", positive=True) for m in two))
@@ -653,14 +672,13 @@ def _balanced_ratio(tmp_path, rng: random.Random, widths, weights, rho: float, *
         return sd * z, sd * (rho * z + math.sqrt(1 - rho**2) * rng.gauss(0, 1))
 
     book, noise = BalanceBook(tmp_path / "balance.json", two, 1, "full"), Noise()
+    book._save = lambda: None  # a file per pool is most of the time
     noise.book = book
     noise.set_repeatable("full", False)
     book.set_start("full", {"a": 100.0, "b": 100.0})
-    pool, rows = [], []
-    for c in range(30):
-        angle, reach = rng.uniform(0, math.pi / 2), rng.uniform(0.5, 1)
-        pool.append((widths[0] * reach * math.cos(angle), widths[1] * reach * math.sin(angle)))
-        runs = [[100.0 * math.exp(g) * (1 + e) for g, e in zip(pool[c], draw(sigma))] for _ in range(seeds)]
+    pool, rows = _pool(rng, kind, widths), []
+    for c, gains in enumerate(pool):
+        runs = [[100.0 * math.exp(g) * (1 + e) for g, e in zip(gains, draw(sigma))] for _ in range(seeds)]
         named = {m.kpi: list(column) for m, column in zip(two, zip(*runs))}
         kpis = {kpi: fmean(values) for kpi, values in named.items()}
         noise.observe("full", f"c{c}", StageOutcome(
@@ -670,27 +688,33 @@ def _balanced_ratio(tmp_path, rng: random.Random, widths, weights, rho: float, *
                      "stage_measures": {"full": kpis}, "replicates": seeds})
     drawn = book.open_round(2, rows, noise=noise)
     book.current = Balance(2, {"a": weights[0], "b": weights[1]}, drawn.ranges, drawn.front)
+    top = sorted(range(30), key=lambda c: book.score("full", rows[c]["kpis"]), reverse=True)[:8]
 
     def true_variance(gain) -> float:
         means = ([g + math.log1p(e) for g, e in zip(gain, draw(sigma / math.sqrt(seeds)))] for _ in range(draws))
         return variance(balance_score({"a": a, "b": b}, drawn.ranges, book.current.weights, two) for a, b in means)
 
-    return noise.score_sd("full", score, seeds) / math.sqrt(fmean(true_variance(gain) for gain in pool))
+    return noise.score_sd("full", score, seeds) / math.sqrt(fmean(true_variance(pool[c]) for c in top))
 
 
-@pytest.mark.parametrize("widths", [(0.3, 0.3), (0.04, 0.04), (0.3, 0.04)])
+@pytest.mark.parametrize("kind", ["arc", "mid", "below"])
 @pytest.mark.parametrize("weights", [(0.95, 0.05), (0.5, 0.5), (0.2, 0.8)])
-def test_the_balanced_scores_sd_from_3_runs_is_0_65_to_1_2_of_the_true_one(tmp_path, widths, weights):
-    """Over 50 pools; measured over 200 (SE at most 0.02): 0.80 to 0.97. The least are
-    (0.04, 0.04) at equal weights, where one run's noise is half of all there is to
-    gain and the two measures' is correlated at -0.7, and (0.3, 0.04) at 0.95. One pool
-    scatters by 0.07 to 0.28, so 50 have an SE of at most 0.04."""
-    for rho in (0.0, -0.7):
-        rng = random.Random(f"{widths}/{weights}/{rho}")
-        ratios = [_balanced_ratio(tmp_path, rng, widths, weights, rho) for _ in range(50)]
-        mean, se = fmean(ratios), math.sqrt(variance(ratios) / len(ratios))
-        print(f"estimated / true sd of the score, gains {widths}, balance {weights}, correlation {rho}: {mean:.3f} (SE {se:.3f})")
-        assert 0.65 <= mean <= 1.2
+def test_the_balanced_scores_sd_from_3_runs_is_0_65_to_1_2_of_the_top_8s(tmp_path, kind, weights):
+    """Also with losers in the pool (all of it read: 0.46 to 0.6 in "below"). Measured over
+    100 pools a cell (SE 0.013 to 0.054): 0.74 to 0.97 in "arc", 0.77 to 0.99 in "mid" and
+    0.78 to 0.97 in "below". The least are at equal weights where the measures' noise is
+    correlated at -0.7 and a run's is half of all there is to gain. One pool scatters by
+    0.12 to 0.2 (16 df: 0.18), by up to 0.54 at 0.95, where one or two steep candidates
+    are most of the estimate; hence 100 pools there and 30 elsewhere."""
+    for widths in ((0.3, 0.3), (0.04, 0.04), (0.3, 0.04)):
+        for rho in (0.0, -0.7) if kind == "arc" else (-0.7,):
+            rng = random.Random(f"{kind}/{widths}/{weights}/{rho}")
+            pools = 100 if max(weights) > 0.9 else 30
+            ratios = [_top_ratio(tmp_path, rng, kind, widths, weights, rho) for _ in range(pools)]
+            mean, se = fmean(ratios), math.sqrt(variance(ratios) / pools)
+            print(f"estimated / true sd of the top 8's score, pool {kind}, gains {widths}, balance {weights}, "
+                  f"correlation {rho}: {mean:.3f} (SE {se:.3f})")
+            assert 0.65 <= mean <= 1.2
 
 
 # -- 17d: a stage whose repeatability is not measured compares twins exactly ---------

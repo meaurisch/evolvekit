@@ -96,6 +96,10 @@ SCHEMA = 2
 another schema is no noise (no run was ever written with schema 1 outside the
 A2 branch)."""
 
+TOP = 8
+"""How many candidates the noise of the round's score is read from, the best by
+it (`Noise._balance_estimate`)."""
+
 
 @dataclass(frozen=True)
 class _Pool:
@@ -769,9 +773,8 @@ class Noise:
 
     def _joint_runs(self, key: str, kpis: Iterable[str]) -> dict[str, tuple[list[int], list[tuple[float, ...]]]]:
         """Per candidate that kept runs of every one of `kpis` on the same
-        seeds: `(seeds, the KPIs' values per run)`. The calibration's runs
-        count only while no candidate has such values, and never on a
-        repeatable stage (as for every accessor)."""
+        seeds: `(seeds, the KPIs' values per run)`; the calibration's runs
+        too, under its own id."""
         entries = [self._stages.get(key, {}).get("kpis", {}).get(kpi) for kpi in kpis]
         if any(entry is None for entry in entries):
             return {}
@@ -781,16 +784,19 @@ class Noise:
             if any(row is None or row["seeds"] != first["seeds"] for row in rows):
                 continue
             tables[cid] = (list(first["seeds"]), list(zip(*(row["values"] for row in rows))))
-        if CALIBRATION_ID in tables and (len(tables) > 1 or self.repeatable(key)):
-            del tables[CALIBRATION_ID]
         return tables
 
     def _score_runs(self, key: str, weights: Mapping[str, float]) -> list[tuple[list[int], list[float]]]:
         """Per candidate with joint runs of every weighted KPI (`_joint_runs`):
-        `(seeds, Σ w_k · x_k per run)`, the score's own per-run values."""
+        `(seeds, Σ w_k · x_k per run)`, the score's own per-run values. The
+        calibration's runs count only while no candidate has such values, and
+        never on a repeatable stage (as for every accessor)."""
+        joint = self._joint_runs(key, weights)
+        if CALIBRATION_ID in joint and (len(joint) > 1 or self.repeatable(key)):
+            del joint[CALIBRATION_ID]
         return [
             (seeds, [sum(w * x for w, x in zip(weights.values(), xs)) for xs in runs])
-            for seeds, runs in self._joint_runs(key, weights).values()
+            for seeds, runs in joint.values()
         ]
 
     def _runs_variance(self, key: str, tables: list[tuple[list[int], list[float]]]) -> tuple[float | None, int]:
@@ -839,10 +845,18 @@ class Noise:
 
         From the first of these there is:
 
-        * **kept runs**: `S(x_cj)` of each candidate's every run, then as a
-          weighted sum's per-run values (`_runs_variance`), covariance and
-          kinks included. A candidate with a run that has no gain (a value at
-          or below 0 of a positive measure) is left out.
+        * **kept runs**: `S(x_cj)` of every run of the `TOP` candidates with
+          the highest `S` of their mean values (all of them when there are
+          fewer; ties by id), then as a weighted sum's per-run values
+          (`_runs_variance`), covariance and kinks included: at 8 candidates
+          of n runs `8 (n - 1)` df, two-way `7 (n - 1)`. A candidate with a
+          run that has no gain (a value at or below 0 of a positive measure)
+          is left out. The score's slope changes by `1 / w^2` at the low end
+          of a range, so the noise of the combinations below it is not that of
+          the top, where the score is read. Normal runs vary about their mean
+          independently of it, and the two-way residual of the rows' means, so
+          choosing by `S` of the means costs no bias; choosing by the mean of
+          `S` would choose the quiet ones (the kink lowers the others').
         * **the calibration**: the seed's runs may be of one instance, so what
           they say is how far each lies from their mean. These deviations, as
           gains over the stage's starting value (`_gain_shift`), are put at
@@ -859,18 +873,24 @@ class Noise:
         A run reaches a kink from farther off than the mean of several does,
         and that near one differs. The kinks: where two measures are worst off
         alike, and at the low end of a range, where a slope goes from `1 / w`
-        to `w`. Measured (30 candidates of 3 runs, balances from 0.95 and 0.05
-        to equal, noise per run 2 % on gains of 30 % or 4 %): 0.80 to 0.97
-        times the true sd of two measures' score, 0.72 to 0.93 of three's (the
-        root mean square over the candidates). It is a mean over them, read by
-        rules about the top: 0.60 to 1.09 (0.56 to 0.92) of the top 8's own,
-        lowest where nearly all weight is on a measure whose gains are large
-        against its noise while the other's are not. The calibration's
-        variance is the points' true one (0.91 to 1.13, SE 0.06). The first
-        order alone gives 1.1 to 11 times the true sd (the ends of the curve
-        lie on the low end of a range): the last resort. The df counts draws;
-        where the variance is in few candidates it is less in effect (12 to 21
-        of 60 at a 0.95 balance over wide gains)."""
+        to `w`. Measured (30 candidates of 3 runs, with and without losers
+        among them, balances from 0.95 and 0.05 to equal, noise per run 2 % on
+        gains of 30 % or 4 %): 0.74 to 1.00 times the top 8's true sd (their
+        root mean square) with two measures, 0.70 to 0.97 with three. Lowest
+        where a run's noise is half of all there is to gain, and where nearly
+        all weight is on a measure whose gains are large against its noise
+        while the other's are not. The df counts draws; where one or two steep
+        candidates are most of the variance (0.95 on one measure, wide gains)
+        it is less in effect, and the estimate scatters by a third to a half.
+
+        On a repeatable stage what the seeds share does not cancel between
+        two candidates on different branches of the score: the two-way
+        residual is their difference's noise on average over the pairs, and
+        0.5 to 4 times a single pair's own.
+
+        The calibration's variance is the points' true one (0.91 to 1.13, SE
+        0.06). The first order alone gives 1.1 to 15 times the true sd (the
+        ends of the curve lie on the low end of a range): the last resort."""
         book = self.book
         balance = None if book is None else book.current
         start = None if book is None else book.start
@@ -891,12 +911,17 @@ class Noise:
 
         joint = self._joint_runs(key, kpis)
         calibration = joint.pop(CALIBRATION_ID, None)
-        tables = []
-        for seeds, runs in joint.values():
-            gains = [book.gains(key, dict(zip(kpis, xs))) for xs in runs]
-            if all(gain is not None for gain in gains):
-                tables.append((seeds, [scored(gain) for gain in gains]))  # type: ignore[arg-type]
-        var, df = self._runs_variance(key, tables)
+        if self.repeatable(key):
+            calibration = None
+        ranked = []
+        for cid, (seeds, runs) in joint.items():
+            means = [fmean(column) for column in zip(*runs)]
+            gains = [book.gains(key, dict(zip(kpis, xs))) for xs in (means, *runs)]
+            if len(runs) >= 2 and all(gain is not None for gain in gains):
+                of_means, *values = (scored(gain) for gain in gains)  # type: ignore[arg-type]
+                ranked.append((-of_means, cid, (seeds, values)))
+        ranked.sort(key=lambda each: each[:2])  # ties by id: a resumed run reads the file in another order
+        var, df = self._runs_variance(key, [table for _, _, table in ranked[:TOP]])
         if var is None and calibration is not None and len(calibration[1]) >= 2:
             runs = calibration[1]
             means = [fmean(column) for column in zip(*runs)]
