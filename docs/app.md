@@ -837,7 +837,11 @@ yet, is answered from its events: its runs, no parameters),
 `combinations` (every combination of a run as one row, below), `download/{export}`
 (`download/report?view=1` opens the report in the browser; `download/study`
 is the study as a zip; `download/combinations` the combinations as a file, of a
-live run too) and `next`. On a run per kind of case, `status`, `tries`,
+live run too; `download/settings_json?combination=<id>` is the settings file of
+that combination, `<name>-combination-<number>.json`, written by the harness's
+own export, and the run's `downloads/` stay as they are: a 404 for an id the run
+does not have, for one whose values it did not keep, and for a run that tunes no
+settings) and `next`. On a run per kind of case, `status`, `tries`,
 `tries/{combination}`, `combinations`, `results` and `download/{export}` take
 `?group=<name>` and read that group's folder (without it, the group the run
 is on while it goes, else the first; a 404 for a group the run does not

@@ -854,7 +854,7 @@ def download(req: Request) -> FileResponse:
     if export == "study":  # the study itself, as one zip: no run needed
         return FileResponse(req.home.export_study(slug), "application/zip", f"{slug}.zip")
     body, content_type, filename = jobs.download(root, _run(req, root), export, req.server.status_document,
-                                                 group=_group(req))
+                                                 group=_group(req), combination=req.query.get("combination"))
     # The report opens in the browser with ?view=1; everything else is a file to save.
     inline = export == "report" and req.query.get("view") == "1"
     return FileResponse(body, content_type, None if inline else filename)
