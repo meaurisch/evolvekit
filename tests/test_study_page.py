@@ -320,15 +320,18 @@ def test_a_strip_stopped_by_you_says_where_it_ended_and_what_is_kept(study_docum
 def test_a_stopped_final_check_keeps_its_range_and_its_button(study_documents):
     """Its run is `stopped` (not `done`) with the check's own state: the strip had lost its range and its button."""
     d = _changed(study_documents["check"], phase="stopped", stage=None, can_check=True)
-    d["status"]["timeline"][-1].update(state="cut", runs_planned=None)
+    d["status"]["timeline"][-1]["state"] = "cut"
     d["results"]["final"] = {"state": "stopped", "line": "The final check was stopped before it finished.", "advice": "Continue it."}
-    runs = d["status"]["timeline"][-1]["runs_done"]
-    cannot = _changed(d, can_check=False)
-    got = _strips({"s": d, "cannot": cannot})
+    runs, planned = (d["status"]["timeline"][-1][k] for k in ("runs_done", "runs_planned"))
+    unplanned = copy.deepcopy(d)
+    unplanned["status"]["timeline"][-1]["runs_planned"] = None
+    got = _strips({"s": d, "cannot": _changed(d, can_check=False), "unplanned": unplanned})
     words = _words(got["s"]["strip"])
-    assert words.startswith(f"Final check stopped · {runs} runs The final check was stopped before it finished. Continue it.")
-    assert "range-band" in got["s"]["strip"] and "So far, on the final check" in words and _acts(got["s"]["strip"]) == ["check"]
+    assert words.startswith(f"Final check stopped · {runs} of {planned} runs The final check was stopped before it finished. Continue it.")
+    assert "range-band" in got["s"]["strip"] and "So far, on the final check · 90 % range" in words and _acts(got["s"]["strip"]) == ["check"]
     assert _acts(got["cannot"]["strip"]) == []
+    assert f"final check {runs} of {planned} runs" in got["s"]["strip"] and _words(got["unplanned"]["strip"]).startswith(f"Final check stopped · {runs} runs ")
+    assert ", final check" not in got["unplanned"]["strip"], "no fill without a planned number"
 
 
 def test_an_error_of_thirty_lines_is_shown_whole(study_documents):
@@ -419,7 +422,8 @@ def test_stopping_is_the_state_word_and_stop_cannot_be_pressed_again(study_docum
     for state, got in _strips({s: _changed(study_documents[s], stopping=True) for s in ("running", "check", "ai-running")}).items():
         assert _words(got["strip"]).startswith("Stopping ") and got["said"].startswith("Stopping. "), state
         for part in ("strip", "compact"):
-            assert " disabled" in re.search(r'<button[^>]*data-act="stop"[^>]*>', got[part])[0], (state, part)
+            button = re.search(r'<button[^>]*data-act="stop"[^>]*>', got[part])[0]
+            assert 'aria-disabled="true"' in button and " disabled" not in button, (state, part, "a disabled button loses the focus")
 
 
 def test_the_spoken_line_changes_with_the_state_and_the_headline_only(study_documents):
@@ -438,7 +442,7 @@ def test_a_kind_of_case_that_has_ended_says_so_while_the_run_goes_on(study_docum
     got = _strips({"g": ended, "live": d})
     reads = _reads(got["g"]["strip"])
     assert reads["Now"] == "Done this kind of case, Sun 20:20; the run goes on"
-    assert "Best so far" not in reads and "Not checked yet" not in got["g"]["strip"], "it was checked: its answer is in the list"
+    assert "best so far" not in got["g"]["strip"].lower() and "Not checked yet" not in got["g"]["strip"], "it was checked: its answer is in the list"
     assert _reads(got["live"]["strip"])["Now"].startswith("Round 3 of 4 ")
 
 
@@ -455,3 +459,54 @@ def test_the_strip_of_a_bakeoff_keeps_its_words(study_documents):
     for state in ended:
         assert "The branches were not compared" in _words(got[state]["strip"]) and "branches" in _acts(got[state]["strip"]), state
         assert f"stopped at {d['status']['time']['used']}" in got[state]["strip"], state
+
+
+def test_while_one_kind_of_case_is_checked_the_others_say_their_own_state(study_documents):
+    """The run's phase is `check`: a kind that has its answer, or has not begun, is not the final check that runs."""
+    d, so_far = study_documents["per-group"], study_documents["check"]["tries"]["check"]
+    done = {"round": 4, "start_s": 100.0, "end_s": 900.0, "state": "done", "runs_done": 33, "runs_planned": 33}
+    check = {"check": True, "start_s": 900.0, "end_s": 1000.0, "state": "done", "runs_done": 30, "runs_planned": 30}
+    common = dict(phase="check", stage=None, eta={k: None for k in d["status"]["eta"]}, sentence="Checking the best of a kind of case.")
+    over = _changed(d, **common, rounds={"done": 4, "planned": 4, "current": None}, timeline=[done, check], time={"left": "", "ended": "Sun 20:20"},
+                    group={"name": "compact", "phase": "done", "current": "long-haul"})
+    over["tries"] = {**over["tries"], "check": so_far}
+    # A kind that has not begun has the run's own phase, and the check of no search (`jobs.status`).
+    waits = _changed(d, **common, rounds={"done": 0, "planned": 0, "current": None}, life={"words": ""}, time={"left": "0 s", "used": "12 h 42 min"},
+                     best={"pct": None, "found": None, "steps": []}, timeline=[{**check, "start_s": 0.0, "end_s": 0.0, "state": "running", "runs_done": None, "runs_planned": None}],
+                     group={"name": "scattered", "phase": "check", "current": "long-haul"})
+    planned = [{"check": True, "start_s": 0.0, "end_s": None, "state": "planned", "runs_done": None, "runs_planned": None}]
+    searching = _changed(waits, phase="search", timeline=planned, group={"phase": "search"}, now="Getting ready: preparing the runs.")
+    got = _strips({"over": over, "waits": waits, "searching": searching, "current": _changed(waits, group={"name": "long-haul"})})
+    words = _words(got["over"]["strip"])
+    assert words.startswith("Done Stop the check Now Done this kind of case, Sun 20:20; the run goes on") and "pulse" not in got["over"]["strip"]
+    for wrong in ("No answer yet", "adding runs", "range-band", "30 of", "check included"):
+        assert wrong not in got["over"]["strip"], wrong
+    for key in ("waits", "searching"):
+        strip = got[key]["strip"]
+        assert _words(strip).startswith("Waits for its turn the run is on long-haul Stop"), key
+        assert "<dl" not in strip and 'class="tl' not in strip and "pulse" not in strip and "No answer" not in strip, key
+        assert got[key]["said"] == "Waits for its turn. This kind of case has not begun" and "has not begun" in got[key]["compact"], key
+    assert _acts(got["waits"]["strip"]) == ["stop"] and _words(got["current"]["strip"]).startswith("Final check ")
+
+
+def test_a_run_that_starts_again_does_not_measure_the_starting_point(study_documents):
+    d = _changed(study_documents["running"], phase="starting", rounds={"current": None}, stage=None, now="Getting ready: preparing the runs.")
+    got = _strips({"d": d, "fresh": _changed(study_documents["running"], rounds={"done": 0, "current": None}, stage=None, now="Getting ready: preparing the runs.")})
+    assert _reads(got["d"]["strip"])["Now"] == "Getting ready Goes on after round 5" and "Measuring" not in got["d"]["strip"] + got["d"]["compact"]
+    assert _reads(got["fresh"]["strip"])["Now"] == "Getting ready preparing the runs", "said once"
+
+
+def test_the_best_so_far_is_the_status_documents_words_everywhere(study_documents):
+    d = study_documents["running"]
+    got = _strips({"says": _changed(d, best={"pct": 2.55, "says": "2.6 % lower tour length"}), "old": _changed(d, best={"pct": 2.5392, "says": None}),
+                   "levels": _changed(d, best={"pct": -0.2, "says": None})})
+    assert _reads(got["says"]["strip"])["Best so far"].startswith("2.6 % lower tour length, on cases it learned from")
+    assert "Best so far: 2.6 % lower tour length" in _words(got["says"]["compact"])
+    assert _reads(got["old"]["strip"])["Best so far"].startswith("2.5 % lower tour length, on cases")
+    assert "Best so far" not in _reads(got["levels"]["strip"]) and "nothing yet" not in (got["levels"]["strip"] + got["levels"]["compact"]).lower(), \
+        "goals in order of importance: there is a best, and no figure of it on the first goal"
+
+
+def test_the_final_check_is_said_to_pepper_in_a_sentence_and_left_counts_no_check(study_documents):
+    got = _strips({"c": study_documents["check"]})["c"]
+    assert got["x"]["sub"] == "Adding runs on 5 held-back cases." and "check included" not in got["strip"]

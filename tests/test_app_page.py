@@ -1652,6 +1652,11 @@ def test_a_timeline_without_segments_or_without_an_end_draws_nothing_wrong():
         noend: line({{segments: {_timeline(3, 1)}, now_s: 250, eta: {{at_s: null}}, steps: []}}),
         one: line({{segments: {_timeline(3, 1)}, now_s: 250, steps: [{{s: 100, pct: 1}}, {{s: 200, pct: null}}]}}),
         flat: line({{segments: {_timeline(3, 1)}, now_s: 250, steps: [{{s: 100, pct: 0}}, {{s: 200, pct: 0}}]}}),
+        noend_check: line({{segments: {_timeline(3, 1)}.map(function (s) {{ return s.check ? Object.assign(s, {{end_s: null}}) : s; }}), now_s: 250}}),
+        falling: line({{segments: {_timeline(14, 13)}, now_s: 1000, eta: {{at_s: 1900, words: "Tue 13:50"}}, steps: [{{s: 100, pct: 2}}, {{s: 900, pct: -1}}],
+          words: {{best: "flat since round 4 (1 h 12 min) after a while"}}}}),
+        cut: line({{segments: [{{round: 1, start_s: 0, end_s: 50, state: "cut", runs_done: 3, runs_planned: null}},
+          {{check: true, start_s: 50, end_s: 90, state: "cut", runs_done: 3, runs_planned: 6}}], now_s: 90}}),
         last: line({{segments: {_timeline(3, 2)}, now_s: 350, eta: {{at_s: 900, words: "Tue 13:50"}}, words: {{now: "now"}}}})}}));""")
     assert out["none"] == out["missing"] == ""
     assert "tl-end" not in out["noend"] and "tl-band" not in out["noend"] and "tl-rider" not in out["noend"]
@@ -1659,6 +1664,14 @@ def test_a_timeline_without_segments_or_without_an_end_draws_nothing_wrong():
     for key, markup in out.items():
         assert "NaN" not in markup and "undefined" not in markup and "Infinity" not in markup, key
     assert "about Tue 13:50" in out["last"], "no give or take: about"
+    left, shift = re.search(r'is-above" style="left:([\d.]+)%;transform:translateX\(-([\d.]+)%', out["noend_check"]).groups()
+    assert float(left) == 100 and float(shift) == 100, "a check whose end is not known: its label where it starts"
+    note = re.search(r'class="tl-note" style="[^"]*top:(-?[\d.]+)px', out["falling"])
+    assert float(note[1]) + 16 <= 20 and "top: 20px" in _css(".tl-label.is-above"), "the note is never in the row of the check's label"
+    assert out["cut"].count("<i style") == 1 and "width:50.00%" in out["cut"], "filled only where a number was planned"
+    noted = _node(f"""var o = {{segments: {_timeline(14, 5)}, now_s: 640, steps: [{{s: 100, pct: 1}}], words: {{best: "found in round 1"}}}};
+      process.stdout.write(JSON.stringify([EK.liveTimeline(o).noted, EK.liveTimeline(Object.assign({{phone: true}}, o)).noted]));""")
+    assert noted == [True, False]
 
 
 def test_the_timeline_is_said_in_a_sentence_of_the_same_words():
@@ -1725,9 +1738,53 @@ def test_the_spoken_line_of_the_strip_is_outside_what_a_poll_redraws():
       drawSaid(); drawSaid();
       process.stdout.write(JSON.stringify([sets, text]));""")
     assert out == [1, "Final check. No answer yet"]
-    draw = _page_function(STUDY_PAGE, "draw")
-    assert 'id="strip-said"' in draw and 'class="sr-only"' in draw and draw.index("strip-said") < draw.index('id="strip-slot"')
     assert "aria-live" not in STUDY_PAGE, "no part that is redrawn is a live region"
+
+
+def test_the_spoken_line_stays_when_a_run_that_ended_is_drawn_whole():
+    """The poll on which a run ends draws the whole page again: the line is the same element, and its words change."""
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("draw", "drawAgain", "drawSaid", "placeOf")), """
+      var els = {}, mounts = [], main = {id: "main", contains: function () { return false; }}, y = null;
+      function Line() { this.changed = 0; this._text = ""; }
+      Object.defineProperty(Line.prototype, "textContent", {get: function () { return this._text; }, set: function (v) { this.changed += 1; this._text = v; }});
+      document.getElementById = function (id) { return els[id] || null; };
+      EK.$$ = function () { return []; };
+      EK.mount = function (el, markup, acts) {
+        mounts.push([el.id, !!acts]);
+        if (el !== main) { els.slot = {}; return; }
+        els["strip-said"] = new Line();
+        els["strip-said"]._text = /id="strip-said"[^>]*>([^<]*)</.exec(String(markup))[1];
+        els["study-page"] = {id: "study-page"};
+      };
+      window.scrollY = 40; window.scrollTo = function (x, to) { y = to; };
+      function header() { return "head"; } function notices() { return ""; } function stripNow() { return "strip"; } function groupChips() { return ""; }
+      function tabsHtml() { return ""; } function viewKeys() { return []; } function isLive() { return false; } function drawView() {} function companion() {}
+      function acts() { return {}; }
+      S.st = {status: {phase: "check"}, view: "overview"}; S.chipHtml = function () { return ""; };
+      S.said = function () { return "Final check. No answer yet"; };
+      draw(main);
+      var line = els["strip-said"], first = [line.textContent, line.changed];
+      S.said = function () { return "Use it. Probably lower"; };
+      drawAgain(main);
+      process.stdout.write(JSON.stringify({first: first, same: els["strip-said"] === line, then: [line.textContent, line.changed], mounts: mounts, y: y}));""")
+    assert out == {"first": ["Final check. No answer yet", 0], "same": True, "then": ["Use it. Probably lower", 1],
+                   "mounts": [["main", True], ["study-page", False], ["study-page", False]], "y": 40}, out
+
+
+def test_stop_is_not_asked_twice():
+    """The button of a run that is stopping is `aria-disabled` (it keeps the focus), looks disabled, and asks nothing."""
+    out = _node(_page_function(STUDY_PAGE, "acts"), """
+      function runsDrawer() {} function branchesDrawer() {}
+      var asked = 0;
+      EK.confirm = function () { asked += 1; return Promise.resolve(false); };
+      S.st = {status: {phase: "search", stopping: true}};
+      acts({}).stop();
+      S.st.status.stopping = false;
+      acts({}).stop();
+      process.stdout.write(JSON.stringify(asked));""")
+    assert out == 1
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert '.btn:disabled, .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover {' in css
 
 
 def test_an_open_note_stays_open_when_a_poll_redraws():

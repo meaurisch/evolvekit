@@ -113,8 +113,8 @@ main { outline: none; }
 .btn-quiet { background: transparent; color: var(--accent-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .btn-quiet:hover { background: var(--surface-panel); }
 .btn[aria-busy="true"] { cursor: progress; opacity: .7; }
-.btn:disabled { background: transparent; color: var(--ink-3); border: 1.5px solid var(--line-rule); cursor: not-allowed; }
-.btn-quiet:disabled { border: 0; }
+.btn:disabled, .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { background: transparent; color: var(--ink-3); border: 1.5px solid var(--line-rule); cursor: not-allowed; }
+.btn-quiet:disabled, .btn-quiet[aria-disabled="true"], .btn-quiet[aria-disabled="true"]:hover { border: 0; }
 .btn.on-accent.btn-primary { background: var(--on-accent); color: var(--accent); }
 .btn.on-accent.btn-secondary, .btn.on-accent.btn-quiet { color: var(--on-accent); border-color: var(--on-accent); }
 .btn.on-accent:hover { background: rgba(26, 18, 24, .12); }

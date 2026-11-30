@@ -508,13 +508,13 @@
       as wide as give or take; the best so far per round (`steps`) riding above.
       o: {segments, now_s, eta, steps, started (the label on the left), words ({now: the label where it stands, best:
       since when the best has stood}), last_s, note (`life.note`), width (px, for the labels: one that would overlap
-      another is left out), phone}. On a phone there are no numbers, and the right label says where the check is. */
+      another is left out), phone}. What it returns is `noted` when `words.best` is on it. On a phone there are no numbers, and the right label says where the check is. */
   EK.liveTimeline = function (o) {
     var segments = o.segments || [], eta = o.eta || {}, words = o.words || {}, width = o.width || 1168, phone = !!o.phone;
     var axis = Math.max.apply(null, segments.map(function (s) { return s.end_s; }).concat([eta.to_s, eta.at_s, o.now_s, 0]).filter(isFinite));
     if (!segments.length || !(axis > 0)) return "";
     function at(s) { return share(s, axis); }
-    var out = [], hasEnd = eta.at_s != null && !!eta.words, give = eta.spread_s != null ? EK.duration(eta.spread_s) : "";
+    var out = [], noted = false, hasEnd = eta.at_s != null && !!eta.words, give = eta.spread_s != null ? EK.duration(eta.spread_s) : "";
     var check = segments.filter(function (s) { return s.check; })[0];
 
     // The best so far: a line above the segments, up to now (while the check runs, up to where the search ended).
@@ -529,14 +529,16 @@
       out.push(html`<svg class="tl-rider" viewBox="0 0 100 ${phone ? 26 : 36}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="${path + "H" + at(to)}"></path></svg>
         <span class="tl-dot" style="left:${at(to)}%;top:${y(last.pct).toFixed(1)}px"></span>`);
       var said = words.best ? "best so far · " + words.best : "", dot = at(to) / 100 * width + 14;
-      if (said && !phone && dot + said.length * CHAR <= width) out.push(html`<span class="tl-note" style="left:calc(${at(to)}% + 14px);top:${(y(last.pct) - 8).toFixed(1)}px">${said}</span>`);
+      noted = !!said && !phone && dot + said.length * CHAR <= width;
+      // Beside the dot, and never down in the row of the check's label (a best of several goals can fall).
+      if (noted) out.push(html`<span class="tl-note" style="left:calc(${at(to)}% + 14px);top:${Math.min(4, y(last.pct) - 8).toFixed(1)}px">${said}</span>`);
     }
 
     if (hasEnd && eta.from_s != null && eta.to_s != null) out.push(html`<span class="tl-band" style="left:${at(eta.from_s)}%;width:${share(eta.to_s - eta.from_s, axis)}%"></span>`);
     segments.forEach(function (s) {
       var w = share(s.end_s - s.start_s, axis), px = w / 100 * width, gap = px > 12 ? 3 : 1;
       var number = !s.check && s.round > 0 && !phone && px - gap - 4 >= String(s.round).length * CHAR ? s.round : "";
-      var fill = s.state === "running" && s.runs_done != null && s.runs_planned > 0 ? html`<i style="width:${share(s.runs_done, s.runs_planned)}%"></i>` : "";
+      var fill = (s.state === "running" || s.state === "cut") && s.runs_done != null && s.runs_planned > 0 ? html`<i style="width:${share(s.runs_done, s.runs_planned)}%"></i>` : "";
       out.push(html`<span class="tl-seg is-${s.state}${s.check ? " is-check" : ""}" style="left:${at(s.start_s)}%;width:calc(${w}% - ${gap}px)">${fill}${fill && number ? html`<b>${number}</b>` : number}</span>`);
     });
     if (o.now_s != null) out.push(html`<span class="tl-now" style="left:${at(o.now_s)}%"></span>`);
@@ -555,7 +557,7 @@
     if (o.started) label(o.started, labelAt(0, o.started, width));
     if (check && !phone) {
       // Above the check, clear of the now line that reaches up to it.
-      var name = "final check", over = labelAt(at((check.start_s + check.end_s) / 2), name, width), now = o.now_s != null ? at(o.now_s) / 100 * width : -CHAR;
+      var name = "final check", over = labelAt(at(check.end_s == null ? check.start_s : (check.start_s + check.end_s) / 2), name, width), now = o.now_s != null ? at(o.now_s) / 100 * width : -CHAR;
       if (now > over.left - CHAR && now < over.right + CHAR) {
         over = now + CHAR + name.length * CHAR <= width ? { style: "left:" + at(o.now_s) + "%;margin-left:" + CHAR + "px" }
           : { style: "left:" + at(o.now_s) + "%;margin-left:-" + CHAR + "px;transform:translateX(-100%)" };
@@ -568,7 +570,9 @@
       return is.length ? segmentWords(is) + " " + k[1] : "";
     }).filter(Boolean).join(", ");
     var aria = "Timeline: " + told + (hasEnd ? "; ends " + (give ? eta.words + " give or take " + give : "about " + eta.words) : "") + "." + (words.best ? " Best so far: " + words.best + "." : "");
-    return html`<div class="tl${phone ? " is-phone" : ""}" role="img" aria-label="${aria}">${out}</div>`;
+    var line = html`<div class="tl${phone ? " is-phone" : ""}" role="img" aria-label="${aria}">${out}</div>`;
+    line.noted = noted;
+    return line;
   };
 
   /** RanTimeline: how a run that is over ran, to scale: its rounds, then the final check, with when it started and ended.

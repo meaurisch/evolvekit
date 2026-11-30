@@ -318,12 +318,17 @@
         label: "Show the kind of case " + name + (on ? " (shown)" : "") });
     })}</div>`;
   }
+  /** Draw the whole page. The strip's spoken line is mounted once, beside what is drawn again: a live region is spoken
+      when its words change, not when it is new. */
   function draw(main) {
-    var said = S.said();
-    EK.mount(main, html`<div class="page"><div class="page-inner"><div id="study-head">${header()}</div><div id="study-notices">${notices()}</div>
-      <p class="sr-only" id="strip-said" role="status">${S.st.said == null ? said : S.st.said}</p><div id="strip-slot">${EK.raw(stripNow())}</div>
+    if (!S.st.mounted) {
+      EK.mount(main, html`<p class="sr-only" id="strip-said" role="status">${S.said()}</p><div id="study-page"></div>`, acts(main));
+      S.st.mounted = true;
+    }
+    EK.mount(document.getElementById("study-page"), html`<div class="page"><div class="page-inner"><div id="study-head">${header()}</div><div id="study-notices">${notices()}</div>
+      <div id="strip-slot">${EK.raw(stripNow())}</div>
       <div class="sub-section">${groupChips()}<div class="view-head"><div id="tabs-slot">${tabsHtml()}</div><div id="chip-slot" class="actions">${S.chipHtml()}</div></div>
-        <div class="view-panel" id="view-panel" role="tabpanel" aria-labelledby="tab-${S.st.view}"></div></div></div></div>`, acts(main));
+        <div class="view-panel" id="view-panel" role="tabpanel" aria-labelledby="tab-${S.st.view}"></div></div></div></div>`);
     S.st.lastHead = String(header());
     S.st.lastNotices = String(notices());
     S.st.lastStrip = stripNow();
@@ -382,9 +387,8 @@
   /** The strip's spoken line, which stays on the page while the strip is redrawn: its words change when the state or the
       headline does, and never with the figures. */
   function drawSaid() {
-    var el = document.getElementById("strip-said");
-    S.st.said = S.said();
-    if (el && el.textContent !== S.st.said) el.textContent = S.st.said;
+    var el = document.getElementById("strip-said"), said = S.said();
+    if (el && el.textContent !== said) el.textContent = said;
   }
   function drawStrip() {
     if (S.st.status) drawSaid();
@@ -479,6 +483,7 @@
       "hover-close": function () { S.hoverEscape(); },
       "all-settings": function () { S.st.showAllSettings = true; S.st.lastPlot = ""; drawView(); },
       stop: function () {
+        if (S.st.status.stopping) return;  // asked already
         var queued = S.st.status.phase === "queued";
         EK.confirm(queued ? "Take it out of the queue?" : S.st.status.phase === "check" ? "Stop the final check?" : "Stop the study?",
           queued ? "It will not start. Its set-up is kept." : "Everything so far is kept. You can carry on later.", queued ? "Remove from queue" : "Stop").then(function (yes) {
