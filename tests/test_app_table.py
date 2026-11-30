@@ -1169,7 +1169,7 @@ def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_t
       S.st.status.goal.direction = "higher"; seen.push(show(1)); S.st.status.goal.direction = "lower";
       S.comboDrawer(id(1)); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 1.23}, {case: "c<i>", outcome: "failed", change_pct: null}, {case: "d", outcome: null, change_pct: null}, {case: "e", outcome: "same", change_pct: 0.01}]});
       settle().then(function () {
-        var fold = button("one-cases"), part = els["fold-one-cases"] = {hidden: true};
+        var fold = button("one-cases"), part = els["fold-one-cases"] = {hidden: false};
         seen.push(all());
         opened.acts.note(fold); seen.push([fold.attrs["aria-expanded"], part.hidden]);
         row(1).cases = Object.assign({}, row(1).cases, {lower: 3}); S.refreshDrawer(); seen.push(all());
@@ -1186,7 +1186,17 @@ def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_t
     assert "Show the 4 cases" in filled and "Show the" not in first, "the cases one by one are the detail's"
     cells = re.findall(r'<tr><td class="mono">(.*?)</td><td>(.*?)</td></tr>', filled)
     assert cells == [("a", "1.2 % lower"), ("c&lt;i&gt;", "did not finish"), ("d", "not run"), ("e", "the same")]
-    assert toggled == ["true", False] and 'aria-expanded="true" aria-controls="fold-one-cases"' in after, "it stays open when its part is drawn again"
+    assert 'aria-expanded="true" aria-controls="fold-one-cases"' in filled, "few cases are read without a press (W7, two clicks)"
+    assert toggled == ["false", True] and 'aria-expanded="false" aria-controls="fold-one-cases"' in after, "it stays as it was left when its part is drawn again"
+
+
+def test_many_cases_one_by_one_start_closed():
+    doc = document()
+    doc["rows"][0]["cases"] = {**CASES, "of": 13}
+    out = _drawer(doc, """
+      S.comboDrawer(id(1)); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 1.23}]});
+      settle().then(function () { process.stdout.write(JSON.stringify([all()])); });""")
+    assert 'aria-expanded="false" aria-controls="fold-one-cases"' in out[0]
 
 
 def test_what_it_changed_is_today_and_this_one_on_the_range_and_the_rest_in_a_line():

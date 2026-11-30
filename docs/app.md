@@ -644,7 +644,7 @@ reasons of *What went wrong*.
 A press on a row, *Details* on a dot's card, or a picked number opens one
 combination in full, in a drawer: its state with its figure or its reason; the
 combination it *came from*; *Case by case*, one cell per study case in the
-study's order, and the cases one by one; *What it changed*, today → this one on
+study's order, and the cases one by one (open where there are at most twelve); *What it changed*, today → this one on
 the range tried, and what is as today (a repeat names the one it is the same
 as); and what its failed runs printed and how each was started. *Compare with
 another* asks for a number. *Save its settings file* saves the file of its
