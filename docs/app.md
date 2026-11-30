@@ -516,9 +516,16 @@ Under the strip, the tabs:
 Hover, focus or tap a dot for its card; click it (or Enter) to keep the card,
 with *Pick it* and *Details*. When the answer is *use it*, the checked
 combination and its family — the combinations it came from, back to today's
-settings — are marked on the chart. *Details* shows one combination in
-full: every setting it changed, its result case by case, and for a run that
-failed, what it printed and how it was started.
+settings — are marked on the chart. *Details*, a row of
+Combinations and a picked number open one combination in full, in a drawer
+(full screen on a phone): its state with its figure or its reason, and why;
+the combination it came from; *Case by case*, one cell per study case in the
+study's order, and the cases one by one; what it changed, today → this one on
+the range tried, and what is as today; and what its failed runs printed and
+how each was started. *Compare with another* asks for a number and picks the
+two; *Save its settings file* saves the file of its values (where the run
+has a settings file). The drawer stays open and up to date while the run goes
+and when it ends.
 
 In a code study a combination is a change to the source. Its card's last
 line says how big it is — *+3 −1 lines in solver.py*, or *No change: today's

@@ -428,10 +428,11 @@
     return EK.kindChoice("service", "Service", services, selected, change, true);
   };
 
-  /** A drawer docked on the right (560 px for Set up, 420 px for Ask Pepper), full screen on a phone with Back. */
+  /** A drawer docked on the right (560 px for Set up, 420 px for Ask Pepper), full screen on a phone with Back; o.kicker: what it holds has
+      a headline of its own, so its title is a small label. */
   EK.drawer = function (o) {
     return html`<div class="drawer-head">${EK.iconButton("back", o.backLabel || "Back to the page", { act: "drawer-close", cls: "phone-only" })}
-      ${o.figure || ""}<div class="drawer-titles"><h2 class="type-heading" id="drawer-title" tabindex="-1">${o.title}</h2>${o.sub ? html`<span class="type-small ink-2">${o.sub}</span>` : ""}</div>
+      ${o.figure || ""}<div class="drawer-titles"><h2 class="${o.kicker ? "type-label ink-2" : "type-heading"}" id="drawer-title" tabindex="-1">${o.title}</h2>${o.sub ? html`<span class="type-small ink-2">${o.sub}</span>` : ""}</div>
       ${EK.iconButton("close", o.closeLabel || "Close", { act: "drawer-close", cls: "wide-only" })}</div>
       <div class="drawer-body"${attrs({ "aria-live": o.live ? "polite" : null })}>${o.body}</div>${o.foot ? html`<div class="drawer-foot">${o.foot}</div>` : ""}`;
   };
@@ -1058,6 +1059,35 @@
       ${o.settings ? html`<label><input type="checkbox" class="ck" id="column-changed" data-change="columns-changed"${attrs({ checked: !!o.onlyChanged })}><span>Only settings changed on this page</span></label>` : ""}
       <div class="pop-list">${part("Measures", "measure")}${part("Settings", "setting")}${part("Other", "by")}</div>
       <div class="actions">${EK.button("Show all", { kind: "secondary", size: "s", act: "columns-all" })}${EK.button("Done", { size: "s", act: "pop-close" })}</div></div>`;
+  };
+
+  var OUTCOME_WORDS = { lower: "lower", higher: "higher", same: "the same", failed: "did not finish" };
+  /** How a case's value went against the starting point's, in a word; "not run" without one. */
+  EK.outcomeWord = function (outcome) { return OUTCOME_WORDS[outcome] || "not run"; };
+  /** Which way an outcome is, by the goal's direction: "good", "bad", "same", "failed" or "none". */
+  function outcomeKind(outcome, direction) {
+    if (outcome === "lower" || outcome === "higher") return outcome === (direction === "higher" ? "higher" : "lower") ? "good" : "bad";
+    return outcome === "same" || outcome === "failed" ? outcome : "none";
+  }
+  /** The outcomes a combination has, the goal's way first: [[outcome, its count]]; *not run* without one, as the document has none. */
+  function outcomes(cases, direction) {
+    var way = direction === "higher" ? ["higher", "lower"] : ["lower", "higher"];
+    return way.concat(["same", "failed"]).filter(function (k) { return cases[k] > 0; }).map(function (k) { return [k, cases[k]]; })
+      .concat((cases.by_case || []).some(function (c) { return c.outcome == null; }) ? [[null, null]] : []);
+  }
+  function outcomeSaid(o) { return (o[1] == null ? "" : EK.int(o[1]) + " ") + EK.outcomeWord(o[0]); }
+  /** CaseCells: one cell per study case in the study's own order, its colour by the goal's direction, its word on it. cases: a
+      row's `cases`; o: {direction}. */
+  EK.caseCells = function (cases, o) {
+    var list = cases.by_case || [], said = outcomes(cases, o.direction), cut = said.length > 1 && said[said.length - 1][0] == null;
+    var words = said.map(function (x) { return cut && x[0] == null ? "the rest not run" : outcomeSaid(x); }).join(", ");
+    return html`<div class="case-cells${list.length > 60 ? " is-many" : ""}" role="img" aria-label="${EK.plural(cases.of, "case")}: ${words}" style="--n:${Math.min(list.length, list.length > 60 ? 24 : 12)}">${list.map(function (c) {
+      return html`<i class="is-${outcomeKind(c.outcome, o.direction)}" title="${c.case}: ${EK.outcomeWord(c.outcome)}"></i>`;
+    })}</div>`;
+  };
+  /** Its legend: the words, with the document's counts. */
+  EK.caseLegend = function (cases, o) {
+    return html`<div class="case-legend">${outcomes(cases, o.direction).map(function (x) { return html`<span><i class="is-${outcomeKind(x[0], o.direction)}" aria-hidden="true"></i>${outcomeSaid(x)}</span>`; })}</div>`;
   };
 
   /** PickedBar: what is picked, its numbers to open, and the press that lets it go. picks: [{id, n}]. */

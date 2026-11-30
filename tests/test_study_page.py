@@ -1630,8 +1630,11 @@ def test_the_starting_points_failed_runs_are_reachable(study_documents):
     assert "The starting point’s runs" not in got["without"]["slots"]["wrong"]
     out = _study(DRAW, f"open({json.dumps(d)}, 'run');", f"""
       EK.get = function () {{ return Promise.resolve({{parameters: [], evaluations: [{{ok: false, instance: "x", stage: "screen", failure: "exit code 1", stderr_tail: "no licence"}}]}}); }};
-      EK.openDrawer = function (o) {{ process.stdout.write(JSON.stringify([o.title, String(o.body)])); }};
-      S.comboDrawer({json.dumps(base["id"])});""")
+      S.openIs = function () {{}};
+      var body = "";
+      EK.$ = function (sel) {{ return {{name: sel}}; }}; S.redraw = function (el, markup) {{ body += markup; }};
+      EK.openDrawer = function (o) {{ body = String(o.body); S.title = o.title; }};
+      S.comboDrawer({json.dumps(base["id"])}).then(function () {{ process.stdout.write(JSON.stringify([S.title, body])); }});""")
     assert out[0] == "The starting point" and "no licence" in out[1] and "the same" not in out[1].lower()
 
 
@@ -1693,8 +1696,47 @@ def test_the_failed_combinations_open_from_their_reason(run_tabs):
     row = next(r for r in documents["use"]["combinations"]["rows"] if r["id"] == out["id"])
     title, body = out["drawers"][0]
     assert title == f"Combination {row['n']} · round {row['round']}" and row["why"] in _words(body) and out["drawers"][1] == row["n"]
-    assert "comes from combination" in _words(body) and "Case by case" not in body and "Nothing: these are" not in body, "it says nothing of what it does not have"
+    assert "Came from " in _words(body) and "Case by case" not in body and "Nothing: these are" not in body, "it says nothing of what it does not have"
     assert out["asked"] == [f"/api/studies/t/tries/{out['id']}?run={run}"]
+
+
+def test_every_combination_of_every_made_up_study_opens_with_the_documents_words_and_counts(study_documents):
+    """Its state and its figure or reason, its own sentence word for word, the cells in the cases' order with the document's
+    counts, its changed settings; *better* and *use it* nowhere but as the final check's word on the one it checked."""
+    out = _study(DRAW, f"var docs = {json.dumps(study_documents)};", """
+      var body;
+      S.openIs = function () {}; EK.get = function () { return new Promise(function () {}); };
+      EK.openDrawer = function (o) { body = [o.title, String(o.body)]; };
+      var out = {};
+      Object.keys(docs).forEach(function (state) {
+        open(docs[state], "combinations"); S.st.gen = 1; out[state] = {};
+        ((docs[state].combinations || {}).rows || []).forEach(function (r) { S.comboDrawer(r.id); out[state][r.id] = body; });
+      });
+      process.stdout.write(JSON.stringify(out));""")
+    seen = set()
+    for state, documents in study_documents.items():
+        d = documents["combinations"] or {}
+        for r in d.get("rows", []):
+            title, body = out[state][r["id"]]
+            said, where = _words(body), (state, r["n"])
+            seen.add(r["state"])
+            assert title == f"Combination {r['n']} · round {r['round']}" and " ".join(r["why"].split()) in said, where
+            assert said.startswith({"running": "Running", "full": "Full look", "quick": "Quick look only", "failed": "Failed", "out": "Left out"}[r["state"]]), where
+            if r["state"] in ("full", "quick") and r["change_pct"] is not None:
+                assert (" not checked" in said) is (not r["checked"]), where
+            assert ("Final check:" in said) is bool(r["checked"]) and not re.search(r"better", said.replace(r["why"], "")), where
+            cells = re.findall(r'<i class="is-[a-z]+" title="(.*?): (lower|higher|the same|did not finish|not run)"', body)
+            if any(r["cases"][k] for k in ("lower", "higher", "same", "failed")):
+                word = {"same": "the same", "failed": "did not finish", None: "not run"}
+                assert [(html.unescape(c), w) for c, w in cells] == [(c["case"], word.get(c["outcome"], c["outcome"])) for c in r["cases"]["by_case"]], where
+                legend = re.search(r'<div class="case-legend">(.*?)</div>', body, re.S)[1]
+                assert {w: n for n, w in re.findall(r"</i>(\d+) ([a-z ]+)</span>", legend)} == {
+                    word.get(k, k): str(r["cases"][k]) for k in ("lower", "higher", "same", "failed") if r["cases"][k]}, where
+            else:
+                assert not cells, where
+            if r["settings"]:
+                assert body.count('class="chg"') == len(r["differs"]), where
+    assert seen == {"running", "full", "quick", "failed", "out"}
 
 
 def test_the_run_tab_of_a_live_run_counts_as_it_goes(run_tabs):

@@ -1,7 +1,7 @@
 /* evolvekit app: what the Study page's tabs hold (`viewHtml`): Settings, Cases
    and Code here, Overview, Combinations and The run in files of their own; the
-   plots' cards, taps and keys (`drawPlots`); and one combination in full in a
-   drawer (`comboDrawer`). */
+   plots' cards, taps and keys (`drawPlots`); and a combination in words, its
+   change to the code among them (`diffWords`, `diffView`). */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -15,11 +15,13 @@
     var t = S.st.tries;
     return c.full ? "Full look, " + EK.plural(t.cases.length, "case") : "Quick look, " + EK.plural(t.quick_cases || 0, "case");
   }
-  /** What a code study's combination changes, from its `diff_stat`: "+3 −1 lines in solver.py". */
+  /** What a code study's combination changes, from its `diff_stat`: "+3 −1 lines in solver.py"; of a row of the
+      combinations, whose `files` is a count, "+3 −1 lines in 2 files". */
   function diffWords(stat) {
     var files = stat.files || [];
+    if (typeof files === "number") files = new Array(files);
     if (!stat.added && !stat.removed && !files.length) return "No change: today’s code";
-    var where = files.length === 1 ? " in " + String(files[0]).split("/").pop() : files.length ? " in " + EK.plural(files.length, "file") : "";
+    var where = files.length === 1 && files[0] ? " in " + String(files[0]).split("/").pop() : files.length ? " in " + EK.plural(files.length, "file") : "";
     return "+" + EK.int(stat.added || 0) + " −" + EK.int(stat.removed || 0) + " lines" + where;
   }
   /** A combination's diff as it is: monospace in its own scrolling box, added lines on
@@ -159,22 +161,6 @@
       ${all.length > shown.length ? html`<p class="type-small ink-2">${all.length - shown.length} older not shown.</p>` : ""}`;
   }
 
-  // ------------------------------------------------------------------ a combination's figure
-  /** A combination's one figure (`EK.changeOf`), which for the best is the strip's and the verdict's, in the goal's direction;
-      `after` is what stands in place of *not checked* (`afterCheck`). */
-  function figureOf(c) {
-    var r = S.st.results;
-    return { pct: EK.changeOf(c), direction: (S.goalOf() || {}).direction,
-      after: afterCheck(S.decisionOf(), r && r.best_id, c, ["done", "stopped", "failed"].indexOf(S.st.status.phase) >= 0) };
-  }
-  /** Once the final check has decided: on the combination it checked the decision ("final check: keep"); on any other,
-      nothing. Null while a search is live: the figure is not checked. A skipped, stopped or missing check, or a run that
-      ended without one, says nothing either. */
-  function afterCheck(decision, checkedId, c, finished) {
-    if (["use", "keep", "worse", "single"].indexOf(decision) < 0) return decision || finished ? "" : null;
-    return c && c.id === checkedId ? EK.checkedWord(decision) : "";
-  }
-
   // ------------------------------------------------------------------ hover cards, taps and the keyboard
   function drawPlots(panel) {
     EK.$$("svg[data-plot]", panel).forEach(function (svg) {
@@ -250,46 +236,6 @@
     return true;
   }
 
-  // ------------------------------------------------------------------ one combination in full
-  /** One combination in full: what it changed, how it did case by case, and the output of its failed runs. One that was never
-      measured is not among the tries: its row of the combinations says its number, its round and why. The last press opens its
-      drawer, on the page and the kind of case it was pressed on; what another asked for is dropped. */
-  function comboDrawer(id) {
-    var st = S.st, group = st.group, turn = st.drawerTurn = (st.drawerTurn || 0) + 1;
-    if (st.groupLanded != null && group !== st.groupLanded) return;  // another kind of case is on its way: what was pressed is of the one before
-    function over() { return S.st !== st || !EK.isCurrent(st.gen) || st.group !== group || st.drawerTurn !== turn; }
-    var row = S.rowOf(id), known = combo(id), c = known || (row && { id: id, n: row.n, round: row.round, cases: {}, diff_stat: row.diff_stat });
-    if (!c) return;
-    return EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(id) + S.runQ())).then(function (d) {
-      if (over()) return;
-      var params = (d.parameters || []).filter(function (p) { return p.changed; }), kept = (d.parameters || []).filter(function (p) { return !p.changed; });
-      var per = c.cases[(S.st.tries || {}).full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
-      var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
-      var parent = d.parent_id && combo(d.parent_id);
-      var body = html`<p class="type-body strong">${!known ? row.why || "No result of it is kept." : c.base && !c.failed ? "What every combination is compared with." : c.excluded ? "Left out: " + c.excluded : c.failed || figureOf(c).pct == null ? "Did not finish" : EK.capital(EK.change(figureOf(c).pct, figureOf(c).direction)) + " on the cases it learned from"
-          + (figureOf(c).after ? "; the final check’s verdict is the answer" : ", not checked")}</p>
-        <p class="type-small ink-2">${known ? lookWords(c) + (parent ? " · " : "") : ""}${parent ? "comes from combination " + (parent.base ? (c.diff_stat ? "0, today’s code" : "0, today’s settings") : parent.n) : ""}</p>
-        <div class="sub-section"><h3 class="type-heading">What it changed</h3>
-          ${c.diff_stat ? html`<p class="type-small ink-2">${diffWords(c.diff_stat)}</p>` : ""}
-          ${d.diff ? diffView(d.diff) : d.diff === "" ? "" : params.length ? html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Setting</th><th>Today</th><th>This one</th></tr></thead><tbody>
-            ${params.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.default)}</td><td class="new">${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>`
-            : html`<p class="type-small ink-2">${known ? "Nothing: these are today’s settings." : "The run kept no values of it."}</p>`}
-          ${!d.diff && kept.length ? html`<h4 class="type-label ink-2">As today</h4><div class="cases-wrap"><table class="changed-table"><tbody>
-            ${kept.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>` : ""}</div>
-        ${known && !c.base ? html`<div class="sub-section"><h3 class="type-heading">Case by case</h3><div class="cases-wrap"><table class="changed-table"><tbody>
-          ${Object.keys(per).sort().map(function (cs) { return html`<tr><td class="mono">${cs}</td><td>${EK.change(per[cs], figureOf(c).direction)}</td></tr>`; })}</tbody></table></div></div>` : ""}
-        ${failed.length ? html`<div class="sub-section"><h3 class="type-heading">${EK.plural(failed.length, "failed run")}</h3>
-          ${failed.slice(0, 6).map(function (e) {
-            var out = (e.stderr_tail || e.stdout_tail || "").trim();
-            return html`<div class="sub-section"><p class="type-small"><span class="mono">${e.instance}</span> · ${e.stage} · ${e.failure || "failed"}${e.duration_s ? " after " + EK.duration(Number(e.duration_s)) : ""}</p>
-              ${out ? html`<pre class="code">${out}</pre>` : html`<p class="type-small ink-2">It printed nothing.</p>`}
-              ${e.argv ? html`<details class="more-detail"><summary>How it was started</summary><pre class="code">${Array.isArray(e.argv) ? e.argv.join(" ") : e.argv}</pre></details>` : ""}</div>`;
-          })}</div>` : ""}`;
-      EK.openDrawer({ kind: "combination", title: c.base ? "The starting point" : "Combination " + c.n + ((row || c).round != null ? " · round " + (row || c).round : ""), wide: true, body: body, onClose: function () { S.openIs(null); } });
-      S.openIs(c.n);
-    }).catch(function (err) { if (!over()) EK.fail(err); });
-  }
-
   Object.assign(S, { combo: combo, labelOf: labelOf, cardLines: cardLines, viewWidth: viewWidth, noTries: noTries, viewHtml: viewHtml,
-    drawPlots: drawPlots, hoverEscape: hoverEscape, comboDrawer: comboDrawer });
+    drawPlots: drawPlots, hoverEscape: hoverEscape, diffWords: diffWords, diffView: diffView });
 })();

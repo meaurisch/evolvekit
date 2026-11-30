@@ -806,5 +806,5 @@
   }
 
   Object.assign(S, { newTable: newTable, rowOf: rowOf, reconcileTable: reconcileTable, tableKeys: tableKeys, picks: picks, pick: pick, unpick: unpick, pickedHtml: pickedHtml,
-    combinationsHtml: combinationsHtml, drawCombinations: drawCombinations, combinationActs: combinationActs, closePop: closePop, holdCards: holdCards, notHere: notHere, barScale: barScale });
+    combinationsHtml: combinationsHtml, drawCombinations: drawCombinations, combinationActs: combinationActs, closePop: closePop, holdCards: holdCards, notHere: notHere, sayTable: sayTable, barScale: barScale });
 })();

@@ -10,8 +10,8 @@
    study-overview.js  Overview
    study-table.js     Combinations, and what is picked
    study-run.js       The run
-   study-views.js     Settings · Cases · Code, the plots' hover cards and keys,
-                      one combination in full
+   study-views.js     Settings · Cases · Code, the plots' hover cards and keys
+   study-drawer.js    one combination in full, in a drawer
    Nothing says "use it" before the final check's decision is "use". */
 (function () {
   "use strict";
@@ -467,14 +467,15 @@
       drawView();
     }
     if (moved) drawAll(); else S.holdCards(drawAll);
+    S.refreshDrawer();
     companion();
     openAsked();
     if (ended) watchRuns();
   }
 
   // ------------------------------------------------------------------ a press is never redrawn away
-  // A control that is replaced between its press and its release gets no click. So while a pointer is down on the page, or
-  // Enter or Space on one of its controls, what would be drawn by itself waits, 2 s at most; what a press asks for does not.
+  // A control that is replaced between its press and its release gets no click. So while a pointer is down on the page or its
+  // drawer, or Enter or Space on one of their controls, what would be drawn by itself waits, 2 s at most; what a press asks for does not.
   var HOLD_MS = 2000, held = null, waiting = [];
   function press() { clearTimeout(held); held = setTimeout(free, HOLD_MS); }
   /** The pointer or the key is up: its click comes first, then what has waited. */
@@ -498,8 +499,11 @@
     if (main._presses) return;
     main._presses = true;
     function pressing(ev) { return ev.key === "Enter" || ev.key === " "; }
-    main.addEventListener("pointerdown", press, true);
-    main.addEventListener("keydown", function (ev) { if (pressing(ev) && !ev.repeat) press(); }, true);
+    [main, document.getElementById("drawer")].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener("pointerdown", press, true);
+      el.addEventListener("keydown", function (ev) { if (pressing(ev) && !ev.repeat) press(); }, true);
+    });
     // A press elsewhere lets a pinned card go.
     main.addEventListener("click", function (ev) {
       if (S.st && S.st.hover && S.st.hover.pinned && !ev.target.closest("#hover-card, svg[data-plot]")) S.hoverEscape();
@@ -740,7 +744,7 @@
       runs: runsDrawer,
       branches: branchesDrawer,
       candidates: function () { EK.go("#/compare?run=" + EK.q(S.st.slug + "/" + S.st.run)); },
-      details: function (el) { return S.comboDrawer(el.getAttribute("data-arg")); },
+      details: function (el) { S.comboDrawer(el.getAttribute("data-arg")); },
       "case-list": function () { S.caseDrawer(); }
     };
   }
@@ -867,6 +871,6 @@
   Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
     heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
-    slot: slot, drawView: drawView, drawWaiting: drawWaiting, beat: beat, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
+    slot: slot, drawView: drawView, drawWaiting: drawWaiting, whenFree: whenFree, beat: beat, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();

@@ -387,6 +387,52 @@ body.drawer-dims main { opacity: .5; }
   body.drawer-open { overflow: hidden; }
 }
 
+/* One combination: its state and why, case by case, what it changed, what can be done with it. */
+.one { display: flex; flex-direction: column; gap: 18px; min-width: 0; overflow-wrap: anywhere; }
+.one > [data-slot]:empty { display: none; }
+.one > [data-slot="one-state"] { display: flex; flex-direction: column; gap: 6px; }
+.one-state { display: flex; gap: 10px; font: 400 26px/32px var(--serif); }
+.one-state .state-g { margin-top: 11px; }
+.one-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line-rule); }
+.one-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; }
+.one-head h3 { font: 400 19px/24px var(--serif); }
+.one .link.in-line { min-height: 24px; font-size: 14px; line-height: 20px; position: relative; }
+.case-cells { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 3px; }
+.case-cells i { height: 26px; border-radius: 3px; }
+.case-cells.is-many i { height: 16px; }
+.case-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font: 400 13px/18px var(--sans); color: var(--ink-2); }
+.case-under { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 16px; }
+.case-under .fold { display: contents; }
+.case-under .fold-body { flex: 1 0 100%; }
+.case-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.case-legend i { width: 12px; height: 12px; border-radius: 2px; }
+.case-cells .is-good, .case-legend .is-good { background: var(--good); }
+.case-cells .is-bad, .case-legend .is-bad { background: var(--critical); }
+.case-cells .is-same, .case-legend .is-same { background: var(--line-edge); }
+.case-cells .is-failed, .case-legend .is-failed { background: repeating-linear-gradient(135deg, var(--warning) 0 3px, var(--warning-tint) 3px 7px); }
+.case-cells .is-none, .case-legend .is-none { border: 1.5px dashed var(--line-edge); }
+.one .chg { grid-template-columns: 160px minmax(0, 1fr) 138px; gap: 4px 14px; padding: 8px 0; font: var(--type-small); }
+.one .chg:first-child { border-top: 0; }
+.one .chg-vals { font: 500 14px/20px var(--mono); }
+.one .chg-name > span:first-child { max-width: 100%; }
+.one .trk-today { background: var(--surface-raised); }
+.one .trk-new, .one .chg-key .is-new { border-color: var(--ink-1); background: var(--ink-1); }
+.one .trk-new { width: 16px; height: 16px; top: 5px; }
+.one .trk-way { background: var(--ink-2); }
+.one .chg-options .opt-new { border-color: var(--ink-1); background: var(--ink-1); color: var(--surface-page); }
+.one-compare { display: flex; flex-direction: column; gap: 10px; }
+.one-compare .input { max-width: 200px; }
+.one .btn.link { color: var(--ink-1); text-decoration: none; }
+/* one combination, on a phone */
+@media (max-width: 759.98px) {
+  .one .chg { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .one-state { font: 400 21px/26px var(--serif); }
+  .one-state .state-g { margin-top: 8px; }
+  .one-acts .btn, .one-compare .btn { flex: 1 1 140px; min-height: 48px; }
+  .one .link.in-line, .one .fold-btn { min-height: 44px; }
+  .one-compare .input { max-width: none; min-height: 44px; }
+}
+
 /* ------------------------------------------------------------------ Study */
 .strip-branches { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .cand-cases { margin: 4px 0 8px; }

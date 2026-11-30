@@ -192,7 +192,7 @@ def test_every_route_the_old_page_used_is_still_reachable():
 # ---------------------------------------------------------------------------
 
 STUDY_PAGE = "".join(p.read_text(encoding="utf-8") for p in sorted((STATIC / "js" / "pages").glob("study*.js")))
-"""The Study page is one page in six files (`study.js` and `study-*.js`)."""
+"""The Study page is one page in seven files (`study.js` and `study-*.js`)."""
 
 
 def _strip_branches(source: str) -> str:
@@ -235,8 +235,8 @@ def test_no_figure_on_the_study_page_says_better():
     assert "EK.better" not in table and "EK.change(pct, o.direction)" in table and "on the cases it learned from" in table
     assert "EK.change(x.change_pct" in STUDY_PAGE, "the held-back table: one decimal, the measure's direction"
     assert "mean of the paired runs" in STUDY_PAGE, "the table's column says what its figure is"
-    drawer = _page_function(STUDY_PAGE, "comboDrawer")
-    assert "EK.better" not in drawer, "the combination drawer: one decimal and the direction, in every row"
+    drawer = (STATIC / "js" / "pages" / "study-drawer.js").read_text(encoding="utf-8")
+    assert "EK.better" not in drawer and "EK.change(row.change_pct, direction())" in drawer, "the combination drawer: one decimal and the direction, in every row"
     assert "Details shows" not in STUDY_PAGE and "${r.final.line}" not in STUDY_PAGE, "the line is the headline, once"
 
 
@@ -484,27 +484,19 @@ def test_while_the_ai_writes_a_rounds_changes_the_strip_says_so():
 
 def test_the_tab_counts_follow_the_documents_and_the_figure_ends_with_the_verdict():
     """Persona round 2, D5: the Tries (now Overview, without a count) and Code tabs said "0" while dots and a best so far were on the plot;
-    after the verdict a combination still read "7.4 % lower on the cases it learned from, not checked". The
-    counts are redrawn with the plot; once the final check has decided, the checked combination says the decision and no other is called not checked."""
-    out = _node(_page_function(STUDY_PAGE, "tabCounts"), _page_function(STUDY_PAGE, "afterCheck"), """
+    after the verdict the one it checked still read "7.4 % lower on the cases it learned from, not checked" (its drawer:
+    `test_app_table.py`). The counts are redrawn with the plot."""
+    out = _node(_page_function(STUDY_PAGE, "tabCounts"), """
       var t = {available: true, cases: ["a", "b"], parameters: [], combinations: [
         {id: "seed", base: true}, {id: "c1", diff_stat: {added: 1}}, {id: "c2", diff_stat: {added: 2}}, {id: "c3"}]};
-      var c = {id: "c1", n: 17, pct: 7.4};
       process.stdout.write(JSON.stringify({
         counts: tabCounts(t, {counts: {all: 9}}), none: tabCounts({available: false}), rows: tabCounts(null, {counts: {all: 9}}),
-        empty: tabCounts({available: true, cases: [], combinations: [{id: "s", base: true}]}, null),
-        live: afterCheck(null, "c1", c), checked: afterCheck("keep", "c1", c), use: afterCheck("use", "c1", c), other: afterCheck("keep", "c9", c),
-        stopped: afterCheck("stopped", "c1", c), skipped: afterCheck("skipped", "c1", c), missing: afterCheck("missing", "c1", c),
-        failed: afterCheck(null, "c1", c, true), liveSearch: afterCheck(null, "c1", c, false)}));""")
+        empty: tabCounts({available: true, cases: [], combinations: [{id: "s", base: true}]}, null)}));""")
     assert out["counts"] == {"cases": 2, "settings": 0, "code": 2, "combinations": 9}, out["counts"]
     assert out["none"] is None and out["rows"] == {"combinations": 9} and out["empty"] == {"cases": 0, "settings": 0, "code": 0}
-    assert out["live"] is None and out["liveSearch"] is None, "no decision: the figure, labelled as not checked"
-    assert out["stopped"] == out["skipped"] == out["missing"] == out["failed"] == "", "no check, no figure either"
-    assert out["checked"] == "final check: keep" and out["use"] == "final check: use it" and out["other"] == ""
     draw_view = _page_function(STUDY_PAGE, "drawView")
     assert "syncTabs()" in draw_view, "the counts are redrawn with the plot"
     assert "tabCounts(" in _page_function(STUDY_PAGE, "syncTabs") and "tabCounts(" in _page_function(STUDY_PAGE, "tabsHtml")
-    assert "afterCheck(" in _page_function(STUDY_PAGE, "figureOf")
 
 
 def test_compare_branches_shows_each_branchs_held_back_cases():
@@ -1376,12 +1368,12 @@ def test_a_run_that_ends_is_drawn_by_parts_as_any_poll():
       function draw() { did.push("whole"); } function openAsked() {}
       function watchRuns() { did.push("runs"); } function drawHead() { did.push("head"); } function drawNotices() {} function companion() {}
       function drawStrip() { did.push("strip"); } function drawGroups() { did.push("groups"); } function drawView() { did.push("view"); }
-      S.st = {over: false, owed: false}; S.holdCards = function (draw) { draw(); };
+      S.st = {over: false, owed: false}; S.holdCards = function (draw) { draw(); }; S.refreshDrawer = function () { did.push("drawer"); };
       update(); did.push("|");
       live = false; S.st.owed = true; update(); did.push("|"); update(); did.push("|");
       S.st.owed = false; update();
       process.stdout.write(JSON.stringify(did.join(" ")));""")
-    parts = "head strip groups view"
+    parts = "head strip groups view drawer"
     assert out == f"{parts} | {parts} runs | {parts} | {parts} runs", "the study's runs when it ended, and when its results came"
     assert "drawAgain" not in STUDY_PAGE and len(re.findall(r"(?<!function )\bdraw\(main\)", STUDY_PAGE)) == 1, "the page is drawn whole once"
 
@@ -1539,7 +1531,7 @@ def test_every_place_says_a_combinations_one_figure():
     assert out["card"] == "3.8 % lower (not checked)"
     assert out["cas"] == "a: 1.2 % lower (not checked)", "a case's own figure stays"
     assert out["same"] is True and out["none"] is None and out["before"] == 3
-    assert "figureOf(c).pct" in _page_function(STUDY_PAGE, "comboDrawer")
+    assert "EK.change(row.change_pct" in _page_function(STUDY_PAGE, "figure") and "change_pct: EK.changeOf(c)" in _page_function(STUDY_PAGE, "fromTry")
 
 
 def test_the_overview_holds_what_was_under_the_views_and_the_run_the_details():
@@ -2171,12 +2163,11 @@ def test_the_chart_marks_what_was_left_out_and_what_is_far_below():
 
 
 def test_what_is_left_out_is_called_left_out():
-    """The hover card and the drawer say the chart's word."""
+    """The hover card says the chart's word (the drawer's state: `test_app_table.py`)."""
     out = _study("""
       study({tries: {available: true, cases: ["a"], quick_cases: 1, full_stage: "full", base: "s", combinations: [{id: "c1", n: 7, round: 2, full: true, pct: 1, excluded: "Broke a rule", cases: {}}]}});
       process.stdout.write(JSON.stringify(S.cardLines({id: "c1"})));""")
     assert out[:2] == ["Combination 7 · round 2 · left out", "Broke a rule"]
-    assert '"Left out: " + c.excluded' in _page_function(STUDY_PAGE, "comboDrawer")
     assert "xcluded:" not in SOURCE and "· excluded" not in SOURCE
 
 
@@ -2388,14 +2379,14 @@ def test_right_now_shows_at_most_six_runs():
 def test_one_combinations_drawer_lists_the_settings_as_today_too():
     """Ruling 21: *All settings of 87*: what changed, and under it what is as today."""
     out = _study("""
-      study({tries: {available: true, base: "s", cases: ["a"], full_stage: "full", combinations: [{id: "s", base: true, n: 1, cases: {}}, {id: "c2", n: 2, round: 1, full: true, change_pct: 2, cases: {full: {a: 2}}}]}});
-      S.st.h = {settings: [{name: "x", label: "Moves"}, {name: "y", label: "Start"}]};
+      study({combos: {rows: [{id: "c2", n: 2, round: 1, state: "full", why: "", change_pct: 2, measures: {}, settings: {x: 2, y: "far"}, differs: ["x"]}], measures: [], counts: {}, start: {},
+        settings: [{name: "x", label: "Moves", type: "int", today: 1, today_text: "1"}, {name: "y", label: "Start", type: "choice", today: "far"}]}});
       var body;
-      EK.get = function () { return Promise.resolve({parameters: [{name: "x", type: "int", changed: true, default: 1, value: 2}, {name: "y", type: "choice", changed: false, default: "far", value: "far"}]}); };
+      S.openIs = function () {}; EK.get = function () { return new Promise(function () {}); };
       EK.openDrawer = function (o) { body = String(o.body); };
-      S.comboDrawer("c2").then(function () { process.stdout.write(JSON.stringify(body)); });""")
+      S.comboDrawer("c2"); process.stdout.write(JSON.stringify(body));""")
     said = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out))
-    assert "Moves 1 2 As today Start far Case by case" in said
+    assert re.search(r"Moves 1 → 2 As today: start far", said)
 
 
 def test_which_goes_to_what_went_wrong_on_the_run():
@@ -2672,29 +2663,36 @@ def test_a_part_that_waited_for_an_open_card_is_drawn_when_the_card_goes():
 
 
 def test_only_the_last_press_opens_its_drawer_and_only_on_the_page_and_kind_of_case_it_was_pressed_on():
+    """A press opens its drawer at once; the detail lands in the drawer it was asked for, while that is the one that is open,
+    on the page and the kind of case of the press."""
     out = _study("""
-      var answers = [], opened = [], failed = 0, here = true;
+      var answers = [], opened = [], failed = 0, here = true, drawn = 0;
       function start() {
         study({tries: {available: true, cases: [], full_stage: "full", combinations: [1, 2, 3].map(function (n) { return {id: "c" + n, n: n, round: 1, cases: {}}; })}});
-        S.st.gen = 1; S.st.table = S.newTable({}); answers = []; opened = []; here = true;
+        S.st.gen = 1; S.st.table = S.newTable({}); answers = []; opened = []; here = true; drawn = 0;
       }
       EK.isCurrent = function () { return here; };
       EK.get = function () { return new Promise(function (yes, no) { answers.push([yes, no]); }); };
-      EK.openDrawer = function (o) { opened.push(o.title); };
+      EK.$ = function () { return {}; }; S.redraw = function () { drawn += 1; };
+      EK.openDrawer = function (o) { if (S.st.drawer) o.was = S.st.drawer; opened.push(o.title); };
       EK.fail = function () { failed += 1; };
       S.openIs = function () {};
-      var d = {parameters: [], evaluations: []}, seen = {};
+      var d = {parameters: [], evaluations: [{ok: false, instance: "a", stage: "full"}]}, seen = {};
       function settle() { return new Promise(function (r) { setImmediate(r); }); }
+      function land() { return [S.st.drawer.id, !!S.st.drawer.detail, drawn > 0]; }
       async function go() {
-        start(); S.comboDrawer("c1"); S.comboDrawer("c2"); answers[1][0](d); await settle(); answers[0][0](d); await settle(); seen.older = opened.slice();
-        start(); S.comboDrawer("c1"); S.comboDrawer("c2"); answers[0][1](new Error("no")); answers[1][0](d); await settle(); seen.error = [opened.slice(), failed];
-        start(); S.comboDrawer("c1"); here = false; answers[0][0](d); await settle(); seen.left = opened.slice();
-        start(); S.comboDrawer("c1"); S.st.group = "b"; answers[0][0](d); await settle(); seen.group = opened.slice();
-        start(); S.comboDrawer("c1"); var was = answers[0]; start(); was[0](d); await settle(); seen.page = opened.slice();
-        start(); S.st.group = "b"; S.st.groupLanded = "a"; S.comboDrawer("c1"); seen.notThere = answers.length;
+        start(); S.comboDrawer("c1"); S.comboDrawer("c2"); answers[0][0](d); await settle(); seen.older = land(); answers[1][0](d); await settle(); seen.newer = land(); seen.opened = opened.slice();
+        start(); S.comboDrawer("c1"); S.comboDrawer("c2"); answers[0][1](new Error("no")); await settle(); seen.error = [land(), failed];
+        start(); S.comboDrawer("c1"); here = false; answers[0][0](d); await settle(); seen.left = land();
+        start(); S.comboDrawer("c1"); S.st.group = "b"; answers[0][0](d); await settle(); seen.group = land();
+        start(); S.comboDrawer("c1"); var was = answers[0]; start(); was[0](d); await settle(); seen.page = [drawn, opened.length];
+        start(); S.st.group = "b"; S.st.groupLanded = "a"; S.comboDrawer("c1"); seen.notThere = [answers.length, opened.length];
+        start(); S.comboDrawer("gone"); seen.unknown = [answers.length, opened.length];
       }
       go().then(function () { process.stdout.write(JSON.stringify(seen)); });""")
-    assert out == {"older": ["Combination 2 · round 1"], "error": [["Combination 2 · round 1"], 0], "left": [], "group": [], "page": [], "notThere": 0}
+    assert out["older"] == ["c2", False, False] and out["newer"] == ["c2", True, True] and out["opened"] == ["Combination 1 · round 1", "Combination 2 · round 1"]
+    assert out["error"] == [["c2", False, False], 0] and out["left"] == ["c1", False, False] and out["group"] == ["c1", False, False]
+    assert out["page"] == [0, 0] and out["notThere"] == [0, 0] and out["unknown"] == [0, 0]
 
 
 def test_combinations_owed_by_a_run_that_is_over_are_asked_for_alone_and_ever_later():
@@ -2852,6 +2850,7 @@ def test_a_kind_of_case_the_server_does_not_know_still_opens_its_drawers():
       study(); S.st.gen = 1; S.st.group = "unknown"; S.st.table = S.newTable({});
       EK.get = function (path) { asked.push(path); return /status/.test(path) ? Promise.resolve({run: "r1", phase: "search", rounds: {}, group: {name: "a"}}) : /combinations/.test(path) ? Promise.resolve(doc) : /tries[/]/.test(path) ? new Promise(function () {}) : Promise.resolve(null); };
       function details() { return asked.filter(function (p) { return /tries[/]/.test(p); }).length; }
+      EK.openDrawer = function () {}; S.openIs = function () {};
       S.load(true).then(function () {
         S.comboDrawer("c4"); var opens = details();
         S.st.group = "b"; S.comboDrawer("c4");

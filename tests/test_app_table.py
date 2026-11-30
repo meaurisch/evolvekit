@@ -1032,3 +1032,308 @@ def test_the_cards_inks_are_readable_in_both_themes():
                              ("surface-page", ("ink-3", "good", "critical", "warning")), ("ink-1", ("surface-page",)), ("surface-raised", ("accent-ink", "ink-1", "ink-2"))):
             for ink in inks:
                 assert _contrast(colour[ink], colour[ground]) >= 4.5, (ink, ground, _contrast(colour[ink], colour[ground]))
+
+
+# ---------------------------------------------------------------------------------------------- one combination
+
+DRAWER = """
+  // The drawer as it was opened, and its parts as elements, so that a poll's redrawing can be read.
+  var opened = null, asked = [], answers = [], slots = {}, writes = [], numbers = [], toasts = [], els = {};
+  S.openIs = function (n) { numbers.push(n); };
+  EK.toast = function (kind, text) { toasts.push(text); };
+  EK.fail = function (err) { toasts.push(String(err)); };
+  EK.withToken = function (url) { return url; };
+  EK.openDrawer = function (o) {
+    if (opened && opened.onClose) opened.onClose();
+    opened = o; slots = {};
+    String(o.body).split('<div data-slot="').slice(1).forEach(function (part) { var name = part.slice(0, part.indexOf('"')); slots[name] = {name: name, innerHTML: part.slice(part.indexOf(">") + 1)}; });
+  };
+  EK.closeDrawer = function () { var was = opened; opened = null; if (was) was.onClose(); };
+  EK.drawerKind = function () { return opened ? opened.kind : ""; };
+  S.redraw = function (el, markup) { writes.push(el.name); el.innerHTML = markup; };
+  EK.$ = function (sel) { return slots[/data-slot="([^"]*)"/.exec(sel)[1]]; };
+  document.getElementById = function (id) { return els[id] || null; };
+  EK.get = function (path) { asked.push(path); return new Promise(function (yes, no) { answers.push({yes: yes, no: no}); }); };
+  function settle() { return new Promise(function (r) { setImmediate(r); }); }
+  function all() { return Object.keys(slots).map(function (k) { return slots[k].innerHTML; }).join(""); }
+  function id(n) { return "g000-c" + ("000" + n).slice(-4); }
+  function row(n) { return DOC.rows.filter(function (r) { return r.n === n; })[0]; }
+  function show(n, detail) { S.comboDrawer(id(n)); if (detail) answers.pop().yes(Object.assign({parameters: [], evaluations: [], by_case: [], diff: null}, detail)); return all(); }
+  function button(arg, value) { return {value: value || "", attrs: {}, getAttribute: function (k) { return k === "data-arg" ? arg : this.attrs[k]; }, setAttribute: function (k, v) { this.attrs[k] = v; }, focus: function () { this.focused = true; }, isConnected: true}; }
+"""
+CASES = {"of": 6, "lower": 2, "higher": 1, "same": 1, "failed": 1, "by_case": [
+    {"case": "a", "outcome": "lower"}, {"case": "b", "outcome": "higher"}, {"case": "c<i>", "outcome": "failed"}, {"case": "d", "outcome": None},
+    {"case": "e", "outcome": "same"}, {"case": "f", "outcome": "lower"}]}
+
+
+def _drawer(doc: dict, *parts: str):
+    """`show(n, detail)` opens combination n under node, over `doc`, and is its parts' markup; `opened` is what was asked of the drawer."""
+    return _tab(doc, DRAWER, *parts)
+
+
+def _headline(markup: str) -> str:
+    return _plain(re.search(r'<h3 class="one-state">.*?</h3>', markup, re.S)[0])
+
+
+def test_the_drawers_headline_is_the_state_with_its_figure_or_its_reason_and_why_is_the_documents():
+    doc = document()
+    doc["rows"][2]["why"] = "Stopped after a quick look on 3 of 12 cases: others of its round were ahead there."
+    doc["rows"][9]["why"] = "Runs on 2 cases did not come back in time (5 min)."
+    out = _drawer(doc, "process.stdout.write(JSON.stringify([1, 3, 4, 5, 6, 7, 9, 10].map(function (n) { var m = show(n); return [opened.title, m]; })));")
+    said = {title.split(" ")[1]: _headline(m) for title, m in out}
+    assert said == {"1": "Full look: 2.0 % lower on the cases it learned from, not checked", "3": "Quick look only: 4.0 % lower on the cases it ran, not checked",
+                    "4": "Failed: out of time", "5": "Left out: same as another", "6": "Running",
+                    "7": "Full look: 3.0 % higher on the cases it learned from, not checked", "9": "Full look: 90 km on the cases it learned from, not checked",
+                    "10": "Failed: broke a rule"}
+    assert [t for t, _ in out][:2] == ["Combination 1 · round 1", "Combination 3 · round 1"]
+    for (_, m), r in zip(out, [doc["rows"][n - 1] for n in (1, 3, 4, 5, 6, 7, 9, 10)]):
+        assert f'state-g is-{r["state"]}' in m and (not r["why"] or f'<p class="type-small">{r["why"]}</p>' in m)
+        assert "better" not in m.lower() and "use it" not in m.lower()
+    assert "7.0 % lower on the cases it ran, not checked" in _plain(out[3][1]), "one that was measured and not counted says what it had"
+    assert "lower on" not in _plain(out[2][1]), "a failed one has no figure"
+
+
+def test_only_the_checked_combinations_drawer_carries_the_decision():
+    doc = document()
+    doc["rows"][1]["checked"] = "keep"
+    out = _drawer(doc, """
+      S.st.results = {final: {decision: "keep"}, downloads: []};
+      var seen = {keep: show(2), other: show(1)};
+      row(2).checked = "use"; seen.use = show(2);
+      S.st.owed = true; seen.owed = show(2); S.st.owed = false;
+      row(2).checked = null; DOC.live = true; S.st.status.phase = "search"; seen.live = show(2); seen.liveOther = show(1);
+      process.stdout.write(JSON.stringify(seen));""")
+    assert _headline(out["keep"]) == _headline(out["use"]) == "Full look: 9.5 % lower on the cases it learned from"
+    assert '<span class="pill state-pill is-checked" title="Full look">Final check: keep</span>' in out["keep"] and "Final check: use it" in out["use"]
+    assert "Final check" not in out["other"] and _headline(out["other"]).endswith(", not checked")
+    assert "Final check" not in out["owed"] and "not checked" not in out["owed"], "until the answer is read, neither"
+    assert "Best so far" in out["live"] and "not checked" in out["live"] and "Best so far" not in out["liveOther"] and "Best so far" not in out["keep"]
+
+
+def test_the_drawer_says_where_it_came_from_and_whether_an_ai_proposed_it():
+    doc = document()
+    doc["rows"][0].update(came_from={"id": "g000-c0007", "n": 7}, by="ai")
+    doc["rows"][1].update(came_from=None, came_from_start=True)
+    doc["rows"][2].update(came_from={"id": "g000-c0099", "n": 99})
+    out = _drawer(doc, """
+      var seen = [show(1), show(2), show(3)];
+      S.st.doc.study.vary = {settings: {}, data: {x: {}}}; seen.push(show(2));
+      S.st.doc.study.vary = {code: {}}; seen.push(show(2));
+      opened.acts.row(button("g000-c0007")); seen.push(opened.title);
+      process.stdout.write(JSON.stringify(seen));""")
+    assert '<a href="#/study/t?run=r1&amp;view=combinations&amp;n=7" class="link in-line" data-act="row" data-arg="g000-c0007">combination 7</a>' in out[0]
+    assert "Came from combination 7 · Proposed by AI" in _plain(out[0]) and "Proposed by AI" not in out[1]
+    assert "Came from today’s settings" in _plain(out[1]) and "Came from today’s data" in _plain(out[3]) and "Came from today’s code" in _plain(out[4])
+    assert "Came from combination 99" in _plain(out[2]) and 'data-arg="g000-c0099"' not in out[2], "no link to one the run does not have"
+    assert out[5] == "Combination 7 · round 2"
+
+
+def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_the_documents():
+    doc = document()
+    doc["rows"][0]["cases"] = CASES
+    doc["rows"][3]["cases"] = {"of": 6, "lower": 0, "higher": 0, "same": 0, "failed": 0, "by_case": [{"case": c["case"], "outcome": None} for c in CASES["by_case"]]}
+    out = _drawer(doc, """
+      var seen = [show(1), show(4)];
+      S.st.status.goal.direction = "higher"; seen.push(show(1));
+      S.comboDrawer(id(1)); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 1.23}, {case: "c<i>", outcome: "failed", change_pct: null}, {case: "d", outcome: null, change_pct: null}, {case: "e", outcome: "same", change_pct: 0.01}]});
+      settle().then(function () {
+        var fold = button("one-cases"), part = els["fold-one-cases"] = {hidden: true};
+        seen.push(all());
+        opened.acts.note(fold); seen.push([fold.attrs["aria-expanded"], part.hidden]);
+        row(1).cases = Object.assign({}, row(1).cases, {lower: 3}); S.refreshDrawer(); seen.push(all());
+        process.stdout.write(JSON.stringify(seen));
+      });""")
+    first, none, higher, filled, toggled, after = out
+    assert re.findall(r'<i class="is-([a-z]+)" title="([^"]*)"', first) == [("good", "a: lower"), ("bad", "b: higher"), ("failed", "c&lt;i&gt;: did not finish"),
+                                                                             ("none", "d: not run"), ("same", "e: the same"), ("good", "f: lower")]
+    assert 'aria-label="6 cases: 2 lower, 1 higher, 1 the same, 1 did not finish, the rest not run"' in first and "6 study cases" in _plain(first)
+    legend = re.search(r'<div class="case-legend">.*?</div>', first, re.S)[0]
+    assert re.findall(r"</i>([^<]*)</span>", legend) == ["2 lower", "1 higher", "1 the same", "1 did not finish", "not run"], "the document has no count of those not run"
+    assert "Case by case" not in none, "one that ran on no case has none"
+    assert re.findall(r'<i class="is-([a-z]+)" title', higher)[:2] == ["bad", "good"] and "1 higher, 2 lower" in higher.replace("2 lower, 1 higher", ""), "the words stay, the colours follow the goal"
+    assert "Show the 4 cases" in filled and "Show the" not in first, "the cases one by one are the detail's"
+    cells = re.findall(r'<tr><td class="mono">(.*?)</td><td>(.*?)</td></tr>', filled)
+    assert cells == [("a", "1.2 % lower"), ("c&lt;i&gt;", "did not finish"), ("d", "not run"), ("e", "the same")] or cells[0] == ("a", "1.2 % higher")
+    assert toggled == ["true", False] and 'aria-expanded="true" aria-controls="fold-one-cases"' in after, "it stays open when its part is drawn again"
+
+
+def test_what_it_changed_is_today_and_this_one_on_the_range_and_the_rest_in_a_line():
+    doc = document()
+    doc["settings"][0].update(low=1, high=99)
+    out = _drawer(doc, """
+      S.st.tries = {parameters: [{name: "size", log: true}], combinations: []};
+      var seen = [show(1), show(12), show(11)];
+      row(8).differs = []; seen.push(show(8));
+      row(6).settings = {}; row(6).differs = []; seen.push(show(6));
+      S.st.doc.study.vary = {settings: {}, data: {x: {}}}; seen.push(show(8));
+      row(7).settings = {mode: null, size: 5}; row(7).differs = ["size"]; seen.push(show(7));
+      process.stdout.write(JSON.stringify(seen));""")
+    one, texts, none, same, running, data, missing = out
+    assert 'class="chg-track"' in one and "Size 1 99 40 → 10" in _plain(one).replace(" today this one · in the range tried", "")
+    assert "As today: mode fast, keep on" in _plain(one), "every value in the one formatter"
+    assert "cost limit" not in one.lower() and "null" not in one and "·</" not in one, "a setting without a value is not there"
+    assert "Size 1 99 40 → 5" in _plain(texts) and "As today: mode slower (x2)" in _plain(texts), "a data change in the document's words"
+    assert "The run kept no values of it." in none and "As today" not in none
+    assert "Nothing: these are today’s settings." in same and "As today: size 80, mode fast, keep off" in _plain(same)
+    assert "Its values are not written yet." in running and "Nothing: this is today’s data." in data
+    assert "mode" not in _plain(missing).split("As today")[-1], "a missing value is blank"
+    assert "chg-key" in one and "chg-key" not in same
+
+
+def test_a_code_studys_drawer_is_the_diff_and_has_no_settings_file():
+    doc = code_document()
+    doc["rows"][4]["diff_stat"] = doc["rows"][5]["diff_stat"] = None
+    doc["rows"][1]["diff_stat"] = {"added": 2, "removed": 1, "files": 3}
+    out = _drawer(doc, """
+      S.st.doc.study.vary = {code: {}}; S.st.results = {downloads: [{name: "settings_json"}]};
+      var seen = [show(2), show(5), show(6)];
+      S.comboDrawer(id(2)); answers.pop().yes({parameters: [], evaluations: [], by_case: [], diff: "--- a/x.py\\n+++ b/x.py\\n@@ -1 +1 @@\\n-old <b>\\n+new\\n"});
+      settle().then(function () { seen.push(all()); process.stdout.write(JSON.stringify(seen)); });""")
+    assert "+2 −1 lines in 3 files" in _plain(out[0]) and "The run kept no change of it." in out[1] and "Its change is not written yet." in out[2]
+    assert '<span class="diff-del">-old &lt;b&gt;</span><span class="diff-add">+new</span>' in out[3] and "Save its settings file" not in "".join(out) and "As today" not in "".join(out)
+
+
+def test_what_the_failed_runs_printed_and_how_each_was_started():
+    run = {"ok": False, "instance": "a<b", "stage": "full", "failure": "exit code 1", "stderr_tail": "no <licence>\n", "duration_s": 12, "argv": ["solver", "--x"]}
+    out = _drawer(document(), f"""
+      var run = {json.dumps(run)}, seen = [];
+      S.comboDrawer(id(4)); seen.push(all());
+      answers.pop().yes({{parameters: [], by_case: [], evaluations: [run, {{ok: true}}, Object.assign({{}}, run, {{stderr_tail: "", argv: null}})]}});
+      settle().then(function () {{
+        seen.push(all());
+        S.comboDrawer(id(10)); answers.pop().yes({{parameters: [], by_case: [], evaluations: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function () {{ return run; }})}});
+        return settle();
+      }}).then(function () {{
+        seen.push(all());
+        S.st.tries = {{parameters: [], combinations: [{{id: "g000-c0000", base: true, n: 0, cases: {{}}}}]}};
+        DOC.start.settings = {{size: 40, mode: "fast"}};
+        S.comboDrawer("g000-c0000"); seen.push(opened.title, all()); answers.pop().yes({{parameters: [], by_case: [], evaluations: [run]}});
+        return settle();
+      }}).then(function () {{ seen.push(all()); process.stdout.write(JSON.stringify(seen)); }});""")
+    assert "What the failed runs printed" not in out[0]
+    assert "What the failed runs printed" in out[1] and "no &lt;licence&gt;" in out[1] and "a&lt;b" in out[1] and "exit code 1 after 12 s" in out[1] and "It printed nothing." in out[1]
+    assert out[1].count("How it was started") == 1 and "solver --x" in out[1] and 'aria-expanded="false"' in out[1]
+    assert "The first 6 of 9." in _plain(out[2]) and out[2].count('class="sub-section"') == 6
+    assert "Today’s settings" in out[4] and "As today" not in out[4]
+    assert out[3] == "The starting point" and "What every combination is compared with." in out[4] and "Compare with another" not in out[4]
+    assert 'aria-expanded="true" aria-controls="fold-one-failed"' in out[5], "what a person came for: the starting point's failed runs"
+
+
+def test_the_drawer_is_drawn_from_the_row_first_and_a_detail_that_cannot_be_read_is_no_toast():
+    out = _drawer(document(), """
+      S.comboDrawer(id(1));
+      var seen = [opened.title, opened.kicker, opened.wide, _(all()), asked.slice(), numbers.slice()];
+      function _(m) { return /Try again/.test(m); }
+      answers.pop().no(new Error("no")); var rest;
+      settle().then(function () { rest = all(); seen.push(_(rest), toasts.slice()); opened.acts.again(); seen.push(asked.length); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 2}]}); return settle(); })
+        .then(function () { seen.push(_(all()), /Show the 1 case/.test(all()), rest); process.stdout.write(JSON.stringify(seen)); });""")
+    assert out[:6] == ["Combination 1 · round 1", True, True, False, ["/api/studies/t/tries/g000-c0001?run=r1"], [1]]
+    assert out[6] is True and out[7] == [] and out[8] == 2 and out[9:11] == [False, True]
+    assert "Full look: 2.0 % lower" in _plain(out[11]), "and its row is shown all the same"
+
+
+def test_a_poll_and_the_verdict_change_the_parts_of_the_drawer_that_are_others_and_nothing_else():
+    """A poll with the same row writes nothing and asks for nothing. One that brings another row draws the parts it changed and
+    asks for the detail anew, once at a time; what is typed in the compare form stays; the verdict's pill comes; a combination
+    that left the run says so and stays."""
+    doc = document()
+    doc["rows"][5]["cases"] = CASES
+    out = _drawer(doc, """
+      var seen = {};
+      S.comboDrawer(id(6)); answers.shift().yes({parameters: [], evaluations: [], by_case: []});
+      settle().then(function () {
+        writes = []; asked = []; S.refreshDrawer(); seen.same = [writes.slice(), asked.length];
+        els["compare-number"] = button("", ""); opened.acts.compare(); els["compare-number"].value = "12"; writes = [];
+        Object.assign(row(6), {state: "full", change_pct: 1.5}); S.refreshDrawer(); seen.full = [writes.slice(), asked.length, /1.5 %<.span> lower/.test(all()), els["compare-number"].value];
+        row(6).cases = Object.assign({}, row(6).cases, {lower: 3}); writes = []; S.refreshDrawer(); seen.busy = [writes.slice(), asked.length];
+        answers.shift().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 2}]}); return settle();
+      }).then(function () {
+        seen.again = asked.length; answers.shift().yes({parameters: [], evaluations: [], by_case: []}); return settle();
+      }).then(function () {
+        writes = []; row(6).checked = "use"; S.st.results = {final: {}, downloads: [{name: "settings_json"}]}; S.refreshDrawer();
+        seen.verdict = [writes.slice(), /Final check: use it/.test(all()), opened.title];
+        answers.shift().no(new Error("no")); return settle();
+      }).then(function () {
+        seen.kept = /Try again/.test(all());
+        DOC.rows = DOC.rows.filter(function (r) { return r.n !== 6; }); asked = []; S.refreshDrawer();
+        seen.gone = [/no longer in this run/.test(all()), /Final check: use it/.test(all()), /Compare/.test(all()), asked.length];
+        S.st.group = "b"; writes = []; DOC.rows = []; S.refreshDrawer(); seen.group = writes.length; S.st.group = "";
+        EK.closeDrawer(); S.refreshDrawer(); seen.closed = [writes.length, numbers[numbers.length - 1]];
+        process.stdout.write(JSON.stringify(seen));
+      });""")
+    assert out["same"] == [[], 0]
+    assert out["full"][0] == ["one-state"] and out["full"][1:] == [1, True, "12"]
+    assert out["busy"] == [["one-cases"], 1], "one detail at a time"
+    assert out["again"] == 2, "and again, when the row changed meanwhile"
+    assert "one-state" in out["verdict"][0] and "one-cases" not in out["verdict"][0] and out["verdict"][1:] == [True, "Combination 6 · round 2"]
+    assert out["kept"] is False, "what was read before stays"
+    assert out["gone"] == [True, True, False, 0] and out["group"] == 0 and out["closed"] == [0, None]
+    update = STUDY_PAGE[STUDY_PAGE.index("  function update() {"):]
+    assert "S.refreshDrawer();" in update[:update.index("\n  }\n")]
+
+
+def test_compare_with_another_asks_for_a_number_and_picks_the_two():
+    out = _drawer(document(), """
+      var seen = [], shown = [];
+      S.showView = function (name) { shown.push(name); }; S.sayTable = function (text) { shown.push(text); };
+      S.st.picks = [id(7), id(8)];
+      show(1);
+      els["compare-number"] = button(); els["compare-ask"] = button();
+      seen.push(/Compare with another/.test(all()));
+      opened.acts.compare(); seen.push(/data-submit="compare-go"/.test(all()), els["compare-number"].focused);
+      ["", "ten", "900", "1", "0"].forEach(function (text) { els["compare-number"].value = text; opened.acts["compare-go"](button()); seen.push(/<[/]svg>([^<]*)<[/]span><[/]div>/.exec(all())[1]); });
+      seen.push(S.st.picks.slice());
+      els["compare-number"].value = " 12 "; opened.acts["compare-go"](button());
+      seen.push(S.st.picks.slice(), opened, shown);
+      S.comboDrawer(id(1)); opened.acts.compare(); opened.acts["compare-cancel"](); seen.push(/Compare with another/.test(all()), els["compare-ask"].focused);
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out[:3] == [True, True, True]
+    assert out[3:8] == ["Type a number.", "Type a number.", "No combination 900 in this run", "That is this one. Type another number.", "The starting point cannot be picked."]
+    assert out[8] == ["g000-c0007", "g000-c0008"] and out[9] == ["g000-c0001", "g000-c0012"], "the two, and no other"
+    assert out[10] is None and out[11] == ["combinations", "1 and 12 are picked"] and out[12:] == [True, True]
+
+
+def test_its_settings_file_is_offered_where_the_run_has_one_and_it_has_values():
+    out = _drawer(document(), """
+      S.st.group = "long haul"; S.st.results = {downloads: [{name: "settings_json"}]};
+      var seen = [show(1), show(11)];
+      S.st.results = {downloads: [{name: "data_changes"}]}; seen.push(show(1)); S.st.results = null; seen.push(show(1));
+      process.stdout.write(JSON.stringify(seen));""")
+    assert re.search(r'<a href="/api/studies/t/download/settings_json\?run=r1&amp;group=long%20haul&amp;combination=g000-c0001" class="link btn btn-secondary" download>Save its settings file</a>', out[0])
+    assert not any("Save its settings file" in m for m in out[1:])
+
+
+def test_a_drawers_names_of_any_length_and_kind_are_escaped():
+    doc = document()
+    bad = '<b>"x" & ' + "a/very/long/path/" * 12
+    doc["rows"][0].update(why=bad, cases={"of": 1, "lower": 1, "higher": 0, "same": 0, "failed": 0, "by_case": [{"case": bad, "outcome": "lower"}]}, texts={"size": bad})
+    doc["settings"][0]["label"] = bad
+    doc["settings"][1].update(label=bad, choices=[bad, "fast"])
+    out = _drawer(doc, """
+      S.comboDrawer(id(1)); answers.pop().yes({parameters: [], by_case: [{case: DOC.rows[0].cases.by_case[0].case, outcome: "lower", change_pct: 1}], evaluations: [{ok: false, instance: DOC.rows[0].why, stage: DOC.rows[0].why, failure: DOC.rows[0].why, argv: [DOC.rows[0].why]}]});
+      settle().then(function () { process.stdout.write(JSON.stringify(all())); });""")
+    assert "<b>&quot;" not in out and '<b>"x"' not in out and out.count("&lt;b&gt;&quot;x&quot; &amp; a/very") >= 8
+
+
+def test_the_drawer_without_the_combinations_document_is_drawn_from_the_tries():
+    out = _drawer(document(), """
+      S.st.combos = null; S.st.h = {settings: [{name: "x", label: "Moves"}]};
+      S.st.tries = {parameters: [], combinations: [{id: "s", base: true, n: 1, cases: {}}, {id: "c2", n: 2, round: 1, full: true, change_pct: 2, parent: "s", cases: {}, params: {x: 2}},
+        {id: "c3", n: 3, round: 1, excluded: "Broke a guardrail", cases: {}}]};
+      S.comboDrawer("c2"); var first = all();
+      answers.pop().yes({parameters: [{name: "x", type: "int", changed: true, default: 1, value: 2, low: 0, high: 4, choices: []}, {name: "y", type: "choice", changed: false, default: "far", value: "far"}], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 2}]});
+      settle().then(function () { var d = all(); S.comboDrawer("c3"); process.stdout.write(JSON.stringify([first, d, all()])); });""")
+    assert "Full look: 2.0 % lower on the cases it learned from, not checked" in _plain(out[0]) and "Came from today’s settings" in out[0]
+    assert "Moves" in out[1] and "1 → 2" in _plain(out[1]) and "As today: y far" in _plain(out[1]) and "Show the 1 case" in out[1] and "Compare with" not in out[1]
+    assert "Left out" in out[2] and "Broke a guardrail" in out[2]
+
+
+def test_the_drawers_sizes_are_the_artboards_and_on_a_phone_its_targets_are_44_px():
+    def rule(selector: str, css: str = CSS) -> str:
+        return css[css.index(selector + " {"):].split("}")[0]
+
+    assert "repeat(var(--n), minmax(0, 1fr))" in rule(".case-cells") and "gap: 3px" in rule(".case-cells") and "height: 26px" in rule(".case-cells i")
+    assert "160px minmax(0, 1fr) 138px" in rule(".one .chg") and "background: var(--ink-1)" in rule(".one .trk-new, .one .chg-key .is-new")
+    assert "var(--good)" in rule(".case-cells .is-good, .case-legend .is-good") and "var(--warning)" in rule(".case-cells .is-failed, .case-legend .is-failed")
+    phone = CSS[CSS.index("/* one combination, on a phone */"):]
+    assert "min-height: 44px" in phone[:900] and "grid-template-columns: minmax(0, 1fr) auto" in phone[:900]
