@@ -146,11 +146,11 @@ def test_the_status_says_the_rule_that_decided(tmp_path, legacy):
 
 
 @pytest.mark.parametrize(("what", "direction", "says"), [
-    ("settings", "lower", "that the new settings have a lower real cost than today's."),
-    ("settings", "higher", "that the new settings have a higher real cost than today's."),
-    ("combination of settings and data changes", "lower", "that the new settings and data have a lower real cost than today's."),
-    ("data changes", "lower", "that the changed data has a lower real cost than today's."),
-    ("code change", "lower", "that the change has a lower real cost than today's code."),
+    ("settings", "lower", "that the new settings have lower real cost than today's."),
+    ("settings", "higher", "that the new settings have higher real cost than today's."),
+    ("combination of settings and data changes", "lower", "that the new settings and data have lower real cost than today's."),
+    ("data changes", "lower", "that the changed data has lower real cost than today's."),
+    ("code change", "lower", "that the change has lower real cost than today's code."),
 ])
 def test_the_note_at_the_rule_says_what_the_chance_is_of(what, direction, says):
     """What is counted as a gain, in the goal's own words; with several goals, or branches, the rule's measure."""
@@ -162,6 +162,15 @@ def test_the_note_at_the_rule_says_what_the_chance_is_of(what, direction, says):
     assert rule_note({"kpi": "", "says": "the goal", "direction": "lower"}, what) == lead + "a gain by the rule's measure."
     for said in (rule_note(goal, what), rule_note(goal, what, several=True)):
         assert "better" not in said and " use" not in said
+
+
+@pytest.mark.parametrize("says", ["routes", "late stops", "idle time"])
+def test_the_note_at_the_rule_is_english_for_a_measure_of_many(says):
+    """No article before a measure's name: "a lower routes" is none."""
+    from evolvekit.app.verdict import rule_note
+
+    said = rule_note({"kpi": "n", "says": says, "direction": "lower"}, "settings")
+    assert said.endswith(f"it that the new settings have lower {says} than today's.")
 
 
 def test_the_note_at_the_rule_is_one_sentence_on_the_status_and_in_the_results(tmp_path):
@@ -182,7 +191,7 @@ def test_the_note_at_the_rule_is_one_sentence_on_the_status_and_in_the_results(t
         return jobs.status(root, run_dir.name, build_status)["rule_note"], final.get("rule_note")
 
     tour = {"kpi": "tour_length", "says": "tour length", "direction": "lower"}
-    assert said() == (rule_note(tour, "settings"),) * 2 and "a lower tour length than today's." in said()[0]
+    assert said() == (rule_note(tour, "settings"),) * 2 and "have lower tour length than today's." in said()[0]
     study = load_study(root)
     save_study(replace(study, goal=[*study.goal, GoalLevel(kpi="longest_leg", direction="lower")]), root)
     assert said() == (rule_note(tour, "settings", several=True),) * 2

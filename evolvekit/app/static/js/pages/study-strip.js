@@ -307,11 +307,11 @@
     return { label: "Left", value: t.left, sub: [t.used ? t.used + " used" : "", check ? "check included" : ""].filter(Boolean).join(" · ") };
   }
   /** Ends: the day and time, and how sure: give or take, or *about* before there is a range; in its note what it is based
-      on and, when the pace buys fewer rounds than planned, how many. */
+      on, after how many rounds the pace buys when they are fewer than planned: what it is based on says of the timeline last. */
   function endsRead() {
     var s = S.st.status, eta = s.eta || {}, words = eta.words || (s.time || {}).finish_at;
     if (!words) return null;
-    var give = eta.spread_s != null ? "give or take " + EK.duration(eta.spread_s) : "", based = [eta.basis_words, (s.pace || {}).line].filter(Boolean).join(" ");
+    var give = eta.spread_s != null ? "give or take " + EK.duration(eta.spread_s) : "", based = [(s.pace || {}).line, eta.basis_words].filter(Boolean).join(" ");
     return { label: "Ends", pre: give ? "" : "about", value: words, sub: give, at: "hero",
       info: based ? { id: "eta", label: "How the end is estimated", text: based, open: !!(S.st.openNotes || {}).eta } : null };
   }

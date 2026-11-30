@@ -3,7 +3,7 @@
    polling, the header, the notices, the tabs and their redrawing, the actions,
    the study's runs one click away, and what more than one part of the page asks
    about the run (`EK.study.isLive`, `decisionOf`, `goalOf`, …). The page is the
-   header, the notices, the strip, (per kind of case) the group chips, the tabs
+   header, the notices, the strip, (under it) an earlier run's use, (per kind of case) the group chips, the tabs
    and the tab's body. The parts are in files of their own, and all of them share
    the one object `EK.study`:
    study-strip.js     the status strip, whole on Overview, compact elsewhere
@@ -211,6 +211,7 @@
         if (campIs !== campWas) drawStrip();
         drawHead();
         drawNotices();
+        drawEarlier();
         if (EK.drawerKind() === "runs") EK.refreshDrawer({ body: runsBody() });
       });
     }).catch(function () { mine.over(); /* the next poll tries again */ });
@@ -347,10 +348,11 @@
       .then(function (r) { if (!r.ok) throw new Error("The settings file could not be read"); return r.text(); });
   }
   function goalOf() { return (S.st.results && S.st.results.goal) || (S.st.status && S.st.status.goal) || null; }
-  /** The goals in order of importance, `{label, higher}`: as the run compares them (`best.levels`), before it has begun as
-      the study has them; none where there is one goal, or the run does not say (its study may have been changed since). */
+  /** The goals in order of importance, `{label, higher}`: as the run compares them (`best.levels`), before its first round as
+      the study has them (a run that goes on has rounds done: the study may be another by now); none where there is one goal, or the run does not say (its study may have been changed since). */
   function goalsOf() {
-    var own = ["queued", "starting"].indexOf(S.st.status.phase) >= 0 ? (S.st.doc.study.goal || {}).levels : null;
+    var fresh = ["queued", "starting"].indexOf(S.st.status.phase) >= 0 && !(S.st.status.rounds || {}).done;
+    var own = fresh ? (S.st.doc.study.goal || {}).levels : null;
     var levels = (S.st.status.best || {}).levels || own || [], kpis = (S.st.results || {}).kpis || [];
     return levels.length < 2 ? [] : levels.map(function (l) {
       var k = kpis.filter(function (x) { return x.name === l.kpi; })[0] || {}, h = ((S.st.h || {}).kpis || {})[l.kpi] || {};
@@ -401,11 +403,10 @@
     // A code study changes code: its header counts no settings (its fixed ones are not tuned).
     var sub = (tuned && !isCode() ? EK.plural(tuned, "setting") + " · " : "") + EK.plural(cases, "study case") + " · " + heldCount() + " held back"
       + (goal ? " · " + goal : "");
-    var lines = headLines(runs, S.st.run, (S.st.doc.state || {}).earlier || null);
+    // The shown run's branch, when `study pr` made one for it ("Branch … pushed to origin").
+    var branch = ((shownRun() || {}).branch || {}).line;
     return html`${EK.titleBlock(dates(), S.st.doc.study.name, sub,
-      html`<div class="actions">${EK.link("Past runs (" + runs.length + ")", { act: "runs" })}${EK.link("Set up", { href: "#/setup/" + EK.q(S.st.slug) })}</div>`)}${lines.map(function (line) {
-        return html`<p class="type-small head-note">${EK.figures(line)}</p>`;
-      })}`;
+      html`<div class="actions">${EK.link("Past runs (" + runs.length + ")", { act: "runs" })}${EK.link("Set up", { href: "#/setup/" + EK.q(S.st.slug) })}</div>`)}${branch ? html`<p class="type-small head-note">${EK.figures(branch)}</p>` : ""}`;
   }
   /** When the run on screen started and ended, in the status document's words; its start as the runs list has it
       when they are not there, and of a run per kind of case, whose document has the times of the group shown. */
@@ -415,15 +416,17 @@
     var when = t.started && t.ended ? t.started + " to " + t.ended : t.started && isLive() ? "started " + t.started : started;
     return "Study" + (when ? " · " + when : "");
   }
-  /** The header's lines under the title: the shown run's branch, when `study pr` made one for it
-      ("Branch … pushed to origin"); and on the latest run's page, when it does not say use and an
-      earlier run did, "An earlier run (<id>) says use: <its verdict line>" (`earlier`, the server's). */
-  function headLines(runs, run, earlier) {
-    var out = [], shown = runs.filter(function (r) { return r.id === run; })[0] || runs[runs.length - 1];
-    if (shown && shown.branch && shown.branch.line) out.push(shown.branch.line);
-    var latest = runs[runs.length - 1];
-    if (earlier && earlier.says && shown && latest && shown.id === latest.id) out.push(earlier.says);
-    return out;
+  /** The run that is shown, as the runs list has it; the latest where the list does not have it. */
+  function shownRun() {
+    var runs = S.st.doc.runs || [];
+    return runs.filter(function (r) { return r.id === S.st.run; })[0] || runs[runs.length - 1];
+  }
+  /** Under the strip, muted, so that this run's own answer is read first: on the latest run's page, when it does not say
+      use and an earlier run did, "An earlier run (<id>) says use: <its verdict line>" (`earlier`, the server's). */
+  function earlierHtml() {
+    var earlier = (S.st.doc.state || {}).earlier, shown = shownRun();
+    if (!earlier || !earlier.says || !shown || shown !== (S.st.doc.runs || []).slice(-1)[0]) return "";
+    return html`<p class="type-small ink-3 earlier-note">${EK.figures(earlier.says)}</p>`;
   }
   function runStartedAt() { var r = (S.st.doc.runs || []).filter(function (x) { return x.id === S.st.run; })[0]; return r ? r.started_at : ""; }
   function notices() {
@@ -494,12 +497,13 @@
       S.st.mounted = true;
     }
     EK.mount(document.getElementById("study-page"), html`<div class="page"><div class="page-inner"><div id="study-head">${header()}</div><div id="study-notices">${notices()}</div>
-      <div id="strip-slot">${EK.raw(stripNow())}</div>
+      <div id="strip-slot">${EK.raw(stripNow())}</div><div id="earlier-slot">${earlierHtml()}</div>
       <div class="sub-section"><div id="group-slot">${groupChips()}</div><div class="view-head"><div id="tabs-slot">${tabsHtml()}</div></div><div id="picked-slot"></div>
         <div class="view-panel" id="view-panel" role="tabpanel" aria-labelledby="tab-${S.st.view}"></div></div></div></div>`);
     S.st.lastHead = String(header());
     S.st.lastNotices = String(notices());
     S.st.lastStrip = stripNow();
+    S.st.lastEarlier = String(earlierHtml());
     S.st.lastGroups = String(groupChips());
     drawSaid();
     S.st.tabs = viewKeys().join(" ");
@@ -523,6 +527,7 @@
       drawHead();
       drawNotices();
       drawStrip();
+      drawEarlier();
       drawGroups();
       drawView();
     }
@@ -631,6 +636,12 @@
     if (!el || said === S.st.lastNotices) return;
     redraw(el, said);
     S.st.lastNotices = said;
+  }
+  function drawEarlier() {
+    var el = document.getElementById("earlier-slot"), said = el && String(earlierHtml());
+    if (!el || said === S.st.lastEarlier) return;
+    redraw(el, said);
+    S.st.lastEarlier = said;
   }
   function drawGroups() {
     var el = document.getElementById("group-slot"), said = el && String(groupChips());
@@ -951,7 +962,7 @@
 
   Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
-    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, goalsOf: goalsOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
+    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, goalsOf: goalsOf, hasExport: hasExport, reportHref: reportHref, header: header, earlierHtml: earlierHtml, tabsHtml: tabsHtml,
     slot: slot, drawView: drawView, drawWaiting: drawWaiting, whenFree: whenFree, beat: beat, watchRuns: watchRuns, showKind: showKind, address: address, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();

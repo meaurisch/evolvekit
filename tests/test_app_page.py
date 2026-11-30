@@ -454,12 +454,13 @@ def test_the_strip_says_the_ai_spend_and_the_pace_while_a_run_searches():
         done: liveFacts({phase: "done", spent: spent, pace: pace})}));""")
     assert out == {"search": ["AI: $0.42 of $1.00"], "check": ["AI: $0.42 of $1.00"], "noai": [], "done": []}, out
     ends = _study("""
-      function note(o) { study({status: Object.assign({eta: {words: "Tue 13:50", basis_words: "From the plan."}, pace: {line: "At this pace 2 of 11."}}, o)});
+      function note(o) { study({status: Object.assign({eta: {words: "Tue 13:50", basis_words: "From the plan. The timeline shows the rounds expected by then."}, pace: {line: "At this pace 2 of 11."}}, o)});
         return S.strip().reads.filter(function (r) { return r && r.label === "Ends"; }).map(function (r) { return r.info && r.info.text; }); }
       process.stdout.write(JSON.stringify({both: note(), none: note({pace: null}), before: note({eta: {words: "Tue 13:50"}}), neither: note({eta: {words: "Tue 13:50"}, pace: null}),
         silent: note({life: {note: "silent"}}), check: note({phase: "check", pace: null})}));""")
-    assert ends == {"both": ["From the plan. At this pace 2 of 11."], "none": ["From the plan."], "before": ["At this pace 2 of 11."], "neither": [None],
-                    "silent": [None], "check": ["From the plan."]}, ends
+    listed = "From the plan. The timeline shows the rounds expected by then."
+    assert ends == {"both": ["At this pace 2 of 11. " + listed], "none": [listed], "before": ["At this pace 2 of 11."], "neither": [None],
+                    "silent": [None], "check": [listed]}, ends
     strip = _page_function(STUDY_PAGE, "statusStrip")
     assert "liveFacts(S.st.status)" in strip and "strip-facts" in strip
     spent = _page_function(STUDY_PAGE, "spentNow")
@@ -996,9 +997,10 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
     reload. Each runs poll brings the campaign (its line, when its runs ran); the notice and the
     strip are drawn again when it changed, even with the runs the same."""
     out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "askOf", "watchRuns", "stripNow", "drawSaid", "drawStrip",
-                                                          "drawHead", "drawNotices", "placeOf", "redraw", "whenFree")), """
+                                                          "drawHead", "drawNotices", "drawEarlier", "placeOf", "redraw", "whenFree")), """
       var held = null, POLL_MS = 30000, POLL_MOST = 240000;
-      var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}};
+      var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}, "earlier-slot": {innerHTML: ""}};
+      function earlierHtml() { return (S.st.doc.state.earlier || {}).says || ""; }
       document.getElementById = function (id) { return els[id] || null; };
       function isLive() { return false; }
       function header() { return "head"; }
@@ -1008,7 +1010,7 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
       function runsBody() { return ""; }
       function follow() {}
       var runs = [{id: "r1", kind: "finished", line: "finished · not proven"}];
-      var answer = {runs: runs, poll_s: 10, earlier: null, campaign: {state: "complete", line: "Campaign finished",
+      var answer = {runs: runs, poll_s: 10, earlier: {says: "An earlier run says use"}, campaign: {state: "complete", line: "Campaign finished",
         history_line: "Ran in its windows: Sat 00:04 – Sun 09:27", history_by_run: {r1: "Ran in its windows: Sat 00:04 – Sun 09:27"}}};
       EK.get = function () { return Promise.resolve(answer); };
       EK.isCurrent = function () { return true; };
@@ -1016,13 +1018,14 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
         doc: {runs: runs, state: {campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}},
               campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}}};
       watchRuns().then(function () {
-        var first = {notice: els["study-notices"].innerHTML, strip: els["strip-slot"].innerHTML, drawn: Object.assign({}, drawn)};
+        var first = {notice: els["study-notices"].innerHTML, earlier: els["earlier-slot"].innerHTML, strip: els["strip-slot"].innerHTML, drawn: Object.assign({}, drawn)};
         return watchRuns().then(function () {
           process.stdout.write(JSON.stringify({first: first, again: drawn, campaign: S.st.doc.campaign.state}));
         });
       });""")
     assert out["first"]["notice"] == "notice:Campaign finished", out
     assert out["first"]["strip"] == "strip:Ran in its windows: Sat 00:04 – Sun 09:27", out
+    assert out["first"]["earlier"] == "An earlier run says use", "the line under the strip follows the runs too"
     assert out["campaign"] == "complete"
     assert out["again"] == out["first"]["drawn"], "the same campaign again: nothing drawn again"
 
@@ -1367,13 +1370,13 @@ def test_a_run_that_ends_is_drawn_by_parts_as_any_poll():
       function isLive() { return live; }
       function draw() { did.push("whole"); } function openAsked() {}
       function watchRuns() { did.push("runs"); } function drawHead() { did.push("head"); } function drawNotices() {} function companion() {}
-      function drawStrip() { did.push("strip"); } function drawGroups() { did.push("groups"); } function drawView() { did.push("view"); }
+      function drawStrip() { did.push("strip"); } function drawEarlier() { did.push("earlier"); } function drawGroups() { did.push("groups"); } function drawView() { did.push("view"); }
       S.st = {over: false, owed: false}; S.holdCards = function (draw) { draw(); }; S.refreshDrawer = function () { did.push("drawer"); };
       update(); did.push("|");
       live = false; S.st.owed = true; update(); did.push("|"); update(); did.push("|");
       S.st.owed = false; update();
       process.stdout.write(JSON.stringify(did.join(" ")));""")
-    parts = "head strip groups view drawer"
+    parts = "head strip earlier groups view drawer"
     assert out == f"{parts} | {parts} runs | {parts} | {parts} runs", "the study's runs when it ended, and when its results came"
     assert "drawAgain" not in STUDY_PAGE and len(re.findall(r"(?<!function )\bdraw\(main\)", STUDY_PAGE)) == 1, "the page is drawn whole once"
 
@@ -1562,14 +1565,22 @@ def test_the_header_says_every_goal_in_the_order_the_run_compares_them():
         two: head({levels: own, status: {best: {levels: two}}, results: {kpis: kpis}}),
         three: head({status: {best: {levels: two.concat([{kpi: "share", direction: "maximize"}])}}, results: {kpis: kpis}}),
         early: head({status: {best: {levels: two}}}),
-        queued: head({levels: own, status: {phase: "queued"}}),
+        queued: head({levels: own, status: {phase: "queued", rounds: {done: 0, planned: 4}}}),
+        starting: head({levels: own, status: {phase: "starting", rounds: null}}),
+        resumed: head({levels: own, status: {phase: "starting", rounds: {done: 2, planned: 4}}}),
+        again: head({levels: own, status: {phase: "queued", rounds: {done: 2, planned: 4}}}),
+        resumedTwo: head({levels: own, status: {phase: "starting", best: {levels: two}}, results: {kpis: kpis}}),
         edited: head({levels: own, status: {phase: "done"}}),
         one: head({status: {best: {levels: null}}, results: {kpis: kpis}}),
         none: head({levels: own, status: {goal: null}})}));""")
     assert "1 held back · goals: lower tour length, then lower longest leg " in out["two"]
     assert "goals: lower tour length, then lower longest leg, then higher CO2 share " in out["three"]
     assert "goals: lower tour length, then lower leg " in out["early"], "before the results are read, the measure's own name"
-    assert "goals: lower tour length, then lower leg " in out["queued"]
+    for fresh in ("queued", "starting"):
+        assert "goals: lower tour length, then lower leg " in out[fresh]
+    for going in ("resumed", "again"):
+        assert "goal: lower tour length " in out[going] and "leg" not in out[going], "a run that goes on is not today's study"
+    assert "goals: lower tour length, then lower longest leg " in out["resumedTwo"], "it says its own goals"
     assert "goal: lower tour length " in out["edited"] and "leg" not in out["edited"], "the study may have been changed since that run"
     assert "goal: lower tour length " in out["one"] and "goal" not in out["none"]
     assert "overflow-wrap: anywhere" in _css(".title-main h1, .title-main p"), "wrapped, never cut"
@@ -1607,8 +1618,8 @@ def test_the_overview_holds_what_was_under_the_views_and_the_run_the_details():
         assert f'S.slot("{name}", {part})' in run, part
     assert "handOver" not in STUDY_PAGE and "function details(" not in STUDY_PAGE and "section-fold" not in STUDY_PAGE
     draw = _page_function(STUDY_PAGE, "draw")
-    order = [draw.index(x) for x in ("header()", "notices()", "strip-slot", "groupChips()", "tabs-slot", "view-panel")]
-    assert order == sorted(order), "header, notices, strip, group chips, tabs, tab body"
+    order = [draw.index(x) for x in ("header()", "notices()", "strip-slot", "earlierHtml()", "groupChips()", "tabs-slot", "view-panel")]
+    assert order == sorted(order), "header, notices, strip, an earlier run's use, group chips, tabs, tab body"
 
 
 def test_a_poll_redraws_only_the_part_that_changed_and_keeps_the_focus():
@@ -2458,6 +2469,7 @@ def test_the_words_of_a_study_on_home_are_lines_of_text():
     for name in ("home-head", "home-note"):
         rules = re.findall(rf"[^{{}}]*\.{name}\b[^{{}}]*\{{([^}}]*)\}}", css)
         assert rules and not [r for r in rules if "display" in r or "font:" in r or "color" in r], name
+        assert re.search(rf"\.{name} \.fig\b[^{{}}]*\{{[^}}]*white-space: nowrap", css), f"{name}: a figure and its % stay on one line"
 
 
 def test_the_two_figures_with_an_arrow_stand_each_over_its_own_label():
@@ -2639,8 +2651,9 @@ def test_a_folds_focus_and_its_state_outlive_a_poll():
 # ---------------------------------------------------------------------------
 
 def test_no_gap_stands_where_there_is_no_notice():
-    assert "display: none" in _css("#study-notices:empty")
+    assert "display: none" in _css("#study-notices:empty") and "display: none" in _css("#earlier-slot:empty")
     assert '<div id="study-notices">${notices()}</div>' in _page_function(STUDY_PAGE, "draw"), "nothing stands in it without a notice"
+    assert '<div id="earlier-slot">${earlierHtml()}</div>' in _page_function(STUDY_PAGE, "draw")
 
 
 def test_with_reduced_motion_nothing_of_the_study_page_moves():

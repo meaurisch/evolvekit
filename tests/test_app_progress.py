@@ -702,7 +702,7 @@ def test_the_status_says_the_rule_that_decides_before_there_is_an_answer(scene, 
     scene.job(phase="queued")
     assert scene.status(27.5)["rule"] == RULE_WORDS
     assert scene.status(27.5)["rule_note"] == ("The chance of a gain is how likely the final check's runs make it that the new settings "
-                                               "have a lower tour length than today's.")
+                                               "have lower tour length than today's.")
     for root in (scene.root, scene.run_dir):
         if (root / "study.yaml").is_file():
             save_study(replace(load_study(root), test=[]), root)

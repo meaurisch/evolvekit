@@ -588,16 +588,20 @@ def test_find_a_number_is_empty_again_once_it_has_opened_one_and_what_was_wrong_
     out = _tab(document(), """
       var els = {"find-number": {value: "", attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; }, removeAttribute: function (k) { delete this.attrs[k]; }}, "find-error": {textContent: ""}};
       document.getElementById = function (id) { return els[id] || null; };
-      S.comboDrawer = function () {};
+      var opens = true;
+      S.comboDrawer = function (id) { if (opens) S.st.drawer = {id: id}; };
       var input = els["find-number"], acts = S.combinationActs();
       function now() { return [input.value, els["find-error"].textContent, input.attrs["aria-invalid"] || ""]; }
       function find(text) { input.value = text; acts["find-number"](); return now(); }
       var opened = find("4"), wrong = find("900"), again = find("900");
       input.value = "90"; acts["find-typed"](input); var typed = now();
-      process.stdout.write(JSON.stringify([opened, wrong, again, typed, /id="find-number"[^>]*data-input="find-typed"/.test(tab())]));""")
+      var other = find("0"); opens = false; var held = find("4");
+      process.stdout.write(JSON.stringify([opened, wrong, again, typed, other, held, /id="find-number"[^>]*data-input="find-typed"/.test(tab())]));""")
     assert out[0] == ["", "", ""], "opened: empty for the next one"
     assert out[1] == out[2] == ["900", "No combination 900 in this run", "true"], "what is wrong is there to correct"
-    assert out[3] == ["90", "", ""] and out[4], "the next typing takes the sentence away, and not what is typed"
+    assert out[4] == ["", "", ""], "another one opened over the first"
+    assert out[5] == ["4", "", ""], "nothing opened (another kind of case is on its way): what was typed stays"
+    assert out[3] == ["90", "", ""] and out[6], "the next typing takes the sentence away, and not what is typed"
 
 
 def test_the_links_of_the_page_keep_its_other_keys():

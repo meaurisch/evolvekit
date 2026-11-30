@@ -771,8 +771,11 @@
         syncText(document.getElementById("find-error"), said);
         if (said) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
         if (!row) return;
-        input.value = "";  // the next number is typed into an empty field
+        var was = S.st.drawer;
         S.comboDrawer(row.id);
+        if (S.st.drawer === was) return;  // none opened: what was typed stays
+        input = document.getElementById("find-number");  // the list may have been drawn again
+        if (input) input.value = "";  // the next number is typed into an empty field
       },
       /** What was wrong with a number is said until the next typing. */
       "find-typed": function (input) {

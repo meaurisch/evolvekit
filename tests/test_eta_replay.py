@@ -384,6 +384,16 @@ def test_a_kind_of_case_ends_with_the_hours_of_the_kinds_to_come(tmp_path, monke
     alone = 3 * 200.0 + 100.0
     status = jobs.status(root, "r1", lambda f: {}, group=order[0])
     assert status["time"]["left_s"] == alone + 0.25 * 3600 and status["eta"]["spread_s"] is None
+    # Fewer rounds fit than planned: while a kind is to come the end is the whole run's, the timeline this kind's.
+    (folder / "job.json").write_text(json.dumps({"phase": "search", "pid": 1, "started_at": START.isoformat(),
+                                                 "plan": {**plans[order[0]], "max_hours": 0.1, "search_s": 360.0}}), encoding="utf-8")
+
+    def words(kinds):
+        (run_dir / "job.json").write_text(json.dumps({**job, "per_group": {**job["per_group"], "order": kinds}}), encoding="utf-8")
+        return jobs.status(root, "r1", lambda f: {}, group=order[0])["eta"]["basis_words"]
+
+    assert words(order[:1]).endswith(LISTED), "the last kind of case"
+    assert words(order).endswith(" The planned hours of the kinds of case to come are counted.")
     done = {"phase": "done", "finished_at": START.isoformat(), "plan": plans[order[0]]}
     (folder / "job.json").write_text(json.dumps(done), encoding="utf-8")
     assert jobs.status(root, "r1", lambda f: {}, group=order[0])["eta"] == {key: None for key in KEYS}, "another runs"

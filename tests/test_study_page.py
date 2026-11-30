@@ -428,7 +428,7 @@ def test_the_note_of_the_end_opens_where_it_is(study_documents):
     d = study_documents["running"]
     shut, opened = (html.unescape(_strips({"r": d}, open_notes=n)["r"]["strip"]) for n in ("", "eta"))
     words = d["status"]["eta"]["basis_words"]
-    assert words not in shut and f'{words} {d["status"]["pace"]["line"]}' in opened and 'data-act="note" data-arg="eta"' in shut
+    assert words not in shut and f'{d["status"]["pace"]["line"]} {words}' in opened and 'data-act="note" data-arg="eta"' in shut
     assert 'aria-expanded="false"' in shut and 'aria-expanded="true"' in opened
 
 
@@ -1035,14 +1035,14 @@ def test_the_rule_and_the_ranges_caption_are_behind_one_i(answers):
         assert "which the search never saw." not in wide[state]["strip"] and 'data-act="why"' not in wide[state]["strip"], state
     assert _note(opened["use"]["strip"]) == (
         "Use when the chance of a gain is at least 95 %. The chance of a gain is how likely the final check's runs make it that the "
-        "new settings have a lower tour length than today's. The final check runs the best combination and today’s settings on the "
+        "new settings have lower tour length than today's. The final check runs the best combination and today’s settings on the "
         "held-back cases, which the search never saw. Chance about 98 % · 90 % range from 0.8 % better to 5.9 % better.")
     assert _note(opened["keep"]["strip"]).endswith("Chance under 95 % · 90 % range from 0.6 % worse to 3.1 % better.")
     assert _note(opened["same"]["strip"]).endswith("which the search never saw.")
     assert _note(opened["old-use"]["strip"]).startswith("The old rule. ") and _note(opened["old-use"]["strip"]).endswith("saw.")
     assert _note(opened["kinds-use"]["strip"]).endswith("which the search never saw."), "no figure of one kind of case"
-    for state, says in {"code": "it that the change has a lower ", "levels": "a gain by the rule's measure.", "bakeoff": "a gain by the rule's measure.",
-                        "kinds-waiting": "it that the new settings have a lower "}.items():
+    for state, says in {"code": "it that the change has lower ", "levels": "a gain by the rule's measure.", "bakeoff": "a gain by the rule's measure.",
+                        "kinds-waiting": "it that the new settings have lower "}.items():
         assert f"The chance of a gain is how likely the final check's runs make {says}" in _note(opened[state]["strip"]), state
     before = _final(documents["use"], {"rule_note": None}, rule_note=None)
     assert _note(_strips({"b": before}, open_notes="rule")["b"]["strip"]).startswith(

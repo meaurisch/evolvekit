@@ -273,7 +273,7 @@ def rule_note(goal: dict[str, Any], what: str, *, several: bool = False) -> str:
         return lead + "a gain by the rule's measure."
     new, today = {"code change": ("the change has", "today's code"), "data changes": ("the changed data has", "today's"),
                   "settings": ("the new settings have", "today's")}.get(what, ("the new settings and data have", "today's"))
-    return f"{lead}it that {new} a {_better_word(goal['direction'])} {goal['says']} than {today}."
+    return f"{lead}it that {new} {_better_word(goal['direction'])} {goal['says']} than {today}."
 
 
 def rule_note_of(run_dir: Path, job: dict[str, Any], study: Any, goal: dict[str, Any]) -> str:

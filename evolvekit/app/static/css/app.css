@@ -208,7 +208,7 @@ textarea.input { padding: 10px 12px; min-height: 88px; line-height: 1.4; resize:
 .card-mid { display: flex; gap: 12px; align-items: flex-end; }
 .card-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .card-head, .home-head { font-weight: 600; }
-.card-note, .home-note, .head-note, .card-why { overflow-wrap: anywhere; }
+.card-note, .home-note, .head-note, .earlier-note, .card-why { overflow-wrap: anywhere; }
 .head-note { margin: 4px 0 0; }
 .card-pepper { flex: none; margin: -6px -4px 0 0; }
 .card-vis { padding-top: 4px; }
@@ -515,7 +515,7 @@ body.drawer-dims main { opacity: .5; }
 .strip-said { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .is-answer .strip-row .type-label { flex: 1; min-width: 0; font-size: 13px; letter-spacing: .08em; }
 .strip-verdict { font: 400 26px/33px var(--serif); overflow-wrap: anywhere; text-wrap: pretty; margin: 4px 0 2px; }
-.strip-verdict .fig, .strip-branches .fig, .wk-head .type-label span { white-space: nowrap; }
+.home-head .fig, .home-note .fig, .earlier-note .fig, .strip-verdict .fig, .strip-branches .fig, .wk-head .type-label span { white-space: nowrap; }
 .strip-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .strip-acts .btn { max-width: 100%; white-space: normal; line-height: 1.3; text-decoration-line: none; padding-top: 4px; padding-bottom: 4px; }
 .strip-acts .btn-quiet { text-decoration-line: underline; }
@@ -724,6 +724,8 @@ body.drawer-dims main { opacity: .5; }
 .ov-card .info-note { padding: 6px 0; }
 #went-wrong { scroll-margin-top: 80px; }
 #study-notices:empty { display: none; }
+#earlier-slot { margin-top: -12px; }
+#earlier-slot:empty { display: none; }
 .next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .next-row h2 { font: var(--type-heading); }
 .next-row > p { flex: 1 0 100%; margin: 0; }

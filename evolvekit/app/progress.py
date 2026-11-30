@@ -653,8 +653,9 @@ class _Now:
         if to_come:
             plans = ((read_job(outer) or {}).get("plan") or {}).get("groups") or {}
             at_s += sum(_num((plans.get(name) or {}).get("hours")) or 0.0 for name in to_come) * 3600.0
-            words += " The planned hours of the kinds of case to come are counted."
-        words += self._listed_words()
+            words += " The planned hours of the kinds of case to come are counted."  # the whole run's end, not this timeline's
+        else:
+            words += self._listed_words()
         return _eta(self._at(at_s), self.now_s, at_s, None if to_come or len(measured) < 2 else spread, basis, words)
 
     def _search_words(self, measured: list[float], check_s: float) -> str:
