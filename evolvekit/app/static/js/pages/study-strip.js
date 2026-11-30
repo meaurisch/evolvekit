@@ -170,13 +170,18 @@
       x.sub = x.life = PER_GROUP_STOPPED;
       x.acts = [{ text: "Start it again", act: "restart" }];
     }
+    if (s.phase === "stopped" && !x.acts.length) x.acts = [{ text: "Start it again", act: "restart" }];  // nothing to go on with
     if (S.isCode() && BRANCHES_WHEN.indexOf(s.phase) >= 0) {
       // A code study with no run live (done, stopped or failed): given branches can be checked
       // against its starting point (`jobs.start` refuses while a run is live, so only this gate moves).
       if (S.isBakeoff() && s.phase === "done") x.acts.push({ text: "See the branches side by side", kind: "secondary", act: "candidates" });
       x.acts.push({ text: "Compare branches", kind: "secondary", act: "branches" });
     }
-    if (s.stopping && S.isLive()) {
+    if (S.st.carrying && (s.phase === "stopped" || x.note === "gone")) {
+      // Stopped so as to go on: the page asks for that now (`stopAndContinue`).
+      Object.assign(x, { word: "Continuing…", place: "", life: "", acts: [] });
+    }
+    if ((s.stopping || S.st.carrying) && S.isLive()) {
       // Asked to stop, and not stopped yet: it is not asked again. The button keeps the focus it was pressed with.
       x.word = "Stopping";
       if (x.note === "silent") x.life = lifeWords();
@@ -208,18 +213,18 @@
     if (s.phase === "check") return S.isBakeoff() ? " in the comparison" : " in the final check";
     return r.current > 0 ? " in round " + r.current : r.current === 0 ? " at the starting point" : r.done ? " after round " + r.done : "";
   }
-  /** Gone: where it ended and the job's own words for why, what is kept, the best so far; to go on where it stopped, to
-      check what there is, to start again. Of a run per kind of case, a kind it did not end in has none of its own end. */
+  /** Gone: where it ended and why, what is kept, the best so far; to go on where it stopped (a search), to check what
+      there is, to start again. Of a run per kind of case, a kind it did not end in has none of its own end. */
   function goneStrip(stop) {
-    var s = S.st.status, life = s.life, g = s.group, elsewhere = !!g && g.name !== g.current, cut = cutSegment(), kept = keptRead();
-    var title = (elsewhere ? "It" : S.isBakeoff() ? "The comparison" : cut && cut.check ? "The final check" : "The search") + " is no longer running";
-    var ended = elsewhere ? { label: "Ended in", value: g.current || "another kind of case" } : endedRead() || { label: "Ended", value: "At the start" };
+    var s = S.st.status, life = s.life, g = s.group, elsewhere = !!g && g.name !== g.current, cut = cutSegment(), inCheck = !!cut && !!cut.check, kept = keptRead(), why = life.why || s.error || "";
+    var title = (elsewhere ? "It" : S.isBakeoff() ? "The comparison" : inCheck ? "The final check" : "The search") + " is no longer running";
+    var ended = elsewhere ? (g.current ? { label: "Ended in", value: g.current } : { label: "Ended", value: "Not known", dim: true }) : endedRead() || { label: "Ended", value: "At the start" };
     if (kept && kept.value !== "0") Object.assign(kept, { label: "Nothing lost", of: kept.of + " kept" });
-    var acts = [s.can_resume ? { text: "Continue where it stopped", act: "resume" } : null, s.can_check && !S.isBakeoff() ? { text: "Run the final check now", act: "check" } : null,
+    var acts = [s.can_resume && !inCheck ? { text: "Continue where it stopped", act: "resume" } : null, s.can_check && !S.isBakeoff() ? { text: "Run the final check now", act: "check" } : null,
       { text: "Start it again", kind: "secondary", act: "restart" }].filter(Boolean).map(function (a, i) { return i ? Object.assign(a, { kind: "secondary" }) : a; });
     return { note: "gone", mark: "gone", kickerTone: "critical", word: "Stopped without finishing" + (life.ended && !elsewhere ? " · " + life.ended : ""), title: title, head: title,
-      life: elsewhere ? "" : ranFor(), idle: true, frozen: elsewhere, found: elsewhere ? "" : foundWords(), sub: String(s.error || "").split("\n")[0].slice(0, 140),
-      reads: [Object.assign(ended, { sub: s.error || "", at: "hero" }), kept, elsewhere || S.isBakeoff() ? null : bestRead()], acts: S.isLive() ? [stop] : acts };
+      life: elsewhere ? "" : ranFor(), idle: true, frozen: elsewhere, found: elsewhere ? "" : foundWords(), sub: String(why).split("\n")[0].slice(0, 140),
+      reads: [Object.assign(ended, { sub: why, at: "hero" }), kept, elsewhere || S.isBakeoff() ? null : bestRead()], acts: S.isLive() ? [stop] : acts };
   }
   /** Quiet: what it does now, for how long nothing has finished, how far its longest run is of its limit, and when it ends. */
   function quietReads(now) {
@@ -396,7 +401,7 @@
   /** What is spoken when it changes: the state word and the headline, never the figures of every second. */
   function said() {
     var x = strip(), word = x.word && S.st.status.writing ? x.word.split(":")[0] : x.word || x.kicker;
-    return [word, String(x.head || "").replace(/\.$/, ""), x.tag].filter(Boolean).join(". ");
+    return [String(word || "").replace(/…$/, ""), String(x.head || "").replace(/\.$/, ""), x.tag].filter(Boolean).join(". ");
   }
   /** A warm-started study: the same held-back runs against the harness defaults, the verdict
       document's own line and note under the answer, verbatim (as `study verdict` prints it):

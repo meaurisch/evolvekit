@@ -51,10 +51,12 @@
           ${(r.rules || []).length ? html`<p class="type-small ink-2">Rules: ${r.rules.join(" · ")}</p>` : ""}</div>`);
       }
     }
-    if ((s.failures || []).length) {
-      var failing = S.st.tries ? S.st.tries.combinations.filter(function (c) { return c.failed_runs; }).slice(-12).reverse() : [];
-      parts.push(html`<div class="sub-section"><h3>What went wrong</h3>
-        ${s.failures.map(function (fl) { return EK.notice("warning", fl.count + " × " + fl.message + (fl.todo ? " " + fl.todo : "")); })}
+    // A run whose process is gone: its strip says why in a sentence (`life.why`), here is the whole text.
+    var lost = (s.life || {}).why && s.error;
+    if ((s.failures || []).length || lost) {
+      var failing = S.st.tries && (s.failures || []).length ? S.st.tries.combinations.filter(function (c) { return c.failed_runs; }).slice(-12).reverse() : [];
+      parts.push(html`<div class="sub-section"><h3>What went wrong</h3>${lost ? html`<pre class="strip-error">${s.error}</pre>` : ""}
+        ${(s.failures || []).map(function (fl) { return EK.notice("warning", fl.count + " × " + fl.message + (fl.todo ? " " + fl.todo : "")); })}
         ${failing.length ? html`<p class="type-small ink-2">Show the output of a combination with failed runs:</p><div class="actions">${failing.map(function (c) {
           return EK.button("No. " + c.n, { kind: "secondary", size: "s", act: "details", arg: c.id, label: "Show combination " + c.n + " and its failed runs" });
         })}</div>` : ""}</div>`);

@@ -469,8 +469,8 @@
     o = o || {};
     return html`<span class="meter" aria-hidden="true"><i class="${o.accent ? "is-accent" : ""}" style="width:${share(part, whole)}%"></i>${o.mark != null ? html`<b style="left:${share(o.mark, whole)}%"></b>` : ""}</span>`;
   };
-  /** Where `part` lies on an axis from 0 to `whole`, in percent of the axis. */
-  function share(part, whole) { return (Math.max(0, Math.min(1, part / whole)) * 100).toFixed(2); }
+  /** Where `part` lies on an axis from 0 to `whole`, in percent of the axis; 0 on an axis without a length. */
+  function share(part, whole) { return (!(whole > 0) ? 0 : Math.max(0, Math.min(1, part / whole)) * 100).toFixed(2); }
 
   /** InfoNote: the (i), a 24 px ring in a 44 px target, and its note in place while it is open. Pressing it
       is the page's act "note", with the note's id; `label` is what the button is called. */

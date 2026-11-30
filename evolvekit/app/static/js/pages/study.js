@@ -53,7 +53,11 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { S.st.lastPlot = ""; drawStrip(); drawView(); }, 150);
   }
-  function isLive() { var p = S.st.status.phase; return p === "queued" || p === "starting" || p === "search" || p === "check"; }
+  function isLive() { return goes(S.st.status.phase); }
+  /** Whether a run in this phase goes, or waits for its turn. */
+  function goes(phase) {
+    return phase === "queued" || phase === "starting" || phase === "search" || phase === "check";
+  }
   /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips). */
   function runQ() {
     var q = [];
@@ -569,21 +573,22 @@
   }
 
   // ------------------------------------------------------------------ stop it and continue
-  /** The run's status when it is live no more, asked for every 2.5 s; null when it still is after `seconds`. */
+  /** The run's status when it is live no more, asked for every 2.5 s; after `seconds` the one it has then, null when
+      it cannot be read. */
   function whenStopped(path, q, seconds) {
     var until = Date.now() + seconds * 1000;
     return new Promise(function (resolve) {
       (function ask() {
         EK.get(path + "/status" + q).catch(function () { return null; }).then(function (s) {
-          if (s && ["queued", "starting", "search", "check"].indexOf(s.phase) < 0) resolve(s);
-          else if (Date.now() >= until) resolve(null);
+          if (s && !goes(s.phase) || Date.now() >= until) resolve(s);
           else setTimeout(ask, 2500);  // the page may be left meanwhile: what was promised is still done
         });
       })();
     });
   }
   /** Stop a run that is silent and, once its status says that it stopped, ask for what *Continue where it stopped* asks:
-      the search from there, or the final check. A run that does not stop in a minute is not asked for anything more. */
+      the search from there, or the final check. One that does not stop in a minute, ends with an error of its own (which
+      going on would remove) or has nothing to go on from is not asked for anything more. */
   function stopAndContinue() {
     var st = S.st, path = EK.studyPath(st.slug), q = runQ(), checking = st.status.phase === "check";
     if (st.status.stopping || st.carrying) return;  // asked already
@@ -591,20 +596,28 @@
       "Everything so far is kept. When it has stopped it goes on by itself, where it stopped. Keep the app open until then.", "Stop").then(function (yes) {
       if (!yes) return;
       st.carrying = true;
+      if (S.st === st) drawStrip();
       return EK.post(path + "/stop" + q).then(function () {
         EK.toast("done", "Stopping…");
         return whenStopped(path, q, 60);
       }).then(function (s) {
-        if (!s) { EK.toast("error", "It has not stopped after 60 s. When it has, continue it here."); return; }
+        if (!s) { EK.toast("error", "Its state could not be read. When it has stopped, continue it here."); return; }
+        if (goes(s.phase)) { EK.toast("error", "It has not stopped after 60 s. When it has, continue it here."); return; }
         if (s.phase === "done") return;  // it finished instead
-        var check = checking || (!s.can_resume && s.can_check);
+        if (s.phase !== "stopped" && (s.life || {}).note !== "gone") { EK.toast("error", "It ended with an error, so it was not continued."); return; }
+        var check = s.can_check && (checking || !!(s.final && s.final.stopped) || !s.can_resume);
+        if (!check && !s.can_resume) { EK.toast("error", "It stopped, and cannot go on from there: start it again."); return; }
         EK.toast("done", "Stopped. Continuing where it stopped…");
         return (check ? EK.post(path + "/final-check" + q) : EK.post(path + "/start", { resume: st.run })).then(function () {
           EK.toast("done", check ? "The final check started" : "Carrying on");
           if (EK.isCurrent(st.gen)) EK.rerender();
         });
       });
-    }).catch(EK.fail).then(function () { st.carrying = false; });
+    }).catch(EK.fail).then(function () {
+      if (!st.carrying) return;
+      st.carrying = false;
+      if (S.st === st) drawStrip();
+    });
   }
 
   // ------------------------------------------------------------------ more search time

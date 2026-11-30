@@ -331,7 +331,7 @@ def test_a_stopped_final_check_keeps_its_range_and_its_button(study_documents):
     words = _words(got["s"]["strip"])
     assert words.startswith(f"Final check stopped · {runs} of {planned} runs The final check was stopped before it finished. Continue it.")
     assert "range-band" in got["s"]["strip"] and "So far, on the final check · 90 % range" in words and _acts(got["s"]["strip"]) == ["check"]
-    assert _acts(got["cannot"]["strip"]) == []
+    assert _acts(got["cannot"]["strip"]) == ["restart"]
     assert f"final check {runs} of {planned} runs" in got["s"]["strip"] and _words(got["unplanned"]["strip"]).startswith(f"Final check stopped · {runs} runs ")
     assert ", final check" not in got["unplanned"]["strip"], "no fill without a planned number"
 
@@ -676,7 +676,8 @@ def test_a_gone_strip_says_where_it_ended_why_and_that_nothing_is_lost(study_doc
     strip, reads = got["strip"], _reads(got["strip"])
     assert _words(strip).startswith(f"Stopped without finishing · {d['life']['ended']} ") and "The search is no longer running" in _words(strip)
     assert list(reads) == ["Ended in", "Nothing lost", "Best so far"]
-    assert reads["Ended in"] == "Round 6 " + re.sub(r"\s+", " ", d["error"]), "the job's own sentence, whole"
+    assert reads["Ended in"] == "Round 6 The run's process ended without finishing: it was ended from outside, or the computer restarted."
+    assert "The last thing it wrote" not in strip and d["life"]["why"] in html.unescape(strip)
     assert reads["Nothing lost"] == "5 rounds kept 53 combinations"
     assert reads["Best so far"] == f"2.5 % lower tour length, on cases it learned from · {d['best']['found']['words']} Not checked yet"
     assert _buttons(strip) == ["Continue where it stopped", "Start it again"] and _acts(strip) == ["resume", "restart"]
@@ -690,12 +691,13 @@ def test_a_gone_strip_says_where_it_ended_why_and_that_nothing_is_lost(study_doc
 
 def test_a_gone_final_check_offers_the_check_again(study_documents):
     d = _gone_in_check(study_documents["check"])
-    got = _strips({"c": d, "settled": _changed(d, can_resume=True)})
+    got = _strips({"c": d, "settled": _changed(d, can_resume=True), "both": _changed(study_documents["gone"], can_check=True)})
     assert "The final check is no longer running" in _words(got["c"]["strip"]) and _reads(got["c"]["strip"])["Ended in"].startswith("The final check the run")
     assert _buttons(got["c"]["strip"]) == ["Run the final check now", "Start it again"] and _acts(got["c"]["strip"]) == ["check", "restart"]
-    assert _buttons(got["settled"]["strip"]) == ["Continue where it stopped", "Run the final check now", "Start it again"]
-    primary = [_words(b) for b in re.findall(r'<button[^>]*btn-primary[^>]*>.*?</button>', got["settled"]["strip"], re.S)]
-    assert primary == ["Continue where it stopped"]
+    assert _buttons(got["settled"]["strip"]) == ["Run the final check now", "Start it again"], "a check that died is checked, though the search has rounds left"
+    assert _buttons(got["both"]["strip"]) == ["Continue where it stopped", "Run the final check now", "Start it again"]
+    for key, first in (("settled", "Run the final check now"), ("both", "Continue where it stopped")):
+        assert [_words(b) for b in re.findall(r'<button[^>]*btn-primary[^>]*>.*?</button>', got[key]["strip"], re.S)] == [first]
 
 
 def test_a_gone_run_without_a_cut_round_ended_after_one(study_documents):
@@ -703,9 +705,9 @@ def test_a_gone_run_without_a_cut_round_ended_after_one(study_documents):
     whole = _changed(d, timeline=[t for t in d["status"]["timeline"] if t["state"] == "done"])
     first = _changed(d, timeline=[], rounds={"done": 0}, kept={"rounds": 0, "combinations": 0}, best={"pct": None, "found": None, "steps": []})
     got = _strips({"whole": whole, "first": first})
-    assert _reads(got["whole"]["strip"])["Ended"].startswith("After round 5 the run") and "tl-cut" in got["whole"]["strip"]
+    assert _reads(got["whole"]["strip"])["Ended"].startswith("After round 5 The run") and "tl-cut" in got["whole"]["strip"]
     reads = _reads(got["first"]["strip"])
-    assert reads["Ended"].startswith("At the start the run")
+    assert reads["Ended"].startswith("At the start The run")
     assert reads["Kept"] == "0 rounds 0 combinations", "no round is kept, so nothing says that nothing is lost"
 
 
@@ -716,7 +718,8 @@ def test_a_gone_run_per_kind_of_case_and_a_gone_bakeoff_keep_todays_buttons(stud
                     timeline=[{"round": 4, "start_s": 0.0, "end_s": 900.0, "state": "done", "runs_done": 33, "runs_planned": 33}])
     waits = _changed(over, group={"name": "scattered", "phase": "failed"}, timeline=[], rounds={"done": 0, "planned": 0}, kept=None)
     branches = _gone_in_check(study_documents["check"], bakeoff_refs=["a", "b"], kept=None, best={"pct": None, "found": None})
-    got = _strips({"group": group, "over": over, "waits": waits, "branches": branches})
+    got = _strips({"group": group, "over": over, "waits": waits, "branches": branches, "unnamed": _changed(over, group={"current": None})})
+    assert _reads(got["unnamed"]["strip"])["Ended"].startswith("Not known the run") and "kind of case" not in _words(got["unnamed"]["strip"])
     assert _acts(got["group"]["strip"]) == ["restart"] and _acts(got["branches"]["strip"]) == ["restart"]
     assert "The comparison is no longer running" in _words(got["branches"]["strip"]) and list(_reads(got["branches"]["strip"])) == ["Ended in"]
     for key in ("over", "waits"):
@@ -724,6 +727,33 @@ def test_a_gone_run_per_kind_of_case_and_a_gone_bakeoff_keep_todays_buttons(stud
         assert _words(strip).startswith("Stopped without finishing ") and "Sun 20:20" not in _words(re.sub(r"<div class=\"tl.*", "", strip, flags=re.S)), key
         assert "tl-cut" not in strip and _reads(strip)["Ended in"].startswith("long-haul the run"), key
         assert "Not checked yet" not in strip and "best so far" not in strip.lower(), key
+
+
+def test_what_went_wrong_keeps_the_long_text_of_a_run_that_is_gone(drawn, study_documents):
+    page, d = drawn["gone"]["wide"]["views"]["run"], study_documents["gone"]["status"]
+    assert html.unescape(d["error"]) in html.unescape(page[page.index("What went wrong"):])
+    assert html.unescape(study_documents["failed"]["status"]["error"]) not in html.unescape(drawn["failed"]["wide"]["views"]["run"]), "its strip has it whole"
+
+
+def test_a_stopped_strip_with_nothing_to_go_on_with_starts_again(study_documents):
+    d = _changed(study_documents["stopped"], can_check=False, can_resume=False)
+    got = _strips({"s": d, "b": _changed(d, bakeoff_refs=["a", "b"])})
+    assert _buttons(got["s"]["strip"]) == ["Start it again"] and _acts(got["b"]["strip"])[0] == "restart"
+
+
+def test_while_it_is_continued_the_strip_says_so_and_offers_nothing(study_documents):
+    check = _changed(study_documents["check"], phase="stopped", stage=None, can_check=True)
+    check["results"]["final"] = {"state": "stopped", "line": "The final check was stopped before it finished.", "advice": "Continue it."}
+    docs = {"stopped": study_documents["stopped"], "check": check, "gone": study_documents["gone"], "silent": study_documents["silent"], "failed": study_documents["failed"]}
+    got = _study(DRAW, f"var docs = {json.dumps(docs)};", """
+      var out = {};
+      Object.keys(docs).forEach(function (k) { open(docs[k]); S.st.carrying = true; out[k] = [String(S.statusStrip()), S.said(), String(S.compactStrip())]; });
+      process.stdout.write(JSON.stringify(out));""")
+    for key in ("stopped", "check", "gone"):
+        assert _words(got[key][0]).startswith("Continuing… ") and _acts(got[key][0]) == [] == _acts(got[key][2]), key
+        assert got[key][1].startswith("Continuing. "), key
+    assert _words(got["silent"][0]).startswith("Stopping ") and 'aria-disabled="true"' in got["silent"][0], "it has not stopped yet"
+    assert _words(got["failed"][0]).startswith("Stopped by an error ") and _acts(got["failed"][0]) == ["resume", "restart"]
 
 
 def test_a_failure_with_a_message_of_its_own_keeps_its_strip(study_documents):
@@ -734,7 +764,7 @@ def test_a_failure_with_a_message_of_its_own_keeps_its_strip(study_documents):
 def test_an_error_of_thirty_lines_on_a_gone_strip_is_whole(study_documents):
     error = "\n".join(f"line {i} of the trace: C:/runs/{'x' * 60}/{i}.py" for i in range(1, 31))
     for phone in (False, True):
-        strip = _strips({"g": _changed(study_documents["gone"], error=error)}, phone=phone)["g"]["strip"]
+        strip = _strips({"g": _changed(study_documents["gone"], error=error, life={"why": None})}, phone=phone)["g"]["strip"]
         assert error in html.unescape(strip)
 
 

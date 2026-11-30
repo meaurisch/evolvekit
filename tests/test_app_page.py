@@ -1870,6 +1870,8 @@ def test_the_timelines_of_a_still_run_draw(note, rounds, done, width):
 
 def test_a_silent_timeline_says_what_is_known():
     out = _still("silent", _timeline(14, 5))
+    empty = _still("silent", json.dumps([{"round": 0, "start_s": 0, "end_s": 600, "state": "done"}, {"round": 1, "start_s": 620, "end_s": 620, "state": "running"}]))
+    assert "NaN" not in empty and "tl-gap" in empty, "a round that has only begun"
     aria = re.search(r'aria-label="([^"]*)"', out)[1]
     assert aria == ("Timeline: the starting point and rounds 1 to 5 done, round 6 running, rounds 7 to 14 and the final check to come; "
                     "last report 02:56, now · 14 min silent; end not known.")
@@ -1888,7 +1890,8 @@ def test_a_gone_timeline_has_a_cut_and_nothing_after_it():
 
 STOP_AND_CONTINUE = """
   var says = [], posts = [], asked = [], drawn = 0, clock = 0, answers = [], yes = true;
-  function runQ() { return "?run=r1"; }
+  function runQ() { return "?run=r1"; } function drawStrip() { strips.push(S.st.carrying); }
+  var strips = [];
   Date.now = function () { return clock; };
   setTimeout = function (f, ms) { clock += ms; Promise.resolve().then(f); };
   EK.toast = function (kind, text) { says.push(kind + ": " + text); };
@@ -1900,10 +1903,10 @@ STOP_AND_CONTINUE = """
   var current = true, refuse = "";
   EK.isCurrent = function () { return current; };
   function go(phase, list, o) {
-    says = []; posts = []; asked = []; drawn = 0; clock = 0; answers = list; yes = !(o || {}).no; current = !(o || {}).left; refuse = (o || {}).refuse || "";
+    says = []; posts = []; strips = []; asked = []; drawn = 0; clock = 0; answers = list; yes = !(o || {}).no; current = !(o || {}).left; refuse = (o || {}).refuse || "";
     S.st = {slug: "t", run: "r1", gen: 1, status: {phase: phase, stopping: !!(o || {}).stopping}};
     stopAndContinue();
-    return new Promise(function (done) { var n = 0; (function wait() { n += 1; if (n > 400) done({says: says, posts: posts, asked: asked, drawn: drawn, clock: clock}); else Promise.resolve().then(wait); })(); });
+    return new Promise(function (done) { var n = 0; (function wait() { n += 1; if (n > 400) done({says: says, posts: posts, asked: asked, drawn: drawn, clock: clock, strips: strips}); else Promise.resolve().then(wait); })(); });
   }
 """
 
@@ -1911,7 +1914,7 @@ STOP_AND_CONTINUE = """
 def _stopped_and_continued(**cases):
     """What each `case` (the arguments of `go`) said and asked for."""
     chain = "".join(f".then(function () {{ return go({args}); }}).then(function (r) {{ out[{json.dumps(name)}] = r; }})" for name, args in cases.items())
-    return _node(_page_function(STUDY_PAGE, "whenStopped"), _page_function(STUDY_PAGE, "stopAndContinue"), STOP_AND_CONTINUE,
+    return _node(_page_function(STUDY_PAGE, "goes"), _page_function(STUDY_PAGE, "whenStopped"), _page_function(STUDY_PAGE, "stopAndContinue"), STOP_AND_CONTINUE,
                  f"var out = {{}}; Promise.resolve(){chain}.then(function () {{ process.stdout.write(JSON.stringify(out)); }});")
 
 
@@ -1921,7 +1924,12 @@ def test_stop_and_continue_asks_to_continue_only_after_it_stopped():
         search=f'"search", [{live}, {live}, {stopped}]', check=f'"check", [{{phase: "check"}}, {stopped}]',
         never=f'"search", [{live}]', offline='"search", [null]', no=f'"search", [{stopped}], {{no: true}}',
         done=f'"search", [{live}, {{phase: "done"}}]', stopping=f'"search", [{stopped}], {{stopping: true}}',
-        left=f'"search", [{live}, {stopped}], {{left: true}}', last_round='"search", [{phase: "stopped", can_resume: false, can_check: true}]',
+        left=f'"search", [{live}, {stopped}], {{left: true}}',
+        error=f'"search", [{live}, {{phase: "failed", can_resume: true, life: {{note: "ok"}}}}]', old='"search", [{phase: "failed", can_resume: true}]',
+        gone=f'"search", [{live}, {{phase: "failed", can_resume: true, life: {{note: "gone"}}}}]',
+        neither='"search", [{phase: "stopped", can_resume: false, can_check: false}]', went_off=f'"search", [{live}, {live}, null]',
+        into_check='"search", [{phase: "stopped", can_resume: true, can_check: true, final: {stopped: true}}]',
+        unchecked='"check", [{phase: "stopped", can_resume: true, can_check: false}]', last_round='"search", [{phase: "stopped", can_resume: false, can_check: true}]',
         refused=f'"search", [{stopped}], {{refuse: "stop"}}', refused_start=f'"search", [{stopped}], {{refuse: "start"}}')
     stop, resume, check = ["/stop?run=r1", None], ["/start", {"resume": "r1"}], ["/final-check?run=r1", None]
     assert got["search"]["posts"] == [stop, resume] and got["search"]["drawn"] == 1
@@ -1929,7 +1937,15 @@ def test_stop_and_continue_asks_to_continue_only_after_it_stopped():
     assert got["check"]["posts"] == [stop, check] and got["check"]["says"][-1] == "done: The final check started"
     assert got["never"]["posts"] == [stop] and got["never"]["drawn"] == 0 and 60000 <= got["never"]["clock"] <= 65000
     assert got["never"]["says"] == ["done: Stopping…", "error: It has not stopped after 60 s. When it has, continue it here."]
-    assert got["offline"]["posts"] == [stop] and got["offline"]["says"][-1].startswith("error: It has not stopped")
+    for key in ("offline", "went_off"):
+        assert got[key]["posts"] == [stop] and got[key]["says"][-1] == "error: Its state could not be read. When it has stopped, continue it here.", key
+    for key in ("error", "old"):
+        assert got[key]["posts"] == [stop] and got[key]["says"] == ["done: Stopping…", "error: It ended with an error, so it was not continued."], key
+    assert got["gone"]["posts"] == [stop, resume], "a process that died has said nothing that would be lost"
+    assert got["neither"]["posts"] == [stop] and got["neither"]["says"] == ["done: Stopping…", "error: It stopped, and cannot go on from there: start it again."]
+    assert got["into_check"]["posts"] == [stop, check], "it was stopped in its check, whatever it did when it was asked"
+    assert got["unchecked"]["posts"] == [stop, resume]
+    assert got["search"]["strips"] == [True, False] == got["neither"]["strips"] and got["no"]["strips"] == [], "drawn as it begins and as it ends"
     assert got["no"]["posts"] == [] and got["no"]["says"] == []
     assert got["done"]["posts"] == [stop] and got["done"]["says"] == ["done: Stopping…"], "it finished instead: there is nothing to continue"
     assert got["stopping"]["asked"] == [] and got["stopping"]["posts"] == []

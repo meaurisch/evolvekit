@@ -177,6 +177,10 @@ def _run_dir(root: Path, run: str) -> Path:
     return root / "runs" / run
 
 
+#: Why a run whose process is gone ended: the error of its job (`phase`) begins with it, and `life.why` of the status is it.
+PROCESS_GONE = "the run's process ended without finishing: it was ended from outside, or the computer restarted"
+
+
 def phase(run_dir: Path) -> dict[str, Any]:
     """`job.json`, with the phase corrected for a process that is gone."""
     job = read_job(run_dir)
@@ -213,8 +217,7 @@ def phase(run_dir: Path) -> dict[str, Any]:
     if (job.get("phase") in ("search", "check")
             and not run_alive(run_dir, job.get("pid"), launched_at, launch.get("host"))):
         return {**job, "phase": "failed",
-                "error": "the run's process ended without finishing: it was ended from outside, or the computer "
-                         f"restarted. The last thing it wrote: {_log_tail(run_dir, 1)}"}
+                "error": f"{PROCESS_GONE}. The last thing it wrote: {_log_tail(run_dir, 1)}"}
     if (job.get("phase") in ("done", "stopped", "failed") and launch.get("pid") and launch.get("pid") != job.get("pid")
             and run_alive(run_dir, launch.get("pid"), launch.get("started_at"), launch.get("host"))):
         # Resumed (the search, or the final check): a younger process than the

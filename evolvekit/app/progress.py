@@ -358,6 +358,7 @@ class _Now:
             "words": words, "last_s": self._last_s(),
             "silent_s": self._since(reported) if self.note == "silent" else None,
             "ended": day_clock(reported) if self.note == "gone" and reported else None,
+            "why": f"{jobs.PROCESS_GONE[0].upper()}{jobs.PROCESS_GONE[1:]}." if self.gone else None,
         }
 
     def _since(self, reported: datetime | None) -> float | None:

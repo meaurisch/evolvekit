@@ -217,7 +217,7 @@ def test_a_silent_run_says_when_it_last_reported_and_where_that_is(scene):
     status = scene.status(42)
     life = status["life"]
     assert life["note"] == "silent" and life["words"] == f"last report {clock_of(28)}"
-    assert life["silent_s"] == 14 * 60 and life["last_s"] == 28 * 60 and life["ended"] is None
+    assert life["silent_s"] == 14 * 60 and life["last_s"] == 28 * 60 and life["ended"] is None and life["why"] is None
     assert status["time"]["now_s"] == 42 * 60, "now goes on, the report does not"
     assert status["rounds"]["current"] == 2 and [s["state"] for s in status["timeline"]][:3] == ["done", "done", "running"]
 
@@ -533,6 +533,9 @@ def test_a_dead_process_is_gone_and_keeps_its_rounds(scene):
     life = status["life"]
     assert status["phase"] == "failed" and life["note"] == "gone" and life["state"] == "crashed"
     assert life["words"] == f"last report {clock_of(28)}" and life["ended"] == progress.day_clock(moment(28))
+    assert life["why"] == "The run's process ended without finishing: it was ended from outside, or the computer restarted."
+    assert status["error"].startswith("the run's process ended without finishing: it was ended from outside, or the computer "
+                                      "restarted. The last thing it wrote: "), "the long text stays as it was"
     shown = combinations.core(scene.root, scene.run_dir, jobs.phase(scene.run_dir))["rows"]
     assert [r["n"] for r in shown if r["state"] in ("full", "quick")] == [2, 3, 5, 10, 15, 16]
     assert status["kept"] == {"rounds": 1, "combinations": 4}, "15 and 16 were cut off: no row keeps them"
@@ -621,7 +624,8 @@ def test_a_run_with_no_files_yet_has_every_key(scene, phase):
     status = scene.status(1)
     assert KEYS <= set(status) and status["life"]["note"] == "ok" and status["in_flight"] == []
     assert set(status["life"]) == {"note", "state", "last_event_at", "quiet_s", "heartbeat_interval_s", "typical_run_s", "longest",
-                                   "over_limit_s", "over_limit_of_s", "words", "last_s", "silent_s", "ended"}
+                                   "over_limit_s", "over_limit_of_s", "words", "last_s", "silent_s", "ended", "why"}
+    assert status["life"]["why"] is None, "only of a process that is gone"
     assert status["runs"] == {"total": None, "finished": None, "failed": None, "reasons": []}
     assert {"now_s", "started_at", "ended_at"} <= set(status["time"]) and {"found", "steps"} <= set(status["best"])
     assert status["rounds"]["current"] is None and status["ran"] is None
