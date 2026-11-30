@@ -1,0 +1,668 @@
+"""The balance of a round: the sequence of weights, the per-stage starting values,
+`work/balance.json`, opening and closing a round, the view, and how often a search
+is called settled.
+
+Numbers are derived by hand where a hand can; the rates are measured by a seeded
+simulation through the real book. All data is made up.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import json
+import math
+import random
+
+import pytest
+
+from evolvekit.config import ScoreConfig
+from evolvekit.evaluate import balance, tradeoff
+from evolvekit.evaluate.balance import (
+    BALANCE_FILE,
+    Balance,
+    BalanceBook,
+    balance_weights,
+    measures_of,
+    rescored,
+    under_view,
+)
+from evolvekit.evaluate.tradeoff import Measure
+
+COST = Measure("cost", "lower", says="cost", positive=True)
+SPEED = Measure("speed", "higher", says="deliveries per hour", positive=True)
+DRIFT = Measure("drift", "higher", says="drift")  # may be 0 or below
+TWO = (COST, SPEED)
+SEED = "human-seed"
+STARTS = {"screen": {"cost": 10.0, "speed": 8.0}, "full": {"cost": 100.0, "speed": 50.0}}
+
+
+class Spread:
+    """The run's noise as the book asks for it: an sd per measure at the final stage, and the degrees of freedom."""
+
+    def __init__(self, df=math.inf, **sds):
+        self.sds, self._df = sds, df
+
+    def sd(self, key, kpi):
+        assert key == "full"
+        return self.sds.get(kpi, 0.0)
+
+    def df(self, key, kpi):
+        assert key == "full"
+        return self._df
+
+
+EXACT = Spread()
+
+
+def a_book(tmp_path, measures=TWO, seed=7, starts=STARTS):
+    book = BalanceBook(tmp_path / "work" / BALANCE_FILE, measures, seed, "full")
+    for stage, values in starts.items():
+        book.set_start(stage, values)
+    return book
+
+
+def again(book, measures=TWO, seed=7, final="full"):
+    return BalanceBook.load(book.path, measures, seed, final)
+
+
+def a_row(name, number, full=None, screen=None, **more):
+    """A row as `Candidate.to_record` writes it, with what the book reads."""
+    measured = {stage: dict(values) for stage, values in (("screen", screen), ("full", full)) if values}
+    return {
+        "id": name, "generation": number, "operator": "lhs", "stages_reached": ["static", *measured], "rejected": False,
+        "behaviour_twin_id": None, "last_failure": None, "raced_out": None, "gated": None, "replicates": 1 if full else 0,
+        "kpis": dict(full or screen or {}), "stage_measures": measured, **more,
+    }
+
+
+def a_seed(name="s0"):
+    return a_row(name, 0, full=STARTS["full"], screen=STARTS["screen"], operator=SEED)
+
+
+def values(cost, speed):
+    return {"cost": cost, "speed": speed}
+
+
+def test_the_module_imports_neither_the_harness_nor_the_app():
+    with open(balance.__file__, encoding="utf-8") as handle:
+        tree = ast.parse(handle.read())
+    named = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            named |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            named.add(node.module)
+    assert not [name for name in named if name.startswith(("evolvekit.harness", "evolvekit.app", "evolvekit.search"))]
+
+
+# -- the sequence of balances ----------------------------------------------
+
+
+def test_the_first_balances_of_two_measures_are_the_ends_and_the_middle():
+    pair = ("cost", "speed")
+    assert balance_weights(7, 1, pair) == pytest.approx({"cost": 0.95, "speed": 0.05})
+    assert balance_weights(7, 2, pair) == pytest.approx({"cost": 0.05, "speed": 0.95})
+    assert balance_weights(7, 3, pair) == pytest.approx({"cost": 0.5, "speed": 0.5})
+    u = random.Random("7/balance").random()
+    first = 0.05 + 0.9 * ((u + 0.6180339887498949) % 1.0)
+    assert balance_weights(7, 4, pair) == pytest.approx({"cost": first, "speed": 1.0 - first})
+    second = 0.05 + 0.9 * ((u + 2 * 0.6180339887498949) % 1.0)
+    assert balance_weights(7, 5, pair)["cost"] == pytest.approx(second)
+
+
+def test_the_first_balances_of_three_measures_are_the_corners_and_the_middle():
+    three = ("a", "b", "c")
+    for n, lead in enumerate(three, start=1):
+        assert balance_weights(7, n, three) == pytest.approx({k: 0.9 if k == lead else 0.05 for k in three})
+    assert balance_weights(7, 4, three) == pytest.approx(dict.fromkeys(three, 1 / 3))
+    stream, g = random.Random("7/balance"), 1.324717957244746
+    u, v = (stream.random() + 1 / g) % 1.0, (stream.random() + 1 / g**2) % 1.0
+    if u + v > 1:
+        u, v = 1 - u, 1 - v
+    assert balance_weights(7, 5, three) == pytest.approx(
+        {"a": 0.05 + 0.85 * u, "b": 0.05 + 0.85 * v, "c": 0.05 + 0.85 * (1 - u - v)})
+
+
+def test_the_view_s_balance_is_equal_weights():
+    assert balance_weights(7, 0, ("a", "b")) == {"a": 0.5, "b": 0.5}
+    assert balance_weights(7, -1, ("a", "b", "c")) == pytest.approx(dict.fromkeys("abc", 1 / 3))
+
+
+@pytest.mark.parametrize("kpis", [("a", "b"), ("a", "b", "c")])
+@pytest.mark.parametrize("seed", range(5))
+def test_every_balance_gives_each_measure_5_pct_and_sums_to_1(kpis, seed):
+    state = random.getstate()
+    for number in range(0, 205):
+        weights = balance_weights(seed, number, kpis)
+        assert tuple(weights) == kpis
+        assert min(weights.values()) >= 0.05 - 1e-12
+        assert math.fsum(weights.values()) == pytest.approx(1.0, abs=1e-12)
+        assert weights == balance_weights(seed, number, kpis)
+    assert random.getstate() == state
+    assert balance_weights(seed, 9, kpis) != balance_weights(seed + 1, 9, kpis)
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_ten_balances_in_a_row_leave_no_gap_of_15_pct_of_the_weight(seed):
+    line = [balance_weights(seed, number, ("a", "b"))["a"] for number in range(4, 214)]
+    for first in range(200):
+        seen = sorted([0.05, *line[first:first + 10], 0.95])
+        assert max(b - a for a, b in zip(seen, seen[1:])) < 0.15
+
+
+def test_three_measures_balances_fill_the_triangle():
+    """Of 64 in a row, every one of the triangle's 16 equal parts gets 2 or more (4 on average)."""
+    for seed in range(5):
+        parts: dict[tuple, int] = {}
+        for number in range(5, 69):
+            w = balance_weights(seed, number, ("a", "b", "c"))
+            part = tuple(min(3, int(4 * (w[k] - 0.05) / 0.85)) for k in "abc")
+            parts[part] = parts.get(part, 0) + 1
+        assert len(parts) == 16 and min(parts.values()) >= 2
+
+
+def test_a_trade_off_is_between_two_or_three_measures():
+    for kpis in ((), ("a",), ("a", "b", "c", "d")):
+        with pytest.raises(ValueError, match="two or three"):
+            balance_weights(7, 4, kpis)
+
+
+def test_measures_of_reads_the_config_in_the_arithmetic_s_words():
+    score = ScoreConfig.parse({"measures": [
+        {"kpi": "cost", "direction": "minimize", "positive": True, "says": "cost", "at_worst": {"value": 0.1, "relative": True}},
+        {"kpi": "drift", "direction": "maximize"},
+    ]})
+    assert measures_of(score) == (
+        Measure("cost", "lower", says="cost", positive=True, at_worst=(0.1, True)), Measure("drift", "higher"))
+    assert measures_of(ScoreConfig.parse({"objective": "cost"})) == ()
+
+
+# -- starts, gains and the score -------------------------------------------
+
+
+def test_gains_at_a_stage_are_against_the_start_s_own_values_there(tmp_path):
+    book = a_book(tmp_path)
+    assert book.gains("full", values(50.0, 100.0)) == pytest.approx({"cost": math.log(2), "speed": math.log(2)})
+    assert book.gains("screen", values(5.0, 16.0)) == pytest.approx({"cost": math.log(2), "speed": math.log(2)})
+    for stage, start in STARTS.items():
+        assert book.gains(stage, start) == {"cost": 0.0, "speed": 0.0}
+    assert book.gains("full", {"cost": 50.0}) is None
+    assert book.gains("full", values(0.0, 50.0)) is None  # a positive measure at 0
+    assert book.gains("elsewhere", values(50.0, 100.0)) is None
+
+
+def test_a_screen_where_the_start_is_0_has_gains_in_the_study_s_unit(tmp_path):
+    book = a_book(tmp_path, starts={"screen": values(0.0, 8.0), "full": STARTS["full"]})
+    assert book.gains("screen", values(0.0, 8.0)) == {"cost": 0.0, "speed": 0.0}  # a tie at 0 is a gain of 0
+    assert book.gains("screen", values(5.0, 8.0))["cost"] == pytest.approx(-0.05)
+    assert book.gains("screen", values(-5.0, 8.0))["cost"] == pytest.approx(0.05)
+    # the other way round: a final start of 0 makes the unit absolute, at the screen too
+    other = a_book(tmp_path / "other", starts={"screen": values(10.0, 8.0), "full": values(0.0, 50.0)})
+    assert other.gains("screen", values(7.0, 8.0))["cost"] == pytest.approx(3.0)
+
+
+def test_no_gain_before_the_start_s_final_values_are_known(tmp_path):
+    book = a_book(tmp_path, starts={"screen": STARTS["screen"]})
+    assert book.gains("screen", STARTS["screen"]) is None and book.start is None
+    assert book.score("screen", STARTS["screen"]) == 0.0
+    assert book.points("screen") == []
+    for call in (lambda: book.open_round(1, [], noise=EXACT), lambda: book.close_round(0, [], noise=EXACT)):
+        with pytest.raises(ValueError, match="starting point"):
+            call()
+
+
+def test_a_starting_value_must_be_a_number(tmp_path):
+    book = a_book(tmp_path)
+    for wrong in ({"cost": 1.0}, values(math.nan, 1.0), values(None, 1.0)):
+        with pytest.raises(ValueError, match="starting point"):
+            book.set_start("full", wrong)
+    assert book.starts == STARTS
+
+
+def test_the_last_start_wins_and_is_on_disk_at_once(tmp_path):
+    book = a_book(tmp_path)
+    book.set_start("full", {"cost": 80.0, "speed": 40.0, "other": 1.0})
+    assert book.starts["full"] == values(80.0, 40.0)
+    assert again(book).starts == {"screen": STARTS["screen"], "full": values(80.0, 40.0)}
+
+
+def test_every_score_is_0_before_the_first_balance(tmp_path):
+    book = a_book(tmp_path)
+    assert book.current is None and book.view is None
+    assert book.score("full", values(50.0, 100.0)) == 0.0
+
+
+def test_the_score_is_the_balance_score_of_the_gains_under_the_round(tmp_path, monkeypatch):
+    book = a_book(tmp_path)
+    book.close_round(0, [a_seed()], noise=EXACT)
+    now = book.open_round(1, [a_seed()], noise=EXACT)
+    child = values(98.0, 50.5)
+    f = [math.log(100 / 98) / 0.01, math.log(50.5 / 50) / 0.01]
+    assert book.score("full", child) == pytest.approx(min(f[0] / 0.95, f[1] / 0.05) + 0.05 * sum(f))
+    screen = values(9.9, 7.9)
+    f = [math.log(10 / 9.9) / 0.01, math.log(7.9 / 8) / 0.01]
+    assert book.score("screen", screen) == pytest.approx(min(f[0] / 0.95, f[1] * 0.05) + 0.05 * sum(f))
+    zero = tradeoff.balance_score({"cost": 0.0, "speed": 0.0}, now.ranges, now.weights, TWO)
+    assert book.score("full", STARTS["full"]) == book.score("screen", STARTS["screen"]) == zero
+    other = Balance(0, {"cost": 0.5, "speed": 0.5}, now.ranges)
+    assert book.score("full", child, other) != book.score("full", child)
+    with pytest.raises(ValueError, match="no gain"):
+        book.score("full", values(0.0, 50.0))
+    monkeypatch.setattr(tradeoff, "balance_score", lambda *args: 42.0)
+    assert book.score("full", child) == 42.0
+
+
+# -- opening a round -------------------------------------------------------
+
+
+def the_rows():
+    return [
+        a_seed(),
+        a_row("a", 1, full=values(90.0, 49.0), screen=values(9.0, 8.0)),
+        a_row("b", 1, full=values(101.0, 55.0), screen=values(10.0, 9.0)),
+        a_row("c", 2, full=values(105.0, 48.0), screen=values(11.0, 7.0)),  # beaten by the start
+        a_row("d", 2, screen=values(1.0, 99.0)),  # never past the screen
+    ]
+
+
+def test_round_1_has_the_start_alone_and_ranges_of_1_pct(tmp_path):
+    book = a_book(tmp_path)
+    now = book.open_round(1, [a_seed()], noise=EXACT)
+    assert now == Balance(1, balance_weights(7, 1, ("cost", "speed")), {"cost": (0.0, 0.01), "speed": (0.0, 0.01)}, ("s0",))
+    assert book.current is now
+
+
+def test_open_round_by_hand(tmp_path):
+    book = a_book(tmp_path)
+    now = book.open_round(3, the_rows(), noise=EXACT)
+    assert now.front == ("s0", "a", "b")
+    assert now.ranges["cost"] == pytest.approx((-math.log(1.01), math.log(100 / 90)))
+    assert now.ranges["speed"] == pytest.approx((math.log(49 / 50), math.log(1.1)))
+    said = json.loads(book.path.read_text(encoding="utf-8"))
+    assert said["schema"] == 1 and said["final"] == "full" and said["view"] is None
+    assert said["measures"] == [{"kpi": "cost", "direction": "lower", "positive": True},
+                                {"kpi": "speed", "direction": "higher", "positive": True}]
+    assert said["starts"] == STARTS
+    assert set(said["rounds"]) == {"3"} and set(said["rounds"]["3"]) == {"weights", "ranges", "front"}
+    assert again(book).round(3) == now and again(book).current is None
+    assert again(book).round(2) is None
+
+
+def test_the_front_is_the_curve_with_the_two_sd_margin(tmp_path):
+    rows = [a_seed(), a_row("a", 1, full=values(98.5, 50.0), replicates=4), a_row("b", 1, full=values(97.0, 50.0), replicates=4)]
+    rows[0]["replicates"] = 4
+    # b's cost is 1.5 % below a's and 3 % below the start's; the margin is 2 * 2 % / sqrt(4) = 2 %
+    book = a_book(tmp_path)
+    assert book.open_round(2, rows, noise=Spread(cost=2.0)).front == ("a", "b")
+    wider = a_book(tmp_path / "wider")
+    assert wider.open_round(2, rows, noise=Spread(cost=2.0, df=2)).front == ("s0", "a", "b")  # 1.57 times it
+
+
+def test_a_range_is_at_least_two_sd_of_one_run(tmp_path):
+    book = a_book(tmp_path)
+    assert book.open_round(1, [a_seed()], noise=Spread(cost=3.0)).ranges["cost"] == pytest.approx((0.0, 0.06))
+
+
+def test_nothing_without_full_data_beyond_a_limit_or_of_the_round_itself_is_on_the_front(tmp_path):
+    far = values(50.0, 100.0)
+    rows = the_rows() + [
+        a_row("failed", 2, full=far, last_failure="crashed"),
+        a_row("gated", 2, full=far, gated="missed = 2 > 0"),
+        a_row("repeat of gated", 2, full=far, rejected=True, behaviour_twin_id="gated"),
+        a_row("repeat over a limit", 2, full=far, rejected=True, behaviour_twin_id="a",
+              kpis={**far, "guardrail_violation": 1.0}),
+        a_row("no gain", 2, full=values(0.0, 100.0)),
+        a_row("no measures", 2, full=far, stage_measures={}),
+        a_row("this round's", 3, full=far),
+    ]
+    book = a_book(tmp_path)
+    assert book.open_round(3, rows, noise=EXACT).front == ("s0", "a", "b")
+    repeat = a_row("repeat", 2, full=values(90.0, 49.0), rejected=True, behaviour_twin_id="a", kpis=values(90.0, 49.0))
+    book = a_book(tmp_path / "repeat")
+    assert book.open_round(3, [*the_rows(), repeat], noise=EXACT).front == ("s0", "a", "b", "repeat")
+
+
+def test_a_resumed_round_reads_its_balance_back_although_the_noise_and_the_rows_have_moved(tmp_path):
+    book = a_book(tmp_path)
+    written = book.open_round(3, the_rows(), noise=EXACT)
+    resumed = again(book)
+    more = [*the_rows(), a_row("e", 2, full=values(50.0, 100.0))]
+    assert resumed.open_round(3, more, noise=Spread(cost=50.0)) == written
+    assert resumed.current == written == resumed.round(3)
+    assert resumed.score("full", values(95.0, 52.0)) == book.score("full", values(95.0, 52.0))
+
+
+def test_the_balances_of_a_book_loaded_from_disk_are_the_same(tmp_path):
+    book = a_book(tmp_path)
+    for number in range(1, 8):
+        mine = book.open_round(number, [a_seed()], noise=EXACT)
+        assert again(book).round(number) == mine
+    assert again(book).open_round(8, [a_seed()], noise=EXACT) == book.open_round(8, [a_seed()], noise=EXACT)
+
+
+def test_round_0_has_no_balance_to_open(tmp_path):
+    book = a_book(tmp_path)
+    with pytest.raises(ValueError):
+        book.open_round(0, [a_seed()], noise=EXACT)
+    book.close_round(0, [a_seed()], noise=EXACT)
+    assert book.round(0) is None
+
+
+# -- closing a round -------------------------------------------------------
+
+
+def entry(book, number):
+    return json.loads(book.path.read_text(encoding="utf-8"))["rounds"][str(number)]
+
+
+def test_round_0_closes_with_the_start_as_the_reference_and_the_first_view(tmp_path):
+    book = a_book(tmp_path)
+    assert book.close_round(0, [a_seed()], noise=EXACT) is True
+    assert entry(book, 0) == {"changed": True, "reference": ["s0"]}
+    assert book.view == Balance(0, {"cost": 0.5, "speed": 0.5}, {"cost": (0.0, 0.01), "speed": (0.0, 0.01)})
+    assert again(book).view == book.view
+
+
+def test_a_round_that_adds_to_the_curve_moves_the_reference_and_one_that_does_not_keeps_it(tmp_path):
+    book = a_book(tmp_path)
+    rows = [a_seed()]
+    book.close_round(0, rows, noise=EXACT)
+    book.open_round(1, rows, noise=EXACT)
+    rows += [a_row("a", 1, full=values(90.0, 49.0)), a_row("x", 1, full=values(101.0, 49.0))]
+    assert book.close_round(1, rows, noise=EXACT) is True
+    assert entry(book, 1)["reference"] == ["s0", "a"]
+    assert entry(book, 1)["weights"] == balance_weights(7, 1, ("cost", "speed"))  # the round's balance is kept
+    book.open_round(2, rows, noise=EXACT)
+    rows += [a_row("y", 2, full=values(95.0, 48.0)), a_row("z", 2, screen=values(1.0, 99.0))]
+    assert book.close_round(2, rows, noise=EXACT) is False
+    assert entry(book, 2)["reference"] == ["s0", "a"]
+    rows.append(a_row("again", 3, full=values(90.0, 49.0)))  # equal to a member: on the curve, and adds nothing
+    assert book.close_round(3, rows, noise=EXACT) is False
+    rows.append(a_row("gated", 4, full=values(10.0, 490.0), gated="missed = 2 > 0"))
+    assert book.close_round(4, rows, noise=EXACT) is False
+    assert book.close_round(5, rows, noise=EXACT) is False  # a round without a combination
+    assert again(book).close_round(5, rows, noise=EXACT) is False
+
+
+def test_a_member_lost_from_the_curve_makes_no_growth_of_its_own(tmp_path):
+    book = a_book(tmp_path)
+    rows = [a_seed(), a_row("a", 1, full=values(90.0, 50.0))]
+    book.close_round(0, rows, noise=EXACT)
+    assert book.close_round(1, rows, noise=EXACT) is True
+    assert entry(book, 1)["reference"] == ["a"]
+
+
+def test_growth_within_the_noise_is_none_until_it_adds_up(tmp_path):
+    """No ratchet: the reference stays at the last round that grew the curve, so slow progress crosses the margin of
+    1.75 sd (0.0175) in the third round of 0.006 and not in the second."""
+    book = a_book(tmp_path)
+    rows = [a_seed()]
+    noise = Spread(cost=1.0)
+    book.close_round(0, rows, noise=noise)
+    changed = []
+    for number in range(1, 7):
+        rows.append(a_row(f"c{number}", number, full=values(100.0 * math.exp(-0.006 * number), 50.0)))
+        changed.append(book.close_round(number, rows, noise=noise))
+    assert changed == [False, False, True, False, False, True]
+    assert entry(book, 2)["reference"] == ["s0"]
+
+
+def test_closing_a_round_twice_says_what_it_said_and_writes_nothing(tmp_path):
+    book = a_book(tmp_path)
+    rows = [a_seed(), a_row("a", 1, full=values(90.0, 49.0))]
+    book.close_round(0, rows, noise=EXACT)
+    assert book.close_round(1, rows, noise=EXACT) is True
+    written = book.path.read_bytes()
+    rows.append(a_row("b", 1, full=values(50.0, 100.0)))
+    for same in (book, again(book)):
+        assert same.close_round(1, rows, noise=Spread(cost=50.0)) is True
+        assert same.close_round(0, rows, noise=EXACT) is True
+    assert book.path.read_bytes() == written
+
+
+def test_a_round_s_verdict_does_not_read_later_rounds(tmp_path):
+    book = a_book(tmp_path)
+    rows = [a_seed(), a_row("a", 1, full=values(90.0, 49.0)), a_row("b", 2, full=values(80.0, 60.0))]
+    book.close_round(0, rows, noise=EXACT)
+    book.close_round(1, rows, noise=EXACT)
+    assert entry(book, 1)["reference"] == ["s0", "a"]
+    assert book.close_round(2, rows, noise=EXACT) is True
+    assert entry(book, 2)["reference"] == ["b"]
+
+
+def test_the_reference_is_a_copy_of_the_curve_not_the_pool(tmp_path):
+    """A list that grew with the rows would cover each new round by itself."""
+    book = a_book(tmp_path)
+    rows = [a_seed()]
+    book.close_round(0, rows, noise=EXACT)
+    first = book.open_round(1, rows, noise=EXACT)
+    rows.append(a_row("a", 1, full=values(90.0, 51.0)))
+    book.close_round(1, rows, noise=EXACT)
+    kept = entry(book, 1)["reference"]
+    book.open_round(2, rows, noise=EXACT)
+    rows += [a_row("b", 2, full=values(80.0, 52.0)), a_row("c", 2, full=values(85.0, 40.0))]
+    book.close_round(2, rows, noise=EXACT)
+    assert kept == entry(book, 1)["reference"] == ["a"] and first.front == ("s0",)
+    assert entry(book, 2)["reference"] == ["b"]
+
+
+def test_the_view_moves_with_every_closed_round_and_not_with_the_balance(tmp_path):
+    book = a_book(tmp_path)
+    rows = [a_seed()]
+    book.close_round(0, rows, noise=EXACT)
+    first = book.view
+    book.open_round(1, rows, noise=EXACT)
+    rows += [a_row("a", 1, full=values(90.0, 49.0)), a_row("b", 1, full=values(101.0, 55.0))]
+    assert book.view == first
+    book.close_round(1, rows, noise=EXACT)
+    assert book.view.weights == {"cost": 0.5, "speed": 0.5} and book.view.round == 0
+    assert book.view.ranges["cost"] == pytest.approx((-math.log(1.01), math.log(100 / 90)))
+    book.close_round(2, rows, noise=Spread(cost=20.0))  # a flat round, at another noise
+    assert book.view.ranges["cost"][1] - book.view.ranges["cost"][0] == pytest.approx(0.4)
+    assert again(book).view == book.view
+
+
+# -- the points the score's noise is read at --------------------------------
+
+
+def test_points_are_the_start_and_the_front_at_the_stage_asked(tmp_path):
+    book = a_book(tmp_path)
+    assert book.points("full") == [{"cost": 0.0, "speed": 0.0}]  # before round 1
+    rows = the_rows()
+    del rows[2]["stage_measures"]["screen"]
+    book.open_round(3, rows, noise=EXACT)
+    assert book.points("full") == [{"cost": 0.0, "speed": 0.0}, book.gains("full", values(90.0, 49.0)),
+                                   book.gains("full", values(101.0, 55.0))]
+    assert book.points("screen") == [{"cost": 0.0, "speed": 0.0}, book.gains("screen", values(9.0, 8.0))]
+
+
+def test_a_resumed_book_has_the_points_back_once_it_is_told_the_rows(tmp_path):
+    book = a_book(tmp_path)
+    book.open_round(3, the_rows(), noise=EXACT)
+    resumed = again(book)
+    resumed.note(the_rows())
+    resumed.current = resumed.round(3)
+    assert resumed.points("full") == book.points("full") and len(resumed.points("full")) == 3
+
+
+# -- the file ---------------------------------------------------------------
+
+
+def test_a_missing_or_unreadable_file_loads_empty(tmp_path):
+    book = a_book(tmp_path)
+    book.close_round(0, the_rows(), noise=EXACT)
+    book.open_round(1, the_rows(), noise=EXACT)
+    good = json.loads(book.path.read_text(encoding="utf-8"))
+    assert again(book).starts == STARTS
+
+    def empty():
+        loaded = again(book)
+        return loaded.starts == {} and loaded.view is None and loaded.round(1) is None and loaded.current is None
+
+    def change(*path, to):
+        wrong = copy.deepcopy(good)
+        place = wrong
+        for step in path[:-1]:
+            place = place[step]
+        place[path[-1]] = to
+        book.path.write_text(json.dumps(wrong), encoding="utf-8")
+
+    for text in ("", "{", "[]", "null", "7", '{"schema": 1}', "\x00"):
+        book.path.write_text(text, encoding="utf-8")
+        assert empty(), text
+    for path, to in (
+        (("schema",), 2), (("measures",), None), (("measures",), []), (("measures", 0, "direction"), "up"), (("starts",), []),
+        (("starts", "full"), {"cost": 1.0}), (("starts", "full", "cost"), "1"), (("starts", "full", "cost"), math.nan),
+        (("rounds",), [1]), (("rounds", "1"), None), (("rounds", "1", "weights"), {"cost": 1.0}),
+        (("rounds", "1", "weights", "cost"), 0.0), (("rounds", "1", "weights", "cost"), True),
+        (("rounds", "1", "ranges", "cost"), [1.0]), (("rounds", "1", "ranges", "cost"), [1.0, 1.0]),
+        (("rounds", "1", "ranges", "cost"), [0.0, math.inf]), (("rounds", "1", "front"), "s0"), (("rounds", "1", "front"), [1]),
+        (("rounds", "0", "changed"), "yes"), (("rounds", "0", "reference"), None), (("rounds", "x"), {}),
+        (("view",), 3), (("view", "weights"), {}), (("final",), None),
+    ):
+        change(*path, to=to)
+        assert empty(), (path, to)
+    book.path.unlink()
+    assert empty()
+    change("schema", to=1)
+    assert not empty()
+
+
+def test_a_file_for_other_measures_or_another_final_stage_loads_empty(tmp_path):
+    book = a_book(tmp_path)
+    book.open_round(1, [a_seed()], noise=EXACT)
+    for measures in ((SPEED, COST), (COST, DRIFT), (COST, Measure("speed", "higher")),
+                     (COST, Measure("speed", "lower", positive=True)), (COST, SPEED, DRIFT)):
+        assert again(book, measures).starts == {}
+    assert again(book, final="other").starts == {}
+    # the words and the limit of a measure are no part of it
+    assert again(book, (Measure("cost", "lower", says="euros", positive=True, at_worst=(0.1, True)), SPEED)).starts == STARTS
+
+
+def test_a_loaded_book_that_was_lost_starts_over(tmp_path):
+    book = a_book(tmp_path)
+    book.path.write_text("{", encoding="utf-8")
+    fresh = again(book)
+    for stage, start in STARTS.items():
+        fresh.set_start(stage, start)
+    fresh.close_round(0, [a_seed()], noise=EXACT)
+    assert again(book).starts == STARTS and again(book).view == fresh.view
+
+
+# -- rows under one balance --------------------------------------------------
+
+
+def a_viewed_run(tmp_path):
+    book = a_book(tmp_path)
+    book.close_round(0, [a_seed()], noise=EXACT)
+    book.open_round(1, [a_seed()], noise=EXACT)
+    book.close_round(1, the_rows(), noise=EXACT)
+    return book
+
+
+def test_rescored_scores_every_stage_and_the_deepest_one_is_the_score(tmp_path):
+    book = a_viewed_run(tmp_path)
+    measured = {"full": values(90.0, 49.0), "screen": values(9.0, 8.0)}
+    scores, score = rescored(measured, failed=False, stages=("static", "screen", "full"), book=book, balance=book.view)
+    assert scores == {stage: book.score(stage, measured[stage], book.view) for stage in measured}
+    assert score == scores["full"]
+    only, score = rescored({"screen": measured["screen"]}, failed=False, stages=("static", "screen", "full"), book=book,
+                           balance=book.view)
+    assert set(only) == {"screen"} and score == scores["screen"]
+    assert rescored(measured, failed=True, stages=("screen", "full"), book=book, balance=book.view) == (scores, None)
+    assert rescored({}, failed=False, stages=("screen",), book=book, balance=book.view) == ({}, None)
+    current, _ = rescored(measured, failed=False, stages=("screen", "full"), book=book, balance=None)
+    assert current["full"] == book.score("full", measured["full"])  # no balance named: the round's
+    # a stage that gives no gain any more (a starting point run again) has no score, and raises nothing
+    scores, score = rescored({**measured, "full": values(0.0, 1.0)}, failed=False, stages=("screen", "full"), book=book,
+                             balance=book.view)
+    assert set(scores) == {"screen"} and score is None
+
+
+def test_under_view_puts_every_row_on_one_scale(tmp_path):
+    book = a_viewed_run(tmp_path)
+    rows = []
+    for row in the_rows():
+        row.update(score=random.random(), public_score=random.random(), ranking_score=None, stage_scores={"screen": 5.0, "full": 6.0})
+        row["behaviour_values"] = {stage: {"kpis": {"cost": 1.0}, "vectors": {}, "score": 9.0} for stage in row["stage_measures"]}
+        rows.append(row)
+    rows[1]["last_failure"] = "crashed"
+    rows[2]["ranking_score"] = 3.0
+    refused = {"id": "r", "generation": 1, "score": -1e9, "rejected": True, "stage_measures": {}}
+    old = {"id": "q", "generation": 1, "score": 1.5}
+    before = copy.deepcopy(rows)
+    seen = under_view([*rows, refused, old], tmp_path)
+    assert rows == before  # copies
+    assert seen[-2] is refused and seen[-1] is old
+    for row, shown in zip(rows, seen):
+        expected = {stage: book.score(stage, measured, book.view) for stage, measured in row["stage_measures"].items()}
+        assert shown["stage_scores"] == expected
+        assert {stage: kept["score"] for stage, kept in shown["behaviour_values"].items()} == expected
+        assert all(kept["kpis"] == {"cost": 1.0} for kept in shown["behaviour_values"].values())
+        if row["last_failure"]:
+            assert shown["score"] == row["score"] and shown["public_score"] == row["public_score"]
+        else:
+            deepest = expected.get("full", expected["screen"])
+            assert shown["score"] == shown["public_score"] == deepest
+            assert shown["ranking_score"] == (deepest if row["ranking_score"] is not None else None)
+        touched = {"score", "public_score", "ranking_score", "stage_scores", "behaviour_values"}
+        assert {k: v for k, v in shown.items() if k not in touched} == {k: v for k, v in row.items() if k not in touched}
+
+
+def test_under_view_without_a_view_returns_the_rows_themselves(tmp_path):
+    rows = the_rows()
+    assert under_view(rows, tmp_path) is rows  # no file
+    book = a_book(tmp_path)
+    assert under_view(rows, tmp_path) is rows  # no view yet
+    book.path.write_text("{", encoding="utf-8")
+    assert under_view(rows, tmp_path) is rows  # unreadable
+
+
+# -- how often a search is called settled -------------------------------------
+
+
+def settled_share(monkeypatch, tmp_path, *, kpis, rounds, drift, trials=400, each=8, df=math.inf):
+    """The share of `trials` made-up searches called settled at some round: max(K + 1, a third of the planned rounds)
+    rounds in a row that did not grow the curve. `each` combinations a round with full data, their measures' noise 1 sd
+    (known), their mean in round r `drift[k] * (r - 1)` sd on measure k; the start is one more combination."""
+    monkeypatch.setattr(balance, "_atomic_write", lambda path, text: None)
+    measures = tuple(Measure(kpi, "higher") for kpi in kpis)
+    window = max(len(kpis) + 1, math.ceil(rounds / 3))
+    noise = Spread(**dict.fromkeys(kpis, 1.0))
+    rng, settled = random.Random(f"{kpis}/{rounds}/{drift}"), 0
+    for trial in range(trials):
+        def draw(number):
+            return {kpi: rng.gauss(max(0, number - 1) * move, 1.0) for kpi, move in zip(kpis, drift)}
+
+        book = BalanceBook(tmp_path / "none.json", measures, trial, "full")
+        first = draw(0)
+        book.set_start("full", first)
+        rows = [a_row("s0", 0, full=first, operator=SEED)]
+        book.close_round(0, rows, noise=noise)
+        flat = 0
+        for number in range(1, rounds + 1):
+            rows += [a_row(f"{number}-{n}", number, full=draw(number)) for n in range(each)]
+            flat = 0 if book.close_round(number, rows, noise=noise) else flat + 1
+            if flat >= window:
+                settled += 1
+                break
+    return settled / trials
+
+
+def test_a_flat_search_of_two_measures_is_called_settled_within_6_rounds_more_than_90_pct_of_the_time(monkeypatch, tmp_path):
+    assert settled_share(monkeypatch, tmp_path, kpis=("a", "b"), rounds=6, drift=(0, 0)) > 0.90
+
+
+def test_a_flat_search_of_three_measures_is_called_settled_within_12_rounds_more_than_95_pct_of_the_time(monkeypatch, tmp_path):
+    assert settled_share(monkeypatch, tmp_path, kpis=("a", "b", "c"), rounds=12, drift=(0, 0, 0)) > 0.95
+
+
+def test_a_gain_of_1_sd_a_round_on_every_measure_is_called_settled_less_than_6_pct_of_the_time(monkeypatch, tmp_path):
+    assert settled_share(monkeypatch, tmp_path, kpis=("a", "b"), rounds=6, drift=(1, 1)) < 0.06
+
+
+def test_a_gain_of_1_sd_a_round_on_one_of_two_measures_is_called_settled_within_12_rounds_less_than_8_pct_of_the_time(
+    monkeypatch, tmp_path,
+):
+    assert settled_share(monkeypatch, tmp_path, kpis=("a", "b"), rounds=12, drift=(1, 0)) < 0.08

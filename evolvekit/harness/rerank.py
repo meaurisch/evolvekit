@@ -34,7 +34,7 @@ from evolvekit.config import MAX_LEVELS, ConfigError, EvaluateConfig, StageConfi
 from evolvekit.evaluate import tradeoff
 from evolvekit.evaluate.noise import NOISE_FILE, Noise
 from evolvekit.evaluate.signature import round_significant
-from evolvekit.evaluate.tradeoff import Goal, Level, Measure, MeasureNoise, Row, Start
+from evolvekit.evaluate.tradeoff import Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin
 from evolvekit.events import read_events
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG
@@ -243,20 +243,6 @@ def _finite(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
-def _is_twin(row: Mapping[str, Any]) -> bool:
-    """Stopped because an earlier combination gave the same results."""
-    return bool(row.get("rejected")) and row.get("behaviour_twin_id") is not None
-
-
-def _full_data(row: Mapping[str, Any], final: str) -> bool:
-    """Whether the row's values are of every case: it finished the final
-    stage. A twin that did (`_is_twin`) counts: it was run like any other."""
-    kpis = row.get("kpis") or {}
-    return (final in (row.get("stages_reached") or []) and (not row.get("rejected") or _is_twin(row))
-            and not row.get("last_failure") and not row.get("raced_out")
-            and bool(kpis) and all(_finite(value) is not None for value in kpis.values()))
-
-
 _Runs = dict[tuple[Any, Any], Mapping[str, Any]]
 """One combination's runs at the final stage: the numbers of the last finished attempt, by `(case, run)`."""
 
@@ -457,7 +443,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
     except (OSError, ValueError) as exc:
         raise HarnessError(f"run {run_dir.name}: its events cannot be read: {_line(exc)}") from None
     # The last written with full data: a later writing of it that failed hides nothing.
-    first = next((row for row in reversed(raw) if row.get("operator") == SEED_OPERATOR and _full_data(row, final.id)), None)
+    first = next((row for row in reversed(raw) if row.get("operator") == SEED_OPERATOR and has_full_data(row, final.id)), None)
     if first is None:
         raise HarnessError(NO_START)
     start_id, asked = str(first["id"]), _asked(final)
@@ -484,7 +470,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
             breach, missing = _broken(own, limits, rules, asked)
             return breach or missing
         violation = _finite((row.get("kpis") or {}).get("guardrail_violation")) or 0.0
-        if not row.get("gated") and not (full and _is_twin(row) and violation > 0):
+        if not row.get("gated") and not (full and is_twin(row) and violation > 0):
             return None
         if limits is not None:
             return f"{BREAKS} of the study"  # what stopped it before the full cases, where `limits` cannot be judged
@@ -497,9 +483,9 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
             if name != start_id:
                 continue  # the starting point, once more
             row, more = first, []
-        elif row.get("rejected") and not _is_twin(row):
+        elif row.get("rejected") and not is_twin(row):
             continue  # never run: a repeat of another combination, or refused before it ran
-        full = _full_data(row, final.id)
+        full = has_full_data(row, final.id)
         if full:
             counted.append(row)
         number = row.get("generation")

@@ -13,6 +13,7 @@ import itertools
 import json
 import math
 import random
+import time
 from statistics import NormalDist, fmean, stdev
 from types import SimpleNamespace
 
@@ -37,8 +38,12 @@ from evolvekit.evaluate.tradeoff import (
     corner,
     curve,
     document,
+    gain_from,
     gain_of,
     gains,
+    grows,
+    has_full_data,
+    loses_too_much,
     margin_of,
     measure_noise,
     noise_from_rows,
@@ -47,6 +52,7 @@ from evolvekit.evaluate.tradeoff import (
     suggested,
     unit_of,
 )
+from evolvekit.stats import t_scale
 
 COST = Measure("cost", "lower", says="cost", unit="EUR", positive=True)
 SPEED = Measure("speed", "higher", says="deliveries per hour", positive=True)
@@ -132,6 +138,44 @@ def test_an_unknown_direction_is_an_error_not_a_guess():
         gain_of(Measure("cost", "minimize", positive=True), START, 1.0)
 
 
+NEGATIVE = Measure("drift", "higher", positive=True)  # declared positive, but the start's is below 0
+
+
+@pytest.mark.parametrize("measure, base, value, gain", [
+    (COST, 80.0, 40.0, math.log(2.0)),  # log, the stage's own start above 0
+    (SPEED, 10.0, 40.0, math.log(4.0)),
+    (COST, 0.0, 5.0, -0.05),  # log, the stage's own start at or below 0: in shares of the start's 100
+    (COST, -20.0, -30.0, 0.1),
+    (COST, 0.0, 0.0, 0.0),
+    (SPEED, 0.0, -5.0, -0.1),
+    (DRIFT, 5.0, 8.0, 3.0),  # absolute
+    (DRIFT, -5.0, -8.0, -3.0),
+    (NEGATIVE, 5.0, 8.0, 3.0),
+    (LATE, 0.0, 4.0, -4.0),
+])
+def test_gain_from_a_stage_s_own_start_by_hand(measure, base, value, gain):
+    assert gain_from(measure, START, base, value) == pytest.approx(gain, abs=1e-15)
+    zero = gain_from(measure, START, base, base)
+    assert zero == 0.0 and math.copysign(1.0, zero) == 1.0
+
+
+def test_gain_from_the_start_s_own_value_is_gain_of_to_the_digit():
+    rng = random.Random(3)
+    for m in (COST, SPEED, DRIFT, LATE, NEGATIVE):
+        for value in [0.0, -1.0, None, math.nan, "3", *(rng.uniform(-200, 200) for _ in range(50))]:
+            assert gain_from(m, START, START.values[m.kpi], value) == gain_of(m, START, value)
+    assert gain_from(COST, START, 80.0, 0.0) is None and gain_from(COST, START, 80.0, -1.0) is None
+    assert gain_from(Measure("absent", "lower"), START, 1.0, 2.0) is None  # no unit: the start has no value
+    assert gain_from(COST, START, math.nan, 2.0) is None
+    assert gain_from(DRIFT, START, -1e308, 1e308) is None
+
+
+def test_the_first_order_gain_is_the_log_gain_s_slope_at_the_start_s_size():
+    step = 1e-6
+    slope = (gain_of(COST, START, 100.0 + step) - gain_of(COST, START, 100.0)) / step
+    assert gain_from(COST, START, 0.0, 1.0) - gain_from(COST, START, 0.0, 0.0) == pytest.approx(slope, rel=1e-6)
+
+
 def test_gains_read_rows_as_mappings_or_objects_and_keep_the_absent_as_none():
     rows = [
         {"id": "a", "kpis": {"cost": 90.0, "drift": 0.0}},
@@ -182,6 +226,23 @@ def test_margin_at_2_df_is_the_closed_form_and_the_cascade_s():
             noise=SimpleNamespace(score_sd=lambda key, score, seeds: score_sd, score_df=lambda key, score: 2.0),
         )
         assert margin_of(MeasureNoise(0.5, 2.0), runs) == pytest.approx(Cascade._noise_margin(stub, "full", runs))
+
+
+@pytest.mark.parametrize("runs, df", [(0, math.inf), (1, math.inf), (3, math.inf), (1, 2), (3, 2), (2, 11), (5, 1.5)])
+def test_margin_at_the_default_z_is_the_two_sd_margin_to_the_digit(runs, df):
+    noise = MeasureNoise(0.37, df)
+    assert margin_of(noise, runs) == margin_of(noise, runs, 2.0)
+    assert margin_of(noise, runs) == 2.0 * 0.37 / math.sqrt(max(1, runs)) * t_scale(math.sqrt(2.0), df)
+
+
+def test_margin_at_another_z_is_that_many_sd_and_is_crossed_as_often_at_any_df():
+    z = tradeoff.SETTLED_Z
+    assert z == 1.75
+    assert margin_of(MeasureNoise(0.3), 9, z) == pytest.approx(1.75 * 0.1)
+    assert margin_of(MeasureNoise(), 9, z) == 0.0
+    # t_2 at the normal tail of z / sqrt 2, in closed form
+    quantile = t2_quantile(NormalDist().cdf(z / math.sqrt(2.0)))
+    assert margin_of(MeasureNoise(0.3, 2), 1, z) == pytest.approx(0.3 * math.sqrt(2.0) * quantile)
 
 
 def test_measure_noise_is_the_sd_in_the_gain_s_unit():
@@ -415,6 +476,80 @@ def test_a_range_is_never_narrower_than_1_pct_or_two_sd():
 def test_a_range_is_never_empty_even_for_the_smallest_start():
     low, high = ranges([], {}, [Measure("x", "higher")], Start("s", {"x": 5e-324}))["x"]
     assert high > low
+
+
+def test_the_curve_of_3000_combinations_with_900_members_is_quick():
+    rng = random.Random(5)
+    pool = {}
+    for n in range(3000):
+        angle = rng.random() * math.pi / 2
+        radius = 1.0 if n % 10 < 3 else rng.uniform(0.2, 0.99)
+        pool[str(n)] = {"a": radius * math.cos(angle), "b": radius * math.sin(angle)}
+    began = time.perf_counter()
+    on, beaten = curve(pool, flat(a=0.0, b=0.0), runs={})
+    assert time.perf_counter() - began < 3.0
+    assert len(on) >= 900 and len(on) + len(beaten) == 3000
+
+
+# -- what makes a curve grow -----------------------------------------------
+
+
+def test_grows_by_hand():
+    reference = [{"a": 0.0, "b": 0.0}, {"a": 1.0, "b": -1.0}]
+    none, some = {"a": 0.0, "b": 0.0}, {"a": 0.5, "b": 0.2}
+    assert not grows([{"a": 0.0, "b": 0.0}, {"a": 0.9, "b": -1.0}], reference, none)  # equal to one, below another
+    assert grows([{"a": 0.1, "b": 0.0}], reference, none)
+    assert not grows([{"a": 0.5, "b": 0.2}], reference, some)  # at the margin on both: covered
+    assert grows([{"a": 0.4, "b": 0.21}], reference, some)  # past the margin of the first on b, and of the second
+    assert grows([{"a": 1.1, "b": -0.7}], reference, some)  # each measure within some member's margin, not both of one
+    assert grows([{"a": -9.0, "b": -9.0}], [], some)  # nothing covers anything
+    assert not grows([], reference, none) and not grows([], [], none)
+
+
+def test_grows_reads_no_combination_that_lacks_a_measure():
+    zero = {"a": 0.0, "b": 0.0}
+    assert not grows([{"a": 9.0}], [{"a": 0.0, "b": 0.0}], zero)
+    assert grows([{"a": 0.0, "b": 0.0}], [{"a": 9.0}], zero)
+
+
+@pytest.mark.parametrize("kpis", [("a", "b"), ("a", "b", "c")])
+def test_at_margin_0_grows_says_whether_the_curve_gained_a_member_that_is_no_duplicate_in_300_random_pools(kpis):
+    rng, seen = random.Random(17), {True: 0, False: 0}
+    zero = dict.fromkeys(kpis, 0.0)
+    for _ in range(300):
+        points = {str(n): {k: float(rng.randint(0, 5)) for k in kpis} for n in range(rng.randint(1, 14))}
+        old = dict(itertools.islice(points.items(), rng.randint(0, len(points))))
+        new = {i: gain for i, gain in points.items() if i not in old}
+        before = [old[i] for i in curve(old, flat(**zero), runs={})[0]]
+        after = [points[i] for i in curve(points, flat(**zero), runs={})[0] if i in new]
+        gained = any(gain not in before for gain in after)
+        assert grows(list(new.values()), before, zero) is gained
+        seen[gained] += 1
+    assert min(seen.values()) > 30
+
+
+def a_full_row(**changes):
+    return {"id": "a", "stages_reached": ["static", "screen", "full"], "kpis": {"a": 1.0}, "rejected": False,
+            "behaviour_twin_id": None, "last_failure": None, "raced_out": None, **changes}
+
+
+@pytest.mark.parametrize("changes, full", [
+    ({}, True),
+    ({"rejected": True, "behaviour_twin_id": "b"}, True),  # stopped as a repeat after its full cases ran
+    ({"rejected": True}, False),
+    ({"stages_reached": ["static", "screen"]}, False),
+    ({"stages_reached": ["static", "screen"], "rejected": True, "behaviour_twin_id": "b"}, False),
+    ({"stages_reached": None}, False),
+    ({"last_failure": "crashed"}, False),
+    ({"raced_out": "behind"}, False),
+    ({"gated": "missed = 2 > 0"}, True),  # it ran every case; the caller leaves it out for its limit
+    ({"competes": False}, True),
+    ({"kpis": {}}, False),
+    ({"kpis": {"a": math.nan}}, False),
+    ({"kpis": {"a": None}}, False),
+])
+def test_full_data_is_every_case_run_to_the_end(changes, full):
+    assert has_full_data(a_full_row(**changes), "full") is full
 
 
 def test_balance_score_by_hand():
@@ -1344,6 +1479,45 @@ def test_what_breaks_at_worst_does_not_stretch_the_balance_s_ranges():
     wild = [*rows, a_row("out", cost=1.0, speed=2.0)]
     assert rank(wild, goal, START, noise={}) == rank(rows, goal, START, noise={})
     assert len(rank(rows, goal, START, noise={})) == 3
+
+
+@pytest.mark.parametrize("measure, at_worst, inside, outside, says", AT_WORST)
+def test_loses_too_much_is_the_document_s_rule_at_the_start_s_own_value(measure, at_worst, inside, outside, says):
+    m, base = limited(measure, at_worst), START.values[measure.kpi]
+    for value, loses in ((inside, False), (outside, True)):
+        assert loses_too_much(m, START, base, gain_of(m, START, value), 0.0) is loses
+    out = gain_of(m, START, outside)
+    assert not loses_too_much(m, START, base, out, 0.02 * abs(out))  # beyond it, but within the noise margin
+    assert not loses_too_much(measure, START, base, -1e9, 0.0)  # no limit
+
+
+@pytest.mark.parametrize("measure, at_worst, base, inside, outside", [
+    # the log unit, a stage's own start above 0: a share of it, or so many units of it
+    (COST, (0.1, True), 10.0, 10.99, 11.01),
+    (SPEED, (0.1, True), 10.0, 9.01, 8.99),
+    (COST, (25.0, False), 10.0, 34.9, 35.1),
+    (SPEED, (4.0, False), 10.0, 6.01, 5.99),
+    (SPEED, (10.0, False), 10.0, 1e-9, None),  # all of it may be given up
+    # ... at 0 (a share of it is no number) and below 0: differences
+    (COST, (0.1, True), 0.0, 1e9, None),
+    (COST, (2.5, False), 0.0, 2.49, 2.51),
+    (SPEED, (2.5, False), 0.0, -2.49, -2.51),
+    (COST, (0.1, True), -5.0, -4.51, -4.49),
+    (SPEED, (30.0, False), -5.0, -34.9, -35.1),
+    # the absolute unit
+    (DRIFT, (0.07, True), -10.0, -10.69, -10.71),
+    (DRIFT, (0.07, True), 10.0, 9.31, 9.29),
+    (DRIFT, (0.07, True), 0.0, -1e9, None),
+    (DRIFT, (3.0, False), -10.0, -12.99, -13.01),
+])
+def test_loses_too_much_at_a_stage_s_own_start_is_a_loss_against_that(measure, at_worst, base, inside, outside):
+    m = limited(measure, at_worst)
+    assert not loses_too_much(m, START, base, gain_from(m, START, base, inside), 0.0)
+    assert not loses_too_much(m, START, base, 0.0, 0.0)
+    if outside is not None:
+        gain = gain_from(m, START, base, outside)
+        assert loses_too_much(m, START, base, gain, 0.0)
+        assert not loses_too_much(m, START, base, gain, abs(gain))
 
 
 def test_nothing_in_the_document_says_better_or_use():
