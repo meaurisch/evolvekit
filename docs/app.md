@@ -360,9 +360,9 @@ must keep), **Data changes** and AI help.
 
 The page is, from the top: the header (when the run ran, what it studies, its goal or
 its goals in order of importance, *Past runs*, *Set up*), notices, the **status
-strip**, on a run per kind of case a chip per kind, and the tabs: **Overview**, **Combinations**, **Settings** (a
-code study: **Code**), **Cases**, **The run**, with two or more goals
-**Trade-off** and with AI help **AI**. The strip is whole on Overview; on every
+strip**, on a run per kind of case a chip per kind, and the tabs: **Overview**,
+**Combinations**, **Settings** (a code study: **Code**), **Cases**, **The run**,
+with two or more goals **Trade-off** and with AI help **AI**. The strip is whole on Overview; on every
 other tab it is one row, with one button (*Stop*, or *Save settings file*). The
 tab is in the address, so a link opens the tab it was copied from.
 
@@ -558,8 +558,8 @@ help, *AI so far*.
   *today*, the overall figure dashed. A case's change is the verdict's, the mean
   of the paired runs.
 - *Every measure, on the held-back cases*: today → new, and a bar to the right
-  where it is better. One that moved against its direction says so beside its
-  figure (*1.5 % lower · worse*); with several goals it has *See the trade-off*.
+  where it is better. One that moved against its direction says so before its
+  figure (*worse: 1.5 % lower*); with several goals it has *See the trade-off*.
 - *How the search got there*: the same chart, complete, with what the final check
   found at its right end and the checked combination marked, on *use* with its family (the
   combinations it came from, back to today's settings). Beside it
@@ -686,7 +686,7 @@ rows are of more than one group.
 | *The set-up* | the starting point, the goal, what *decides* (the rule, before the final check too), the rules, the cases (*which* lists them), the times, the application and the harness as the run recorded them (what an older run did not record is left out), and what is tuned, today's value on the range tried |
 | *How it ran* | *As planned*, or the verdict's own sentence on how much of the plan ran and why; rounds and combinations of the plan; the run to scale in time; the final check in a line; *Check again with … runs per case* where it is offered. The search's best is said as past (*The search's best was … The final check's verdict is the answer on the cases the search never saw.*, or *It was not checked …*) |
 | *What went wrong* | each reason with its runs, its combinations (a press shows them in Combinations) and *What to do about it*; the runs of the final check that failed, and the starting point's. *Nothing went wrong* only when none of these is there |
-| *What it cost* | the time, the AI's spend, the search's runs |
+| *What it cost* | the time (*16 h 36 min of 18 h, final check included* when the check was run), the AI's spend, the search's runs |
 | *Files* | of a finished run: *Settings to use*, or *Settings to keep* with today's first and what was found as *not recommended*; *Copy a summary*; *Open the report* (every number on one page, to read or send as `report.html`: it leads with the verdict's line and advice; the search's figure comes after it, on the cases the search learned from, not checked); the harness's files (the settings, as flags, the data changes, the changed requests) and the study itself as one zip |
 | *Figures* | the held-back cases, the cases it learned from and every measure, in folded tables |
 

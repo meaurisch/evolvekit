@@ -2440,10 +2440,10 @@ def test_the_bar_of_a_measure_goes_right_where_right_is_better():
     parts = out.split('class="meas-one"')[1:]
     words = [re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", "<a " + p)).strip() for p in parts]
     assert "left:50%;width:50.00%" in parts[0] and "Tour length · the goal" in words[0] and "10.00 → 9.00 km" in words[0] and "4.0 % lower" in words[0]
-    assert "right:50%;width:25.00%" in parts[1] and "2.0 % lower" in words[1] and 'data-arg="tradeoff"' in parts[1] and "is-worse" in parts[1]
+    assert "right:50%;width:25.00%" in parts[1] and "worse: 2.0 % lower" in words[1] and 'data-arg="tradeoff"' in parts[1] and "is-worse" in parts[1]
     assert "left:50%;width:12.50%" in parts[2] and "1.0 % higher" in words[2]
     assert "the same" in words[3] and "width" not in parts[3] and "is-same" in parts[3]
-    assert "width" not in parts[4] and words[4].endswith("higher · worse") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
+    assert "width" not in parts[4] and words[4].endswith(" worse: higher") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
 
 
 def test_the_runs_that_failed_are_counted_by_reason():

@@ -163,7 +163,9 @@
     // Of a run given more time the hours are one session's, and so is a live one's time used: what all of it ran, of no known whole.
     var used = (ran || {}).used || (s.continued && t.now_s != null ? EK.duration(t.now_s) : t.used), used_s = (ran || {}).used_s != null ? ran.used_s : t.used_s;
     var hours = s.continued ? null : t.hours;
-    if (used) row("Time", used + (hours ? " of " + EK.hours(hours) : ""), EK.meter(used_s, hours ? hours * 3600 : 0));
+    // The time ends where the timeline does, so it holds the check that the timeline says was run.
+    var checked = (s.timeline || []).some(function (x) { return x.check && x.state === "done"; });
+    if (used) row("Time", used + (hours ? " of " + EK.hours(hours) : "") + (checked ? ", final check included" : ""), EK.meter(used_s, hours ? hours * 3600 : 0));
     if (spent) {
       var money = spent.usd != null;
       row("AI", String(spent.line || "").replace(/^AI: /, ""), html`${money ? EK.meter(spent.usd, spent.cap_usd) : ""}<span class="card-note">${
