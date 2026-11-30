@@ -45,6 +45,7 @@ import ast
 import copy
 import csv
 import inspect
+import io
 import json
 import math
 import os
@@ -649,6 +650,47 @@ def _kpis(study, db, clock, measured):
     return values, notes
 
 
+SWITCH_S = 1e-6
+"""How soon the interpreter is asked for while a hook that may be left behind runs."""
+
+
+class _NowhereBytes(io.RawIOBase):
+    def writable(self):
+        return True
+
+    def write(self, data):
+        return len(data)
+
+
+class _Nowhere(io.TextIOBase):
+    """Where the output of a hook that may be left behind goes: nowhere, in
+    Python. Not the null device opened as a file: a thread that prints to a file
+    lets go of the interpreter for a moment at every 8 KB, and one that does so
+    again and again can keep the main thread from getting it back (on Linux, for
+    as long as it prints): each letting go wakes the main thread too late, and
+    starts its wait over before it would ask for the interpreter. A file's lock
+    is one more thing the hook could hold."""
+
+    encoding = "utf-8"
+    errors = "replace"
+
+    def __init__(self, descriptor):
+        self._descriptor = descriptor
+        self.buffer = _NowhereBytes()
+
+    def fileno(self):
+        return self._descriptor
+
+    def writable(self):
+        return True
+
+    def write(self, text):
+        return len(text)
+
+    def reconfigure(self, **options):
+        pass
+
+
 class _Aside:
     """The runner's `measure`, when only kept measures need it: called in a
     thread of its own and waited for at most `limit_s`.
@@ -661,7 +703,11 @@ class _Aside:
     hook does or still does can hide it or take its place. A stream without a
     descriptor (a runner's own class) gets it through its own `write`: where
     that ends is the runner's to know, so descriptor 1 is put back for it, also
-    when the hook is left behind."""
+    when the hook is left behind.
+
+    The main thread has to get the interpreter back from a hook that spins:
+    it asks for it at the shortest interval (`SWITCH_S`) from the moment the
+    hook starts."""
 
     def __init__(self, hook, case, solution, tables, limit_s):
         self.measured = {}
@@ -679,8 +725,8 @@ class _Aside:
         except OSError:  # the runner closed it
             if under == 1:
                 raise
-        sink = self._sink = open(os.devnull, "w", encoding="utf-8", errors="replace")
-        os.dup2(sink.fileno(), 1)  # a closed one stays so: nothing else may become 1
+        nowhere = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nowhere, 1)  # a closed one stays so: nothing else may become 1
         try:
             if under not in (None, 1):
                 try:
@@ -688,11 +734,11 @@ class _Aside:
                 except Exception:  # noqa: BLE001 - no descriptor after all: -1, or one long closed
                     under = None
                 else:
-                    os.dup2(sink.fileno(), under)
+                    os.dup2(nowhere, under)
             self._stream = stream
             self._fd = held.get(under)
             _ASIDE.append(self)
-            sys.stdout = sink
+            sys.stdout = _Nowhere(nowhere)
             self._call(hook, (case, solution, tables), limit_s, stream, under, held, running)
         except BaseException:
             if 1 in held:
@@ -707,14 +753,19 @@ class _Aside:
                 pass
 
         thread = threading.Thread(target=call, daemon=True)
+        interval = sys.getswitchinterval()
         try:
+            sys.setswitchinterval(SWITCH_S)
             thread.start()
             thread.join(limit_s)
         finally:
             self.left_behind = any(other not in running for other in threading.enumerate())
+            if not self.left_behind:
+                sys.setswitchinterval(interval)
             if under is None or not self.left_behind:
                 try:
-                    stream.flush()  # what the hook wrote to the stream it found goes nowhere too
+                    if not self.left_behind:  # a hook left behind may hold the stream's lock
+                        stream.flush()  # what the hook wrote to the stream it found goes nowhere too
                     for target, real in held.items():
                         os.dup2(real, target, inheritable=target <= 2)
                     if not self.left_behind:
@@ -983,10 +1034,11 @@ def main(hooks, argv=None):
     if _ASIDE and _ASIDE[-1].left_behind:
         # A measure() left behind still runs, and the interpreter's own shutdown could
         # wait for it (a thread it started) or crash on it. The result is written: end here.
-        try:
-            sys.stderr.flush()
-        except Exception:  # noqa: BLE001 - the hook may have closed it
-            pass
+        if code:  # an error sentence to bring out; a result needs nothing of stderr, whose lock the hook may hold
+            try:
+                sys.stderr.flush()
+            except Exception:  # noqa: BLE001 - the hook may have closed it
+                pass
         os._exit(code)
     sys.stdout.flush()
     sys.stderr.flush()
