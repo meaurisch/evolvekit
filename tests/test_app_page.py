@@ -1935,7 +1935,7 @@ def test_keep_waiting_folds_until_the_state_changes():
     """`waiting` is the note it was pressed in; a status with another note ends it."""
     out = _node(_page_function(STUDY_PAGE, "acts"), _page_function(STUDY_PAGE, "load"), """
       function runsDrawer() {} function branchesDrawer() {} function runQ() { return ""; } function wantsResults() { return false; } function goes() { return true; }
-      S.reconcileTable = function () {}; function readRows() { return Promise.resolve({doc: null}); } function landRows() {} function groupOf() { return ""; }
+      S.reconcileTable = function () {}; function readRows() { return Promise.resolve({doc: null}); } function landRows() {} function givenUp() { return false; } function groupOf() { return ""; }
       var drawn = 0, note = "silent"; function drawStrip() { drawn += 1; }
       EK.get = function (p) { return Promise.resolve(/status/.test(p) ? {run: "r1", phase: "search", life: {note: note}} : null); };
       S.st = {slug: "t", run: "r1", status: {phase: "search", life: {note: "silent"}}, waiting: null};
@@ -2700,7 +2700,7 @@ def test_combinations_owed_by_a_run_that_is_over_are_asked_for_alone_and_ever_la
     out = _study("""
       study({status: {phase: "done"}});
       var now = 0, asked = [], fails = true;
-      Date.now = function () { return now; };
+      globalThis.performance = {now: function () { return now; }};
       EK.get = function (path) { asked.push([now, path.replace(/.*[/]/, "").replace(/[?].*/, "")]); return fails ? Promise.reject(new Error("no")) : Promise.resolve({rows: [], counts: {}, measures: [], settings: []}); };
       S.st.runsAt = 1e12; S.st.rowsOwed = true; S.st.rowsAt = 2500; S.st.rowsTries = 1;
       function settle() { return new Promise(function (r) { setTimeout(r, 2); }); }
@@ -2775,9 +2775,11 @@ BEAT = """
   study({status: {phase: "search"}});
   var now = 1000, hangs = false, asked = 0, runs = 0, updates = 0, out = [], S0 = S.st;
   S.st.runsAt = 0;
-  Date.now = function () { return now; };
-  EK.get = function (path) {
+  var signals = [];
+  globalThis.performance = {now: function () { return now; }};
+  EK.get = function (path, o) {
     if (/runs$/.test(path)) { runs += 1; S.st.runsAt = 0; return new Promise(function () {}); }
+    signals.push(o && o.signal);
     if (/status/.test(path)) asked += 1;
     if (/status/.test(path) && hangs) return new Promise(function (yes) { out.push(yes); });
     return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}, n: asked} : /combinations/.test(path) ? {rows: [], counts: {}, measures: [], settings: [], start: {}} : null);
@@ -2788,8 +2790,8 @@ BEAT = """
 
 
 def test_a_poll_that_never_answers_stops_the_page_for_30_s_and_no_longer():
-    """One poll at a time; after 30 s without an answer the next one goes out, and the one that hung, should it answer, neither
-    lands over a later one's nor lets a third out beside it."""
+    """One poll at a time; after 30 s without an answer the next one goes out, and the one that hung, should it answer all the
+    same, neither lands nor lets a third out beside it."""
     out = _study(BEAT, """
       async function go() {
         var seen = [];
@@ -2804,7 +2806,44 @@ def test_a_poll_that_never_answers_stops_the_page_for_30_s_and_no_longer():
         process.stdout.write(JSON.stringify(seen));
       }
       go();""")
-    assert out == [1, 1, 2, 2, "old", 2, "new", 3], "what hung answers first: it is the newest there is, and the one that is out still holds the next"
+    assert out == [1, 1, 2, 2, None, 2, "new", 3], "what hung was given up, and the one that is out still holds the next"
+
+
+def test_a_poll_that_is_given_up_lets_its_requests_go_and_lands_nothing():
+    """All of what it asked for, the part that had come included: a status of then beside combinations that are owed."""
+    out = _study(BEAT, """
+      async function go() {
+        var held = [];
+        EK.get = function (path, o) {
+          signals.push(o && o.signal);
+          if (/runs$/.test(path)) { runs += 1; return new Promise(function () {}); }
+          if (hangs && /combinations/.test(path)) return new Promise(function (yes, no) { o.signal.addEventListener("abort", function () { held.push("let go"); no(new Error("aborted")); }); });
+          if (/status/.test(path)) asked += 1;
+          return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}, n: asked} : /combinations/.test(path) ? {rows: [], counts: {}, measures: [], settings: [], start: {}} : null);
+        };
+        await beat(2500); var seen = [S.st.status.n, !!S.st.combos, signals.filter(Boolean).length];
+        hangs = true; await beat(2500); seen.push(S.st.status.n); hangs = false; signals = [];
+        await beat(30000); await settle(); seen.push(held.slice(), S.st.status.n, S.st.rowsOwed, signals.filter(Boolean).every(function (s) { return !s.aborted; }));
+        S.st.status.phase = "done"; S.st.owed = false; S.st.rowsOwed = true; S.st.rowsAt = 0; hangs = true; await beat(2500); hangs = false;
+        await beat(30000); seen.push(held.length, S.st.rowsOwed);
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == [1, True, 4, 1, ["let go"], 3, False, True, 2, False], "a poll's status, tries, combinations and results carry its signal"
+
+
+def test_a_clock_that_is_set_back_stops_neither_the_polls_nor_the_runs():
+    out = _study(BEAT, """
+      var clock = 1e12; Date.now = function () { return clock; };
+      async function go() {
+        var seen = [];
+        await beat(2500); seen.push(asked); clock -= 3600e3; await beat(2500); await beat(2500); seen.push(asked);
+        S.st.status.phase = "done"; S.st.rowsOwed = true; S.st.rowsAt = now + 1e6; await beat(2500); seen.push(S.st.rowsOwed);
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == [1, 3, True]
+    assert "Date.now" not in STUDY_PAGE.replace(_page_function(STUDY_PAGE, "whenStopped"), ""), "every time of the polls is the page's own"
 
 
 def test_a_poll_or_a_drawing_that_throws_never_stops_the_polls_nor_the_runs():

@@ -483,9 +483,9 @@ Under the strip, the tabs:
   and every setting, tinted where it is not today's (a code study: the lines
   added and removed). Chips show one state, or one reason; *+ Filter* adds a
   condition on a measure or a setting; a press on a head sorts; *Find a number*
-  opens a combination wherever it is. Tick up to two: they stay picked and are
-  ringed in every plot. *Save as .csv* has every combination, whatever the
-  filter shows. The address keeps the state, the reason, the sort and the
+  opens a combination wherever it is. Tick up to two: they stay picked, are
+  ringed in every plot, and *Compare the two* puts them side by side. *Save as
+  .csv* has every combination, whatever the filter shows. The address keeps the state, the reason, the sort and the
   combination that is open. On a phone each combination is a card (its
   settings that are not today's, as *today → value*; *Only changes* leaves out
   its line of measures), *Sort* and *Filter* are sheets, *Show 25 more* adds to
@@ -522,10 +522,21 @@ Combinations and a picked number open one combination in full, in a drawer
 the combination it came from; *Case by case*, one cell per study case in the
 study's order, and the cases one by one; what it changed, today → this one on
 the range tried, and what is as today; and what its failed runs printed and
-how each was started. *Compare with another* asks for a number and picks the
-two; *Save its settings file* saves the file of its values (where the run
-has a settings file). The drawer stays open and up to date while the run goes
-and when it ends.
+how each was started. *Compare with another* asks for a number and puts the
+two side by side; *Save its settings file* saves the file of its values (where
+the run has a settings file). The drawer stays open and up to date while the
+run goes and when it ends.
+
+Two that are picked stand **side by side** with *Compare the two* (*Compare* in
+a phone's tray), in a drawer of the same kind: in how many settings they
+differ; every measure, and each setting that differs, with the one (a dot), the
+other (a ring) and today (a line) on one axis, and the values; the settings
+that are the same in both, and the cases of both, on a press. Two that ran on
+different cases have a today each, and a line says so. *Compare with today
+instead* puts the starting point in the place of the second, and back. The
+accent marks only the one the final check says to use. In a code study the
+changes stand side by side, each with *Show the change*. Closing it leaves the
+table, what is picked and the focus as they were.
 
 In a code study a combination is a change to the source. Its card's last
 line says how big it is — *+3 −1 lines in solver.py*, or *No change: today's

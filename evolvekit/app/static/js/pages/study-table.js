@@ -529,10 +529,11 @@
   /** The tab, whole: when it is shown, and when the page became a phone's or a desktop's (`was` is the tab of before: what is
       typed, open and focused in it goes over). */
   function drawWhole(panel, p, was) {
-    var t = own(), place = was && S.placeOf(panel), number = was ? document.getElementById("find-number").value : "", open = was && t.pop === "filter";
+    var t = own(), inside = was && panel.contains(document.activeElement), place = was && S.placeOf(panel), number = was ? document.getElementById("find-number").value : "", open = was && t.pop === "filter";
     if (open) t.draft.value = typed();
     S.hoverEscape();
     t.pop = null;
+    EK.alone(null);  // the sheet of before, if one was open
     panel.innerHTML = String(combinationsHtml(p));
     var scroll = document.getElementById("combo-scroll");
     if (scroll && !p.phone) {
@@ -541,7 +542,7 @@
     }
     if (number) document.getElementById("find-number").value = number;
     if (open) openPop("filter");
-    if (place) place();
+    if (place && !place() && inside && !panel.contains(document.activeElement)) listEl().focus({ preventScroll: true });
   }
   function drawSortButton(now, was) {
     if (now.label === was.label && now.words === was.words && now.way === was.way) return;
@@ -550,16 +551,17 @@
     syncText(EK.$(".sort-words", button), now.words);
     syncText(EK.$(".sort-way", button), now.way);
   }
-  var BAR = 56;  // the app's bar, which stays over the top of the page
+  /** Where the app's bar ends, which stays over the top of the page. */
+  function barEnd() { var bar = document.getElementById("bar"); return bar ? bar.getBoundingClientRect().bottom : 0; }
   /** Draw, and leave the cards that are read where they are on the screen: of those in sight before and still there, the one that
       moved least says by how much the page goes along. While the list's head is in sight nothing does; nor is there anything
       to hold but the cards of a phone. */
   function holdCards(draw) {
     function list() { return EK.isPhone() && S.st.view === "combinations" ? document.getElementById("combo-rows") : null; }
-    var tops = {}, least = null, body = list();
-    if (body && body.getBoundingClientRect().top < BAR) EK.$$("article", body).forEach(function (el) {
+    var tops = {}, least = null, body = list(), end = body ? barEnd() : 0;
+    if (body && body.getBoundingClientRect().top < end) EK.$$("article", body).forEach(function (el) {
       var at = el.getBoundingClientRect();
-      if (at.bottom > BAR && at.top < window.innerHeight) tops[el.getAttribute("data-arg")] = at.top;
+      if (at.bottom > end && at.top < window.innerHeight) tops[el.getAttribute("data-arg")] = at.top;
     });
     draw();
     body = list();
@@ -574,6 +576,7 @@
     var t = own(), input = document.getElementById("find-number");
     t.pop = null;
     t.draft = {};
+    EK.alone(null);
     document.getElementById("combo-pop").innerHTML = "";
     expanded(null);
     syncText(document.getElementById("find-error"), "");
@@ -634,10 +637,12 @@
     if (was === "filter") own().draft.value = typed();
     t.pop = was === which ? null : which;
     expanded(t.pop);
+    EK.alone(null);
     host.innerHTML = t.pop ? String(PANELS[t.pop]()) : "";
     // A sheet begins at its name, or where it is sorted: a field that has the focus would bring the keyboard over it.
     var first = t.pop && EK.$(t.pop === "sort" ? '[aria-pressed="true"]' : EK.isPhone() ? "h3" : "input", host), opener = document.getElementById("pop-" + (t.pop || was));
     if (first) first.focus(); else if (opener) opener.focus();
+    if (t.pop && EK.isPhone()) EK.alone(host);  // a sheet is modal
   }
   /** Close the popover that is open; whether there was one. */
   function closePop() {
@@ -725,6 +730,8 @@
         if (EK.isPhone()) sayTable(numberOf(id) + (el.checked ? " is picked, on top of the list" : " is not picked any more"));
         inPlace(el, '#combo-rows input[data-arg="' + id + '"]');
       },
+      /** No promise: its button keeps the focus, which the drawer gives back. */
+      "compare-two": function () { S.pairDrawer(picks()[0], picks()[1]); },
       pick: function (el) { fromCard(); pick(arg(el)); S.drawView(); },
       unpick: function (el) { fromCard(); unpick(arg(el)); S.drawView(); },
       "unpick-all": function () {

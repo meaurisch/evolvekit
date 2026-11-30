@@ -12,6 +12,7 @@
    study-run.js       The run
    study-views.js     Settings · Cases · Code, the plots' hover cards and keys
    study-drawer.js    one combination in full, in a drawer
+   study-pair.js      two of them side by side, in a drawer
    Nothing says "use it" before the final check's decision is "use". */
 (function () {
   "use strict";
@@ -44,7 +45,7 @@
         // A live run's progress every 2.5 s; live or not, the study's runs as often as the runs route
         // says (`poll_s`: 5 s while a run is live, 10 s when none is): a run started elsewhere (a
         // bake-off from the terminal) or a run that ended shows here without a reload.
-        S.st.runsAt = Date.now() + runsDelay(null, isLive());
+        S.st.runsAt = performance.now() + runsDelay(null, isLive());
         EK.every(2500, beat);
         window.addEventListener("resize", onResize);
       });
@@ -58,15 +59,17 @@
   }
   /** What is asked for now, if anything: the whole of a run that goes, or whose results are owed; of one that is over the
       combinations alone, when they are owed. Nothing while the poll before is still out; one that has not answered for
-   30 s no longer counts. Whatever a poll does, the runs are asked for. */
+      30 s is given up: what it asked for is let go, and lands nothing. Whatever a poll does, the runs are asked for. The times are
+      the page's own, which a clock that is set back does not stop. */
   var POLL_MS = 30000;
   function beat() {
-    var st = S.st, now = Date.now();
+    var st = S.st, now = performance.now();
     if (!st.status) return;
-    var poll = st.polling && now - st.polling.at < POLL_MS ? null : isLive() || st.owed ? load : st.rowsOwed && now >= st.rowsAt ? loadRows : null;
+    var out = st.polling && now - st.polling.at < POLL_MS, poll = out ? null : isLive() || st.owed ? load.bind(null, false) : st.rowsOwed && now >= st.rowsAt ? loadRows : null;
     if (poll) {
-      var mine = st.polling = { at: now }, over = function () { if (st.polling === mine) st.polling = null; };
-      new Promise(function (answer) { answer(poll()); })
+      if (st.polling) st.polling.control.abort();
+      var mine = st.polling = { at: now, control: new AbortController() }, over = function () { if (st.polling === mine) st.polling = null; };
+      new Promise(function (answer) { answer(poll({ signal: mine.control.signal })); })
         .then(function () { over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, over)  // the next poll tries again
         .catch(function (err) { console.error(err); });
     }
@@ -156,7 +159,7 @@
   /** Ask for the study's runs as they are now; follow a new run, or bring the header, the notices and
       an open runs drawer up to date (a run that ended, a run that started while another was shown). */
   function watchRuns() {
-    var gen = S.st.gen, asked = Date.now();
+    var gen = S.st.gen, asked = performance.now();
     S.st.runsAt = asked + runsDelay(null, !!S.st.status && isLive());  // asked: not again before the next beat
     return EK.get(EK.studyPath(S.st.slug, "/runs")).then(function (d) {
       if (!EK.isCurrent(gen)) return;
@@ -202,21 +205,21 @@
       ended (those asked for beside it may be from before), and all four are put on the page at once. Results
       that could not be read are owed (`st.owed`): the ones on the page stay, unless they are another group's, and
       the next load asks again; combinations the same (`st.rowsOwed`). A 409 is an answer: there are none (no kind of case has begun), until the status wants
-      them anew. An answer that comes after a later one's is dropped. */
-  function load(first) {
+      them anew. An answer that comes after a later one's is dropped; what was given up (`o.signal`) lands nothing. */
+  function load(first, o) {
     var st = S.st, path = EK.studyPath(st.slug), q = runQ(), group = st.group, before = st.status, asked = st.asked = (st.asked || 0) + 1;
-    function results() { return EK.get(path + "/results" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
-    function rows() { return readRows(path, q, before); }
+    function results() { return EK.get(path + "/results" + q, o).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
+    function rows() { return readRows(path, q, before, o); }
     return Promise.all([
-      EK.get(path + "/status" + q),
-      EK.get(path + "/tries" + q).catch(function () { return null; }),
+      EK.get(path + "/status" + q, o),
+      EK.get(path + "/tries" + q, o).catch(function () { return null; }),
       first ? results() : null,
       rows()
     ]).then(function (r) {
       var ended = before && goes(before.phase) && !goes(r[0].phase);
       return Promise.all([r[0], r[1], first || !(st.owed || wantsResults(before, r[0])) ? r[2] : results(), ended ? rows() : r[3]]);
     }).then(function (r) {
-      if (asked < st.landed) return;
+      if (asked < st.landed || givenUp(o)) return;
       st.landed = asked;
       st.groupLanded = group;  // the kind that was asked for: what came may be another's, where the server knows none of that name
       if (r[2]) {
@@ -240,11 +243,12 @@
       landRows(st, r[3], same);
     });
   }
+  function givenUp(o) { return !!(o && o.signal && o.signal.aborted); }
   function groupOf(s) { return ((s || {}).group || {}).name || ""; }
   /** The combinations' document: `{doc}` (none on a bake-off, and where the answer is a 409), or `{owed}`. */
-  function readRows(path, q, status) {
+  function readRows(path, q, status, o) {
     if (status && (status.bakeoff_refs || []).length) return Promise.resolve({ doc: null });
-    return EK.get(path + "/combinations" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; });
+    return EK.get(path + "/combinations" + q, o).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; });
   }
   /** Put what came of it on the page: one that is owed leaves the one there (of the `same` group), and is asked for again
       ever later. What the address asked for is held against the first that came, and against another group's; where there
@@ -254,7 +258,7 @@
     st.rowsOwed = !!found.owed;
     st.combos = !found.owed ? found.doc : same ? st.combos : null;
     st.rowsTries = found.owed ? (st.rowsTries || 0) + 1 : 0;
-    st.rowsAt = Date.now() + RETRY_MS[Math.max(0, Math.min(st.rowsTries, RETRY_MS.length) - 1)];
+    st.rowsAt = performance.now() + RETRY_MS[Math.max(0, Math.min(st.rowsTries, RETRY_MS.length) - 1)];
     if (!st.combos && !st.rowsOwed && st.drawerOf == null) {
       st.toOpen = null;
       if (st.table) st.table.open = null;
@@ -268,10 +272,10 @@
     S.reconcileTable();
   }
   /** The combinations alone, of a run that is over; what another load asked for meanwhile is newer. */
-  function loadRows() {
+  function loadRows(o) {
     var st = S.st, group = st.group, asked = st.asked = (st.asked || 0) + 1;
-    return readRows(EK.studyPath(st.slug), runQ(), st.status).then(function (found) {
-      if (S.st === st && EK.isCurrent(st.gen) && st.group === group && st.asked === asked) landRows(st, found, true);
+    return readRows(EK.studyPath(st.slug), runQ(), st.status, o).then(function (found) {
+      if (!givenUp(o) && S.st === st && EK.isCurrent(st.gen) && st.group === group && st.asked === asked) landRows(st, found, true);
     });
   }
   /** Whether the results are fetched again, from the status before and the new one: always while the final check
@@ -653,7 +657,7 @@
       group: function (el) {
         // Another kind of case: its tries, cases, settings and own verdict; the run's line stays.
         S.st.group = el.getAttribute("data-arg");
-        if (EK.drawerKind() === "combination") EK.closeDrawer();
+        if (S.st.drawer) EK.closeDrawer();
         S.st.lastPlot = "";
         keepAddress();
         load(true).then(function () { if (EK.isCurrent(S.st.gen)) whenFree(update); }).catch(EK.fail);

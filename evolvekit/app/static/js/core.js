@@ -71,6 +71,22 @@
     el.addEventListener("keydown", function (ev) { run("data-key", ev); });
   };
 
+  // What is inert besides a sheet, so that the same is let go.
+  var shut = [];
+  /** While `el` is over the page the rest cannot be reached, by keyboard or screen reader; what is spoken still is.
+      `null` lets the page go. What was inert before stays so. */
+  EK.alone = function (el) {
+    shut.forEach(function (x) { x.removeAttribute("inert"); });
+    shut = [];
+    for (var at = el; at && at !== document.body; at = at.parentElement) {
+      [].forEach.call(at.parentElement ? at.parentElement.children : [], function (x) {
+        if (x === at || x.hasAttribute("inert") || x.matches("[role=status], [aria-live], script")) return;
+        x.setAttribute("inert", "");
+        shut.push(x);
+      });
+    }
+  };
+
   // ------------------------------------------------------------------ the key and the API
   var TOKEN_KEY = "evolvekit.token";
   (function takeToken() {

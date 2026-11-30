@@ -749,6 +749,47 @@
     return html`<div class="chg"><span class="chg-name"><span>${c.label || c.name}</span>${c.note || ""}</span>${track || html`<span></span>`}<span class="chg-vals"><span>${c.old_text}</span> → <b>${c.new_text}</b></span></div>`;
   };
 
+  /** PairRow: one measure or setting of two combinations side by side: its name, a marker each (a dot, a ring) and today's
+      line on one axis, and the values. A choice, or a switch, is its options; a value without a range is its words alone.
+      o: {label, points ([{key "a" or "b", name ("87"), value, text, use (the final check says to use it), kind ("good", "bad", or
+      "few": not a full look); the second is left out against today}], a missing value null and ""), todays ([{key, value, text}]: one, or with keys
+      one per side, above the line and below it), range (there is a declared one: low, high, log; else the axis reaches
+      as far as the values), choices, pct (a change from today: today is the 0), join (what is between the two is marked)}. */
+  EK.pairRow = function (o) {
+    var points = o.points.filter(function (p) { return p.value != null; }), todays = o.todays.filter(function (t) { return t.value != null; });
+    var all = points.concat(todays).map(function (p) { return p.value; }), track = "", apart = o.todays.length > 1 || todays.some(function (t) { return t.key; });
+    function is(p, v) { return p && String(p.value) === String(v); }
+    function todayFor(p) { return todays.filter(function (t) { return t.key === p.key && t.text; })[0]; }
+    var a = points.filter(function (p) { return p.key === "a"; })[0], b = points.filter(function (p) { return p.key === "b"; })[0];
+    var options = all.some(function (v) { return typeof v === "boolean"; }) ? [[false, "off"], [true, "on"]] : (o.choices || []).length && o.choices.length <= 6 ? o.choices.map(function (v) { return [v, String(v)]; }) : null;
+    if (options) {
+      track = html`<div class="chg-options" aria-hidden="true">${options.map(function (v) {
+        var on = is(a, v[0]) ? a : is(b, v[0]) ? b : null;
+        return html`<span class="opt-${on ? on.key : todays.some(function (t) { return is(t, v[0]); }) ? "today" : "other"}${on && on.use ? " is-use" : ""}">${v[1]}</span>`;
+      })}</div>`;
+    } else if (all.length && all.every(number) && (!o.range || number(o.low) && number(o.high) && o.high > o.low)) {
+      var ends = o.range ? o : { low: Math.min.apply(null, all), high: Math.max.apply(null, all) }, on = onRange(ends, all);
+      var at = o.range ? function (v) { return Number(on(v)); } : function (v) { return ends.high > ends.low ? 5 + 0.9 * Number(on(v)) : 50; };
+      var way = !o.join ? [] : (a && b ? [a, b] : points.concat(todays)).map(function (p) { return at(p.value); });
+      var left = Math.min.apply(null, way), under = a && b && Math.abs(at(a.value) - at(b.value)) < 4;
+      track = html`<div class="chg-track${o.range ? "" : " is-free"}" aria-hidden="true"><span class="trk-axis"></span>${way.length > 1 ? html`<span class="pr-way" style="left:${left.toFixed(2)}%;width:${(Math.max.apply(null, way) - left).toFixed(2)}%"></span>` : ""}
+        ${todays.map(function (t) { return html`<i class="pr-today${t.key ? " is-" + t.key : ""}" style="left:${at(t.value).toFixed(2)}%"></i>`; })}
+        ${b ? html`<i class="pr-b${under ? " is-under" : ""}${b.use ? " is-use" : ""}" style="left:${at(b.value).toFixed(2)}%"></i>` : ""}${a ? html`<i class="pr-a${a.use ? " is-use" : ""}" style="left:${at(a.value).toFixed(2)}%"></i>` : ""}
+        ${o.range ? html`<span class="trk-low">${endText(o.low)}</span><span class="trk-high">${endText(o.high)}</span>` : ""}</div>`;
+    }
+    // The values in the order of the names; where one is missing each says whose it is.
+    var named = points.length < o.points.length, one = !apart && todays[0] && todays[0].text;
+    var tail = !named && points.length > 1 && o.pct ? / % (lower|higher)$/.exec(points[0].text) : null;
+    if (tail && points.some(function (p) { return p.text.slice(-tail[0].length) !== tail[0]; })) tail = null;
+    function value(p, i) {
+      var sep = i < points.length - 1 || one && !o.pct ? " ·" : "", t = apart && !o.pct && todayFor(p), text = tail ? p.text.slice(0, -tail[0].length) : p.text;
+      return html`<span class="pr-val">${named ? p.name + ": " : ""}${i ? html`<span${attrs({ class: p.kind ? "is-" + p.kind : null })}>${text}</span>` : html`<b${attrs({ class: p.kind ? "is-" + p.kind : null })}>${text}</b>`}${t ? html` <span class="pr-now">(today ${t.text})</span>` : ""}${sep}</span>`;
+    }
+    var vals = points.map(value).concat(one && !o.pct ? [html`<span class="pr-val pr-now">${named ? "today " : ""}${one}</span>`] : []);
+    var said = points.map(function (p) { var t = apart && todayFor(p); return p.name + " " + p.text + (t ? ", today " + t.text : ""); }).concat(one ? ["today " + one] : []).join("; ");
+    return html`<div class="chg pair-row${apart ? " is-apart" : ""}"><span class="chg-name"><span>${o.label}</span></span>${track || html`<span></span>`}<span class="sr-only">${said}</span><span class="chg-vals" aria-hidden="true">${EK.join(vals, " ")}${tail ? tail[0] : ""}</span></div>`;
+  };
+
   /** CaseBars: a held-back case per row as a bar from *today*, right where it is better, the best first, those that failed
       last; the overall figure dashed. rows: the results' `by_case.held`. o: {direction, mean (the overall figure; none
       without), width (px, for the labels under the bars)}. */
@@ -1090,17 +1131,18 @@
     return html`<div class="case-legend">${outcomes(cases, o.direction).map(function (x) { return html`<span><i class="is-${outcomeKind(x[0], o.direction)}" aria-hidden="true"></i>${outcomeSaid(x)}</span>`; })}</div>`;
   };
 
-  /** PickedBar: what is picked, its numbers to open, and the press that lets it go. picks: [{id, n}]. */
+  /** PickedBar: what is picked, its numbers to open, the press that lets it go and, of two, the one that puts them side by side.
+      picks: [{id, n}]. */
   EK.pickedBar = function (picks, href) {
     if (!picks.length) return "";
     var numbers = picks.map(function (p) { return html`<a class="link" href="${href(p)}" data-act="row" data-arg="${p.id}" aria-label="Open combination ${p.n}">${p.n}</a>`; });
-    return html`<div class="picked-bar"><p><b>${picks.length} picked:</b> ${EK.join(numbers, " and ")}</p>${EK.button("Clear", { kind: "secondary", size: "s", act: "unpick-all" })}</div>`;
+    return html`<div class="picked-bar"><p><b>${picks.length} picked:</b> ${EK.join(numbers, " and ")}</p><div class="actions">${EK.button("Clear", { kind: "secondary", size: "s", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare the two", { size: "s", act: "compare-two" }) : ""}</div></div>`;
   };
 
   /** PickedTray: the picked bar of a phone, at its bottom: how many, their numbers, and the presses on them. picks: [{id, n}]. */
   EK.pickedTray = function (picks) {
     if (!picks.length) return "";
-    return html`<div class="tray" role="region" aria-label="Picked combinations"><p>${picks.length} picked · ${picks.map(function (p) { return p.n; }).join(", ")}</p>${EK.button("Clear", { kind: "secondary", act: "unpick-all" })}</div>`;
+    return html`<div class="tray" role="region" aria-label="Picked combinations"><p>${picks.length} picked · ${picks.map(function (p) { return p.n; }).join(", ")}</p>${EK.button("Clear", { kind: "secondary", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare", { act: "compare-two" }) : ""}</div>`;
   };
 
   /** HoverCard: the combination under the pointer (or focus, or tap). */

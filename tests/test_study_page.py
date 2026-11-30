@@ -1739,6 +1739,50 @@ def test_every_combination_of_every_made_up_study_opens_with_the_documents_words
     assert seen == {"running", "full", "quick", "failed", "out"}
 
 
+def test_any_two_combinations_of_the_made_up_studies_stand_side_by_side(study_documents):
+    """Of each study, its best row against one of every state, and back: how many settings differ counted again here, a row per
+    measure either has, *use it* only with the one the final check said it of, nothing judged, the reasons word for word."""
+    out = _study(DRAW, f"var docs = {json.dumps(study_documents)};", """
+      var body;
+      S.openIs = function () {}; EK.get = function () { return new Promise(function () {}); };
+      EK.openDrawer = function (o) { body = String(o.body); };
+      var out = {};
+      Object.keys(docs).forEach(function (state) {
+        open(docs[state], "combinations"); S.st.gen = 1; out[state] = [];
+        var rows = (docs[state].combinations || {}).rows || [], first = rows.filter(function (r) { return r.best || r.checked; })[0] || rows[0], seen = {};
+        rows.forEach(function (r) {
+          if (r === first || seen[r.state] > 1) return;
+          seen[r.state] = (seen[r.state] || 0) + 1;
+          [[first, r], [r, first]].forEach(function (two) { body = ""; S.pairDrawer(two[0].id, two[1].id); out[state].push([two[0].id, two[1].id, body]); });
+        });
+      });
+      process.stdout.write(JSON.stringify(out));""")
+    states, sentences = set(), 0
+    for state, documents in study_documents.items():
+        d = documents["combinations"] or {}
+        rows = {r["id"]: r for r in d.get("rows", [])}
+        for one, two, body in out[state]:
+            a, b, said, where = rows[one], rows[two], _words(body), (state, one, two)
+            states |= {a["state"], b["state"]}
+            assert f"{a['n']} and {b['n']}" in said, where
+            if d["settings"] and a["settings"] and b["settings"]:
+                names = [s["name"] for s in d["settings"] if a["settings"].get(s["name"]) is not None or b["settings"].get(s["name"]) is not None]
+                n = sum(a["settings"].get(x) != b["settings"].get(x) for x in names)
+                words = "settings are the same." if not n else f"They differ in all {len(names)} settings." if n == len(names) else f"They differ in {n} of the {len(names)} settings."
+                assert words in said, where
+                sentences += 1
+            else:
+                assert "differ in" not in said and "Settings that differ" not in said, where
+            goal = next((m["name"] for m in d["measures"] if m["goal"]), None)
+            shown = [m for m in d["measures"] if any(m["name"] in r["measures"] or (m["name"] == goal and r["change_pct"] is not None) for r in (a, b))]
+            assert body.count('<div class="chg pair-row') >= len(shown) and ("Neither has a result." in said) is (not shown), where
+            assert all(m["label"] in said for m in shown), where
+            assert all(" ".join(r["why"].split()) in said for r in (a, b)), where
+            assert ("use it" in said) is ("use" in (a["checked"], b["checked"])) and ("is-use" in body) is ("use" in (a["checked"], b["checked"])), where
+            assert "better" not in said.replace(a["why"], "").replace(b["why"], "") and "undefined" not in body and "NaN" not in body, where
+    assert states == {"running", "full", "quick", "failed", "out"} and sentences > 40
+
+
 def test_the_run_tab_of_a_live_run_counts_as_it_goes(run_tabs):
     """What a poll brings is on the tab, in the cards it changed and no other: the rounds, the runs, the time, the AI's spend."""
     documents, got = run_tabs

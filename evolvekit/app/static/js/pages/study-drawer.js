@@ -162,8 +162,13 @@
   var SLOTS = { "one-state": headSlot, "one-cases": casesSlot, "one-changed": changedSlot, "one-acts": actsSlot };
   function made(d) {
     var out = {};
-    Object.keys(SLOTS).forEach(function (name) { out[name] = String(SLOTS[name](d)); });
+    Object.keys(d.slots).forEach(function (name) { out[name] = String(d.slots[name](d)); });
     return out;
+  }
+  /** Its body, whole: each part in a slot of its own. */
+  function bodyOf(d) {
+    d.made = made(d);
+    return html`<div class="one">${Object.keys(d.made).map(function (name) { return html`<div data-slot="${name}">${EK.raw(d.made[name])}</div>`; })}</div>`;
   }
   function over(d) { return S.st !== d.st || !EK.isCurrent(d.st.gen) || d.st.group !== d.group || d.st.drawer !== d; }
   /** What the detail is asked for anew on: another row, or another failed run of it. */
@@ -187,11 +192,10 @@
     var st = S.st, item = itemOf(id);
     if (st.groupLanded != null && st.group !== st.groupLanded) return Promise.resolve();  // another kind of case is on its way: what was pressed is of the one before
     if (!item) return Promise.resolve();
-    var d = { st: st, id: id, group: st.group, item: item, detail: null, folds: {}, asks: false, wrong: "" };
+    var d = { st: st, id: id, group: st.group, item: item, detail: null, folds: {}, asks: false, wrong: "", slots: SLOTS, refresh: follow };
     if (item.base) d.folds["one-failed"] = true;
-    d.made = made(d);
     EK.openDrawer({ kind: "combination", title: titleOf(item), kicker: true, wide: true, acts: drawerActs(d),
-      body: html`<div class="one">${Object.keys(d.made).map(function (name) { return html`<div data-slot="${name}">${EK.raw(d.made[name])}</div>`; })}</div>`,
+      body: bodyOf(d),
       onClose: function () {
         if (st.drawer === d) st.drawer = null;
         if (S.st === st) S.openIs(null);
@@ -200,10 +204,13 @@
     S.openIs(item.n);
     return ask(d);
   }
-  /** Bring the drawer that is open to what came: the parts that are others, with what is open, focused and scrolled in it. */
+  /** Bring the drawer that is open, of one combination or of two, to what came: the parts that are others, with what is
+      open, focused and scrolled in it. */
   function refreshDrawer() {
     var d = S.st.drawer;
-    if (!d || over(d)) return;
+    if (d && !over(d)) d.refresh(d);
+  }
+  function follow(d) {
     var item = itemOf(d.id);
     d.gone = !item;
     if (item) d.item = item;
@@ -222,12 +229,12 @@
     if (inside && !drawer.contains(document.activeElement)) document.getElementById("drawer-title").focus({ preventScroll: true });
   }
   /** A part that folds (`EK.fold`): opened and closed in place, and so it is the next time its slot is drawn. */
-  function toggle(d, el) {
-    var id = el.getAttribute("data-arg"), body = document.getElementById("fold-" + id), was = String(casesSlot(d));
+  function toggle(d, slot, el) {
+    var id = el.getAttribute("data-arg"), body = document.getElementById("fold-" + id), was = String(d.slots[slot](d));
     d.folds[id] = !d.folds[id];
     el.setAttribute("aria-expanded", d.folds[id] ? "true" : "false");
     if (body) body.hidden = !d.folds[id];
-    d.made["one-cases"] = was === d.made["one-cases"] ? String(casesSlot(d)) : null;  // what came since the last drawing is still to be drawn
+    d.made[slot] = was === d.made[slot] ? String(d.slots[slot](d)) : null;  // what came since the last drawing is still to be drawn
   }
   /** What was typed to compare with: `{row}`, or `{wrong}`, the sentence that says what it is not. */
   function compareWith(d, text) {
@@ -241,20 +248,22 @@
     return {
       row: function (el) { comboDrawer(el.getAttribute("data-arg")); },
       again: function () { ask(d); },
-      note: toggle.bind(null, d),
+      note: toggle.bind(null, d, "one-cases"),
       compare: function () { d.asks = true; put(d); document.getElementById("compare-number").focus(); },
       "compare-cancel": function () { d.asks = false; d.wrong = ""; put(d); document.getElementById("compare-ask").focus(); },
-      /** The two are picked, and the table is there with them. */
+      /** The two are picked, and side by side, over the tab it was opened on. */
       "compare-go": function () {
         var found = compareWith(d, document.getElementById("compare-number").value.trim());
         if (!found.row) { d.wrong = found.wrong; put(d); document.getElementById("compare-number").focus(); return; }
         S.st.picks = [d.id, found.row.id];
-        EK.closeDrawer();
-        S.showView("combinations", null, document.activeElement);  // what opened it, where it still is
+        S.holdCards(S.drawView);
         S.sayTable(d.item.n + " and " + found.row.n + " are picked");
+        S.pairDrawer(d.id, found.row.id);
       }
     };
   }
 
-  Object.assign(S, { comboDrawer: comboDrawer, refreshDrawer: refreshDrawer });
+  /** What the side by side (study-pair.js) has of it. */
+  var kit = { itemOf: itemOf, checked: checked, direction: direction, section: section, ran: ran, tuned: tuned, over: over, body: bodyOf, put: put, toggle: toggle };
+  Object.assign(S, { comboDrawer: comboDrawer, refreshDrawer: refreshDrawer, drawerKit: kit });
 })();

@@ -556,9 +556,8 @@ def test_picks_are_two_at_most_never_the_starting_point_and_survive_the_filter()
       S.st.view = "run"; var run = String(S.pickedHtml());
       process.stdout.write(JSON.stringify({gone: gone, both: both, bar: bar, same: filtered === bar, ticked: (rows.match(/is-picked/g) || []).length, one: one, run: run}));""")
     assert out["gone"] == [None, None, None, None, "g000-c0001"] and out["both"] == ["g000-c0002", "g000-c0004"], "the older one goes"
-    assert _plain(out["bar"]) == "2 picked: 2 and 4 Clear" and out["same"] and out["ticked"] == 1, "one of them is not in the filter, and is picked all the same"
+    assert _plain(out["bar"]) == "2 picked: 2 and 4 Clear Compare the two" and out["same"] and out["ticked"] == 1, "one of them is not in the filter, and is picked all the same"
     assert _plain(out["one"]) == "1 picked: 2 Clear" and out["run"] == ""
-    assert "Compare the two" not in STUDY_PAGE, "side by side comes with its own step"
 
 
 def test_a_number_that_is_not_in_the_run_says_so():
@@ -842,7 +841,7 @@ def test_picked_cards_are_on_top_whatever_the_filter_and_the_tray_names_them():
     assert "Picked stay on top" not in out["nothing"] and "Picked stay on top" not in out["none"]
     assert "12 combinations shown" in _plain(out["all"]) and "7 combinations shown" in _plain(out["full"]), "the rows the filter leaves"
     tray = re.search(r'<div class="tray".*?</div>', out["all"], re.S)[0]
-    assert _plain(tray) == "2 picked · 7, 3 Clear" and 'data-act="unpick-all"' in tray and 'role="region" aria-label="Picked combinations"' in tray
+    assert _plain(tray) == "2 picked · 7, 3 Clear Compare" and 'data-act="unpick-all"' in tray and 'role="region" aria-label="Picked combinations"' in tray
     assert "1 picked · 3 Clear" in _plain(out["one"]) and 'class="tray"' not in out["none"] and "picked-bar" not in out["all"]
     assert _card(out["all"], 7).count("is-picked") == 1 and " checked" in _card(out["all"], 7) and " checked" not in _card(out["all"], 2)
     on_cases = _cards(document(), "S.pick('g000-c0002'); S.st.view = 'cases'; process.stdout.write(JSON.stringify(String(S.pickedHtml())));")
@@ -1275,7 +1274,7 @@ def test_a_poll_and_the_verdict_change_the_parts_of_the_drawer_that_are_others_a
 def test_compare_with_another_asks_for_a_number_and_picks_the_two():
     out = _drawer(document(), """
       var seen = [], shown = [];
-      S.showView = function (name) { shown.push(name); }; S.sayTable = function (text) { shown.push(text); };
+      S.drawView = function () { shown.push("drawn"); }; S.sayTable = function (text) { shown.push(text); }; S.pairDrawer = function (a, b) { shown.push([a, b]); };
       S.st.picks = [id(7), id(8)];
       show(1);
       els["compare-number"] = button(); els["compare-ask"] = button();
@@ -1284,13 +1283,13 @@ def test_compare_with_another_asks_for_a_number_and_picks_the_two():
       ["", "ten", "900", "1", "0"].forEach(function (text) { els["compare-number"].value = text; opened.acts["compare-go"](button()); seen.push(/<[/]svg>([^<]*)<[/]span><[/]div>/.exec(all())[1]); });
       seen.push(S.st.picks.slice());
       els["compare-number"].value = " 12 "; opened.acts["compare-go"](button());
-      seen.push(S.st.picks.slice(), opened, shown);
+      seen.push(S.st.picks.slice(), shown);
       S.comboDrawer(id(1)); opened.acts.compare(); opened.acts["compare-cancel"](); seen.push(/Compare with another/.test(all()), els["compare-ask"].focused);
       process.stdout.write(JSON.stringify(seen));""")
     assert out[:3] == [True, True, True]
     assert out[3:8] == ["Type a number.", "Type a number.", "No combination 900 in this run", "That is this one. Type another number.", "The starting point cannot be picked."]
     assert out[8] == ["g000-c0007", "g000-c0008"] and out[9] == ["g000-c0001", "g000-c0012"], "the two, and no other"
-    assert out[10] is None and out[11] == ["combinations", "1 and 12 are picked"] and out[12:] == [True, True]
+    assert out[10] == ["drawn", "1 and 12 are picked", ["g000-c0001", "g000-c0012"]] and out[11:] == [True, True], "and side by side at once"
 
 
 def test_its_settings_file_is_offered_where_the_run_has_one_and_it_has_values():
@@ -1337,3 +1336,433 @@ def test_the_drawers_sizes_are_the_artboards_and_on_a_phone_its_targets_are_44_p
     assert "var(--good)" in rule(".case-cells .is-good, .case-legend .is-good") and "var(--warning)" in rule(".case-cells .is-failed, .case-legend .is-failed")
     phone = CSS[CSS.index("/* one combination, on a phone */"):]
     assert "min-height: 44px" in phone[:900] and "grid-template-columns: minmax(0, 1fr) auto" in phone[:900]
+
+# ---------------------------------------------------------------------------------------------- two side by side
+
+PAIR = """
+  // `pair(a, b)` opens two and is the drawer's markup; `swap()` presses *Compare with today instead* (and back).
+  function pair(a, b) { S.pairDrawer(id(a), id(b)); return all(); }
+  function swap() { opened.acts["pair-today"](button()); return all(); }
+"""
+
+
+def _pair(doc: dict, *parts: str):
+    return _drawer(doc, PAIR, *parts)
+
+
+def _pair_rows(markup: str) -> dict[str, str]:
+    """The rows of the side by side by their name, as markup."""
+    rows = re.split('<div class="chg pair-row(?: is-apart)?">', markup)[1:]
+    return {_plain(re.search(r'<span class="chg-name">(.*?)</span></span>', r, re.S)[1]): r for r in rows}
+
+
+def _vals(row: str) -> str:
+    """The values at a row's end, in words (the spoken words apart)."""
+    return _plain(re.search(r'<span class="chg-vals"[^>]*>(.*?)</span></div>', row, re.S)[1])
+
+
+def _said(row: str) -> str:
+    return _plain(re.search(r'<span class="sr-only">(.*?)</span>', row, re.S)[1])
+
+
+def _at(row: str) -> dict[str, float]:
+    """The markers of a row by their class, and where they are on the axis (percent)."""
+    return {cls: float(left) for cls, left in re.findall(r'<i class="(pr-[^"]*)" style="left:([\d.]+)%', row)}
+
+
+def test_the_picked_bar_and_the_tray_compare_two_and_not_one():
+    out = _tab(document(), """
+      S.pick("g000-c0002"); var one = [String(S.pickedHtml())]; S.pick("g000-c0007");
+      var two = [String(S.pickedHtml())]; phone(true); two.push(String(S.pickedHtml())); S.unpick("g000-c0002"); one.push(String(S.pickedHtml()));
+      phone(false); S.st.picks = ["g000-c0007", "gone"]; one.push(String(S.pickedHtml()));
+      S.st.picks = ["g000-c0002", "g000-c0007"];
+      var asked = []; S.pairDrawer = function (a, b) { asked.push(a, b); return Promise.resolve(); };
+      var answer = S.combinationActs()["compare-two"]({});
+      process.stdout.write(JSON.stringify([one, two, asked, answer === undefined]));""")
+    assert [_plain(x) for x in out[1]] == ["2 picked: 2 and 7 Clear Compare the two", "2 picked · 2, 7 Clear Compare"]
+    assert all('data-act="compare-two"' in x and "btn-primary" in x for x in out[1]) and not any("ompare" in x for x in out[0])
+    assert out[2] == ["g000-c0002", "g000-c0007"] and out[3] is True, "no promise: its button keeps the focus"
+
+
+def test_side_by_side_names_the_two_and_how_many_settings_differ():
+    doc = document()
+    doc["rows"][0]["settings"] = {"size": 10, "mode": "fast", "keep": True}
+    doc["rows"][6]["settings"] = {"size": 70, "mode": "fast", "keep": True}
+    out = _pair(doc, """
+      var seen = [pair(1, 2)]; seen.push([opened.title, opened.kicker, opened.wide, opened.kind]);
+      seen.push(pair(1, 7), pair(1, 8)); row(8).settings = row(1).settings; seen.push(pair(1, 8));
+      seen.push(pair(1, 11), pair(11, 1)); row(12).settings = {}; seen.push(pair(11, 12), pair(1, 6));
+      row(6).settings = {}; seen.push(pair(1, 6));
+      DOC.settings = [DOC.settings[0]]; seen.push(pair(1, 7), pair(1, 8));
+      S.st.doc.study.vary = {settings: {}, data: {x: {}}}; seen.push(pair(1, 7));
+      S.st.doc.study.vary = {settings: {a: 1}}; DOC.settings.push({name: "mode", label: "Mode", type: "choice"}, {name: "keep", label: "Keep", type: "bool"}); row(2).settings.mode = "slow"; seen.push(pair(1, 2));
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out[1] == ["Side by side", True, True, "pair"]
+    heads = [re.sub(r" Compare with today instead.*", "", _plain(re.search(r'<h3 class="one-state">.*', x, re.S)[0])) for x in [out[0], *out[2:]]]
+    assert heads[0] == "1 and 2 They differ in 2 of the 3 settings.", "the cost limit has no value in either: it is none of theirs"
+    assert heads[1] == "1 and 7 They differ in 1 of the 3 settings." and heads[2].startswith("1 and 8 They differ in 2 of the 3")
+    assert heads[3] == "1 and 8 Their 3 settings are the same."
+    assert heads[4] == "1 and 11 The run kept no values of 11." and heads[5] == "11 and 1 The run kept no values of 11." and heads[6] == "11 and 12 The run kept no values of 11 and 12."
+    assert heads[7] == "1 and 6 They differ in 2 of the 3 settings." and heads[8] == "1 and 6 The values of 6 are not written yet."
+    assert heads[9] == "1 and 7 They differ in the one setting." and heads[10] == "1 and 8 Their one setting is the same."
+    assert heads[11] == "1 and 7 They differ in the one data change."
+    assert "They differ in all 3 settings." in _plain(out[13])
+    assert "Settings that differ" in out[0] and "Settings that differ" not in out[4] and "Settings that differ" not in out[5] and "Measures" in out[5], "a pair without values shows measures and cases only"
+    assert "Data changes that differ" in out[12]
+
+
+def test_a_setting_that_differs_has_the_three_on_one_axis_and_the_three_values():
+    doc = document()
+    doc["settings"][0].update(low=0, high=100)
+    doc["rows"][0]["settings"].update(size=20, mode="slow")
+    doc["rows"][1]["settings"].update(size=60)
+    out = _pair(doc, """
+      var seen = [pair(1, 2)];
+      S.st.tries = {parameters: [{name: "size", log: true}], combinations: []}; DOC.settings[0].low = 1; seen.push(pair(1, 2));
+      S.st.tries = null; row(2).settings.size = 20.2; row(2).settings.mode = undefined; seen.push(pair(1, 2));
+      row(2).settings.mode = "fast"; seen.push(pair(2, 12));
+      DOC.settings[1].choices = ["a", "b", "c", "d", "e", "f", "fast"]; seen.push(pair(1, 8));
+      process.stdout.write(JSON.stringify(seen));""")
+    rows = _pair_rows(out[0])
+    assert list(rows) == ["Cost", "Size", "Mode", "Keep"] and "Cost limit" not in rows
+    assert _at(rows["Size"]) == {"pr-today": 40.0, "pr-b": 60.0, "pr-a": 20.0} and 'class="pr-way" style="left:20.00%;width:40.00%"' in rows["Size"]
+    assert _vals(rows["Size"]) == "20 · 60 · 40" and _said(rows["Size"]) == "1 20; 2 60; today 40"
+    assert _said(rows["Keep"]) == "1 on; 2 off; today off" and _vals(rows["Keep"]) == "on · off · off"
+    assert re.findall(r'<span class="(opt-[a-z]+)">([^<]*)', rows["Keep"]) == [("opt-b", "off"), ("opt-a", "on")]
+    assert re.findall(r'<span class="(opt-[a-z]+)">([^<]*)', rows["Mode"]) == [("opt-b", "fast"), ("opt-a", "slow"), ("opt-other", "3")], "a choice is its options; today's is where 2 is"
+    log = _pair_rows(out[1])
+    assert _at(log["Size"]) == {"pr-today": 80.1, "pr-b": 88.91, "pr-a": 65.05}, "on the logarithmic scale it was tried on"
+    near = _pair_rows(out[2])
+    assert set(_at(near["Size"])) == {"pr-a", "pr-b is-under", "pr-today"}, "two in one place: the ring goes round the dot"
+    assert _vals(near["Mode"]) == "1: slow · today fast" and "null" not in near["Mode"] and "undefined" not in near["Mode"], "a missing value is blank, and no dot stands for it"
+    assert _vals(_pair_rows(out[3])["Mode"]) == "fast · slower (x2) · fast", "a data change in the document's words"
+    many = _pair_rows(out[4])["Mode"]
+    assert "opt-" not in many and "chg-track" not in many and _vals(many) == "slow · fast · fast", "more options than a line holds: the words alone"
+
+
+def test_every_measure_has_its_row_the_goals_in_its_own_words():
+    doc = document()
+    for r in doc["rows"]:
+        if r["measures"]:
+            r["measures"]["time"] = 10.0 + r["n"]
+    out = _pair(doc, """
+      var seen = [pair(1, 2), pair(1, 7)];
+      S.st.status.goal.direction = "higher"; seen.push(pair(1, 2)); S.st.status.goal.direction = "lower";
+      seen.push(pair(2, 9)); row(9).measures = {}; seen.push(pair(2, 9));
+      row(2).measures = {cost: 90.5}; row(1).measures = {cost: 90.5}; row(1).change_pct = row(2).change_pct = 9.5; seen.push(pair(1, 2));
+      process.stdout.write(JSON.stringify(seen));""")
+    rows = _pair_rows(out[0])
+    assert list(rows)[:2] == ["Cost", "Time (s)"], "the goal first"
+    assert _vals(rows["Cost"]) == "2.0 · 9.5 % lower" and _said(rows["Cost"]) == "1 2.0 % lower; 2 9.5 % lower; today 100 km"
+    where = _at(rows["Cost"])
+    assert where["pr-today"] < where["pr-a"] < where["pr-b"], "right where it goes the goal's way"
+    assert 'class="is-good"' in rows["Cost"] and _vals(rows["Time (s)"]) == "11 · 12 · 12" and _said(rows["Time (s)"]) == "1 11; 2 12; today 12"
+    assert _at(rows["Time (s)"]) == {"pr-today": 95.0, "pr-b": 95.0, "pr-a": 5.0}
+    worse = _pair_rows(out[1])["Cost"]
+    assert _vals(worse) == "2.0 % lower · 3.0 % higher" and 'class="is-bad"' in worse and _at(worse)["pr-b"] < _at(worse)["pr-today"] < _at(worse)["pr-a"]
+    assert _vals(_pair_rows(out[2])["Cost"]) == "2.0 · 9.5 % higher"
+    assert _vals(_pair_rows(out[3])["Cost (km)"]) == "90.5 · 90 · 100", "one of them without a percent: the values of both"
+    assert _vals(_pair_rows(out[4])["Cost"]) == "2: 9.5 % lower", "one without a value is blank"
+    same = _pair_rows(out[5])
+    assert list(same)[0] == "Cost" and "Time (s)" not in same and _vals(same["Cost"]) == "9.5 · 9.5 % lower"
+    assert "on the cases they learned from" in _plain(out[0]) and "better" not in "".join(out).lower()
+
+
+def test_two_on_different_cases_have_a_today_each_and_a_line_says_so():
+    doc = document()
+    cases = {"of": 4, "lower": 0, "higher": 0, "same": 0, "failed": 0}
+    for n, names in ((1, "abcd"), (3, "ab"), (2, "ab"), (7, "cd")):
+        doc["rows"][n - 1]["cases"] = {**cases, "lower": len(names), "by_case": [{"case": c, "outcome": "lower" if c in names else None} for c in "abcd"]}
+    doc["rows"][2].update(measures={"cost": 96.0, "time": 5.0}, on=2, today={"cost": 101.0, "time": 6.0})
+    doc["rows"][0]["measures"]["time"] = 11.0
+    doc["rows"][1].update(state="quick", measures={"cost": 95.0, "time": 4.0}, on=2, today={"cost": 101.0, "time": 6.0})
+    doc["rows"][6].update(state="quick", measures={"cost": 95.0, "time": 4.5}, on=2, today={"cost": 99.0, "time": 7.0})
+    out = _pair(doc, """
+      var seen = [pair(1, 3), pair(3, 2), pair(3, 7)]; row(7).on = null; seen.push(pair(3, 7));
+      pair(3, 1); seen.push(swap()); seen.push(pair(1, 4));
+      process.stdout.write(JSON.stringify(seen));""")
+    two = _pair_rows(out[0])
+    assert "They ran on different cases (1: 4 cases, 3: 2 cases). Today is marked for each, above the line for 1 and below it for 3." in _plain(out[0])
+    assert {"pr-today is-a", "pr-today is-b"} <= set(_at(two["Cost"])) and {"pr-today is-a", "pr-today is-b"} <= set(_at(two["Time (s)"]))
+    assert _vals(two["Time (s)"]) == "11 (today 12) · 5 (today 6)" and _said(two["Time (s)"]) == "1 11, today 12; 3 5, today 6"
+    assert 'class="pr-way"' not in two["Time (s)"], "nothing joins what was measured on different cases"
+    assert 'class="is-few">4.0<' in two["Cost"] and 'class="is-good">2.0<' in two["Cost"], "one that is not a full look is muted"
+    same = _pair_rows(out[1])
+    assert "different cases" not in out[1] and "on the same 2 cases" in _plain(out[1]) and _vals(same["Time (s)"]) == "5 · 4 · 6", "today on those very cases"
+    assert "They ran on different cases (3: 2 cases, 7: 2 cases)." in _plain(out[2]) and "They ran on different cases (3: 2 cases, 7: some)." in _plain(out[3])
+    alone = _pair_rows(out[4])
+    assert "on the 2 cases it ran" in _plain(out[4]) and _vals(alone["Time (s)"]) == "5 · 6" and "different cases" not in out[4]
+    assert "different cases" not in out[5], "one that has no measures ran on none to speak of"
+
+
+def test_with_today_the_second_is_the_starting_point_and_back():
+    doc = document()
+    doc["rows"][0]["measures"]["time"] = 11.0
+    doc["rows"][0]["cases"] = CASES
+    out = _pair(doc, """
+      S.st.picks = [id(1), id(2)];
+      pair(1, 2); swap(); var seen = [swap(), swap(), swap()];
+      pair(1, 11); seen.push(swap()); pair(11, 1); seen.push(swap()); pair(8, 1); row(8).differs = []; seen.push(swap());
+      DOC.start.id = null; seen.push(pair(1, 2), S.st.picks);
+      process.stdout.write(JSON.stringify(seen));""")
+    assert re.search(r'data-act="pair-today"[^>]*>Compare with today instead<', out[0]) and "pr-b" in out[0] and re.search(r'data-act="pair-today"[^>]*>Compare with 2 instead<', out[1])
+    assert "1 and today 1 differs from today in 1 of the 3 settings. Compare with 2 instead" in _plain(out[1])
+    rows = _pair_rows(out[1])
+    assert _vals(rows["Cost"]) == "2.0 % lower" and _vals(rows["Time (s)"]) == "11 · 12" and _vals(rows["Size"]) == "10 · 40" and "Mode" not in rows
+    assert "pr-b" not in out[1] and "2 settings are as today." in _plain(out[1]) and _said(rows["Size"]) == "1 10; today 40"
+    assert out[2] == out[0], "and back"
+    assert "1 and today" in _plain(out[3]) and "11 and today The run kept no values of 11." in _plain(out[4])
+    assert "8 and today Its 3 settings are today’s." in _plain(out[5])
+    assert "pair-today" not in out[6], "before the starting point has run"
+    assert out[7] == ["g000-c0001", "g000-c0002"], "what is picked stays"
+
+
+def test_a_failed_one_says_why_in_the_documents_words_and_has_no_values_made_up():
+    doc = document()
+    doc["rows"][3].update(why="Runs on <2> cases did not come back.", cases=CASES)
+    doc["rows"][2]["why"] = "Stopped after a quick look."
+    out = _pair(doc, """
+      var seen = [pair(1, 4), pair(4, 10), pair(6, 4)]; pair(4, 1); seen.push(swap());
+      process.stdout.write(JSON.stringify(seen));""")
+    assert "4: Runs on &lt;2&gt; cases did not come back." in re.sub(r"<[^>]*>", "", out[0]) and ">Failed<" in out[0]
+    assert _vals(_pair_rows(out[0])["Cost"]) == "1: 2.0 % lower" and "Neither has a result." in _plain(out[1]) and "Neither has a result." in _plain(out[2])
+    assert "4 has no result." in _plain(out[3])
+
+
+def test_the_same_settings_and_the_cases_of_both_open_in_place_and_stay_open():
+    doc = document()
+    doc["rows"][0]["cases"] = CASES
+    doc["rows"][1]["cases"] = {**CASES, "lower": 1}
+    doc["rows"][0]["settings"]["size"] = doc["rows"][1]["settings"]["size"] = 80
+    out = _pair(doc, """
+      var seen = [pair(1, 2)];
+      ["pair-same", "pair-cases"].forEach(function (f) { var b = button(f); els["fold-" + f] = {hidden: true}; opened.acts.note(b); seen.push([b.attrs["aria-expanded"], els["fold-" + f].hidden]); });
+      writes = []; S.refreshDrawer(); seen.push(writes.slice());
+      row(2).cases = Object.assign({}, row(2).cases, {lower: 4}); S.refreshDrawer(); seen.push(writes.slice(), all());
+      row(2).cases = {of: 6, lower: 0, higher: 0, same: 0, failed: 0, by_case: []}; seen.push(pair(1, 2), swap());
+      row(1).cases = null; seen.push(pair(1, 2));
+      process.stdout.write(JSON.stringify(seen));""")
+    first = _plain(out[0])
+    assert "2 settings are the same in both." in first and ">Show them</button>" in out[0] and ">Case by case, both</button>" in out[0]
+    body = out[0][out[0].index('id="fold-pair-same"'):out[0].index('id="fold-pair-cases"')]
+    assert "Size" in _plain(body) and "80 today 40" in _plain(body) and "Mode fast" in _plain(body) and "today fast" not in _plain(body)
+    both = out[0][out[0].index('id="fold-pair-cases"'):]
+    assert both.count('class="case-cells"') == 2 and [c for _, c in re.findall(r'<i class="is-([a-z]+)" title="([^"]*)"', both)][:6] == ["a: lower", "b: higher", "c&lt;i&gt;: did not finish", "d: not run", "e: the same", "f: lower"]
+    assert "2 lower" in _plain(both) and "1 lower" in _plain(both)
+    assert out[1] == out[2] == ["true", False] and out[3] == [] and out[4] == ["pair-more"] and out[5].count('aria-expanded="true"') == 2
+    assert out[6].count('class="case-cells"') == 1 and "2 did not run on any" in _plain(out[6]), "one that ran on none"
+    assert ">Case by case</button>" in out[7] and out[7].count('class="case-cells"') == 1
+    assert "Case by case" not in out[8]
+
+
+def test_two_changes_to_the_code_are_side_by_side_by_their_lines_and_each_shows_its_diff():
+    doc = code_document()
+    doc["rows"][1]["diff_stat"] = {"added": 0, "removed": 0, "files": 0}
+    doc["rows"][4]["diff_stat"] = None
+    doc["rows"][5].update(diff_stat=None)
+    out = _pair(doc, """
+      S.st.doc.study.vary = {code: {}};
+      var seen = [pair(1, 3), asked.length], fold = button("pair-diff-a"), again = button("pair-diff-a");
+      els["fold-pair-diff-a"] = {hidden: true}; opened.acts.note(fold); seen.push(asked.slice(), all());
+      answers.pop().yes({diff: "--- a/x.py\\n+++ b/x.py\\n@@ -1 +1 @@\\n-old <b>\\n+new\\n"});
+      settle().then(function () {
+        seen.push(all()); opened.acts.note(again); opened.acts.note(again); seen.push(asked.length);
+        els["fold-pair-diff-b"] = {hidden: true}; opened.acts.note(button("pair-diff-b")); answers.pop().no(new Error("no")); return settle();
+      }).then(function () {
+        seen.push(all(), toasts.slice()); opened.acts.again(button("g000-c0003")); seen.push(asked.length);
+        seen.push(swap(), pair(5, 6), pair(2, 1));
+        process.stdout.write(JSON.stringify(seen));
+      });""")
+    assert "What they changed" in out[0] and "+1 −1 lines in 1 file" in _plain(out[0]) and "+3 −1 lines in 1 file" in _plain(out[0]) and out[0].count("Show the change") == 2
+    assert "settings" not in _plain(out[0]).lower() and out[1] == 0, "a change is read when it is asked for"
+    assert out[2] == ["/api/studies/t/tries/g000-c0001?run=r1"] and "Reading it…" in out[3]
+    assert '<span class="diff-del">-old &lt;b&gt;</span><span class="diff-add">+new</span>' in out[4] and out[5] == 1, "read once"
+    assert "It could not be read." in _plain(out[6]) and out[7] == [] and out[8] == 3
+    assert "Today’s code" in out[9] and out[9].count("Show the change") == 1
+    assert "The run kept no change of it." in out[10] and "Its change is not written yet." in out[10]
+    assert "No change: today’s code" in out[11] and out[11].count("Show the change") == 1
+
+
+def test_a_poll_and_the_verdict_change_the_parts_of_the_side_by_side_that_are_others_and_nothing_else():
+    """What is not other is not drawn; the figures, the state and the verdict's pill come; with today stays with today; one that
+    left the run is said and stays; another kind of case and a closed drawer draw nothing."""
+    doc = document()
+    doc["live"] = True
+    out = _pair(doc, """
+      S.st.status.phase = "search"; var seen = {};
+      pair(6, 2); seen.first = all(); writes = []; S.refreshDrawer(); seen.same = writes.slice();
+      Object.assign(row(6), {state: "full", change_pct: 1.5, measures: {cost: 98.5}}); S.refreshDrawer(); seen.full = [writes.slice(), all()];
+      swap(); writes = []; S.refreshDrawer(); seen.today = [writes.slice(), /6 <.span>and today<.h3>/.test(all())]; swap(); writes = [];
+      DOC.live = false; S.st.status.phase = "done"; row(2).checked = "use"; S.st.results = {final: {decision: "use"}, downloads: []}; S.refreshDrawer();
+      seen.verdict = [writes.slice(), all(), opened.title];
+      S.st.owed = true; S.refreshDrawer(); seen.owed = /Final check/.test(all()); S.st.owed = false; S.refreshDrawer();
+      DOC.rows = DOC.rows.filter(function (r) { return r.n !== 6; }); S.refreshDrawer(); seen.gone = all();
+      S.st.combos = null; writes = []; S.refreshDrawer(); seen.none = all();
+      S.st.group = "b"; writes = []; S.refreshDrawer(); seen.group = writes.length; S.st.group = "";
+      EK.closeDrawer(); S.refreshDrawer(); seen.closed = [writes.length, S.st.drawer, asked.length];
+      process.stdout.write(JSON.stringify(seen));""")
+    assert "Best so far" in out["first"] and "Running" in _plain(out["first"]) and out["same"] == []
+    assert set(out["full"][0]) == {"pair-head", "pair-measures"} and _vals(_pair_rows(out["full"][1])["Cost"]) == "1.5 · 9.5 % lower"
+    assert out["today"] == [[], True]
+    assert out["verdict"][0] == ["pair-head", "pair-measures", "pair-settings"], "its word, and the accent of its markers"
+    assert "Final check: use it" in out["verdict"][1] and "Best so far" not in out["verdict"][1] and out["verdict"][2] == "Side by side" and out["owed"] is False
+    assert "6 is no longer in this run. This is what it last said." in _plain(out["gone"]) and "1.5 · 9.5 % lower" in _plain(out["gone"])
+    assert "pair-row" in out["none"], "what was there stays"
+    assert out["group"] == 0 and out["closed"] == [0, None, 0]
+
+
+def test_only_what_the_final_check_decided_carries_the_accent():
+    doc = document()
+    out = _pair(doc, """
+      var seen = [];
+      ["keep", "worse", "single", "use"].forEach(function (d) { row(2).checked = d; seen.push(pair(2, 1), pair(1, 2)); });
+      process.stdout.write(JSON.stringify(seen));""")
+    assert [("is-use" in x) for x in out] == [False] * 6 + [True, True], "keep has no accent"
+    assert [x.count("Final check:") for x in out] == [1] * 8 and "Full look" in out[0]
+    assert "use it" not in "".join(out[:6]) and "better" not in "".join(out).lower()
+
+
+def test_compare_with_another_opens_the_two_at_once_and_closing_goes_back_to_the_table():
+    out = _pair(document(), """
+      var drew = 0, views = [], said = {textContent: ""}; S.drawView = function () { drew += 1; }; S.showView = function (v) { views.push(v); };
+      S.st.view = "combinations"; S.st.table.chip = "full"; S.st.table.page = 3; S.st.picks = [id(7), id(8)];
+      els["table-said"] = said; els["compare-number"] = button(); els["compare-ask"] = button();
+      show(1); opened.acts.compare(); els["compare-number"].value = "12"; opened.acts["compare-go"](button());
+      var two = [opened.title, /1 and 12/.test(all().replace(/<[^>]*>/g, "")), S.st.picks.slice(), drew, said.textContent, numbers[numbers.length - 1]];
+      opened.acts.row(button(id(12))); var one = opened.title;
+      pair(1, 12); var kept = JSON.stringify([S.st.table, S.st.picks]);
+      EK.closeDrawer();
+      process.stdout.write(JSON.stringify([two, one, opened, kept === JSON.stringify([S.st.table, S.st.picks]), S.st.drawer, views]));""")
+    assert out[0] == ["Side by side", True, ["g000-c0001", "g000-c0012"], 1, "1 and 12 are picked", None]
+    assert out[1] == "Combination 12 · round 3" and out[2] is None and out[3] is True and out[4] is None and out[5] == [], "the tab stays what it was"
+
+
+def test_side_by_side_of_what_is_not_there_is_not_opened():
+    out = _pair(document(), """
+      function tries(a, b) { opened = null; S.pairDrawer(a, b); return !!opened; }
+      var seen = [tries(id(1), "gone"), tries(id(1), id(1)), tries(id(1), "g000-c0000"), tries(id(1), id(2))];
+      S.st.group = "b"; S.st.groupLanded = "a"; seen.push(tries(id(1), id(2)));
+      S.st.group = ""; S.st.groupLanded = null; S.st.combos = null; S.st.rowsOwed = true;
+      S.st.tries = {parameters: [], combinations: [{id: "c2", n: 2, round: 1, full: true, change_pct: 2, cases: {}}, {id: "c3", n: 3, round: 1, full: true, change_pct: 1, cases: {}}]};
+      seen.push(tries("c2", "c3"), all());
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out[:6] == [False, False, False, True, False, True]
+    assert "The combinations could not be read. Asking again." in out[6] and "2 and 3" in _plain(out[6])
+
+
+def test_the_side_by_sides_names_of_any_length_and_kind_are_escaped():
+    doc = document()
+    bad = '<b>"x" & ' + "a/very/long/path/" * 12
+    doc["rows"][0].update(why=bad, state="quick", on=1, today={}, texts={"size": bad}, cases={"of": 1, "lower": 1, "higher": 0, "same": 0, "failed": 0, "by_case": [{"case": bad, "outcome": "lower"}]})
+    doc["settings"][0]["label"] = doc["measures"][1]["label"] = doc["measures"][1]["unit"] = bad
+    doc["settings"][1].update(label=bad, choices=[bad, "fast"])
+    doc["rows"][1]["settings"]["mode"] = bad
+    out = _pair(doc, "process.stdout.write(JSON.stringify(pair(1, 2)));")
+    assert "<b>&quot;" not in out and '<b>"x"' not in out and out.count("&lt;b&gt;&quot;x&quot; &amp; a/very") >= 6
+
+
+def test_twenty_settings_side_by_side_count_those_that_differ():
+    doc = _big(4, 20)
+    for i, s in enumerate(doc["settings"]):
+        doc["rows"][0]["settings"][s["name"]] = 1
+        doc["rows"][1]["settings"][s["name"]] = 2 if i in (3, 9, 19) else 1
+    out = _tab(doc, DRAWER, PAIR, "S.pairDrawer(DOC.rows[0].id, DOC.rows[1].id); process.stdout.write(JSON.stringify(all()));")
+    assert "They differ in 3 of the 20 settings." in _plain(out) and "17 settings are the same in both." in _plain(out)
+    names = [s["label"] for i, s in enumerate(doc["settings"]) if i in (3, 9, 19)]
+    assert [n for n in _pair_rows(out) if n in {s["label"] for s in doc["settings"]}] == names, "in the study's order"
+
+
+def test_a_drawer_whose_opener_is_gone_gives_the_focus_where_it_was_told():
+    out = _study((STATIC / "js" / "drawer.js").read_text(encoding="utf-8").replace("  var open = null;", "  var open = null; EK.companion = null;", 1), """
+      var log = [], let_ = 0, drawer = {setAttribute: function () {}, addEventListener: function () {}, querySelector: function () {}, contains: function () { return false; }, hidden: true};
+      document.getElementById = function (id) { return id === "drawer" ? drawer : null; };
+      document.body = {classList: {add: function () {}, remove: function () {}, toggle: function () {}}};
+      document.contains = function (x) { return x.here; };
+      function opener(name, here) { return {here: here, focus: function () { log.push(name); }}; }
+      var back = function () { log.push("back"); };
+      document.activeElement = opener("button", true); EK.openDrawer({title: "a", body: "", back: back}); EK.closeDrawer();
+      document.activeElement = opener("gone", false); EK.openDrawer({title: "a", body: "", back: back}); EK.closeDrawer();
+      document.activeElement = opener("gone", false); EK.openDrawer({title: "a", body: ""}); EK.closeDrawer();
+      document.activeElement = opener("gone", false); EK.openDrawer({title: "a", body: "", back: back}); EK.closeDrawer({quiet: true});
+      EK.alone = function (x) { if (x === null) let_ += 1; }; EK.openDrawer({title: "a", body: ""});
+      process.stdout.write(JSON.stringify(log.concat(let_)));""")
+    assert out == ["button", "back", 1], "and a drawer over a sheet can be reached"
+
+
+def test_the_side_by_sides_sizes_are_the_artboards_and_on_a_phone_its_targets_are_44_px():
+    def rule(selector: str, css: str = CSS) -> str:
+        return css[css.index(selector + " {"):].split("}")[0]
+
+    assert "width: 18px" in rule(".pr-a") and "border: 2.5px solid" in rule(".pr-a") and "width: 16px" in rule(".pr-b") and "border: 3px solid" in rule(".pr-b")
+    assert "width: 2px" in rule(".pr-today") and "var(--accent)" in rule(".pr-a.is-use") and "var(--ink-1)" in rule(".pr-a")
+    phone = CSS[CSS.index("/* side by side, on a phone */"):]
+    assert "min-height: 44px" in phone[:700]
+    assert "var(--accent)" in rule(".tray .btn-primary")
+
+
+# ---------------------------------------------------------------------------------------------- a sheet over the page
+
+INERT = """
+  function Node(name, kids, attrs) { this.name = name; this.children = kids || []; this.attrs = attrs || {}; this.children.forEach(function (k) { k.parentElement = this; }, this); }
+  Node.prototype.hasAttribute = function (k) { return k in this.attrs; };
+  Node.prototype.setAttribute = function (k, v) { this.attrs[k] = v; };
+  Node.prototype.removeAttribute = function (k) { delete this.attrs[k]; };
+  Node.prototype.matches = function () { return "role" in this.attrs || "aria-live" in this.attrs; };
+  var sheet = new Node("sheet"), tools = new Node("tools", [new Node("chips"), sheet]), said = new Node("said", [], {role: "status"}), shut = new Node("shut", [], {inert: ""});
+  var main = new Node("main", [said, new Node("head"), tools, shut]), body = new Node("body", [new Node("bar"), main, new Node("toasts", [], {"aria-live": "polite"})]);
+  document.body = body;
+  function inert(node) { return (node.attrs.inert != null ? [node.name] : []).concat([].concat.apply([], node.children.map(inert))); }
+"""
+
+
+def test_while_a_sheet_is_open_the_rest_of_the_page_is_inert_and_what_is_spoken_is_not():
+    out = _study(INERT, """
+      var seen = [];
+      EK.alone(sheet); seen.push(inert(body)); EK.alone(sheet); EK.alone(null); seen.push(inert(body)); EK.alone(null); seen.push(inert(body));
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out == [["bar", "head", "chips", "shut"], ["shut"], ["shut"]]
+    app = (STATIC / "js" / "app.js").read_text(encoding="utf-8")
+    assert "EK.alone(null);" in _page_function(app, "route"), "nor is a page that is left"
+
+
+def test_a_sheet_opens_alone_and_every_way_it_closes_lets_the_page_go():
+    out = _cards(document(), DOM, """
+      there = true; var log = [];
+      EK.alone = function (x) { log.push(x ? x.id : null); };
+      S.drawView = function () {}; S.keepAddress = function () {};
+      var acts = S.combinationActs(), panel = el("panel"), body = el("combo-rows");
+      body.children = []; body.insertBefore = function () {}; body.getBoundingClientRect = function () { return {top: 0}; };
+      function pop(which) { acts.pop({getAttribute: function () { return which; }}); return log.splice(0); }
+      var seen = [pop("sort")]; acts["pop-out"]({}); seen.push(log.splice(0)); pop("filter"); acts["pop-close"]({}); seen.push(log.splice(0));
+      there = false; S.drawCombinations(panel); there = true; log = [];
+      pop("sort"); phone(false); S.drawCombinations(panel); seen.push(log.splice(0)); S.st.table.pop = null;
+      seen.push(pop("filter"));
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out[0][-1] == "combo-pop" and out[1][0] is None and "combo-pop" not in out[1] and out[2][0] is None and "combo-pop" not in out[2]
+    assert out[3] and set(out[3]) == {None}, "the sheet went with the phone"
+    assert set(out[4]) <= {None}, "a popover is not alone"
+
+
+def test_past_760_px_with_the_sort_sheet_open_the_focus_keeps_its_place_or_has_the_list():
+    out = _cards(document(), DOM, """
+      there = true; var log = [], found = false;
+      var panel = el("panel"), body = el("combo-rows");
+      body.children = []; body.insertBefore = function () {}; body.getBoundingClientRect = function () { return {top: 0}; };
+      El.prototype.focus = function () { log.push(this.id); };
+      S.placeOf = function () { return function () { return found; }; };
+      there = false; S.drawCombinations(panel); there = true;
+      function turn(narrow, inside) { phone(!narrow); S.drawCombinations(panel); log = []; panel.contains = function (x) { return x === had; }; var had = {}; document.activeElement = inside ? had : {};
+        S.st.table.pop = "sort"; phone(narrow); panel.contains = function (x) { var was = x === had; return was && !gone; }; var gone = false;
+        Object.defineProperty(panel, "innerHTML", {configurable: true, get: function () { return ""; }, set: function () { gone = true; }});
+        S.drawCombinations(panel); delete panel.innerHTML; return log.slice(); }
+      var lost = turn(false, true); found = true; var kept = turn(false, true); found = false; var outside = turn(false, false);
+      process.stdout.write(JSON.stringify([lost, kept, outside]));""")
+    assert out == [["combo-scroll"], [], []]
+
+
+def test_the_cards_are_held_under_the_apps_bar_as_high_as_it_is():
+    out = _study(HOLD, """
+      function move(bar) { document.getElementById = function (id) { return id === "combo-rows" ? body : id === "bar" ? {getBoundingClientRect: function () { return {top: 0, bottom: bar}; }} : null; };
+        T0 = -500; Y = {}; scrolled = []; at([["a", -140], ["b", 70]]); S.holdCards(function () { Y = {}; at([["a", -140], ["b", 90]]); }); return scrolled.slice(); }
+      process.stdout.write(JSON.stringify([move(56), move(64)]));""")
+    assert out == [[], [20]], "a card whose last 4 px are under the bar is not one that is read"
