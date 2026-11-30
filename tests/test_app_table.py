@@ -45,7 +45,6 @@ def document() -> dict:
         _row(12, pct=5.0, settings={"size": 5, "mode": "slow"}, texts={"mode": "slower (x2)"}, by="ai"),
     ]
     rows[8]["settings"]["mode"] = 3  # a choice that holds a number among its words
-    states = [r["state"] for r in rows]
     return {
         "run": "r", "live": False, "bakeoff": False,
         "measures": [{"name": "time", "label": "Time", "unit": "s", "direction": "lower", "goal": False, "help": ""},
@@ -55,7 +54,7 @@ def document() -> dict:
                      {"name": "keep", "label": "Keep", "type": "bool", "today": False, "help": ""},
                      {"name": "cost", "label": "Cost limit", "type": "float", "today": 1.5, "help": ""}],
         "start": {"id": "g000-c0000", "n": 0, "measures": {"cost": 100.0, "time": 12.0}, "settings": {}},
-        "counts": {"all": len(rows), **{s: states.count(s) for s in ("running", "full", "quick", "failed", "out")}},
+        "counts": {"all": 12, "running": 1, "full": 7, "quick": 1, "failed": 2, "out": 1},
         "rows": rows,
     }
 
@@ -184,10 +183,14 @@ def test_filters_are_joined_by_and_with_the_chip_and_the_reason():
 
 
 def test_the_chips_rows_are_the_documents_counts():
+    """Each chip leaves the rows of its state and no other, as many as the document counts (written down here, not taken
+    from the rows)."""
     out = _run("var out = {};"
-               "['all', 'running', 'full', 'quick', 'failed', 'out'].forEach(function (c) { out[c] = T.rows(DOC, {chip: c}).length; });"
-               "console.log(JSON.stringify([out, DOC.counts]));", data=document())
-    assert out[0] == out[1]
+               "T.CHIPS.forEach(function (c) { out[c] = T.rows(DOC, {chip: c}).map(function (r) { return r.n; }).sort(function (a, b) { return a - b; }); });"
+               "console.log(JSON.stringify(out));", data=document())
+    assert out == {"all": list(range(1, 13)), "running": [6], "full": [1, 2, 7, 8, 9, 11, 12], "quick": [3], "failed": [4, 10], "out": [5]}
+    counts = {"all": 12, "running": 1, "full": 7, "quick": 1, "failed": 2, "out": 1}
+    assert {chip: len(ns) for chip, ns in out.items()} == counts == document()["counts"]
 
 
 def test_a_value_only_goal_row_sorts_by_the_value_in_the_goals_direction():
@@ -220,6 +223,8 @@ def test_the_address_round_trips_and_leaves_out_what_is_the_default():
     assert out[5] == {}
     assert out[6] == {"sort": {"key": "s:a:b", "dir": "desc"}}
     assert out[7] == {"n": "0"}
+    best = _run("console.log(JSON.stringify([T.address({sort: {key: 'm:cost', dir: 'desc'}}, DOC), T.address({sort: {key: 'm:cost', dir: 'asc'}}, DOC)]));", data=document())
+    assert best == [{}, {"sort": "m:cost:asc"}], "the default sort is left out"
 
 
 def test_differ_names_the_settings_two_rows_do_not_share():
@@ -229,8 +234,85 @@ def test_differ_names_the_settings_two_rows_do_not_share():
     assert out == [["size", "mode", "keep"], [], ["size", "mode"], []]
 
 
-def test_a_code_study_sorts_its_change_column_by_the_lines_changed():
-    assert _keys({"sort": {"key": "change", "dir": "desc"}}, code_document())[:3] == [12, 11, 10]
+def test_a_code_study_sorts_its_change_column_by_the_lines_added_then_those_removed():
+    """Never by a sum: +3 and -9 is after +4 and -1, and nothing of it is one number."""
+    doc = code_document()
+    for n, added, removed in ((1, 4, 1), (2, 3, 9), (3, 4, 2), (4, 0, 30)):
+        doc["rows"][n - 1]["diff_stat"] = {"added": added, "removed": removed, "files": 1}
+    doc["rows"][4]["diff_stat"] = None
+    assert [n for n in _keys({"sort": {"key": "change", "dir": "desc"}}, doc) if n < 6] == [3, 1, 2, 4, 5]
+    assert [n for n in _keys({"sort": {"key": "change", "dir": "asc"}}, doc) if n < 6] == [4, 2, 1, 3, 5], "without one last, whichever way"
+    assert _run("var c = T.columns(DOC).filter(function (c) { return c.code; })[0];"
+                "console.log(JSON.stringify([T.cell(c, DOC.rows[2]), T.ops(c).length, T.cell(c, DOC.rows[4]) === undefined]));", data=doc) == [
+                    {"added": 4, "removed": 2, "files": 1}, 0, True]
+
+
+def test_the_conditions_a_column_offers():
+    out = _run("var o = {}; T.columns(DOC).forEach(function (c) { o[c.key] = T.ops(c).map(function (x) { return x.op; }); }); console.log(JSON.stringify(o));",
+               data=document())
+    assert out["s:size"] == out["s:cost"] == out["m:time"] == ["above", "below", "is"] and out["m:cost"] == ["above", "below"], "a percent is never just so"
+    assert out["s:mode"] == ["is", "one_of"] and out["s:keep"] == ["is"], "no above or below on a choice or a switch"
+    assert out["pick"] == out["why"] == out["round"] == out["n"] == []
+
+
+def test_a_filter_exists_only_once_its_value_is_one():
+    out = _run("""var by = {}; T.columns(DOC).forEach(function (c) { by[c.key] = c; });
+      function f(key, op, raw) { return T.filterOf(by[key], op, raw); }
+      console.log(JSON.stringify([f("s:size", "above", " 12,5 "), f("s:size", "above", "lots"), f("s:size", "above", ""), f("s:size", "one_of", ["1"]),
+        f("s:keep", "is", "on"), f("s:keep", "is", "maybe"), f("s:mode", "is", "slow"), f("s:mode", "is", "3"), f("s:mode", "is", "warp"),
+        f("s:mode", "one_of", ["fast", "3"]), f("s:mode", "one_of", []), f("s:mode", "one_of", "fast, slow"), f("s:mode", "above", "1"), f("m:cost", "below", "-2")]));""",
+               data=document())
+    assert out[0] == {"filter": {"column": "s:size", "op": "above", "value": 12.5}}
+    assert [o["error"] for o in out[1:4]] == ["Type a number.", "Type a number.", "Choose a condition."]
+    assert out[4] == {"filter": {"column": "s:keep", "op": "is", "value": True}} and out[5] == {"error": "Choose a value."}
+    assert out[6] == {"filter": {"column": "s:mode", "op": "is", "value": "slow"}} and out[7] == {"filter": {"column": "s:mode", "op": "is", "value": 3}}
+    assert out[8] == {"error": "Choose a value."} and out[9] == {"filter": {"column": "s:mode", "op": "one_of", "value": ["fast", 3]}}
+    assert out[10] == out[11] == {"error": "Choose at least one value."} and out[12] == {"error": "Choose a condition."}
+    assert out[13] == {"filter": {"column": "m:cost", "op": "below", "value": -2}}
+    doc = document()
+    doc["rows"][0]["settings"]["mode"] = "a, b"
+    assert _keys({"filters": [{"column": "s:mode", "op": "one_of", "value": ["a, b"]}]}, doc) == [1], "a value with a comma is one value"
+
+
+def test_a_filter_in_words():
+    out = _run("""var by = {}; T.columns(DOC).forEach(function (c) { by[c.key] = c; });
+      function w(key, op, v) { return T.filterWords(by[key], {column: key, op: op, value: v}); }
+      console.log(JSON.stringify([w("m:cost", "above", 3), w("m:cost", "below", 3), w("m:cost", "above", -2), w("m:time", "below", 1200), w("s:size", "is", 5),
+        w("s:keep", "is", false), w("s:mode", "one_of", ["fast", 3])]));""", data=document())
+    assert out == ["Cost at least 3 % lower", "Cost at most 3 % lower", "Cost at most 2 % higher", "Time at most 1,200 s", "Size equal to 5",
+                   "Keep is off", "Mode one of fast, 3"]
+
+
+def test_what_an_address_asks_for_and_the_document_does_not_have_is_dropped():
+    out = _run("""function r(s) { return T.reconcile(s, DOC); }
+      console.log(JSON.stringify([r({chip: "failed", why: "time", sort: {key: "s:size", dir: "asc"}, open: 12, page: 2}), r({why: "nope", sort: {key: "s:gone", dir: "asc"}, open: 900}),
+        r({why: "rule"}), r({chip: "full", why: "rule"}), r({sort: {key: "pick", dir: "asc"}}), r({open: 0}), r({})]));""", data=document())
+    assert out[0] == {"state": {"chip": "failed", "why": "time", "sort": {"key": "s:size", "dir": "asc"}, "open": 12, "page": 2}, "lost": None}
+    assert out[1] == {"state": {}, "lost": 900}
+    assert out[2]["state"] == out[3]["state"] == {"chip": "failed", "why": "rule"}, "the chip is the one its rows are under"
+    assert out[4]["state"] == {} and out[5] == {"state": {"open": 0}, "lost": None} and out[6] == {"state": {}, "lost": None}
+
+
+def test_a_head_sorts_its_best_side_first_and_a_second_click_reverses():
+    out = _run("""function next(key, now) { return T.nextSort(DOC, now, key); }
+      console.log(JSON.stringify([next("m:cost", null), next("m:cost", {key: "m:cost", dir: "asc"}), next("m:time", null), next("s:size", null), next("s:size", {key: "s:size", dir: "asc"}),
+        ["m:cost:desc", "m:cost:asc", "m:time:asc", "s:size:desc", "s:mode:asc", "s:keep:asc", "state:asc", "n:asc", "why:desc"].map(function (k) {
+          var at = k.lastIndexOf(":"); return T.sortWords(DOC, {key: k.slice(0, at), dir: k.slice(at + 1)}); })]));""", data=document())
+    assert out[0] == {"key": "m:cost", "dir": "asc"}, "it opens sorted by the goal, best first: a click on it is the second"
+    assert out[1] == {"key": "m:cost", "dir": "desc"} and out[2] == {"key": "m:time", "dir": "asc"} and out[3]["dir"] == "asc" and out[4]["dir"] == "desc"
+    assert out[5] == ["cost, best first", "cost, best last", "time, smallest first", "size, largest first", "mode, A to Z", "keep, off first", "state, running first",
+                      "number, smallest first", "why it stopped, Z to A"]
+
+
+def test_what_changed_in_the_rows_of_a_page():
+    out = _run("""var was = [{id: "a", cls: "", cells: ["1", "2"]}, {id: "b", cls: "", cells: ["3", "4"]}, {id: "c", cls: "", cells: ["5", "6"]}];
+      function after(list) { return T.changes(was, list); }
+      console.log(JSON.stringify([after(was), after([was[0], {id: "b", cls: "is-picked", cells: ["3", "9"]}, was[2]]), after([was[2], was[0], {id: "d", cls: "", cells: ["7", "8"]}]),
+        after([{id: "a", cls: "", cells: ["1"]}])]));""")
+    assert out[0] == {"gone": [], "rows": [{"id": i, "fresh": False, "cells": [], "cls": False} for i in "abc"]}
+    assert out[1]["rows"][1] == {"id": "b", "fresh": False, "cells": [1], "cls": True}
+    assert out[2]["gone"] == ["b"] and [r["fresh"] for r in out[2]["rows"]] == [False, False, True]
+    assert out[3] == {"gone": ["a", "b", "c"], "rows": [{"id": "a", "fresh": True, "cells": [], "cls": False}]}, "other columns: the row is new"
 
 
 # ---------------------------------------------------------------------------------------------- EK.value

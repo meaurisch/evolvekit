@@ -197,7 +197,7 @@
     return (v < 0 ? "-" : "") + body;
   };
   /** A signed percentage as "1.23 %". */
-  EK.pct =function (v, digits) { return EK.num(Math.abs(v), digits == null ? 2 : digits) + " %"; };
+  EK.pct = function (v, digits) { return EK.num(Math.abs(v), digits == null ? 2 : digits) + " %"; };
   /** An improvement in percent (positive = better) in words: "1.23 % better", "0.54 % worse", "about the same". */
   EK.better = function (v, digits) {
     if (v == null || !isFinite(v)) return "did not finish";
