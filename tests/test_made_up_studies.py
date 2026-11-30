@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 import made_up_studies
-from evolvekit.app import combinations
+from evolvekit.app import combinations, jobs
 from evolvekit.ledger import read_jsonl
 from evolvekit.lock import pid_alive
 from evolvekit.status import build_status
@@ -39,6 +39,8 @@ def no_errors(state: str, run_dir: Path, given: dict) -> None:
     if state not in ("queued", "bakeoff"):  # neither has a search
         assert given["tries"]["available"]
         assert sum(r["runs"] for r in status["runs"]["reasons"]) == status["runs"]["failed"]
+    if state != "queued":
+        assert b"<html" in jobs.download(run_dir.parents[1], run_dir.name, "report", build_status)[0]
 
 
 @pytest.mark.parametrize("state", BUT_BIG)

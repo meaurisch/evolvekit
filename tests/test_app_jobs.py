@@ -520,9 +520,13 @@ def test_home_reads_a_finished_runs_event_log_once_however_often_it_asks(tmp_pat
     from evolvekit.app import tries
     from evolvekit.harness.study import load_study
     from evolvekit.status import build_status
+    from test_per_group import _with_more, per_group_run
     from test_verdict import _searched
 
-    studies = [_searched(tmp_path / str(n))[0] for n in range(5)]
+    kinds, run_dir = per_group_run(tmp_path / "kinds", {"small": ("use", 2), "large": ("keep", 2)})
+    for name in ("small", "large"):
+        _with_more(run_dir / "groups" / name)
+    studies = [kinds, *(_searched(tmp_path / str(n))[0] for n in range(4))]
     read: list[str] = []
     lines = tries._lines
     monkeypatch.setattr(tries, "_lines", lambda path: read.append(str(path)) or lines(path))
@@ -554,6 +558,21 @@ def test_a_finished_cards_verdict_follows_its_run(tmp_path):
     rows = (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
     (run_dir / "runs.jsonl").write_text("".join(rows[:-1]), encoding="utf-8")
     assert verdict()["how_it_ran"] != ran, "one combination fewer"
+
+
+def test_a_finished_cards_verdict_is_made_again_when_what_names_its_measures_changes(tmp_path):
+    """A run from before runs kept their own study reads the study's, and the harness reads its templates too."""
+    from test_verdict import _searched
+
+    root, run = _searched(tmp_path)
+    run_dir = root / "runs" / run
+    key = jobs._card_key(root, run_dir, jobs.phase(run_dir))
+    for path in (root / "study.yaml", root / "harness" / "harness.yaml", root / "harness" / "templates" / "more.yaml"):
+        path.parent.mkdir(exist_ok=True)
+        with path.open("a", encoding="utf-8") as file:
+            file.write("# more\n")
+        before, key = key, jobs._card_key(root, run_dir, jobs.phase(run_dir))
+        assert key != before, path.name
 
 
 def test_home_card_campaign_line(tmp_path):

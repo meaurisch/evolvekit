@@ -787,8 +787,9 @@ RANGE_KEYS = ("low", "high", "choices")
 WITHHELD = (*NUMBERS, "levels", "numbers_from", "near", "measures", "why_not_search", "check")
 """The keys a kind of case has not while the run holds its answer back (`withhold`)."""
 HELD_FIGURES = ("mean", "ci95", "range90", "worst_pct", "chance", "chance_words", "chance_margin", "why_keep", "levels",
-                "read_twice", "next")
-"""What its results' `final` drops then (`withhold_results`): its figures and their words."""
+                "numbers_from", "failed_more", "read_twice", "next")
+"""What its results' `final` drops then (`withhold_results`): its figures and their words, the goal that decided, and
+whose runs failed more."""
 
 
 def _counts(rows: list[dict[str, Any]]) -> dict[str, int]:

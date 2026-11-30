@@ -970,6 +970,7 @@ def test_a_held_groups_results_give_no_new_figure(tmp_path, monkeypatch, phase):
     assert not {"levels", "numbers_from"} & set(own) and own["measure"] == page["measure"]
     assert page["final"]["decision"] == "pending" and page["by_case"]["held"]
     assert not {"numbers_from", "measures"} & set(page)
+    assert not {"numbers_from", "failed_more", "levels"} & set(page["final"]), "not which goal decided, nor which side failed"
     assert page["measure"] == {"kpi": "tour_length", "label": "Tour length", "unit": "km", "direction": "lower"}, \
         "the first goal, not the one that decided"
     assert all("outcome" not in row and row["best"] is row["change_pct"] is None for row in page["by_case"]["held"])

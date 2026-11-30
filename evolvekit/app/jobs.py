@@ -2411,11 +2411,8 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
         return card
     if state != "done":
         return {**_run_line(root, study, run_dir, document_of, job, now=now), "group": words, "per_group": True}
-    try:
-        document = verdict_doc.build_verdict(root, run_dir.name)
-    except Exception:  # noqa: BLE001 - a card must render even for a damaged run
-        document = {}
-    decision = str(document.get("decision") or "pending")
+    kept = _kept_verdict(root, run_dir, job)
+    decision = str((kept.get("verdict") or {}).get("decision") or "pending")
     line, tone = _PER_GROUP_CARD.get(decision, ("finished · not every kind of case has its answer", "warn"))
     try:
         pinned = run_study_of(root, run_dir)
@@ -2425,7 +2422,7 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
     card = {"kind": "finished", "run": run_dir.name, "line": line, "phase": state, "what": _kind_of(pinned),
             "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
             "rounds": {"done": 0, "planned": 0}, "decision": decision, "mean": None, "ci95": None, "range90": None,
-            "chance": None, "n": int((document.get("held_back") or {}).get("cases") or 0), "group": words, "per_group": True}
+            "chance": None, "n": kept.get("cases") or 0, "group": words, "per_group": True}
     if tone:
         card["tone"] = tone
     return _with_verdict(root, run_dir, document_of, card, job)
@@ -2438,9 +2435,30 @@ few seconds for every study."""
 
 def _card_key(root: Path, run_dir: Path, job: dict[str, Any]) -> tuple[Any, ...]:
     """What a finished card's verdict is made of: `_finished_key`, and the stamps of the search's rows, of what its AI
-    spent, and of the harness that names its measures."""
+    spent, of the study's own `study.yaml` (a run from before runs kept a copy reads it), and of what `load_harness`
+    reads of the harness that names its measures."""
+    harness = root / "harness"
+    templates = sorted((harness / "templates").glob("*.yaml"))
     return (*_finished_key(run_dir, job), _stamp(run_dir / "runs.jsonl"), _stamp(run_dir / "usage.jsonl"),
-            _stamp(root / "harness" / "harness.yaml"))
+            _stamp(root / "study.yaml"), _stamp(harness / "harness.yaml"), *((path.name, _stamp(path)) for path in templates))
+
+
+def _kept_verdict(root: Path, run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
+    """What a finished card shows of its verdict document (`_card_verdict`): built once and then kept while the files
+    it is made of stay as they are (`_card_key`). Empty when it cannot be read, and then not kept."""
+    key = _card_key(root, run_dir, job)
+    with _FINISHED_LOCK:
+        kept = _CARD_VERDICTS.get(key)
+    if kept is None:
+        try:
+            kept = _card_verdict(verdict_doc.build_verdict(root, run_dir.name))
+        except Exception:  # noqa: BLE001 - a card must render even for a damaged run
+            return {}
+        with _FINISHED_LOCK:
+            if len(_CARD_VERDICTS) >= _FINISHED_MAX:
+                _CARD_VERDICTS.clear()
+            _CARD_VERDICTS[key] = kept
+    return json.loads(json.dumps(kept))  # a copy: no caller changes the kept one
 
 
 def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, card: dict[str, Any],
@@ -2450,28 +2468,17 @@ def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, car
     ("not proven on the held-back cases", "probably better"), and when the document has them its
     `how_it_ran`, `why_keep` and, for a bake-off, `candidates` (each branch's `ref` and `line`). Only with `document_of`, as the card
     asks for it: a list of runs need not pay for a verdict per run; a run whose verdict cannot be
-    read keeps its card without one. It is built once and then kept while the files it is made of
-    stay as they are (`_card_key`)."""
-    if document_of is None:
+    read keeps its card without one. It is the one `_kept_verdict` keeps."""
+    kept = _kept_verdict(root, run_dir, job) if document_of is not None else {}
+    if not kept:
         return card
-    key = _card_key(root, run_dir, job)
-    with _FINISHED_LOCK:
-        kept = _CARD_VERDICTS.get(key)
-    if kept is None:
-        try:
-            kept = _card_verdict(verdict_doc.build_verdict(root, run_dir.name))
-        except Exception:  # noqa: BLE001 - a card must render even for a damaged run
-            return card
-        with _FINISHED_LOCK:
-            if len(_CARD_VERDICTS) >= _FINISHED_MAX:
-                _CARD_VERDICTS.clear()
-            _CARD_VERDICTS[key] = kept
     says = str(card["line"]).removeprefix("finished · ").split(":")[0]
-    return {**card, "verdict": {**json.loads(json.dumps(kept)), "says": says}}  # a copy: no caller changes the kept one
+    return {**card, "verdict": {**kept["verdict"], "says": says}}
 
 
 def _card_verdict(document: dict[str, Any]) -> dict[str, Any]:
-    """What a finished card keeps of its verdict document (`_with_verdict`)."""
+    """What a finished card keeps of its verdict document: `verdict` (`_with_verdict`) and, for a per-group run's
+    card, how many `cases` it held back."""
     verdict = {"decision": document.get("decision"), "line": document.get("line", ""),
                "advice": document.get("advice", "")}
     if document.get("how_it_ran"):
@@ -2489,7 +2496,7 @@ def _card_verdict(document: dict[str, Any]) -> dict[str, Any]:
         # A per-group run: each group's own decision and line, by its name.
         verdict["groups"] = [{"name": name, "decision": own.get("decision"), "line": own.get("line", "")}
                              for name, own in document["groups"].items()]
-    return verdict
+    return {"verdict": verdict, "cases": int((document.get("held_back") or {}).get("cases") or 0)}
 
 
 def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
