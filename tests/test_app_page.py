@@ -80,6 +80,7 @@ COMPONENTS = [
     "companion", "assistantDrawer", "proposalCard", "chatBubble", "compareView", "casePair", "runList", "lockedPage",
     "viewTabs", "textInput", "pepper", "mark", "compactStrip", "reservedPlace", "readouts", "meter", "infoNote", "liveTimeline",
     "ranTimeline", "rangeBand", "whyKeep", "trackRow", "caseBars", "measureBars", "failBar",
+    "card", "fold", "todayRow", "planRow", "reasonRow",
 ]
 
 
@@ -375,12 +376,11 @@ def test_a_code_study_speaks_of_code_not_settings():
     busy = STUDY_PAGE[STUDY_PAGE.index("busy: function"):STUDY_PAGE.index("latest: function")]
     assert "today’s settings and the new ones" not in busy
     assert 'what: "settings"' not in COMPARE_PAGE and "s.what" in COMPARE_PAGE, "two runs compared: each in its own words"
-    details = _page_function(STUDY_PAGE, "details")
-    assert "r.how_it_ran" in details, "how much of the plan ran, where the page says how the run went"
-    assert "r.saved_line" in details and details.index("r.how_it_ran") < details.index("r.saved_line"), \
-        "a settled search: where its saved time went, right after how it ran"
-    assert "Math.max(0, c.tried - 1)" in details and "plus " in details, "the starting point is no combination tried"
-    assert 'whatOf() === "code" ? "today’s code"' in details and "today’s settings" in details
+    ran = _page_function(STUDY_PAGE, "howItRan")
+    assert "r.how_it_ran" in ran, "how much of the plan ran, where the page says how the run went"
+    assert ran.index("r.how_it_ran") < ran.index("r.saved_line"), "a settled search: where its saved time went, right after how it ran"
+    assert "tried -" not in ran and 'whatOf() === "code" ? "today’s code"' in ran and "today’s settings" in ran and "among them" in ran, \
+        "the count is the document's, which has the starting point among them"
 
 
 def test_the_line_against_the_defaults_is_the_documents_own_under_the_answer():
@@ -457,9 +457,8 @@ def test_the_strip_says_the_ai_spend_and_the_pace_while_a_run_searches():
     strip = _page_function(STUDY_PAGE, "statusStrip")
     assert "liveFacts(S.st.status)" in strip and "strip-facts" in strip
     spent = _page_function(STUDY_PAGE, "spentNow")
-    assert "r.spent" in spent and "s.spent" in spent, "the verdict's spend once finished, the live one before"
-    details = _page_function(STUDY_PAGE, "details")
-    assert "spentNow()" in details and "AI spend" in details, "Details' facts carry the spend"
+    assert "S.isLive() ? s.spent : S.resultsNow().spent" in spent, "the live spend while it goes, the verdict's after"
+    assert "spentNow()" in _page_function(STUDY_PAGE, "whatItCost") and "S.spentNow()" in _page_function(STUDY_PAGE, "aiCard")
     assert "drawView()" in _page_function(STUDY_PAGE, "update"), "The run follows the live spend, as every tab"
     for word in ("better", "gain"):
         assert word not in _page_function(STUDY_PAGE, "liveFacts")
@@ -563,9 +562,9 @@ def test_a_code_studys_header_counts_no_settings():
 
 
 def test_the_charts_caption_only_calls_the_completed_final_check_candidate_checked():
-    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("isLive", "unread", "finalOf", "goes", "results", "answer", "shownOver", "sayLine")), """
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("isLive", "unread", "resultsNow", "finalOf", "goes", "results", "answer", "shownOver", "sayLine")), """
       S.st = {status: {phase: "done"}, chosen: "c1", results: {best_id: "c1", final: {state: "skipped"}}};
-      S.isLive = isLive; S.unread = unread; S.finalOf = finalOf; S.isBakeoff = function () { return false; }; S.combo = function (id) { return {id: id}; };
+      S.isLive = isLive; S.unread = unread; S.resultsNow = resultsNow; S.finalOf = finalOf; S.isBakeoff = function () { return false; }; S.combo = function (id) { return {id: id}; };
       var skipped = sayLine(false);
       S.st.results.final = {state: "unclear", decision: "keep"};
       var checked = sayLine(false);
@@ -1453,7 +1452,7 @@ def test_the_compact_strip_has_the_state_the_headline_and_one_button():
     assert "3.1 % higher · about 97 %" in said["higher"], "the direction of the measure that decided"
     assert said["second"] == "Use it The answer", "another level's figures: the word alone"
     assert said["nomean"] == "Keep The answer"
-    assert said["unread"].endswith("The answer") and "%" not in said["unread"], "results that could not be read: no figure"
+    assert said["unread"] == "Finished No answer yet", "a finished run without results: no decision, no figure"
     assert said["kinds"] == "Keep The answer", "the run's decision, no figure of one group"
     assert said["skipped"].endswith("Nothing beat the starting point."), "no decision: the line whole, on a phone too"
     for key, words in said.items():
@@ -1501,14 +1500,16 @@ def test_every_place_says_a_combinations_one_figure():
 
 def test_the_overview_holds_what_was_under_the_views_and_the_run_the_details():
     """Nothing of the page goes missing in the new frame: the chart with its legend, the groups' verdicts, what changes and
-    What next are Overview's; Details, open, and the files are The run's."""
+    What next are Overview's; what Details said and the files are The run's, a card each."""
     overview = _page_function(STUDY_PAGE, "overview")
     for part in ("groupVerdicts()", "chartCard(", "whatChanges(", "nextSteps()"):
         assert part in overview
     chart = _page_function(STUDY_PAGE, "chartCard")
     assert "EK.bestChart(" in chart and "EK.chartLegend(" in chart and "sayLine(" in chart
-    assert "handOver()" in _page_function(STUDY_PAGE, "theRun"), "the files"
-    assert "details()" in _page_function(STUDY_PAGE, "theRun") and "section-fold" not in STUDY_PAGE
+    run = _page_function(STUDY_PAGE, "theRun")
+    for name, part in (("setup", "setUp()"), ("files", "files()"), ("ran", "howItRan()"), ("wrong", "whatWentWrong()"), ("cost", "whatItCost()"), ("figures", "figures()")):
+        assert f'S.slot("{name}", {part})' in run, part
+    assert "handOver" not in STUDY_PAGE and "function details(" not in STUDY_PAGE and "section-fold" not in STUDY_PAGE
     draw = _page_function(STUDY_PAGE, "draw")
     order = [draw.index(x) for x in ("header()", "notices()", "strip-slot", "groupChips()", "tabs-slot", "view-panel")]
     assert order == sorted(order), "header, notices, strip, group chips, tabs, tab body"
@@ -2284,4 +2285,110 @@ def test_one_combinations_drawer_lists_the_settings_as_today_too():
 def test_which_goes_to_what_went_wrong_on_the_run():
     view = STUDY_PAGE[STUDY_PAGE.index("      view: function (el) {"):STUDY_PAGE.index("      tabkey: function")]
     assert 'el.getAttribute("data-arg2")' in view and "scrollIntoView" in view and "focus(" in view
-    assert 'arg2: "went-wrong"' in _page_function(STUDY_PAGE, "failedCard") and 'id="went-wrong" tabindex="-1"' in _page_function(STUDY_PAGE, "details")
+    assert 'arg2: "went-wrong"' in _page_function(STUDY_PAGE, "failedCard") and 'place: "went-wrong"' in _page_function(STUDY_PAGE, "whatWentWrong")
+
+
+# ---------------------------------------------------------------------------
+# The run (its cards from documents: `test_study_page.py`)
+# ---------------------------------------------------------------------------
+
+def test_a_409_of_the_results_is_not_asked_again_until_the_status_wants_them():
+    """A run per kind of case before any kind has begun answers 409: there are none. The poll does not ask for them every
+    2.5 s; a kind that begins, or a round, does. Any other failure is still owed."""
+    out = _study("""
+      study({status: {phase: "search", rounds: {done: 0, planned: 4}}});
+      var asked = 0, code = 409, group = null, said = [];
+      EK.get = function (path) {
+        if (/results/.test(path)) { asked += 1; return code ? Promise.reject(new EK.ApiError(code, "no group of this run has begun its search yet")) : Promise.resolve({n: 1}); }
+        return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {done: 0, planned: 4}, group: group} : null);
+      };
+      function note() { said.push([asked, S.st.results && S.st.results.n, !!S.st.owed]); }
+      S.load(true).then(note).then(function () { return S.load(); }).then(note).then(function () { return S.load(); }).then(note)
+        .then(function () { code = 0; group = {name: "a", current: "a"}; return S.load(); }).then(note)
+        .then(function () { code = 500; group = {name: "b", current: "b"}; return S.load(); }).then(note)
+        .then(function () { return S.load(); }).then(note)
+        .then(function () { process.stdout.write(JSON.stringify(said)); });""")
+    assert out == [[1, None, False], [1, None, False], [1, None, False], [2, 1, False], [3, None, True], [4, None, True]], out
+
+
+def test_a_run_without_results_has_no_decision():
+    """Results that are not there (a 409) decide nothing: a finished run without them is never a *keep*."""
+    out = _study("""
+      study({status: {phase: "done"}});
+      var none = [S.decisionOf(), String(S.statusStrip()).replace(/<[^>]*>/g, " ")];
+      process.stdout.write(JSON.stringify(none.concat([String(S.viewHtml("run")).replace(/<[^>]*>/g, " ")])));""")
+    assert out[0] is None and "No answer yet" in out[1] and "Keep" not in out[1] and "Files" not in out[2]
+
+
+def test_the_run_reads_the_final_check_through_one_place():
+    run = (STATIC / "js" / "pages" / "study-run.js").read_text(encoding="utf-8")
+    assert ".final" not in run.replace("S.finalOf()", "") and "S.finalOf()" in run
+    study = (STATIC / "js" / "pages" / "study.js").read_text(encoding="utf-8")
+    assert study.count(".final") == study.count("resultsNow().final") + study.count("s.final"), "the results' final check is read in one place (the status' own apart)"
+    for word in ("study.cases", "application_version", "study.limits", "doc.study.cases"):
+        assert word not in run, "the set-up is the run's own, never today's study's"
+
+
+def test_a_settings_row_of_today_is_drawn_on_its_range():
+    out = _node("""
+      function row(c, o) { return String(EK.todayRow(c, o || {width: 300})); }
+      process.stdout.write(JSON.stringify({
+        mid: row({label: "Moves", old: 8, old_text: "8", low: 2, high: 30, choices: []}),
+        log: row({label: "Restart", old: 100, old_text: "100", low: 1, high: 10000, log: true}),
+        end: row({label: "Restart", old: 10000, old_text: "10,000 moves", low: 1, high: 10000}),
+        choice: row({label: "Start", old: "far", old_text: "far", choices: ["far", "<near>"]}),
+        on: row({label: "Swap", old: true, old_text: "on"}), many: row({label: "M", old: "m3", old_text: "m3", choices: "abcdefgh".split("")}),
+        none: row({name: "x", old: null, old_text: "", low: 2, high: 30}), words: row({label: "Data", old: "2.82", old_text: "2.82 (×1)"}), bare: row({name: "x"})}));""")
+    assert 'class="trk-today" style="left:21.43%"' in out["mid"] and "today 8, tried from 2 to 30" in out["mid"] and ">2<" in out["mid"] and ">30<" in out["mid"]
+    assert 'class="trk-today" style="left:50.00%"' in out["log"]
+    assert 'style="left:100.00%;transform:translateX(-100.0%)"' in out["end"], "the value over it stays on the range"
+    assert 'class="opt-today">far' in out["choice"] and "&lt;near&gt;" in out["choice"] and out["choice"].count("opt-today") == 1
+    assert 'class="opt-today">on' in out["on"] and 'class="opt-other">off' in out["on"] and "m3" in out["many"] and "opt-" not in out["many"]
+    assert "trk-today" not in out["none"] and "tried from 2 to 30" in out["none"] and "today" not in re.sub(r"<[^>]*>", "", out["none"])
+    assert "2.82 (×1)" in out["words"] and "undefined" not in "".join(out.values())
+
+
+def test_how_much_of_the_plan_ran_is_ticks_up_to_thirty_rounds_else_a_bar():
+    out = _node("""
+      function row(o) { return String(EK.planRow(Object.assign({label: "Rounds", ticks: true, words: "w"}, o))); }
+      process.stdout.write(JSON.stringify({some: row({done: 5, planned: 14, now: 6}), all: row({done: 14, planned: 14}), more: row({done: 16, planned: 14}),
+        many: row({done: 31, planned: 60}), thirty: row({done: 3, planned: 30}), none: row({done: 0, planned: 0}), bar: row({ticks: false, done: 163, planned: 168})}));""")
+    count = lambda k: (out[k].count('<i class="is-done"'), out[k].count('<i class="is-now"'), out[k].count('<i class=""'))  # noqa: E731
+    assert count("some") == (5, 1, 8) and count("all") == (14, 0, 0) and count("more") == (16, 0, 0) and count("thirty") == (3, 0, 27)
+    assert "plan-ticks" not in out["many"] and "width:51.67%" in out["many"] and "width:97.02%" in out["bar"] and "plan-fill" not in out["none"]
+
+
+def test_a_live_runs_timeline_ends_now_and_a_finished_one_says_the_checks_length():
+    segments = json.loads(_timeline(14, 5))
+    ended = [{**s, "state": "done"} for s in segments]
+    out = _node(f"""
+      var live = {json.dumps(segments)}, ended = {json.dumps(ended)};
+      process.stdout.write(JSON.stringify({{live: String(EK.ranTimeline({{segments: live, started: "Mon 20:00", ended: null, now_s: 650, width: 500}})),
+        ended: String(EK.ranTimeline({{segments: ended, started: "Mon 20:00", ended: "Tue 13:42", check: "52 min", width: 500}})),
+        tight: String(EK.ranTimeline({{segments: ended, started: "Mon 24 Nov 20:00", ended: "Tue 25 Nov 13:42", check: "1 h 45 min", width: 300}})),
+        early: String(EK.ranTimeline({{segments: live, now_s: 0}})), strip: String(EK.ranTimeline({{segments: ended, started: "Mon 20:00", ended: "Tue 13:42"}}))}}));""")
+    assert out["live"].count("rtl-seg") == 7 and "is-running" in out["live"] and "is-planned" not in out["live"] and ">now<" in out["live"]
+    assert "left:92.31%;width:calc(7.69% - 2px)" in out["live"], "what runs, up to now"
+    assert "round 6 running" in out["live"] and "final check" not in out["live"]
+    assert ">check 52 min · Tue 13:42<" in out["ended"] and ">search<" in out["ended"] and "final check of 52 min" in out["ended"]
+    assert "Mon 24 Nov" not in re.sub(r"<[^>]*>", "", out["tight"]) and ">search<" not in out["tight"], "two labels that would overlap: the right one stays"
+    assert "NaN" not in out["early"] and ">search<" not in out["strip"] and "Mon 20:00" in out["strip"]
+
+
+def test_a_fold_is_a_button_that_says_whether_it_is_open():
+    out = _node("""process.stdout.write(JSON.stringify([String(EK.fold({id: "a", label: "All <6>"}, "x")), String(EK.fold({id: "a", label: "L", open: true}, "x")), String(EK.fold({id: "a", label: "L"}, ""))]));""")
+    assert 'aria-expanded="false"' in out[0] and 'aria-controls="fold-a"' in out[0] and 'data-act="note" data-arg="a"' in out[0] and "&lt;6&gt;" in out[0] and "hidden" in out[0]
+    assert 'aria-expanded="true"' in out[1] and "hidden" not in out[1] and out[2] == ""
+    assert "display: none" in _css(".fold-body[hidden]")
+
+
+def test_a_folds_focus_and_its_state_outlive_a_poll():
+    """What is open is the page's (`openNotes`), and the fold's button is found again by its act and its id."""
+    out = _study("""
+      study({results: {context: {}, kpis: [{name: "a", says: "A", unit: "", training: {start: 1, best: 2}, test: null}]}});
+      S.st.openNotes = {"figures-measures": true};
+      var one = String(S.viewHtml("run"));
+      S.st.status = Object.assign({}, S.st.status, {runs: {total: 5, failed: 1, reasons: []}});
+      process.stdout.write(JSON.stringify([one, String(S.viewHtml("run"))]));""")
+    for page in out:
+        assert 'data-arg="figures-measures"' in page and 'aria-expanded="true"' in page and "hidden" not in page.split("fold-body")[1][:40]

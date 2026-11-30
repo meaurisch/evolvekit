@@ -358,9 +358,15 @@ must keep), **Data changes** and AI help.
 
 ![The Study page](app/study-light.png)
 
-The **status strip** at the top says the study's one answer right now —
-*Searching · round 7 of 12 · Best so far: 1.9 % lower cost on the cases it
-learned from · Not checked yet* — and becomes the verdict when the final check
+The page is, from the top: the header (when the run ran, what it studies),
+notices, the **status strip**, on a run per kind of case a chip per kind, and
+the tabs: **Overview**, **Settings** (a code study: **Code**), **Cases**,
+**The run**, with two or more goals **Trade-off** and with AI help **AI**. The
+strip is whole on Overview and in one row on every other tab.
+
+The strip says the study's one answer right now — the round, what is left,
+when it ends, and *Best so far: 1.9 % lower cost on the cases it learned
+from · Not checked yet* — and becomes the verdict when the final check
 has decided. The best so far is one figure, the one `evolvekit study status`
 prints, in its words; the Home card says the same. Nothing says *use
 it* before then. Once there is a verdict, the strip's headline and the
@@ -378,9 +384,10 @@ case (pure run noise) reads *use* in about 8.9 % of studies and *worse* in
 about 5 %. The chance shown is
 the chance the rule reads, so a *use* never shows a loss as its worst case.
 Every estimate shows its **90 % range** (the posterior's 5 % and 95 %
-quantiles) as a band through *today*, with both ends marked, the *low end* and
-the *high end*, and named *90 % range* in the sentence, the caption, the Home
-card, the report and the assistant's figures. Its low end is the sentence's
+quantiles) as a band through *today*, with both ends as figures in the
+measure's direction (*0.8 % lower*, *5.9 % lower*; on Home and Compare marked
+*low end* and *high end*), and named *90 % range* over the band, in the
+sentence, the Home card, the report and the assistant's figures. Its low end is the sentence's
 *at least* / *at worst* to the digit (both to one decimal): the bound the rule
 reads, so a *use* reads *at least 4.5 % better … on average over 5 held-back
 cases; its 90 % range is likely between 4.5 % and 8.0 % better*. *At least* is
@@ -419,14 +426,13 @@ per held-back case, and `why` -- `extended` (it did), `cases` (only more
 held-back cases could firm up the answer), `answered` (the first read already
 gave it) or `at_cap` (no run could be added: every case already had 12, the
 time left paid for no run, or a stop was asked for). "Settled" is a fact about the search, never about the
-result. Details shows
-the spend too, and once the run is finished the verdict's own figure among
-its facts.
+result. The run says the spend too, and once the run is finished the verdict's
+own figure.
 
 - **Use it** (the strip turns orange): *Probably better: 1.4 % lower cost
   on 3 held-back cases, a chance of about 96 %; …*, then *Use the new
   settings: they are probably better on cases the search never saw.*;
-  *Save settings file* and *Copy* a summary.
+  *Save settings file*, *Open the report*, *Copy a summary*.
 - **Keep**: *Not proven on 3 held-back cases: …* (*a chance under 95 %*),
   then *Keep today's settings … for now: the gain is not proven.*; *Check
   with more runs* (twice the runs per case, said on the button) keeps the runs it did and adds others. It is offered
@@ -452,25 +458,38 @@ its facts.
   **stopped by you** (*Run the final check*, *Carry on*) or **by an error**
   (*Continue where it stopped*), and **queued** (*Remove from queue*).
 
-Below the strip three linked views:
+Under the strip, the tabs:
 
-- **Tries** — every combination by when it finished and its change against
-  today, on the cases it learned from (its axis: *% change vs today, on the
-  cases it learned from (not checked)*); the orange line is the best so far, on full looks only (all
-  study cases), so a lucky quick look on a few cases never sets it; rings at
-  *now* are tries still running. The line averages each case's change, so its
-  legend says so: it can differ by a few tenths from the strip's figure,
-  which compares the plain averages as the verdict does.
+- **Overview** — the chart *Best so far, over time*: every combination by when
+  it finished and its change against today on the cases it learned from; the
+  line is the best so far, on full looks only (all study cases), so a lucky
+  quick look on a few cases never sets it, and its figure is the strip's. While
+  it runs, beside it what runs right now, the runs that failed and the AI's
+  spend; with an answer, first what changes, the held-back cases and every
+  measure on them. Then *What next*.
 - **Cases** — a row per study case, a dot per try, and how many tries beat
   today on it (*ahead of today*, never *better*: these are not checked).
 - **Settings** — one panel per tuned setting: the value tried across, the
   result up, today's value dashed and the band of values that did well; the
   settings that moved the result most come first.
+- **The run** — a card per question. *The set-up*: the starting point, goal,
+  rules, cases (*which* lists them), times, application and harness as the run
+  itself recorded them, and the settings tuned, today's value on the range
+  tried. *How it ran*: the verdict's own sentence (*As planned* only when it is
+  done, was checked and the document says nothing else), the rounds and
+  combinations of the plan, the run to scale in time, the final check, and
+  *Check again with more runs* where it is offered. *What went wrong*: each
+  reason with its runs, its combinations (a press lists them, each with its own
+  why and its drawer) and what to do about it. *What it cost*: the time, the
+  AI's spend, the runs. *Files*: the settings to use or to keep, the summary,
+  the report, every download, the study as a zip. *Figures*: the held-back
+  cases, the cases it learned from and every measure, in folded tables. While
+  the run goes the same cards say what ran so far.
 
 Hover, focus or tap a dot for its card; click it (or Enter) to follow that
-combination across all three views. When the answer is *use it*, the checked
+combination across the tabs. When the answer is *use it*, the checked
 combination and its family — the combinations it came from, back to today's
-settings — are marked on the Tries plot. *Details* shows one combination in
+settings — are marked on the chart. *Details* shows one combination in
 full: every setting it changed, its result case by case, and for a run that
 failed, what it printed and how it was started.
 
@@ -478,12 +497,11 @@ In a code study a combination is a change to the source. Its card's last
 line says how big it is — *+3 −1 lines in solver.py*, or *No change: today's
 code* for the starting point — and *Details* shows the change itself under
 *What it changed*: the diff as it is, in monospace, added lines on a green
-tint and removed ones on a red one. The third view is **Code** in place of
+tint and removed ones on a red one. **Code** stands in place of
 Settings: every combination's change, the best first, each with *Details*.
-The page speaks of code throughout: the Tries plot's zero line is *Today's
-code*, and **Code to keep** (or **The code change to use**) shows the source
+The page speaks of code throughout: *What changes* shows the source
 against today's code (*HEAD (e973d92)* → *+18 −9 lines in solver.py*) with
-*Show the change*. The verdict's answer for a code study
+*Show the change*, and *Files* says *Code to keep* or *The code change to use*. The verdict's answer for a code study
 speaks of the code (*Keep today's code …*), and the change is taken away
 from the command line: `study export SLUG --diff` writes it as a patch, and
 `study pr SLUG` makes a branch and a pull request of it (only with `--yes`;
@@ -501,11 +519,12 @@ case is checked.* until all are done; the kinds are then judged together, and
 one that fails says *Not proven on 3 held-back cases with 3 kinds of case
 compared*. A kind with fewer than two held-back cases was joined to the
 nearest kind before the run, and `rule.md` names its tag with the kind that
-took it (*tagged large or small*). Over the three
-views, one chip per group picks which group's tries, cases and settings they
-show (`?group=` on the status, tries and results; while the run goes, the
-group it is on, marked *running*, else the first); *Settings to use* or
-*to keep* is then that group's, by its own verdict, and the downloads add
+took it (*tagged large or small*). Over the
+tabs, one chip per group picks which group's tries, cases, settings and times
+they show (`?group=` on the status, tries and results; while the run goes, the
+group it is on, marked *running*, else the first); each card of The run names
+that group, *Settings to use* or *to keep* is then that group's, by its own
+verdict, and the downloads add
 `settings_by_group.json` and `rule.md`. While the run goes, its card on Home
 and in *Past runs* says which group it is on (*running · group 2 of 3
 (large) · round 1 of 4 · 9 min left*). Such a run offers no *Continue*,
@@ -558,35 +577,32 @@ decimal and the measure's own direction, never *better* — the chosen
 combination's chip reads *Combination 2 · 7.5 % lower on the cases it
 learned from, not checked*. Once the final check has decided, the chip shows
 no figure: on the combination it checked it says the decision (*Combination
-17 · final check: keep*), on any other just its number. The view tabs' counts
-follow the plot as the run goes. The held-back table under *Details* gives each
-case's change as the verdict computes it, the mean of the paired runs.
+17 · final check: keep*), on any other just its number. The tabs' counts
+follow the run as it goes. The held-back table under *Figures* on The run gives
+each case's change as the verdict computes it, the mean of the paired runs.
 
 | Dark | Phone |
 |---|---|
 | ![The Study page in dark](app/study-dark.png) | ![The Study page on a phone](app/study-phone-dark.png) |
 
-Further down: **Settings to use** (or **Settings to keep**, when the answer
-is keep, with today's settings first) — what changed (old value → new, with what
-each setting does), *Show the settings file*, *Copy a summary*, *Open the
-report* (every number on one page, to read or send as `report.html`: it
+On Overview *What changes* says what changed (old value → new, with what each
+setting does), headed as not recommended unless the answer is use. *Files* on
+The run — *Settings to use*, or *Settings to keep* with today's settings first
+when the answer is keep — has *Show the settings file*, *Copy a summary*, *Open
+the report* (every number on one page, to read or send as `report.html`: it
 leads with the verdict's line and advice; the search's figure comes after
 it, on the cases the search learned from, not checked; and when the verdict
 is not use, the settings file in it is headed *Settings found, not
 recommended (the verdict says keep today's)*), the
 harness's files (the settings, as flags, the data changes, the changed
-requests) and the study itself as one zip; **What next** — *Continue for
+requests) and the study itself as one zip. **What next** on Overview: *Continue for
 another 22 h* (the same run goes on: the rounds done are kept, then the final
 check runs again; on a study with a schedule *Search 18 min more in the next
 window (Sat 00:00)*, which waits for that window, and a smaller *Search now
 instead*; neither while the campaign is armed or a new campaign waits to
 start a fresh run, and both are disabled from the first click until the
-app answers), *Start a new study from this*, *Compare with…*; and
-**Details** — the set-up, every held-back case and every case the search
-learned from, every measure, and *What went wrong*: failed runs grouped with
-what to do about them, and the combinations that had them, each with its
-output; a search that ran fewer rounds than planned says so there, and a
-finished run's best so far is said as past (*The search's best was … The
+app answers), *Start a new study from this*, *Compare with…*. Under *How it ran*
+a finished run's best so far is said as past (*The search's best was … The
 final check's verdict is the answer on the cases the search never saw.*, or
 *It was not checked …*). *Past
 runs* lists every run of the study with its verdict. When the latest run
@@ -775,7 +791,7 @@ run started elsewhere, such as a bake-off from the terminal, or a run that
 ended shows without a reload; a run's `branch` is what `study pr` made for it,
 and `earlier` the newest earlier run that said use when the latest does not),
 `results`, `tries` (every try of a run, digested for the
-Study page's three views: `evolvekit/app/tries.py`; in a code study each
+Study page's chart and views: `evolvekit/app/tries.py`; in a code study each
 carries `diff_stat`, and `tries/{combination}` its `diff`; each also carries
 `change_pct`, the change of the plain averages that the strip shows, positive
 when better (a full look's on every study case, a quick look's on the cases it
@@ -990,8 +1006,8 @@ withhold what its document does (`groups`, below), and their `kpis` have no
 | `started_at`, `finished_at`, `elapsed_s`, `rounds`, `combinations` | how it ran |
 | `planned` | `{"rounds", "combinations"}` the plan promised; not on a bake-off |
 | `time_note` | only when the study's time per case is below the harness's own: "Tuned at 5 s a case; PyVRP's own time is 1 min: settings found here may not hold at a longer time limit." — Set up says it too (the Time row and the plan's notes), and the report's *How it ran* |
-| `how_it_ran` | whenever fewer rounds ran than planned: one sentence, such as "Ran 2 of the 11 planned rounds (25 combinations, about 132 planned): the time ran out; …", with the reason from the stop (*the time ran out*, *the search time was used*, *stopped*, *the search stopped early (…)*, *the AI budget was used up*); when every round ran but some combinations repeated one already tried, "Ran all 17 planned rounds (176 combinations, about 204 planned): 29 of the combinations tried repeated one already tried and were not measured again." (what it knows, not a claim that it is the whole shortfall) — the Study page shows it under Details |
-| `converged` | only when the search ended early because it settled (`search.converged` in `job.json`): `{"rounds", "planned", "saved_s", "spent", "line"}` -- the rounds it ran of the planned, the seconds of search it left (`final.saved.s`; `null` while the final check has not said), whether the final check spent them, and the line: "The time the search saved went to the final check: more runs per held-back case, read once more." when it did, else "The time the search saved (about 20 min) was not spent: …" with the reason (only more held-back cases could firm up this answer, not more runs; the final check's first read already gave the answer; no more runs could be added to the final check). `how_it_ran` then says "…: the search settled (no round gained beyond the noise for 4 rounds in a row), so it ended early." The line is empty when nothing was saved. `results` carries it as `saved_line`, and the Study page's Details, the report's *How it ran* and `study verdict` say it after `how_it_ran`. A fact about the search, never about the result |
+| `how_it_ran` | whenever fewer rounds ran than planned: one sentence, such as "Ran 2 of the 11 planned rounds (25 combinations, about 132 planned): the time ran out; …", with the reason from the stop (*the time ran out*, *the search time was used*, *stopped*, *the search stopped early (…)*, *the AI budget was used up*); when every round ran but some combinations repeated one already tried, "Ran all 17 planned rounds (176 combinations, about 204 planned): 29 of the combinations tried repeated one already tried and were not measured again." (what it knows, not a claim that it is the whole shortfall) — the Study page shows it on The run, under *How it ran* |
+| `converged` | only when the search ended early because it settled (`search.converged` in `job.json`): `{"rounds", "planned", "saved_s", "spent", "line"}` -- the rounds it ran of the planned, the seconds of search it left (`final.saved.s`; `null` while the final check has not said), whether the final check spent them, and the line: "The time the search saved went to the final check: more runs per held-back case, read once more." when it did, else "The time the search saved (about 20 min) was not spent: …" with the reason (only more held-back cases could firm up this answer, not more runs; the final check's first read already gave the answer; no more runs could be added to the final check). `how_it_ran` then says "…: the search settled (no round gained beyond the noise for 4 rounds in a row), so it ended early." The line is empty when nothing was saved. `results` carries it as `saved_line`, and the Study page's The run, the report's *How it ran* and `study verdict` say it after `how_it_ran`. A fact about the search, never about the result |
 | `against_defaults` | only on a warm-started study (`study new --warm`) whose final check answered: the same held-back runs of the side the verdict names (the new settings on `use`, else the starting point, which is the previous winner) set against the runs of the latest finished study on the harness that started from the harness defaults (a settings study, not warm-started, with no start set by hand and no setting given by the study), paired run by run on the same case content (the case file's sha256) and the same run of the final check (its seed), read once by the same rule (no extension, no Holm). `{"measured": true, "decision", "chance", "range90_pct", "mean_pct", "line", "side", "note", "from": {"study", "name", "run", "cases", "seeds"}}` with the line "On the same held-back cases, against the harness defaults (the new settings): probably better: 5.8 % lower tour length, …" in the final check's own words; or `{"measured": false, "why", "line"}`, "Against the harness defaults: not measured (it held back other cases)." (the reasons: *no finished study on this application started from the harness defaults*, *it held back other cases*, *its final check has no runs on the same cases and runs*, *it ran at another time per case*, *it ran on another version of the harness*, *<that study's name> chose this study's starting point on these same held-back cases, so they cannot tell*, *the other studies could not be read*; nothing in it can cost the answer: any failure is logged and is "not measured"). The comparison is kept in `confirm/final/against_defaults.json`. Information about the same runs, never another answer: it never changes `decision`, `line` or `advice`. Because it reuses the runs the main answer was read on, it is selected on: measured on 10 000 seeded studies with no true difference anywhere, it says use in 6.2 % ± 0.24 overall, 14.9 % ± 1.2 after a main *use* and 5.4 % ± 0.24 otherwise. `against_defaults.json` has `reuses: true` (for engineers) when that study is in the warm study's own chain (it, or a study warm-started from it, chose the starting point on these same held-back cases: the usual path); the line is then not measured, "Against the harness defaults: not measured (Depot summer chose this study's starting point on these same held-back cases, so they cannot tell)." with no number, because on that path, measured on 20 000 seeded pairs with no true difference (the defaults study said use in 8.6 % ± 0.20 of them; the 1711 that did), the comparison would say use in 91.9 % ± 0.66: it would replay the choice. The same holds when the chain's root started from the defaults and held back any of the same cases while the line would be read against a later study from the defaults: a configuration's effect on a case is the same in every study, so that study's runs carry the case effects the root chose on (decision 17). Measured with no true difference, such a line would say use in 76.5 % when the cases vary more than the runs and 9.9 % the other way round (86 % and 17 % when a run repeats exactly at its seed), so it is not measured either, naming the root. `results` carries it, and the Study page (under the advice), the report and `study verdict` say its line |
 | `why_keep` | only on a `keep` whose held-back cases all moved the goal's way while its range still allows a loss: one sentence after `line` that says why it is still keep, "Every held-back case was lower (3.1 % and 8.2 %), but with only 2 cases the range is too wide to rule out a loss: hold back more cases for a firmer answer." (up to three cases' figures, else "Every one of the N held-back cases was lower"); never on `use`, `worse`, a keep with no difference or a goal with levels (the range there is the level the answer is read on, while the held-back rows are the first measure's), and never a gain; on a check limited by its cases (`limited_by`) a keep says that instead. `results` carries it (and its `final`, and the text to paste after its *Final check* line), a finished card's `verdict`, the report and `study verdict` say it after the line |
 | `spent` | only on a run with AI help: what its AI spent, from the run's `usage.jsonl`: `{"usd", "cap_usd", "line"}` with the line "AI: $0.87 of $1.00", or `{"requests", "line"}` ("AI: 14 requests") for a provider that counts requests; both also have `requests` (for a provider that counts dollars, the number of AI calls), `tokens_in`, `tokens_out` and `tokens` (their sum), so `usd` tells the two apart; a fact, not a claim |

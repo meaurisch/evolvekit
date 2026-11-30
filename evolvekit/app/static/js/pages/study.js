@@ -72,8 +72,10 @@
   function perGroup() { return (!unread() && S.st.results && S.st.results.per_group) || null; }
   /** The run is over and its results have not arrived: those on the page, if any, are of the search, and answer nothing. */
   function unread() { return !!S.st.owed && !isLive(); }
+  /** The results of what is shown; empty while they have not arrived, and where there are none. */
+  function resultsNow() { return (!unread() && S.st.results) || {}; }
   /** The results' `final`: what the final check found; empty before there is one, and while it is not read. */
-  function finalOf() { return (!unread() && S.st.results && S.st.results.final) || {}; }
+  function finalOf() { return resultsNow().final || {}; }
   /** The tabs, in their order: a code study has Code (what each combination changed) in place of Settings;
       Trade-off only with two or more goals, AI only when the study uses AI help (`spent`). */
   function viewKeys() {
@@ -146,10 +148,11 @@
   /** The run's status, tries and results. At first (and for another group) asked for together; then the results
       after the status that wants them (`wantsResults`), and all three are put on the page at once. Results
       that could not be read are owed (`st.owed`): the ones on the page stay, unless they are another group's, and
-      the next load asks again. An answer that comes after a later one's is dropped. */
+      the next load asks again. A 409 is an answer: there are none (no kind of case has begun), until the status wants
+      them anew. An answer that comes after a later one's is dropped. */
   function load(first) {
     var st = S.st, path = EK.studyPath(st.slug), q = runQ(), before = st.status, asked = st.asked = (st.asked || 0) + 1;
-    function results() { return EK.get(path + "/results" + q).then(function (d) { return { doc: d }; }, function () { return { owed: true }; }); }
+    function results() { return EK.get(path + "/results" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
     function group(s) { return ((s || {}).group || {}).name; }
     return Promise.all([
       EK.get(path + "/status" + q),
@@ -184,7 +187,7 @@
   // ------------------------------------------------------------------ what more than one part of the page asks
   function decisionOf() {
     var f = finalOf();
-    if (S.st.status.phase !== "done" || unread()) return null;
+    if (S.st.status.phase !== "done" || unread() || !S.st.results) return null;
     if (f.state === "skipped") return "skipped";
     if (f.state === "stopped") return "stopped";
     if (f.state === "missing") return "missing";
@@ -219,7 +222,7 @@
     var announce = null;
     var seenKey = "evolvekit.hatched." + S.st.slug + "/" + S.st.run, seen = true;
     try { seen = !!localStorage.getItem(seenKey); if (finished && !seen) localStorage.setItem(seenKey, "1"); } catch (e) { seen = true; }
-    if (((S.st.phase && S.st.phase !== phase) || !seen) && finished) announce = phase === "butterfly" ? "I’m out! " + x.head.replace(/\.$/, "") + ", checked on " + EK.plural(((S.st.results || {}).final || {}).n || heldCount(), "case") + "." : "I’m out. " + x.head.replace(/\.$/, "") + ".";
+    if (((S.st.phase && S.st.phase !== phase) || !seen) && finished) announce = phase === "butterfly" ? "I’m out! " + x.head.replace(/\.$/, "") + ", checked on " + EK.plural(finalOf().n || heldCount(), "case") + "." : "I’m out. " + x.head.replace(/\.$/, "") + ".";
     if (S.st.phase && S.st.phase !== phase && !finished && phase === "cocoon") announce = "Halfway. I’m in my cocoon now.";
     EK.companion.show({ phase: phase, slug: S.st.slug, say: x.head.replace(/\.$/, "") + ". " + (x.sub || ""), announce: announce, finished: finished });
     if (S.st.phase && S.st.phase !== phase && finished) notify(x.head);
@@ -570,7 +573,9 @@
       runs: runsDrawer,
       branches: branchesDrawer,
       candidates: function () { EK.go("#/compare?run=" + EK.q(S.st.slug + "/" + S.st.run)); },
-      details: function (el) { return S.comboDrawer(el.getAttribute("data-arg")); }
+      details: function (el) { return S.comboDrawer(el.getAttribute("data-arg")); },
+      reason: function (el) { return S.reasonDrawer(el.getAttribute("data-arg")); },
+      "case-list": function () { S.caseDrawer(); }
     };
   }
 
@@ -693,7 +698,7 @@
     watchRuns();
   }
 
-  Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
+  Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
     heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
     slot: slot, drawView: drawView, continueHours: continueHours, continueActs: continueActs });

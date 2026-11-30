@@ -249,27 +249,28 @@
   function unchoose() { S.st.chosen = null; S.st.chosenSet = true; S.st.lastPlot = ""; S.drawView(); }
 
   // ------------------------------------------------------------------ one combination in full
-  /** One combination in full: what it changed, how it did case by case, and the output of its failed runs. */
-  function comboDrawer(id) {
-    var c = combo(id);
+  /** One combination in full: what it changed, how it did case by case, and the output of its failed runs. One that was never
+      measured is not among the tries: `row`, its row of the combinations, says its number, its round and why. */
+  function comboDrawer(id, row) {
+    var known = combo(id), c = known || (row && { id: id, n: row.n, round: row.round, cases: {}, diff_stat: row.diff_stat });
     if (!c) return;
     return EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(id) + S.runQ())).then(function (d) {
       var params = (d.parameters || []).filter(function (p) { return p.changed; }), kept = (d.parameters || []).filter(function (p) { return !p.changed; });
-      var per = c.cases[S.st.tries.full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
+      var per = c.cases[(S.st.tries || {}).full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
       var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
       var parent = d.parent_id && combo(d.parent_id);
-      var body = html`<p class="type-body strong">${c.excluded ? "Excluded: " + c.excluded : c.failed || chipFigure(c).pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct, chipFigure(c).direction)) + " on the cases it learned from"
+      var body = html`<p class="type-body strong">${!known ? row.why || "It was not measured." : c.excluded ? "Excluded: " + c.excluded : c.failed || chipFigure(c).pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct, chipFigure(c).direction)) + " on the cases it learned from"
           + (chipFigure(c).after ? "; the final check’s verdict is the answer" : ", not checked")}</p>
-        <p class="type-small ink-2">${lookWords(c)}${parent ? " · comes from combination " + (parent.base ? (c.diff_stat ? "0, today’s code" : "0, today’s settings") : parent.n) : ""}</p>
+        <p class="type-small ink-2">${known ? lookWords(c) + (parent ? " · " : "") : ""}${parent ? "comes from combination " + (parent.base ? (c.diff_stat ? "0, today’s code" : "0, today’s settings") : parent.n) : ""}</p>
         <div class="sub-section"><h3 class="type-heading">What it changed</h3>
           ${c.diff_stat ? html`<p class="type-small ink-2">${diffWords(c.diff_stat)}</p>` : ""}
           ${d.diff ? diffView(d.diff) : d.diff === "" ? "" : params.length ? html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Setting</th><th>Today</th><th>This one</th></tr></thead><tbody>
             ${params.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.default)}</td><td class="new">${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>`
-            : html`<p class="type-small ink-2">Nothing: these are today’s settings.</p>`}
+            : html`<p class="type-small ink-2">${known ? "Nothing: these are today’s settings." : "The run kept no values of it."}</p>`}
           ${!d.diff && kept.length ? html`<h4 class="type-label ink-2">As today</h4><div class="cases-wrap"><table class="changed-table"><tbody>
             ${kept.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>` : ""}</div>
-        <div class="sub-section"><h3 class="type-heading">Case by case</h3><div class="cases-wrap"><table class="changed-table"><tbody>
-          ${Object.keys(per).sort().map(function (cs) { return html`<tr><td class="mono">${cs}</td><td>${EK.change(per[cs], chipFigure(c).direction)}</td></tr>`; })}</tbody></table></div></div>
+        ${known ? html`<div class="sub-section"><h3 class="type-heading">Case by case</h3><div class="cases-wrap"><table class="changed-table"><tbody>
+          ${Object.keys(per).sort().map(function (cs) { return html`<tr><td class="mono">${cs}</td><td>${EK.change(per[cs], chipFigure(c).direction)}</td></tr>`; })}</tbody></table></div></div>` : ""}
         ${failed.length ? html`<div class="sub-section"><h3 class="type-heading">${EK.plural(failed.length, "failed run")}</h3>
           ${failed.slice(0, 6).map(function (e) {
             var out = (e.stderr_tail || e.stdout_tail || "").trim();
@@ -277,7 +278,7 @@
               ${out ? html`<pre class="code">${out}</pre>` : html`<p class="type-small ink-2">It printed nothing.</p>`}
               ${e.argv ? html`<details class="more-detail"><summary>How it was started</summary><pre class="code">${Array.isArray(e.argv) ? e.argv.join(" ") : e.argv}</pre></details>` : ""}</div>`;
           })}</div>` : ""}`;
-      EK.openDrawer({ title: "Combination " + c.n + " · round " + c.round, wide: true, body: body });
+      EK.openDrawer({ title: "Combination " + c.n + (c.round != null ? " · round " + c.round : ""), wide: true, body: body });
     }).catch(EK.fail);
   }
 

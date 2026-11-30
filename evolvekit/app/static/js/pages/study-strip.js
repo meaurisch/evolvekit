@@ -475,5 +475,5 @@
     return [EK.change(f.mean, measureOf().direction), f.chance_words].filter(Boolean).join(" · ");
   }
 
-  Object.assign(S, { openNote: openNote, cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip, said: said });
+  Object.assign(S, { openNote: openNote, runFacts: runFacts, cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip, said: said });
 })();

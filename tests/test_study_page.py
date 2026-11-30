@@ -140,13 +140,13 @@ def test_on_a_phone_a_decision_is_its_word_and_the_verdicts_two_figures(drawn, s
 
 
 def test_overview_and_the_run_hold_what_the_page_had(drawn):
-    """Nothing of the page goes missing: the chart, what changes and What next on Overview, the files and Details on The run."""
+    """Nothing of the page goes missing: the chart, what changes and What next on Overview; the set-up, how it ran, the figures and the files on The run."""
     for state in ("use", "keep", "worse", "single", "levels"):
         views = {k: _words(v) for k, v in drawn[state]["wide"]["views"].items()}
         assert 'data-plot="tries"' in drawn[state]["wide"]["views"]["overview"]
         for said in ("Best so far", "What next", "Compare with…", "All settings of", "Held-back cases"):
             assert said in views["overview"], (state, said)
-        for said in ("Copy a summary", "Open the report", "Save the study as zip", "Time per case", "Held-back cases", "Cases it learned from", "Every measure"):
+        for said in ("Copy a summary", "Open the report", "Save the study as zip", "5 min a case", "How it ran", "What it cost", "Held-back cases", "Cases it learned from", "Every measure"):
             assert said in views["run"], (state, said)
     assert "Settings to use" in drawn["use"]["wide"]["views"]["run"]
     assert "Settings to keep" in drawn["keep"]["wide"]["views"]["run"]
@@ -1451,3 +1451,250 @@ def _without(markup: str, cls: str) -> str:
             if not depth:
                 markup = markup[:at] + " " + markup[at + tag.end() + 1:]
                 break
+
+
+# ---------------------------------------------------------------------------
+# The run
+# ---------------------------------------------------------------------------
+
+def _runs(documents: dict[str, Any], *, phone: bool = False, notes: tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
+    """`{state: {"markup", "slots": {name: its markup}}}`: each document's The run."""
+    return _study(DRAW, f"var docs = {json.dumps(documents)}, notes = {json.dumps({n: True for n in notes})};",
+                  f"phone({json.dumps(phone)}); window.innerWidth = {390 if phone else 1280};", """
+      var out = {}, slot = S.slot;
+      Object.keys(docs).forEach(function (k) {
+        var slots = {};
+        S.slot = function (name, content) { if (String(content || "")) slots[name] = String(content); return slot(name, content); };
+        open(docs[k], "run");
+        S.st.openNotes = notes;
+        out[k] = {markup: String(S.viewHtml("run")), slots: slots};
+      });
+      process.stdout.write(JSON.stringify(out));""")
+
+
+@pytest.fixture(scope="module")
+def run_tabs(answers, study_documents):
+    """`(documents, The run of each)`, of every state."""
+    documents = {**study_documents, **answers[0]}
+    return documents, _runs(documents)
+
+
+def test_everything_details_said_is_on_the_run(run_tabs):
+    """Every figure and sentence of today's Details (and of the run's facts), word for word, in every state that has it."""
+    documents, got = run_tabs
+    for state, d in documents.items():
+        said, r, s = _words(got[state]["markup"]), d["results"] or {}, d["status"]
+        if d.get("owed"):
+            r = {"context": r.get("context")}
+        c, f = r.get("context") or {}, r.get("final") or {}
+        lines = [c.get("compared_with"), r.get("how_it_ran"), r.get("saved_line"), f.get("next"), f.get("read_twice"), r.get("time_note"),
+                 (f.get("recheck") or {}).get("label"), (f.get("recheck") or {}).get("why"), s.get("gated_line"), (r.get("check") or {}).get("line"),
+                 *(x["says"] for x in r.get("kpis") or [] if x["training"]["start"] is not None), *(r.get("rules") or []), (s.get("ran") or {}).get("used")]
+        for line in filter(None, lines):
+            assert line in said, (state, line)
+        for held, rows in (r.get("by_case") or {}).items():
+            for x in rows:
+                assert x["case"] in said and (not x["failed"] or f"{x['failed']} failed" in said), (state, held, x["case"])
+        for x in (s.get("runs") or {}).get("reasons") or []:
+            assert x["words"] in said and x["todo"] in said, (state, x["key"])
+            assert not x["runs"] or f"{x['runs']:,} run{'s' if x['runs'] > 1 else ''}" in said, (state, x["key"])
+        spent = r.get("spent") if s["phase"] == "done" else s.get("spent")
+        if spent:
+            assert spent["line"].removeprefix("AI: ") in said and f"{spent['tokens']:,} tokens" in said and f"{spent['requests']} requests" in said, state
+        if c.get("cases"):
+            assert f"{len(c['cases']['training'])} to learn from · {len(c['cases']['test'])} held back" in said, state
+        if c.get("application"):
+            assert f"{c['application']['name']} {c['application']['version']}" in said and f"{c['harness']['title']} {c['harness']['version']}" in said, state
+    use, keep = _words(got["use"]["markup"]), _words(got["keep"]["markup"])
+    assert "5 min a case · 18 h in total · 1 run a case" in use and "Tour length, lower is better" in use
+    assert "16 h 36 min of 18 h" in use and "1,298 · 15 failed" in use and "159 of about 168" in use and "14 of 14" in use
+    assert "today’s settings among them" in use and "today’s code among them" in _words(got["code"]["markup"])
+    assert "check 1 h 45 min · " in use and "Final check: 5 held-back cases, 8 runs each, read once." in use
+    assert documents["use"]["status"]["best"]["line"] in use and documents["keep"]["status"]["best"]["line"] in keep
+    assert documents["bakeoff"]["status"]["best"]["line"] not in _words(got["bakeoff"]["markup"]), "no combination beat it: beside a branch that did"
+    for said in ("Held-back cases", "Cases it learned from", "Every measure", "Change in Tour length (mean of the paired runs)", "Change in Tour length (of the means)"):
+        assert said in use, said
+    assert "#/setup/" in got["use"]["slots"]["setup"] and 'data-act="case-list"' in got["use"]["slots"]["setup"]
+    assert "Tour length, lower is better, then Longest leg, lower is better" in _words(got["levels"]["slots"]["setup"])
+    assert ", then" not in _words(got["use"]["slots"]["setup"])
+
+
+def test_the_set_up_is_what_the_run_recorded_never_todays_study(run_tabs):
+    """Ruling 11: the cases, the application and the harness of the run's own record; absent when it recorded none; the
+    settings tuned of its results, of its tries before there are any."""
+    documents, got = run_tabs
+    older = copy.deepcopy(documents["use"])
+    older["study"]["study"]["cases"]["training"] = ["only-one.json"]
+    older["study"]["study"]["application_version"] = "99.9"
+    older["results"]["context"].update(application=None, harness=None, cases=None)
+    early = {**copy.deepcopy(documents["running"]), "results": None}
+    none = _with(documents["running"], changed=[{**c, "old": None, "old_text": "None"} for c in documents["running"]["results"]["changed"]])
+    none["tries"] = documents["queued"]["tries"]
+    page = _runs({"older": older, "early": early, "none": none, "queued": documents["queued"], "use": documents["use"], "code": documents["code"]})
+    said = {k: _words(v["slots"]["setup"]) for k, v in page.items()}
+    for gone in ("to learn from", "99.9", "Application", "Harness"):
+        assert gone not in said["older"], gone
+    assert "Candidate moves per stop" in said["early"] and "today 8" in said["early"] and "5 min" not in said["early"]
+    assert "Starting point" in said["queued"] and "Candidate moves per stop" in said["queued"]
+    for state in ("none", "queued"):
+        assert "None" not in said[state] and 'class="trk-today"' not in page[state]["slots"]["setup"], (state, "no value of today yet: the range alone")
+    use = page["use"]["slots"]["setup"]
+    assert use.count('class="chg is-set"') == 6 and "All 6 settings" in said["use"], "three, and the rest behind a press"
+    shown, rest = use.split('class="fold-body"')
+    assert shown.count('class="chg is-set"') == 3 and "hidden" in rest[:60]
+    opened = _runs({"use": documents["use"]}, notes=("settings",))["use"]["slots"]["setup"]
+    assert "hidden" not in opened.split('class="fold-body"')[1][:60] and 'aria-expanded="true"' in opened
+    assert "today 8, tried from 2 to 30" in said["use"] and "opt-today" in use and "trk-new" not in use and "17" not in said["use"], "today's value on the range; nothing found"
+    assert "Settings tuned" not in said["code"], "a code study tunes none"
+    assert got["code"]["slots"]["setup"] == page["code"]["slots"]["setup"]
+
+
+def test_as_planned_only_when_the_document_says_nothing_else(run_tabs):
+    """Only on a run that is done, has a plan and a final check, and whose document has neither `how_it_ran` nor `saved_line`."""
+    documents, got = run_tabs
+    assert not [k for k, v in got.items() if "As planned" in _words(v["markup"]) and (documents[k]["results"] or {}).get("how_it_ran")]
+    bare = {}
+    for state, d in documents.items():
+        bare[state] = copy.deepcopy(d)
+        for key in ("how_it_ran", "saved_line"):
+            (bare[state]["results"] or {}).pop(key, None)
+    planned = {k for k, v in _runs(bare).items() if "As planned" in _words(v["markup"])}
+    missing = {"use", "keep", "worse", "single", "levels", "code", "same"} - planned
+    assert not missing, missing
+    for state in ("running", "quiet", "silent", "check", "queued", "stopped", "failed", "gone", "ai-running", "per-group", "skipped", "not-run", "missing", "kinds-owed", "kinds-stopped", "bakeoff"):
+        assert state not in planned, state
+    saved, no_plan = _with(bare["use"], saved_line="The time the search saved went to the final check."), _with(bare["use"], planned=None)
+    assert not [k for k, v in _runs({"saved": saved, "no_plan": no_plan}).items() if "As planned" in _words(v["markup"])]
+
+
+def test_the_settings_files_are_reachable_after_use_and_after_keep(run_tabs):
+    documents, got = run_tabs
+    for state in ("use", "keep", "worse", "single", "levels", "code", "bakeoff", "skipped", "missing"):
+        files = got[state]["slots"]["files"]
+        for said in ("Copy a summary", "Open the report", "Save the study as zip", *(d["label"] for d in documents[state]["results"]["downloads"])):
+            assert said in _words(files), (state, said)
+        for d in documents[state]["results"]["downloads"]:
+            assert f"/download/{d['name']}?run=" in files, (state, d["name"])
+        assert "view=1" in files and "/download/study" in files
+    assert "Settings to use" in _words(got["use"]["slots"]["files"]) and "Show the settings file" in got["use"]["slots"]["files"]
+    assert "Show today’s settings" not in got["use"]["slots"]["files"]
+    for state in ("keep", "worse", "single"):
+        files = _words(got[state]["slots"]["files"])
+        assert "Settings to keep" in files and "Show today’s settings" in files and "Settings found, not recommended" in files, state
+    assert "Settings found" not in got["not-run"]["slots"]["files"], "nothing was found"
+    code = got["code"]["slots"]["files"]
+    assert "The code change to use" in _words(code) and f'data-act="details" data-arg="{documents["code"]["results"]["best_id"]}"' in code
+    assert "long-haul" in _words(got["kinds-use"]["slots"]["files"])
+    for state in ("running", "stopped", "failed", "gone", "queued", "kinds-owed"):
+        assert "files" not in got[state]["slots"], state
+
+
+def test_the_failed_combinations_open_from_their_reason(run_tabs):
+    """*3 combinations* opens the list of them, each with the document's own sentence and its own drawer, one that was
+    never measured among them; the list is there without the sentences when they cannot be read."""
+    documents, got = run_tabs
+    wrong = got["use"]["slots"]["wrong"]
+    assert 'id="went-wrong" tabindex="-1"' in wrong
+    for x in documents["use"]["status"]["runs"]["reasons"]:
+        link = f'data-act="reason" data-arg="{x["key"]}"'
+        assert (link in wrong) == bool(x["combinations"]), x["key"]
+        assert not x["combinations"] or f"{x['combinations']} combination" in _words(wrong)
+    out = _study(DRAW, f"var d = {json.dumps(documents['use'])}; open(d, 'run');", """
+      var drawers = [], asked = [], fails = false, last;
+      EK.openDrawer = function (o) { drawers.push({title: o.title, body: String(o.body), acts: Object.keys(o.acts || {})}); last = o; };
+      EK.fail = function (e) { throw e; };
+      EK.get = function (path) {
+        asked.push(path);
+        if (/combinations/.test(path)) return fails ? Promise.reject(new Error("no")) : Promise.resolve(d.combinations);
+        return Promise.resolve({parent_id: "g009-c0098", parameters: [], evaluations: [], by_case: [], diff: null});
+      };
+      function button(id) { return {getAttribute: function () { return id; }}; }
+      var first = d.status.runs.reasons.filter(function (r) { return r.key === "twin"; })[0].ids[0].id;
+      S.reasonDrawer("twin").then(function () { return last.acts.details(button(first)); })
+        .then(function () { return S.reasonDrawer("time"); }).then(function () { fails = true; return S.reasonDrawer("rule"); })
+        .then(function () { return S.reasonDrawer("no such"); }).then(function () { process.stdout.write(JSON.stringify({drawers: drawers, asked: asked})); });""")
+    reasons = {x["key"]: x for x in documents["use"]["status"]["runs"]["reasons"]}
+    rows = {x["id"]: x for x in documents["use"]["combinations"]["rows"]}
+    twin, one, time, rule = out["drawers"]
+    for drawer, key in ((twin, "twin"), (time, "time"), (rule, "rule")):
+        assert drawer["title"] == reasons[key]["label"] and "details" in drawer["acts"]
+        for i in reasons[key]["ids"]:
+            assert f'data-arg="{i["id"]}"' in drawer["body"] and re.search(rf"No\. {i['n']}\b", _words(drawer["body"])), (key, i)
+            assert key == "rule" or rows[i["id"]]["why"] in _words(drawer["body"]), (key, i)
+    first = reasons["twin"]["ids"][0]
+    assert one["title"] == f"Combination {first['n']} · round {rows[first['id']]['round']}" and rows[first["id"]]["why"] in _words(one["body"])
+    assert "comes from combination" in _words(one["body"]) and "Case by case" not in one["body"] and "Nothing: these are" not in one["body"], "it says nothing of what it does not have"
+    assert any(p.endswith(f"/tries/{first['id']}?run={documents['use']['status']['run']}") for p in out["asked"])
+
+
+def test_the_run_tab_of_a_live_run_counts_as_it_goes(run_tabs):
+    """What a poll brings is on the tab, in the cards it changed and no other: the rounds, the runs, the time, the AI's spend."""
+    documents, got = run_tabs
+    for state, values in {"running": ("5 of 14", "58 of about 168", "551 · 4 failed"), "ai-running": ("4 of 14", "384 · 4 failed", "$0.50 of $1.50")}.items():
+        for said in (*values, f"{documents[state]['status']['time']['used']} of 18 h"):
+            assert said in _words(got[state]["markup"]), (state, said)
+    d = documents["running"]
+    later = _changed(d, rounds={"done": 6, "current": 7}, runs={"total": 600, "failed": 5}, time={"used": "7 h 1 min"})
+    then = _runs({"x": later, "over": _changed(d, rounds={"done": 15, "current": 16}), "sixty": _changed(d, rounds={"done": 31, "planned": 60, "current": 32})})
+    assert "6 of 14" in _words(then["x"]["markup"]) and "600 · 5 failed" in _words(then["x"]["markup"]) and "7 h 1 min of 18 h" in _words(then["x"]["markup"])
+    changed = {k for k in then["x"]["slots"] if then["x"]["slots"][k] != got["running"]["slots"][k]}
+    assert changed == {"ran", "cost"}, changed
+    ran = got["running"]["slots"]["ran"]
+    assert ran.count('<i class="is-done"') == 5 and ran.count('<i class="is-now"') == 1 and len(re.findall(r'<i class="(?:is-done|is-now|)"', ran)) == 14, "a tick per planned round"
+    assert "rtl-seg is-running" in ran and "is-planned" not in ran and ">now<" in ran, "to where it is now, and nothing to come"
+    assert "15 of 14" not in _words(then["over"]["markup"]) and then["over"]["slots"]["ran"].count('<i class="is-done"') == 15
+    assert "31 of 60" in _words(then["sixty"]["markup"]) and '<i class="is-done"' not in then["sixty"]["slots"]["ran"], "more than 30: a bar"
+    assert "As planned" not in _words(got["running"]["markup"]) and "use it" not in _words(got["running"]["markup"]).lower()
+    none = _changed(d, runs={"total": 10, "failed": 0, "reasons": []}, failures=[], gated_line="")
+    assert _words(_runs({"x": none})["x"]["slots"]["wrong"]) == "What went wrong Nothing went wrong so far"
+
+
+def test_what_went_wrong_says_nothing_only_when_nothing_did(run_tabs):
+    documents, got = run_tabs
+    clean = _changed(documents["use"], runs={"total": 10, "failed": 0, "reasons": []}, failures=[], gated_line="")
+    gated = _changed(clean, gated_line="2 combinations broke a guardrail and do not count.")
+    failed = _changed(documents["failed"], runs={"reasons": [], "failed": 0}, failures=[], gated_line="")
+    before = copy.deepcopy(documents["use"])
+    before["status"].pop("runs")
+    page = _runs({"clean": clean, "gated": gated, "failed": failed, "before": before})
+    assert _words(page["clean"]["slots"]["wrong"]) == "What went wrong Nothing went wrong"
+    assert "2 combinations broke" in page["gated"]["slots"]["wrong"] and "Nothing" not in page["gated"]["slots"]["wrong"]
+    assert "wrong" not in page["failed"]["slots"], "its strip says what went wrong: the card does not say that nothing did"
+    for f in documents["use"]["status"]["failures"]:
+        assert f["message"] in _words(page["before"]["slots"]["wrong"]) and f["todo"] in _words(page["before"]["slots"]["wrong"])
+    assert 'data-act="details"' in page["before"]["slots"]["wrong"], "a document without reasons: its failures, and the combinations with failed runs"
+    assert "wrong" not in got["queued"]["slots"] and "wrong" not in got["bakeoff"]["slots"]
+
+
+def test_a_kind_of_cases_cards_name_the_kind(kinds):
+    """The run's own times are not a kind's: every card with a kind's figures names it."""
+    got = _runs(kinds)
+    for name, page in got.items():
+        for slot in ("setup", "ran", "wrong", "cost"):
+            assert name in _words(page["slots"][slot])[:60], (name, slot)
+        assert "As planned" not in page["markup"], "its run goes on"
+        assert (">now<" in page["slots"]["ran"]) == (name == "long-haul"), (name, "a kind that has ended has its end, though the run goes on")
+
+
+def test_the_run_reads_the_final_check_only_when_it_has_arrived(run_tabs):
+    owed = {**run_tabs[0]["recheck"], "owed": True}
+    got = _runs({"read": run_tabs[0]["recheck"], "owed": owed})
+    assert "Check again" in got["read"]["markup"] and 'data-act="recheck"' in got["read"]["markup"]
+    for said in ("Check again", "For a firmer answer", "Held-back cases", "As planned", "Ran all"):
+        assert said not in got["owed"]["markup"], said
+    assert {"setup", "ran", "wrong", "cost"} == set(got["owed"]["slots"])
+
+
+def test_a_campaigns_windows_are_under_how_it_ran(study_documents):
+    d = copy.deepcopy(study_documents["keep"])
+    d["study"]["campaign"] = {"history_by_run": {d["status"]["run"]: "Ran in its windows: Sat 00:04 – Sun 09:27"}}
+    assert "Ran in its windows: Sat 00:04 – Sun 09:27" in _words(_runs({"k": d})["k"]["slots"]["ran"])
+
+
+def test_words_of_any_length_stay_whole_on_the_run(study_documents):
+    long = ("An error that says very much. " * 30).strip()
+    d = _changed(study_documents["use"])
+    d["status"]["runs"]["reasons"][0].update(words=long, todo=long)
+    d["results"]["context"].update(compared_with=long, application={"name": "x" * 200, "version": None}, harness=None)
+    page = _runs({"u": d}, phone=True)["u"]["markup"]
+    assert _words(page).count(long) == 3 and "x" * 200 in page and "undefined" not in page

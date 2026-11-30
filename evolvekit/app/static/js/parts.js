@@ -609,17 +609,27 @@
     return line;
   };
 
-  /** RanTimeline: how a run that is over ran, to scale: its rounds, then the final check, with when it started and ended.
-      o: {segments, started, ended}; what is planned and never ran is left out. */
+  /** RanTimeline: how a run ran, to scale: its rounds, then the final check, with when it started and ended. What is planned
+      and never ran is left out; of a live run it is what ran up to now.
+      o: {segments, started, ended, now_s (a live run's *now*, where its axis ends), check (how long the final check took, in
+      words), width (px: with it the search is named, and of two labels that would overlap the right one stays)}. */
   EK.ranTimeline = function (o) {
-    var ran = (o.segments || []).filter(function (s) { return s.state !== "planned"; });
+    var live = o.now_s != null, ran = (o.segments || []).filter(function (s) { return s.state !== "planned" && !(live && s.start_s > o.now_s); });
     if (!ran.length) return "";
-    var axis = ran[ran.length - 1].end_s, cut = inState(ran, "cut"), done = inState(ran, "done");
-    var dates = [o.started, o.ended].filter(Boolean).join(" to ");
-    var aria = [EK.capital(segmentWords(done) && segmentWords(done) + " done"), segmentWords(cut) && segmentWords(cut) + " cut off", dates].filter(Boolean).join(", ") + ".";
+    var axis = live ? o.now_s : ran[ran.length - 1].end_s, width = o.width || 0;
+    var ends = [o.check ? "check " + o.check : "", live ? "now" : o.ended].filter(Boolean).join(" · ");
+    var told = [["done", "done"], ["cut", "cut off"], ["running", "running"]].map(function (k) { var w = segmentWords(inState(ran, k[0])); return w && w + " " + k[1]; });
+    var dates = [o.started, live ? "" : o.ended].filter(Boolean).join(" to ");
+    var aria = EK.capital(told.concat([o.check ? "final check of " + o.check : "", dates]).filter(Boolean).join(", ")) + ".";
+    var checks = ran.filter(function (s) { return s.check; }), right = width - ends.length * CHAR, begins = o.started ? (o.started.length + 1) * CHAR : 0;
+    var search = width && checks.length && ran.length > checks.length ? labelAt(share(checks[0].start_s, axis) / 2, "search", width) : null;
+    if (width && begins > right) begins = 0;
+    if (search && (search.right + CHAR > right || begins > search.left)) search = null;
     return html`<div class="rtl" role="img" aria-label="${aria}">${ran.map(function (s) {
-      return html`<span class="rtl-seg is-${s.state}${s.check ? " is-check" : ""}" style="left:${share(s.start_s, axis)}%;width:calc(${share(s.end_s - s.start_s, axis)}% - 2px)"></span>`;
-    })}${o.started ? html`<span class="tl-label" style="left:0">${o.started}</span>` : ""}${o.ended ? html`<span class="tl-label" style="right:0">${o.ended}</span>` : ""}</div>`;
+      var end = live ? Math.min(s.end_s, o.now_s) : s.end_s;
+      return html`<span class="rtl-seg is-${s.state}${s.check ? " is-check" : ""}" style="left:${share(s.start_s, axis)}%;width:calc(${share(end - s.start_s, axis)}% - 2px)"></span>`;
+    })}${begins ? html`<span class="tl-label" style="left:0">${o.started}</span>` : ""}${search ? html`<span class="tl-label" style="${search.style}">search</span>` : ""}${
+      ends ? html`<span class="tl-label" style="right:0">${ends}</span>` : ""}</div>`;
   };
 
   /** The whole percents an axis that holds these values begins and ends at, a little clear of them. */
@@ -677,15 +687,48 @@
   };
 
   // ------------------------------------------------------------------ Overview's cards
-  /** Card: a part of Overview under its heading. o: {id, title, sub (a line beside the heading), side (a link or an (i)
-      there), cls}, and what it holds; nothing when that says nothing. */
+  /** Card: a part of Overview, or of The run, under its heading. o: {id, title, sub (a line beside the heading), side (a link
+      or an (i) there), cls, place (the id of its heading, when a link goes to it)}, and what it holds; nothing when that says
+      nothing. */
   EK.card = function (o, body) {
     if (!String(body || "")) return "";
-    return html`<section class="ov-card${o.cls ? " " + o.cls : ""}" aria-labelledby="ov-${o.id}"><div class="card-head"><h2 id="ov-${o.id}">${o.title}</h2>${o.sub ? html`<span class="card-sub">${o.sub}</span>` : ""}${o.side || ""}</div>${body}</section>`;
+    var id = o.place || "ov-" + o.id;
+    return html`<section class="ov-card${o.cls ? " " + o.cls : ""}" aria-labelledby="${id}"><div class="card-head"><h2${attrs({ id: id, tabindex: o.place ? "-1" : null })}>${o.title}</h2>${o.sub ? html`<span class="card-sub">${o.sub}</span>` : ""}${o.side || ""}</div>${body}</section>`;
+  };
+
+  /** Fold: what is shown on a press of its words. o: {id, label, open, cls ("is-small" looks like a link)}; pressing it is the
+      page's act "note" with that id, as the (i)'s is. Nothing when it holds nothing. */
+  EK.fold = function (o, body) {
+    if (!String(body || "")) return "";
+    return html`<div class="fold${o.cls ? " " + o.cls : ""}"><button type="button" class="fold-btn"${attrs({ "aria-expanded": o.open ? "true" : "false", "aria-controls": "fold-" + o.id,
+      "data-act": "note", "data-arg": o.id })}>${o.label}</button><div class="fold-body"${attrs({ hidden: !o.open, id: "fold-" + o.id })}>${body}</div></div>`;
   };
 
   /** An end of a range as it was declared: "0.9999", "50,000". */
   function endText(v) { return Number(v.toPrecision(4)).toLocaleString("en-GB", { maximumFractionDigits: 8 }); }
+  function number(v) { return typeof v === "number" && isFinite(v); }
+  /** Where a value lies on a setting's range, in percent of it; on a logarithmic scale when `c.log` and `vals` allow one. */
+  function onRange(c, vals) {
+    var log = c.log && c.low > 0 && vals.every(function (v) { return v > 0; }), on = function (v) { return log ? Math.log(v) : v; };
+    return function (v) { return share(on(v) - on(c.low), on(c.high) - on(c.low)); };
+  }
+  /** TodayRow: one setting that is tuned: today's value on the range that is tried; of a choice, or a switch, its options with
+      today's marked; a value without a range is its words. c: {name, label, old (today's; null when it is not known), old_text,
+      low, high, choices, log}; o.width: the range's px, for the value over it. */
+  EK.todayRow = function (c, o) {
+    var known = c.old != null, body;
+    var options = typeof c.old === "boolean" ? [[false, "off"], [true, "on"]] : (c.choices || []).length && c.choices.length <= 6 ? c.choices.map(function (v) { return [v, String(v)]; }) : null;
+    if (options) {
+      body = html`<div class="chg-options">${options.map(function (v) {
+        return known && String(v[0]) === String(c.old) ? html`<span class="opt-today">${v[1]}<span class="sr-only"> (today)</span></span>` : html`<span class="opt-other">${v[1]}</span>`;
+      })}</div>`;
+    } else if (number(c.low) && number(c.high) && c.high > c.low) {
+      var here = number(c.old), at = onRange(c, here ? [c.old] : []);
+      body = html`<div class="chg-track" aria-hidden="true"><span class="trk-axis"></span>${here ? html`<span class="trk-value" style="${labelAt(at(c.old), String(c.old_text), (o && o.width) || 300).style}">${c.old_text}</span><span class="trk-today" style="left:${at(c.old)}%"></span>` : ""}
+        <span class="trk-low">${endText(c.low)}</span><span class="trk-high">${endText(c.high)}</span></div><span class="sr-only">${known ? "today " + c.old_text + ", " : ""}tried from ${endText(c.low)} to ${endText(c.high)}</span>`;
+    } else body = html`<span class="chg-vals">${c.old_text || "–"}</span>`;
+    return html`<div class="chg is-set"><span class="chg-name"><span>${c.label || c.name}</span></span><div>${body}</div></div>`;
+  };
   /** TrackRow: one setting that changes: its name (with c.note, an (i) with its help), a ring where it is today and a dot
       where it is new on the range that was tried, the stretch between them marked, and *today → new* in the server's words.
       A choice, or a switch, is its options; a value without a range is its words alone.
@@ -696,9 +739,8 @@
     function is(a, b) { return String(a) === String(b); }
     if (options) {
       track = html`<div class="chg-options" aria-hidden="true">${options.map(function (v) { return html`<span class="opt-${is(v[0], c.new) ? "new" : is(v[0], c.old) ? "today" : "other"}">${v[1]}</span>`; })}</div>`;
-    } else if ([c.old, c.new, c.low, c.high].every(function (v) { return typeof v === "number" && isFinite(v); }) && c.high > c.low) {
-      var log = c.log && c.low > 0 && c.old > 0 && c.new > 0, on = function (v) { return log ? Math.log(v) : v; };
-      var at = function (v) { return share(on(v) - on(c.low), on(c.high) - on(c.low)); }, from = Math.min(at(c.old), at(c.new)), to = Math.max(at(c.old), at(c.new));
+    } else if ([c.old, c.new, c.low, c.high].every(number) && c.high > c.low) {
+      var at = onRange(c, [c.old, c.new]), from = Math.min(at(c.old), at(c.new)), to = Math.max(at(c.old), at(c.new));
       track = html`<div class="chg-track" aria-hidden="true"><span class="trk-axis"></span><span class="trk-way" style="left:${from.toFixed(2)}%;width:${(to - from).toFixed(2)}%"></span>
         <span class="trk-today" style="left:${at(c.old)}%"></span><span class="trk-new" style="left:${at(c.new)}%"></span><span class="trk-low">${endText(c.low)}</span><span class="trk-high">${endText(c.high)}</span></div>`;
     }
@@ -743,14 +785,35 @@
     })}</div>`;
   };
 
+  function reasonKind(r) { return r.kind === "time" || r.kind === "error" ? r.kind : "other"; }
+  /** ReasonRow: one reason that runs failed, or combinations were left out, for: its words, its runs as a bar to the scale of
+      `o.most`, its combinations as a link (the page's act "reason", with its key), and what to do about it, folded (o.open).
+      r: one of the status document's `runs.reasons`. */
+  EK.reasonRow = function (r, o) {
+    return html`<li class="wrong"><span class="wrong-words">${r.words || r.label}</span>
+      <span class="wrong-runs">${r.runs ? html`<span aria-hidden="true"><i class="is-${reasonKind(r)}" style="width:${share(r.runs, o.most)}%"></i></span>${EK.plural(r.runs, "run")}` : ""}</span>
+      <span class="wrong-link">${r.combinations ? EK.link(EK.plural(r.combinations, "combination"), { act: "reason", arg: r.key }) : ""}</span>
+      ${EK.fold({ id: "todo-" + r.key, label: "What to do about it", open: o.open, cls: "is-small" }, r.todo)}</li>`;
+  };
+
+  /** PlanRow: how much of the plan ran: up to 30 rounds (o.ticks) as a tick each, the one that runs (o.now) marked, else a
+      bar; the words beside it. o: {label, done, planned, now, ticks, words, note}. */
+  EK.planRow = function (o) {
+    var most = Math.max(o.planned || 0, o.done || 0, o.now || 0), ticks = [], drawn = "";
+    if (o.ticks && most > 0 && most <= 30) {
+      for (var i = 1; i <= most; i++) ticks.push(html`<i class="${i <= o.done ? "is-done" : i === o.now ? "is-now" : ""}"></i>`);
+      drawn = html`<span class="plan-ticks" aria-hidden="true">${ticks}</span>`;
+    } else if (o.planned > 0) drawn = html`<span class="plan-fill" aria-hidden="true"><i style="width:${share(o.done, o.planned)}%"></i></span>`;
+    return html`<div class="plan-row"><span>${o.label}</span>${drawn || html`<span></span>`}<span class="plan-words">${o.words}</span>${o.note ? html`<span class="plan-note">${o.note}</span>` : ""}</div>`;
+  };
+
   /** FailBar: how many of the runs failed, as a bar by reason with each reason's name and count (two with one name: their
       words). runs: the status document's `runs`; nothing before there are any. */
   EK.failBar = function (runs) {
     if (!runs || !runs.total) return "";
     if (!runs.failed) return html`<p class="type-small ink-2">None of ${EK.plural(runs.total, "run")}</p>`;
-    var reasons = (runs.reasons || []).filter(function (r) { return r.runs; }), names = {};
+    var reasons = (runs.reasons || []).filter(function (r) { return r.runs; }), names = {}, kind = reasonKind;
     reasons.forEach(function (r) { names[r.label] = (names[r.label] || 0) + 1; });
-    function kind(r) { return r.kind === "time" || r.kind === "error" ? r.kind : "other"; }
     function said(r) {
       var low = function (text) { return text.replace(/^[A-Z](?=[a-z ])/, function (c) { return c.toLowerCase(); }); };
       if (!(names[r.label] > 1 && r.words)) return EK.int(r.runs) + " " + low(r.label);

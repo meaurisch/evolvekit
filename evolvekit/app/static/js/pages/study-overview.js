@@ -19,8 +19,7 @@
     var f = S.finalOf(), d = f.decision || { confirmed: "use", unclear: "keep", same: "keep", worse: "worse", single: "single" }[f.state];
     return shownOver() && !S.isBakeoff() && ["use", "keep", "worse", "single"].indexOf(d) >= 0 ? d : null;
   }
-  /** The results of what is shown; empty while they have not arrived. */
-  function results() { return (!S.unread() && S.st.results) || {}; }
+  function results() { return S.resultsNow(); }
   function goalDirection() { return (S.goalOf() || {}).direction; }
   /** The final check's figure, when it is the goal's own: null without one, and when it is another level's. */
   function checkedMean() {
@@ -118,9 +117,9 @@
     var runs = S.st.status.runs;
     return EK.card({ id: "failed", title: "Runs that failed", side: runs && runs.failed ? EK.link("Which", { act: "view", arg: "run", arg2: "went-wrong" }) : "" }, EK.failBar(runs));
   }
-  /** What the AI spent so far, of its cap: the status document's while it goes, the results' after; a run without AI has none. */
+  /** What the AI spent so far, of its cap; a run without AI has none. */
   function aiCard() {
-    var s = S.st.status, spent = S.isLive() ? s.spent : results().spent || s.spent;
+    var spent = S.spentNow();
     if (!spent) return "";
     var money = spent.usd != null, requests = spent.requests != null ? EK.plural(spent.requests, "request") : "", tokens = spent.tokens ? EK.plural(spent.tokens, "token") : "";
     return EK.card({ id: "ai", title: "AI so far", side: S.viewKeys().indexOf("ai") >= 0 ? EK.link("What it proposed", { act: "view", arg: "ai" }) : "" }, html`<p class="big-figure">${money ? html`<span>$${spent.usd.toFixed(2)}</span>${spent.cap_usd ? " of $" + spent.cap_usd.toFixed(2) : ""}`
