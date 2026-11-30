@@ -236,12 +236,12 @@
   /** What stands over that range: where it was measured, and which range it is ("90 % range"). */
   function soFarWords(where, ch) { return [where, (rangeSoFar(ch) || [])[3]].filter(Boolean).join(" · "); }
   /** Facts said under a live run's strip, as the status document gives them: the AI's spend of its cap
-      while it searches or checks, and while it searches, how many planned rounds its pace buys. They
+      while it searches or checks, and while it searches and is heard of, how many planned rounds its pace buys. They
       claim nothing about the result: that is the verdict's alone. */
   function liveFacts(s) {
     var out = [];
     if ((s.phase === "search" || s.phase === "check") && s.spent && s.spent.line) out.push(s.spent.line);
-    if (s.phase === "search" && s.pace && s.pace.line) out.push(s.pace.line);
+    if (s.phase === "search" && (s.life || {}).note !== "silent" && s.pace && s.pace.line) out.push(s.pace.line);
     return out;
   }
   /** When the shown run ran in its campaign's windows, on the window clock (`history_by_run`, persona

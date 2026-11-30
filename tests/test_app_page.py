@@ -1894,13 +1894,12 @@ STOP_AND_CONTINUE = """
   EK.toast = function (kind, text) { says.push(kind + ": " + text); };
   EK.fail = function (err) { says.push("failed: " + err.message); };
   EK.confirm = function (title, sentence, button) { asked.push([title, sentence, button]); return Promise.resolve(yes); };
-  EK.post = function (path, body) { posts.push([path.replace("/api/studies/t", ""), body || null]); return refuse && /stop/.test(path) === (refuse === "stop") ? Promise.reject(new Error("no")) : Promise.resolve({}); };
+  EK.post = function (path, body) { posts.push([path.replace("/api/studies/t", ""), body || null]); return refuse && path.indexOf("/" + refuse) > 0 ? Promise.reject(new Error("no")) : Promise.resolve({}); };
   EK.get = function () { var a = answers.length > 1 ? answers.shift() : answers[0]; return a ? Promise.resolve(a) : Promise.reject(new Error("offline")); };
   EK.rerender = function () { drawn += 1; };
   var current = true, refuse = "";
   EK.isCurrent = function () { return current; };
   function go(phase, list, o) {
-    Object.assign(globalThis, {});
     says = []; posts = []; asked = []; drawn = 0; clock = 0; answers = list; yes = !(o || {}).no; current = !(o || {}).left; refuse = (o || {}).refuse || "";
     S.st = {slug: "t", run: "r1", gen: 1, status: {phase: phase, stopping: !!(o || {}).stopping}};
     stopAndContinue();
@@ -1911,8 +1910,6 @@ STOP_AND_CONTINUE = """
 
 def _stopped_and_continued(**cases):
     """What each `case` (the arguments of `go`) said and asked for."""
-    calls = ", ".join(f"go({args})" for args in cases.values())
-    del calls
     chain = "".join(f".then(function () {{ return go({args}); }}).then(function (r) {{ out[{json.dumps(name)}] = r; }})" for name, args in cases.items())
     return _node(_page_function(STUDY_PAGE, "whenStopped"), _page_function(STUDY_PAGE, "stopAndContinue"), STOP_AND_CONTINUE,
                  f"var out = {{}}; Promise.resolve(){chain}.then(function () {{ process.stdout.write(JSON.stringify(out)); }});")
@@ -1978,6 +1975,7 @@ def test_the_tints_of_a_still_strip_are_readable_in_both_themes():
     tokens = (STATIC / "css" / "tokens.css").read_text(encoding="utf-8")
     themes = [tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")]]
     assert "var(--warning-tint)" in _css(".study-strip.is-silent") and "var(--critical-tint)" in _css(".study-strip.is-gone")
+    assert "var(--warning)" in _css(".compact-words .tone-warning") and "var(--critical)" in _css(".compact-words .tone-critical")
     for theme in themes:
         colour = dict(re.findall(r"--([a-z0-9-]+): (#[0-9A-F]{6})", theme))
         for ground, inks in (("warning-tint", ("ink-1", "ink-2", "warning")), ("critical-tint", ("ink-1", "ink-2", "critical", "accent-ink"))):

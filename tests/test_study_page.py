@@ -600,6 +600,7 @@ def test_a_silent_strip_says_what_may_be_stuck_and_what_is_kept(study_documents)
     assert "pulse" not in strip and "is-silent" in strip and "tone-warning" in strip
     assert got["said"] == f"No sign of life · {d['life']['words']}. It may be stuck in round 6"
     assert "tl-end" not in strip and "tl-band" not in strip and "end not known" in strip
+    assert d["pace"]["line"] not in strip, "no pace while nothing is heard of it"
 
 
 def test_a_silent_strip_says_where_it_may_be_stuck(study_documents):
@@ -664,6 +665,7 @@ def test_the_silent_timeline_is_frozen_at_the_last_report(study_documents):
     assert fill == pytest.approx(100 * (last - running["start_s"]) / (running["end_s"] - running["start_s"]), abs=0.02), "filled up to the last report"
     dot = float(re.search(r'class="tl-dot" style="left:([\d.]+)%', strip)[1])
     assert dot == pytest.approx(100 * last / end, abs=0.02), "the best's line ends there too"
+    assert ">6<" not in strip[strip.index('class="tl'):], "a number does not read on the hatch"
     labels = re.findall(r'<span class="tl-label[^>]*>([^<]*)</span>', strip)
     assert set(labels) == {d["life"]["words"], "now · 14 min silent", d["time"]["started"], "end not known"}
 
@@ -744,6 +746,7 @@ def test_the_compact_strip_of_a_still_run_has_its_word_its_title_and_stop(study_
     assert said["check"] == "Final check · quiet, and that is fine No answer yet Stop the check"
     assert said["silent"] == f"No sign of life · {docs['silent']['status']['life']['words']} It may be stuck in round 6 Stop"
     assert said["gone"] == f"Stopped without finishing · {docs['gone']['status']['life']['ended']} The search is no longer running"
+    assert "tone-warning" in got["silent"]["compact"] and "tone-critical" in got["gone"]["compact"]
     assert "pulse" not in "".join(got[k]["compact"] for k in NOTES) and 'class="calm"' in got["quiet"]["compact"]
 
 

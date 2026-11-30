@@ -559,7 +559,7 @@
     if (hasEnd && eta.from_s != null && eta.to_s != null) out.push(html`<span class="tl-band" style="left:${at(eta.from_s)}%;width:${share(eta.to_s - eta.from_s, axis)}%"></span>`);
     segments.forEach(function (s) {
       var w = share(s.end_s - s.start_s, axis), px = w / 100 * width, gap = px > 12 ? 3 : 1;
-      var number = !s.check && s.round > 0 && !phone && !((silent || gone) && s.state === "planned") && px - gap - 4 >= String(s.round).length * CHAR ? s.round : "";
+      var number = !s.check && s.round > 0 && !phone && !(silent && s.state === "running") && !((silent || gone) && s.state === "planned") && px - gap - 4 >= String(s.round).length * CHAR ? s.round : "";
       var fill = silent && s.state === "running" && last_s != null ? html`<i style="width:${share(last_s - s.start_s, s.end_s - s.start_s)}%"></i>`
         : (s.state === "running" || s.state === "cut") && s.runs_done != null && s.runs_planned > 0 ? html`<i style="width:${share(s.runs_done, s.runs_planned)}%"></i>` : "";
       out.push(html`<span class="tl-seg is-${s.state}${s.check ? " is-check" : ""}" style="left:${at(s.start_s)}%;width:calc(${w}% - ${gap}px)">${fill}${fill && number ? html`<b>${number}</b>` : number}</span>`);
