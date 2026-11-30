@@ -1055,6 +1055,12 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     return out
 
 
+def _stopped_says(reason: str) -> str:
+    """A stopped run's sentence: "Stopped on request." when that is how its search ended, else why it did after "Stopped."."""
+    said = f"{reason[:1].upper()}{reason[1:]}." if reason else ""
+    return said if reason.startswith("stopped") else f"Stopped. {said}".rstrip()
+
+
 def _stopping(run_dir: Path, job: dict[str, Any]) -> bool:
     """Whether a stop request is out for a run that is live. One left from the session before is none for the one that
     starts: its process removes it when it runs."""
@@ -1179,7 +1185,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                   else "Checking the best on the cases the search never saw."),
         "done": "Finished.",
         "stopped": ("Stopped before the branches were compared." if bakeoff_refs else
-                    "Stopped." + (f" {job['search'].get('stop_reason')}." if (job.get("search") or {}).get("stop_reason") else "")),
+                    _stopped_says(str((job.get("search") or {}).get("stop_reason") or ""))),
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
     }
     gated = sum(1 for r in rows if r.get("gated"))
@@ -2333,7 +2339,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                 card.update({"not_run": True, "tone": "warn", "can_continue": can_continue(run_dir, job),
                              "continue_h": float(study.budget.hours) if study is not None else float(plan.get("hours") or 0),
                              "scheduled": bool(study is not None and study.schedule is not None)})
-            return _with_verdict(root, run_dir, document_of, card)
+            return _with_verdict(root, run_dir, document_of, card, job)
         comparison = verdict_doc._check_of(run_dir, final)[0]  # marks a change no run told from today's
         results = (comparison or {}).get("per_candidate") or {}
         own = results.get(final.get("candidate") or "") or {}
@@ -2371,7 +2377,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             card = {"kind": "finished", "tone": "bad", "run": run_dir.name, "line": "finished · worse on the held-back cases", **facts}
         else:
             card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · not proven on the held-back cases", **facts}
-        return _with_verdict(root, run_dir, document_of, card)
+        return _with_verdict(root, run_dir, document_of, card, job)
     if state == "stopped":
         return {"kind": "stopped", "run": run_dir.name, "line": "stopped", **facts,
                 "check_stopped": bool((job.get("final") or {}).get("stopped"))}
@@ -2422,25 +2428,52 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
             "chance": None, "n": int((document.get("held_back") or {}).get("cases") or 0), "group": words, "per_group": True}
     if tone:
         card["tone"] = tone
-    return _with_verdict(root, run_dir, document_of, card)
+    return _with_verdict(root, run_dir, document_of, card, job)
 
 
-def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, card: dict[str, Any]) -> dict[str, Any]:
+_CARD_VERDICTS: dict[tuple[Any, ...], dict[str, Any]] = {}
+"""A finished card's `verdict`, by `_card_key`: building one reads the run's whole event log, and Home asks every
+few seconds for every study."""
+
+
+def _card_key(root: Path, run_dir: Path, job: dict[str, Any]) -> tuple[Any, ...]:
+    """What a finished card's verdict is made of: `_finished_key`, and the stamps of the search's rows, of what its AI
+    spent, and of the harness that names its measures."""
+    return (*_finished_key(run_dir, job), _stamp(run_dir / "runs.jsonl"), _stamp(run_dir / "usage.jsonl"),
+            _stamp(root / "harness" / "harness.yaml"))
+
+
+def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, card: dict[str, Any],
+                  job: dict[str, Any]) -> dict[str, Any]:
     """A finished card with the verdict's own words beside it (design 3.4): `verdict` holds the
     document's `decision`, `line` and `advice`, and `says`, the decision in the state line's words
     ("not proven on the held-back cases", "probably better"), and when the document has them its
     `how_it_ran`, `why_keep` and, for a bake-off, `candidates` (each branch's `ref` and `line`). Only with `document_of`, as the card
     asks for it: a list of runs need not pay for a verdict per run; a run whose verdict cannot be
-    read keeps its card without one."""
+    read keeps its card without one. It is built once and then kept while the files it is made of
+    stay as they are (`_card_key`)."""
     if document_of is None:
         return card
-    try:
-        document = verdict_doc.build_verdict(root, run_dir.name)
-    except Exception:  # noqa: BLE001 - a card must render even for a damaged run
-        return card
+    key = _card_key(root, run_dir, job)
+    with _FINISHED_LOCK:
+        kept = _CARD_VERDICTS.get(key)
+    if kept is None:
+        try:
+            kept = _card_verdict(verdict_doc.build_verdict(root, run_dir.name))
+        except Exception:  # noqa: BLE001 - a card must render even for a damaged run
+            return card
+        with _FINISHED_LOCK:
+            if len(_CARD_VERDICTS) >= _FINISHED_MAX:
+                _CARD_VERDICTS.clear()
+            _CARD_VERDICTS[key] = kept
     says = str(card["line"]).removeprefix("finished · ").split(":")[0]
+    return {**card, "verdict": {**json.loads(json.dumps(kept)), "says": says}}  # a copy: no caller changes the kept one
+
+
+def _card_verdict(document: dict[str, Any]) -> dict[str, Any]:
+    """What a finished card keeps of its verdict document (`_with_verdict`)."""
     verdict = {"decision": document.get("decision"), "line": document.get("line", ""),
-               "advice": document.get("advice", ""), "says": says}
+               "advice": document.get("advice", "")}
     if document.get("how_it_ran"):
         verdict["how_it_ran"] = document["how_it_ran"]
     if document.get("time_note"):
@@ -2456,7 +2489,7 @@ def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, car
         # A per-group run: each group's own decision and line, by its name.
         verdict["groups"] = [{"name": name, "decision": own.get("decision"), "line": own.get("line", "")}
                              for name, own in document["groups"].items()]
-    return {**card, "verdict": verdict}
+    return verdict
 
 
 def next_study(home: Any, root: Path, run: str, name: str = "") -> str:

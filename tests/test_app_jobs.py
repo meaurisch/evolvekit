@@ -248,7 +248,7 @@ def test_a_run_stopped_before_it_began_offers_no_final_check(app):
         "search": {"stop_reason": "stopped on request before the search began", "generations": 0, "aborted": False}}), encoding="utf-8")
     status, answer = call(app, "GET", f"/api/studies/{slug}/status")
     assert status == 200 and answer["phase"] == "stopped" and answer["can_check"] is False, answer
-    assert answer["sentence"] == "Stopped. stopped on request before the search began."
+    assert answer["sentence"] == "Stopped on request before the search began."
     assert answer["can_resume"] is False, "nothing was searched: there is nothing to continue from"
 
 
@@ -514,6 +514,46 @@ def test_a_run_gets_the_api_keys_only_when_ai_help_is_on(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 # campaigns: the home card between windows, the time left of a resumed session
 # ---------------------------------------------------------------------------
+
+
+def test_home_reads_a_finished_runs_event_log_once_however_often_it_asks(tmp_path, monkeypatch):
+    from evolvekit.app import tries
+    from evolvekit.harness.study import load_study
+    from evolvekit.status import build_status
+    from test_verdict import _searched
+
+    studies = [_searched(tmp_path / str(n))[0] for n in range(5)]
+    read: list[str] = []
+    lines = tries._lines
+    monkeypatch.setattr(tries, "_lines", lambda path: read.append(str(path)) or lines(path))
+
+    def home() -> list[dict]:
+        return [jobs.state_line(root, load_study(root), build_status) for root in studies]
+
+    first = home()
+    assert home() == first and all(card["verdict"]["decision"] == "keep" for card in first)
+    logs = [path for path in read if path.endswith("events.jsonl")]
+    assert len(logs) == len(set(logs))
+
+
+def test_a_finished_cards_verdict_follows_its_run(tmp_path):
+    from evolvekit.harness.study import load_study
+    from evolvekit.status import build_status
+    from test_verdict import _edit, _searched
+
+    root, run = _searched(tmp_path)
+    run_dir = root / "runs" / run
+
+    def verdict() -> dict:
+        return jobs.state_line(root, load_study(root), build_status)["verdict"]
+
+    assert "how_it_ran" not in verdict()
+    _edit(run_dir / "job.json", lambda job: job["search"].update(generations=2, stop_reason="stopped on request"))
+    ran = verdict()["how_it_ran"]
+    assert ran.startswith("Ran 2 of the 3 planned rounds (")
+    rows = (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    (run_dir / "runs.jsonl").write_text("".join(rows[:-1]), encoding="utf-8")
+    assert verdict()["how_it_ran"] != ran, "one combination fewer"
 
 
 def test_home_card_campaign_line(tmp_path):

@@ -432,8 +432,8 @@ def test_a_dead_runs_status_is_built_again_though_no_file_changed(tmp_path, monk
     monkeypatch.setattr("evolvekit.app.server.time.monotonic", lambda: clock[0])
     first = server.status_document(run_dir)
     assert first["health"]["state"] == "running" and first["health"]["note"] == "ok"
-    clock[0] += 1.0
-    assert server.status_document(run_dir) is first, "within STATUS_FRESH_S nothing is rebuilt"
+    clock[0] += 2.5
+    assert server.status_document(run_dir) is first, "the page's poll: within STATUS_FRESH_S nothing is rebuilt"
     monkeypatch.setattr("evolvekit.status.lock_owner_alive", lambda lock: False)  # the process died
     clock[0] += STATUS_FRESH_S
     second = server.status_document(run_dir)

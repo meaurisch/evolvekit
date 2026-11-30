@@ -44,6 +44,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from evolvekit.app import AppError
 from evolvekit.app.running import clear_running, write_running
 from evolvekit.app.store import MAX_UPLOAD, Home
+from evolvekit.events import HEARTBEAT_INTERVAL_S
 from evolvekit.resources import package_root
 
 __all__ = ["AppServer", "DEFAULT_PORT", "FileResponse", "PAGE", "Request"]
@@ -81,10 +82,12 @@ STATUS_FILES = ("events.jsonl", "runs.jsonl", "heartbeat.json", "reevaluations.j
 """The files of a run the status document is built from; a change to any
 of them is a reason to build it again."""
 
-STATUS_FRESH_S = 2.0
+STATUS_FRESH_S = HEARTBEAT_INTERVAL_S
 """A run that is alive (running or stalled) is built again once its document is
 this old, whether or not a file changed: a process that dies writes nothing
-more, and the page must still turn to `gone`."""
+more, and the page must still turn to `gone`. As long as a live run's own
+heartbeat, which is a file that changes: shorter than that, every poll of an
+open page would build again what a long run takes a second to."""
 
 RunStamp = tuple[tuple[int, int] | None, ...]
 """`(size, mtime_ns)` of each of `STATUS_FILES`, or `None` where the file is missing."""
