@@ -717,6 +717,42 @@ def test_the_balanced_scores_sd_from_3_runs_is_0_65_to_1_2_of_the_top_8s(tmp_pat
             assert 0.65 <= mean <= 1.2
 
 
+@pytest.mark.parametrize("same", [1, 3, 5, 8])
+def test_the_balanced_scores_variance_is_0_8_to_1_2_of_the_truth_with_identical_best_rows(tmp_path, same):
+    """A repeatable stage, seed effects, 30 candidates of which the best `same` are one
+    combination and its exact twins, on one branch: the score is linear in the runs. All
+    of them read as rows of their own: 0.62 at 5, and 0 at 8. One estimate has 14 df, so
+    400 have an SE of 1.9 %."""
+    two, ratios = (Measure("a", "higher"), Measure("b", "higher")), []
+    score = ScoreConfig(objective="a", direction="maximize", weights={"a": 1.0},
+                        measures=tuple(MeasureConfig(m.kpi, "maximize") for m in two))
+    book = BalanceBook(tmp_path / "balance.json", two, 1, "full")
+    book.set_start("full", {"a": 0.0, "b": 0.0})
+    book.current = Balance(1, {"a": 0.5, "b": 0.5}, {"a": (0.0, 1.0), "b": (0.0, 1.0)})
+    rng, sigma = random.Random(same), 0.01
+    for _ in range(400):
+        noise = Noise()
+        noise.book = book
+        noise.set_repeatable("full", True)
+        shared = [(rng.gauss(0, 0.05), rng.gauss(0, 0.05)) for _ in range(3)]
+        rows = []
+        for _ in range(30):
+            place = rng.uniform(1, 2)
+            rows.append([(place + g + rng.gauss(0, sigma), 9.0 + h + rng.gauss(0, sigma)) for g, h in shared])
+        rows.sort(key=lambda row: fmean(2.05 * a + 0.05 * b for a, b in row), reverse=True)
+        rows[:same] = [rows[0]] * same
+        for c, row in enumerate(rows):
+            named = {"a": [a for a, _ in row], "b": [b for _, b in row]}
+            noise.observe("full", f"c{c:02}", StageOutcome(
+                stage_id="full", ok=True, kpis={kpi: fmean(values) for kpi, values in named.items()},
+                kpi_var={kpi: variance(values) for kpi, values in named.items()}, seed_runs=named, seed_list=(0, 1, 2), runs=3))
+        assert noise.score_df("full", score) == 14
+        ratios.append(noise.score_sd("full", score, 1) ** 2 / (sigma**2 * (2.05**2 + 0.05**2)))
+    mean, se = fmean(ratios), math.sqrt(variance(ratios) / len(ratios))
+    print(f"variance of the balanced score over the true one, {same} identical best rows of 30: {mean:.3f} (SE {se:.3f})")
+    assert 0.8 <= mean <= 1.2
+
+
 # -- 17d: a stage whose repeatability is not measured compares twins exactly ---------
 
 

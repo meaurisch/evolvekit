@@ -851,7 +851,9 @@ class Noise:
           (`_runs_variance`), covariance and kinks included: at 8 candidates
           of n runs `8 (n - 1)` df, two-way `7 (n - 1)`. A candidate with a
           run that has no gain (a value at or below 0 of a positive measure)
-          is left out. The score's slope changes by `1 / w^2` at the low end
+          is left out, and one with exactly the runs of another, in every
+          measure (a twin), is the same row: the two-way residual of rows with
+          the same draws is 0. The score's slope changes by `1 / w^2` at the low end
           of a range, so the noise of the combinations below it is not that of
           the top, where the score is read. Normal runs vary about their mean
           independently of it, and the two-way residual of the rows' means, so
@@ -881,7 +883,7 @@ class Noise:
         all weight is on a measure whose gains are large against its noise
         while the other's are not. The df counts draws; where one or two steep
         candidates are most of the variance (0.95 on one measure, wide gains)
-        it is less in effect, and the estimate scatters by a third to a half.
+        it is less in effect, and the estimate scatters by up to 0.6.
 
         On a repeatable stage what the seeds share does not cancel between
         two candidates on different branches of the score: the two-way
@@ -919,9 +921,12 @@ class Noise:
             gains = [book.gains(key, dict(zip(kpis, xs))) for xs in (means, *runs)]
             if len(runs) >= 2 and all(gain is not None for gain in gains):
                 of_means, *values = (scored(gain) for gain in gains)  # type: ignore[arg-type]
-                ranked.append((-of_means, cid, (seeds, values)))
+                ranked.append((-of_means, cid, (tuple(seeds), tuple(runs)), (seeds, values)))
         ranked.sort(key=lambda each: each[:2])  # ties by id: a resumed run reads the file in another order
-        var, df = self._runs_variance(key, [table for _, _, table in ranked[:TOP]])
+        distinct: dict[tuple, tuple[list[int], list[float]]] = {}
+        for _, _, drawn, table in ranked:
+            distinct.setdefault(drawn, table)
+        var, df = self._runs_variance(key, list(distinct.values())[:TOP])
         if var is None and calibration is not None and len(calibration[1]) >= 2:
             runs = calibration[1]
             means = [fmean(column) for column in zip(*runs)]

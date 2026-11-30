@@ -533,6 +533,24 @@ def test_candidates_that_tie_for_the_last_place_are_the_same_after_a_resume(tmp_
         assert each.score_sd("full", _measures_score(two), 1) ** 2 == pytest.approx(expected)
 
 
+def test_candidates_with_the_same_runs_are_one_row_and_those_with_only_the_same_score_are_not(tmp_path):
+    noise, _ = _book(tmp_path, HALF, {"cost": (0.0, 1.0), "load": (0.0, 1.0)}, measures=(Measure("cost", "higher"), LOAD),
+                     starts={"full": {"cost": 0.0, "load": 0.0}})
+    score = _measures_score((Measure("cost", "higher"), LOAD))
+    _seen(noise, "a", cost=[0.25, 0.5, 0.375], load=[2.0, 2.0, 2.0])
+    _seen(noise, "b", cost=[0.5, 0.5, 0.5], load=[2.0, 2.25, 2.5])
+    for repeatable, df in ((False, 4), (True, 2)):
+        noise.set_repeatable("full", repeatable)
+        before = noise.score_sd("full", score, 1)
+        assert before > 0 and noise.score_df("full", score) == df
+        _seen(noise, "c", cost=[0.25, 0.5, 0.375], load=[2.0, 2.0, 2.0])
+        assert noise.score_sd("full", score, 1) == before, "a twin of a says nothing new"
+        assert noise.score_df("full", score) == df
+        _seen(noise, "c", cost=[2.0, 2.0, 2.0], load=[0.25, 0.5, 0.375])
+        assert noise.score_df("full", score) == df + 2, "the same scores, on the other measure's runs"
+        noise.observe("full", "c", _out({"cost": 1.0}, ok=False))
+
+
 def test_a_calibration_is_read_while_no_candidate_has_a_usable_run(tmp_path):
     """Candidates whose runs give no gain are no replicates: the gradient would be read."""
     noise, _, _, _ = _calibrated_book(tmp_path, HALF, UNIT)
