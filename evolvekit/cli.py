@@ -955,7 +955,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     if best and trades(rows):
         print(f"ranked       : {RANKED}")
     print(
-        f"best         : {best['id']} rank={fitness_of(best):.6g} "
+        f"{'first' if trades(rows) else 'best '}        : {best['id']} rank={fitness_of(best):.6g} "
         f"score={float(best['score']):.6g} cell={best.get('cell')}"
         if best
         else "best         : none"

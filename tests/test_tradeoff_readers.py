@@ -575,7 +575,9 @@ def test_a_list_by_score_says_what_it_is_ranked_at(films, home, capsys):
     run = placed(films, home, "done")
     assert leaderboard.RANKED == "ranked at equal weights; the trade-off is in `progress.tradeoff`"
     assert main(["status", "--run-dir", str(run)]) == 0
-    assert capsys.readouterr().out.count(leaderboard.RANKED) == 2  # the document's text, and the list below it
+    said = capsys.readouterr().out
+    assert said.count(leaderboard.RANKED) == 2  # the document's text, and the list below it
+    assert "\nbest " not in said and said.count("\nfirst        : ") == 2, "nothing is the best of a trade-off"
     assert main(["leaderboard", "--run-dir", str(run), "--html", str(run / "b.html")]) == 0
     assert capsys.readouterr().out.startswith(leaderboard.RANKED + "\n\n| # |")
     assert leaderboard.RANKED in (run / "b.html").read_text(encoding="utf-8")
@@ -697,9 +699,13 @@ def test_progress_tradeoff_in_the_text(films):
     document = build_status(films / "done")
     found, lines = document["progress"]["tradeoff"], render_text(document).splitlines()
     cost, speed = (found["best"][k]["gain_pct"] for k in ("total", "picked_count"))
-    assert (f"trade-off    : {found['curve']} combinations on the curve; cost up to {cost:.1f} % better, deliveries per hour "
-            f"up to {speed:.1f} % better than the starting point") in lines
-    assert "improvement  : n/a  [none] the goal is a trade-off: see progress.tradeoff" in lines
+    assert (f"trade-off    : {found['curve']} combinations on the curve; cost up to {cost:.1f} % lower, deliveries per hour "
+            f"up to {speed:.1f} % higher than the starting point") in lines
+    best = document["progress"]["best"]
+    assert [line for line in lines if line.startswith(("best ", "improvement ", "first "))] == [
+        f"first        : {best['id']}  {best['objective']:.6g}  (n={best['n']}, generation {best['generation']}; "
+        "at equal weights)"]
+    assert "better" not in "\n".join(lines) and "improve" not in "\n".join(lines)
 
 
 def a_tradeoff_run(folder: Path, measures, values, *, starts, rows=()):
@@ -742,7 +748,7 @@ def test_a_measure_whose_starting_value_is_0_has_a_gain_and_no_percentage(tmp_pa
     assert found["best"]["late"] == {"id": "a", "gain": 0.25, "gain_pct": None}
     assert found["best"]["cost"]["id"] == "b" and found["best"]["cost"]["gain_pct"] == pytest.approx(10.0)
     assert [p["best_gain_pct"]["late"] for p in found["series"]] == [None, None]
-    assert "lateness up to 0.25 better, cost up to 10.0 % better than the starting point" in render_text(document)
+    assert "lateness up to 0.25 lower, cost up to 10.0 % lower than the starting point" in render_text(document)
 
 
 def test_what_breaks_a_limit_or_was_stopped_is_not_on_the_curve_and_a_twin_with_full_data_is(tmp_path):
@@ -772,17 +778,17 @@ def test_the_book_of_other_measures_is_not_the_run_s(tmp_path):
 
 
 @pytest.mark.parametrize("gains, said", [
-    ({"cost": 2.04, "speed": 4.0}, "2 combinations on the curve; cost up to 2.0 % better, speed up to 4.0 % better than the "
+    ({"cost": 2.04, "speed": 4.0}, "2 combinations on the curve; cost up to 2.0 % lower, speed up to 4.0 % higher than the "
                                    "starting point"),
-    ({"cost": 0.0, "speed": 4.0}, "2 combinations on the curve; speed up to 4.0 % better than the starting point; no gain on "
+    ({"cost": 0.0, "speed": 4.0}, "2 combinations on the curve; speed up to 4.0 % higher than the starting point; no gain on "
                                   "cost yet"),
-    ({"cost": -10.0, "speed": 0.0004}, "2 combinations on the curve; speed up to 0.0004 % better than the starting point; no "
+    ({"cost": -10.0, "speed": 0.0004}, "2 combinations on the curve; speed up to 0.0004 % higher than the starting point; no "
                                        "gain on cost yet"),
     ({"cost": -10.0, "speed": 0.0}, "2 combinations on the curve; no gain on any measure yet"),
     ({}, "2 combinations on the curve; no gain on any measure yet"),
 ])
 def test_the_text_says_up_to_only_of_a_gain(gains, said):
-    measures = [{"kpi": k, "says": k, "unit": "%"} for k in ("cost", "speed")]
+    measures = [{"kpi": k, "says": k, "unit": "%", "direction": way} for k, way in (("cost", "lower"), ("speed", "higher"))]
     best = {k: {"id": "a", "gain": v, "gain_pct": v} for k, v in gains.items()}
     document = {"progress": {"tradeoff": {"available": True, "measures": measures, "curve": 2, "best": best}}}
     assert f"trade-off    : {said}" in render_text(document).splitlines()

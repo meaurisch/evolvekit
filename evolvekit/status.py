@@ -2398,11 +2398,14 @@ def render_text(document: Mapping[str, Any]) -> str:
         lines.append(f"trade-off    : {_tradeoff_words(tradeoff)}")
         lines.append(f"ranked       : {RANKED}")
     lines.append(f"baseline     : {baseline.get('id', 'n/a')}  {_fmt(baseline.get('objective'))}  (n={baseline.get('n', 0)})")
-    lines.append(f"best         : {best.get('id', 'n/a')}  {_fmt(best.get('objective'))}  (n={best.get('n', 0)}, generation {best.get('generation', 'n/a')})")
+    traded = bool(objective.get("tradeoff"))  # nothing is the best of a trade-off, or has improved by so much
+    lines.append(f"{'first ' if traded else 'best  '}       : {best.get('id', 'n/a')}  {_fmt(best.get('objective'))}  "
+                 f"(n={best.get('n', 0)}, generation {best.get('generation', 'n/a')}{'; at equal weights' if traded else ''})")
     pct = _number(improvement.get("pct"))
-    lines.append(
-        f"improvement  : {'n/a' if pct is None else f'{pct:+.2f} %'}  [{improvement.get('verdict', 'unknown')}] {improvement.get('why', '')}"
-    )
+    if not traded:
+        lines.append(
+            f"improvement  : {'n/a' if pct is None else f'{pct:+.2f} %'}  [{improvement.get('verdict', 'unknown')}] {improvement.get('why', '')}"
+        )
     levels = progress.get("levels") or {}
     if levels.get("available"):
         lines.append(f"levels       : {levels.get('verdict')}")
@@ -2441,7 +2444,7 @@ def render_text(document: Mapping[str, Any]) -> str:
 
 
 def _tradeoff_words(tradeoff: Mapping[str, Any]) -> str:
-    """"11 combinations on the curve; deliveries per hour up to 4.1 % better, cost up to 2.0 % better than the starting point"."""
+    """"11 combinations on the curve; deliveries per hour up to 4.1 % higher, cost up to 2.0 % lower than the starting point"."""
     count, best = tradeoff.get("curve") or 0, tradeoff.get("best") or {}
     size = f"{count} combination{'' if count == 1 else 's'} on the curve"
     parts, without = [], []
@@ -2453,7 +2456,7 @@ def _tradeoff_words(tradeoff: Mapping[str, Any]) -> str:
         else:
             said = f"{_fmt(gain, 3)} {m.get('unit') or ''}".rstrip() if pct is None else (
                 f"{pct:.1f} %" if pct >= 0.05 else f"{pct:.1g} %")
-            parts.append(f"{m['says']} up to {said} better")
+            parts.append(f"{m['says']} up to {said} {m['direction']}")
     if not parts:
         return f"{size}; no gain on any measure yet"
     return (f"{size}; {', '.join(parts)} than the starting point"
