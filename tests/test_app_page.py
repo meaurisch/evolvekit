@@ -1249,3 +1249,20 @@ def test_the_tries_legend_says_one_case_not_1_cases():
     legend = legend[:legend.index("};")]
     assert '(d.cases.length === 1 ? " case" : " cases")' in legend
     assert '(d.quick_cases === 1 ? " case" : " cases")' in legend
+
+
+def test_setup_says_a_trade_off_goal_in_words():
+    parts = "\n".join(_page_function(SETUP_PAGE, name) for name in ("kpiLabel", "kpiDirection", "levels", "goalSummary"))
+    out = _node(parts, """
+      var st = {h: {kpis: {dph: {label: "Deliveries per hour"}, cost: {label: "PyVRP's cost"}, wait: {label: "Waiting"}}}};
+      var doc = {cases: {training: ["a", "b"], test: ["c"]}, kpis: {}, goal: {}};
+      function study() { return doc; }
+      var none = goalSummary();
+      doc.goal = {measures: [{kpi: "dph"}, {kpi: "wait"}], levels: []};
+      var two = goalSummary();
+      doc.goal = {measures: [{kpi: "dph"}, {kpi: "cost"}, {kpi: "wait"}]};
+      process.stdout.write(JSON.stringify({none: none, two: two, three: goalSummary()}));""")
+    assert out["none"]["value"] == "No goal yet"
+    assert out["two"] == {"kicker": "Goal", "act": "goal", "value": "A trade-off between deliveries per hour and waiting",
+                          "sub": "On the 2 study cases; 1 more held back for the final check."}
+    assert out["three"]["value"] == "A trade-off between deliveries per hour, PyVRP's cost and waiting"

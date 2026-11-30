@@ -196,7 +196,8 @@ def _trap(harness: Harness) -> list[Check]:
     checks = []
     for template_id, template in harness.templates.items():
         vary = template.get("vary") or {}
-        levels = ((template.get("goal") or {}).get("levels") or [])
+        goal = template.get("goal") or {}
+        levels = [*(goal.get("levels") or []), *(goal.get("measures") or [])]
         if not vary.get("data"):
             continue
         for level in levels:

@@ -314,13 +314,25 @@ def problem_sections(config: Config) -> str:
         )
         or "- none"
     )
+    scoring = (
+        f"Objective KPI: `{objective.objective}` ({direction}). Reported score is always "
+        "maximised, so a larger reported score is always better."
+    )
+    if objective.measures:
+        named = [f"`{m.kpi}` ({'higher' if m.direction == 'maximize' else 'lower'} is better)"
+                 for m in objective.measures]
+        scoring = (
+            f"Objective: a trade-off between {', '.join(named[:-1])} and {named[-1]}. The score is the round's "
+            "balance of them: the gain against the starting point on the measure that is worst off under the "
+            "round's weights. The weights change every round, so a score says something only within its round. "
+            "A gain on one measure that costs nothing on the others always counts."
+        )
     return f"""\
 ## Problem
 {description}
 {tools}{constraints}{novelty}{parameters}
 ## Scoring
-Objective KPI: `{objective.objective}` ({direction}). Reported score is always \
-maximised, so a larger reported score is always better.
+{scoring}
 Penalties (violations lower the score, they never invalidate a candidate):
 {penalties}
 """

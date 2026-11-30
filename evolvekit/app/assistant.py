@@ -826,6 +826,7 @@ def apply_card(root: Path, card: dict[str, Any]) -> None:
                     updated.kpis[level["kpi"]] = StudyKpi(kind="harness")
             updated.goal = [GoalLevel(kpi=level["kpi"], direction=level["direction"], equal_within=level.get("equal_within"))
                             for level in card["levels"]]
+            updated.measures = []
             if updated.goal:
                 updated.goal[-1].equal_within = None if len(updated.goal) > 1 else updated.goal[-1].equal_within
         elif kind == "guardrail":

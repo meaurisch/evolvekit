@@ -21,7 +21,11 @@ import pytest
 from evolvekit.app import detach, jobs
 from evolvekit.app.server import AppServer
 from evolvekit.events import utc_now
+from evolvekit.harness.manifest import load_harness
+from evolvekit.harness.study import GoalMeasure, Study
+from harness_toy import write_toy_harness
 from test_app_server import call
+from test_study import _with
 
 ROOT = Path(__file__).resolve().parents[1]
 SOLVER = ROOT / "examples" / "cli-solver" / "solver.py"
@@ -568,3 +572,18 @@ def test_a_resumed_campaign_session_says_its_own_time_left(tmp_path):
     assert card["kind"] == "running" and card["left_s"] == pytest.approx(600, abs=5) and "10 min left" in card["line"]
     outside = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 08:00"))
     assert outside["time"]["left_s"] == pytest.approx(1800, abs=5), "outside a window: the search time left"
+
+
+def test_the_goal_of_a_trade_off_is_its_first_measure_and_says_both(tmp_path):
+    harness = load_harness(write_toy_harness(tmp_path / "toy"))
+    study = Study.parse(_with(goal={"measures": [{"kpi": "picked_count", "direction": "higher"},
+                                                 {"kpi": "total", "direction": "lower"}]}))
+    assert jobs._goal(study, harness) == {
+        "kpi": "picked_count", "direction": "higher", "tradeoff": True,
+        "says": "items picked and total", "label": "Items picked and total"}
+    study.measures.append(GoalMeasure("heavy", "lower"))
+    assert jobs._goal(study, harness)["says"] == "items picked, total and weight of the heavy items"
+    study.measures[2] = GoalMeasure("gone", "lower")
+    assert jobs._goal(study, harness)["says"] == "items picked, total and gone", "a measure that went says its name"
+    one = Study.parse(_with(goal={"levels": [{"kpi": "total", "direction": "lower"}]}))
+    assert jobs._goal(one, harness) == {"kpi": "total", "says": "total", "label": "Total", "direction": "lower"}

@@ -118,14 +118,21 @@
       sub: n ? (per != null ? "About " + per + " tries each. Others keep today’s values." : "Recommended first.") : "Pick what may change.", action: n ? "Change" : "Pick settings", act: "tune" };
   }
   function goalSummary() {
-    var lv = levels();
+    var lv = levels(), ms = (study().goal || {}).measures || [];
+    var train = (study().cases || {}).training || [], held = ((study().cases || {}).test || []).length;
+    var on = "On the " + EK.plural(train.length, "study case") + (held ? "; " + held + " more held back for the final check." : ".");
+    if (ms.length) {
+      var names = ms.map(function (m) {
+        var s = kpiLabel(m.kpi), w = s.split(" ")[0];
+        return w.slice(1) === w.slice(1).toLowerCase() ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+      }), last = names.pop();
+      return { kicker: "Goal", value: "A trade-off between " + (names.length ? names.join(", ") + " and " : "") + last, act: "goal", sub: on };
+    }
     if (!lv.length) return { kicker: "Goal", value: "No goal yet", sub: "Pick the measure to improve.", state: "missing", action: "Pick a goal", act: "goal" };
     var head = kpiLabel(lv[0].kpi) + ", " + (kpiDirection(lv[0].kpi) === "higher" ? "higher" : "lower");
     if (lv.length > 1) head += "; then " + kpiLabel(lv[1].kpi).toLowerCase();
-    var train = (study().cases || {}).training || [], held = ((study().cases || {}).test || []).length;
     return { kicker: "Goal", value: head, act: "goal",
-      sub: lv.length > 1 ? "The second breaks ties within " + (lv[0].equal_within || "1 %") + "."
-        : "On the " + EK.plural(train.length, "study case") + (held ? "; " + held + " more held back for the final check." : ".") };
+      sub: lv.length > 1 ? "The second breaks ties within " + (lv[0].equal_within || "1 %") + "." : on };
   }
   function timeSummary() {
     var lim = study().limits || {}, hours = (study().budget || {}).hours;

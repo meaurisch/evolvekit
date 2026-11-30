@@ -40,7 +40,7 @@ from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG
 from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, run_study_of, study_harness
 from evolvekit.harness.manifest import Harness
-from evolvekit.harness.study import Guardrail, Study, parse_within, resolve_kpi
+from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, parse_within, resolve_kpi
 from evolvekit.leaderboard import read_reevaluations, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 
@@ -155,8 +155,7 @@ def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list
                 raise HarnessError(f"{path}.kpi: {m.kpi} is named twice")
             if _changes_with_data(study, harness, m.kpi):
                 raise HarnessError(
-                    f"{path}.kpi: {m.says} changes with the data changes this study tries, so a gain in it may only mean "
-                    "that the application saw different data; take a measure of the untouched request")
+                    f"{path}.kpi: {m.says} {MOVED_BY_DATA}")
             if entry.get("direction") not in ("lower", "higher"):
                 raise HarnessError(f"{path}.direction: must be 'lower' or 'higher', got {entry.get('direction')!r}")
             within = _within(entry.get(also), f"{path}.{also}")

@@ -366,6 +366,8 @@ class Driver:
                 for stage in config.evaluate.stages
             ],
         }
+        if config.evaluate.score.measures:  # only for a trade-off, so any other run's identity reads as it always did
+            identity["measures"] = [measure.describe() for measure in config.evaluate.score.measures]
         if tree_problem is not None:
             # Only for a tree, so a skeleton run's identity reads as it always did.
             # `build` and `app` change what a command runs, so what a score means; so does
@@ -397,8 +399,8 @@ class Driver:
         if recorded is None:
             return  # a run directory from before this was recorded
         now = _comparable(self._problem_identity())
-        changed = [key for key in ("objective", "direction", "skeleton_sha", "parameters", "levels", "gates", "stages",
-                                   "tree")
+        changed = [key for key in ("objective", "direction", "skeleton_sha", "parameters", "levels", "measures", "gates",
+                                   "stages", "tree")
                    if recorded.get(key) != now.get(key)]
         if not changed:
             return
@@ -419,6 +421,8 @@ class Driver:
              "direction": f"the direction is now {now['direction']!r}",
              "gates": "the gates changed (evaluate.gates), so earlier candidates were judged by other rules",
              "levels": "the levels changed (evaluate.score.levels), so earlier scores rank by other rules",
+             "measures": "the measures changed (evaluate.score.measures), so earlier combinations were scored by "
+                         "other rules",
              "tree": "the source's starting commit, its open files, its build, its program or its Python "
                      "changed"}[key]
             for key in changed if key != "stages"
@@ -453,6 +457,8 @@ class Driver:
             ),
             "gates": [gate.describe() for gate in config.evaluate.gates],
             "levels": [level.describe() for level in config.evaluate.score.levels],
+            **({"measures": [measure.describe() for measure in config.evaluate.score.measures]}
+               if config.evaluate.score.measures else {}),
             "failure_score": config.evaluate.failure_score,
             "stages": [
                 {

@@ -794,6 +794,19 @@ def _duration(seconds: float | None) -> str:
 
 
 def _goal(study: Study, harness: Harness) -> dict[str, Any]:
+    """The goal a run's numbers are in, and its words. Of a trade-off the first
+    measure, with the words of all of them and `tradeoff`."""
+    if study.measures:
+        words = []
+        for measure in study.measures:
+            try:
+                words.append(_in_sentence(resolve_kpi(study, harness, measure.kpi).get("says") or measure.kpi))
+            except KeyError:
+                words.append(measure.kpi)
+        says = ", ".join(words[:-1]) + (" and " if words[:-1] else "") + words[-1]
+        first = study.measures[0]
+        return {"kpi": first.kpi, "says": says, "label": says[:1].upper() + says[1:], "direction": first.direction,
+                "tradeoff": True}
     level = study.goal[0] if study.goal else None
     if level is None:
         return {"kpi": "", "says": "the goal", "direction": "lower"}

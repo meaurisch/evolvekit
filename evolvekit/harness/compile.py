@@ -20,6 +20,7 @@ to studies.
     limits.retries / runs_per_case          retries / seeds
     one goal level                          score.objective and direction
     several levels                          score.levels (normalize: none, no racing)
+    the measures of a trade-off             score.measures (normalize: none, no racing)
     guardrails                              evaluate.gates: guardrail_violation <= 0
     the harness's other KPIs                study-run.json's kept_kpis and evaluate.kept_kpis:
                                             recorded on every run, read by nothing that decides
@@ -223,6 +224,11 @@ def _description(study: Study, harness: Harness) -> str:
             value, relative = within
             goal.append(f"{word} {says} (counting as equal within {value * 100:g} %)" if relative
                         else f"{word} {says} (counting as equal within {value:g})")
+    if study.measures:
+        traded = [f"{'highest' if m.direction == 'higher' else 'lowest'} {resolve_kpi(study, harness, m.kpi)['says']}"
+                  for m in study.measures]
+        lines.append(f"Goal: a trade-off between {', '.join(traded[:-1])} and {traded[-1]}. The balance between them "
+                     "changes every round; a gain on one that costs nothing on the others always counts.")
     if goal:
         lines.append("Goal, in order of importance: " + "; then ".join(goal) + ".")
     if study.constraints:
@@ -288,7 +294,7 @@ def compile_study(
     if code is not None and parameters:
         raise HarnessError("vary: a study changes code or tunes settings, not both yet; fix the settings, "
                            "or vary code alone")
-    single = len(study.goal) == 1
+    single = len(study.goal) == 1 and not study.measures
     time_limit = float(study.limits.time_per_case_s)
 
     def command(limit: float) -> str:
@@ -336,13 +342,26 @@ def compile_study(
     stages.append({"id": "full", **shared, "command": command(time_limit), "instances": cases,
                    "timeout": timeout(time_limit)})
 
+    score: dict[str, Any]
     if single:
         level = study.goal[0]
-        score: dict[str, Any] = {"objective": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
+        score = {"objective": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
+    elif study.measures:
+        score = {"measures": []}
+        for measure in study.measures:
+            said = resolve_kpi(study, harness, measure.kpi)
+            entry: dict[str, Any] = {
+                "kpi": measure.kpi, "direction": "maximize" if measure.direction == "higher" else "minimize",
+                "positive": bool(said["positive"]), "says": said["says"],
+            }
+            within = parse_within(measure.at_worst)
+            if within is not None:
+                entry["at_worst"] = {"value": within[0], "relative": within[1]}
+            score["measures"].append(entry)
     else:
         score = {"levels": []}
         for level in study.goal:
-            entry: dict[str, Any] = {"kpi": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
+            entry = {"kpi": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
             within = parse_within(level.equal_within)
             if within is not None:
                 entry["tolerance"], entry["relative"] = within[0], within[1]

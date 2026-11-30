@@ -607,3 +607,13 @@ def test_the_assistant_reads_the_lower_bound_as_the_5_percent_bound_not_a_worst_
     words = assistant._run_words({}, {"final": {"line": "Not proven.", "worst_pct": -1.5}, "goal": {}})
     check = words["results"]["final check"]
     assert check["at worst (5 % bound) %"] == -1.5 and "worst case %" not in check
+
+
+def test_a_goal_card_takes_the_place_of_a_trade_off(study):
+    home, root = study
+    both = {"measures": [{"kpi": "tour_length", "direction": "lower"}, {"kpi": "longest_leg", "direction": "lower"}]}
+    home.save_step("weights", {"goal": both, "kpis": {k: {"from": "harness"} for k in ("tour_length", "longest_leg")}})
+    assert [m.kpi for m in load_study(root).measures] == ["tour_length", "longest_leg"]
+    assistant.apply_card(root, {"kind": "goal", "levels": [{"kpi": "tour_length", "direction": "lower"}]})
+    after = load_study(root)
+    assert after.measures == [] and [level.kpi for level in after.goal] == ["tour_length"]

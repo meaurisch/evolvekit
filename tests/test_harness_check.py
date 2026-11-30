@@ -9,12 +9,13 @@ import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from evolvekit.harness import HarnessError
-from evolvekit.harness.check import _random_settings, check_harness, exit_code, render
+from evolvekit.harness.check import _random_settings, _trap, check_harness, exit_code, render
 from evolvekit.harness.manifest import load_harness
 from evolvekit.harness.probe import probe_application, version_matches, version_words
 from harness_toy import MANIFEST, write_toy_harness
@@ -197,3 +198,14 @@ def test_a_sampled_domains_sql_constraints_reach_the_runner(tmp_path, monkeypatc
     checks = check_harness(DEMO, str(SOLVER), samples=1)
     assert next(c for c in checks if c.id == "random").ok, render(checks)
     assert seen == [constraints] * 3
+
+
+def test_the_comparability_trap_reads_a_trade_off_s_measures(tmp_path):
+    broken = _demo_copy(tmp_path)
+    template = yaml.safe_load((broken / "templates" / "stop-weights.yaml").read_text(encoding="utf-8"))
+    template["kpis"]["solver_length"] = {"from": "harness"}
+    template["goal"] = {"measures": [{"kpi": "tour_length", "direction": "lower"},
+                                     {"kpi": "solver_length", "direction": "lower"}]}
+    trap = _trap(SimpleNamespace(templates={"stop-weights": template}, kpis=load_harness(broken).kpis))
+    assert [(c.id, c.severity) for c in trap] == [("trap.stop-weights", "warning")]
+    assert "its goal is solver_length" in trap[0].message
