@@ -2217,7 +2217,7 @@ def test_a_click_on_a_dot_pins_its_card_with_the_mouse_too():
     assert "S.st.hover.pinned" in _page_function(STUDY_PAGE, "watchPresses")
     out = _study("""
       study({status: {phase: "done"}, tries: {available: true, cases: ["a"], quick_cases: 1, full_stage: "full", base: "s", combinations: [{id: "c1", n: 7, round: 2, full: true, change_pct: 3.8, cases: {}}, {id: "c2", n: 8, round: 2, full: true, change_pct: 1, cases: {}}]},
-        combos: {rows: [{id: "c1", n: 7, checked: "keep"}, {id: "c2", n: 8, checked: null}], measures: [], settings: [], counts: {}}});
+        combos: {rows: [{id: "c1", n: 7, round: 2, checked: "keep"}, {id: "c2", n: 8, round: 2, checked: null}], measures: [], settings: [], counts: {}}});
       var checked = S.cardLines({id: "c1"}), other = S.cardLines({id: "c2"});
       S.st.owed = true;
       process.stdout.write(JSON.stringify([checked, other, S.cardLines({id: "c1"})]));""")

@@ -901,7 +901,7 @@ body.drawer-dims main { opacity: .5; }
 .view-panel { position: relative; min-height: 236px; display: flex; flex-direction: column; gap: var(--space-5); }
 .view-panel > * { min-width: 0; }
 /* Combinations: the table, its chips, filters, columns and pages. */
-.combos { --c-pick: 44px; --c-n: 54px; --c-state: 158px; display: flex; flex-direction: column; gap: 12px; position: relative; }
+.combos { --c-pick: 44px; --c-n: 54px; --c-state: 158px; display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
 .combos [data-slot]:empty { display: none; }
 .combos.is-none > :not([data-slot="combo-empty"]) { display: none; }
 .combo-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
@@ -974,7 +974,8 @@ body.drawer-dims main { opacity: .5; }
 .combo-table thead .c-groups th { border-bottom: 0; padding: 10px 10px 2px; color: var(--ink-3); font-size: 10px; letter-spacing: .08em; max-width: none; white-space: nowrap; }
 .c-groups th > span { position: sticky; left: calc(var(--c-pick) + var(--c-n) + var(--c-state) + 10px); }
 .combo-table thead .is-sorted { color: var(--ink-1); }
-.c-sort { padding: 0; border: 0; background: transparent; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: inherit; min-height: 24px; }
+/* A name as long as a path breaks, and ends after five lines: the head's tooltip has it whole. */
+.c-sort { max-width: 130px; max-height: 70px; overflow: hidden; overflow-wrap: break-word; padding: 0; border: 0; background: transparent; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; text-align: inherit; min-height: 24px; }
 .c-sort:hover { color: var(--ink-1); text-decoration: underline; text-underline-offset: 3px; }
 .c-today { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; font: 500 11px/14px var(--mono); letter-spacing: 0; text-transform: none; color: var(--ink-3); }
 .combo-table .is-right { text-align: right; }

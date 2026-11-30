@@ -56,8 +56,8 @@
     var c = combo(p.id);
     if (!c) return ["", ""];
     // Once the final check decided, the one it checked carries its word, and no other card a judgement.
-    var pct = EK.changeOf(c), word = S.unread() ? "" : EK.checkedWord((S.rowOf(c.id) || {}).checked);
-    var head = "Combination " + c.n + " · round " + c.round + (word ? " · " + word : "");
+    var pct = EK.changeOf(c), row = S.rowOf(c.id) || c, word = S.unread() ? "" : EK.checkedWord(row.checked);
+    var head = "Combination " + c.n + " · round " + row.round + (word ? " · " + word : "");
     if (c.excluded) return [head + " · left out", c.excluded, pct == null ? lookWords(c) : searchChange(pct)];
     if (p.cs) {
       var per = (c.cases[S.st.tries.full_stage] || {})[p.cs];
@@ -278,7 +278,7 @@
               ${out ? html`<pre class="code">${out}</pre>` : html`<p class="type-small ink-2">It printed nothing.</p>`}
               ${e.argv ? html`<details class="more-detail"><summary>How it was started</summary><pre class="code">${Array.isArray(e.argv) ? e.argv.join(" ") : e.argv}</pre></details>` : ""}</div>`;
           })}</div>` : ""}`;
-      EK.openDrawer({ kind: "combination", title: c.base ? "The starting point" : "Combination " + c.n + (c.round != null ? " · round " + c.round : ""), wide: true, body: body, onClose: function () { S.openIs(null); } });
+      EK.openDrawer({ kind: "combination", title: c.base ? "The starting point" : "Combination " + c.n + ((row || c).round != null ? " · round " + (row || c).round : ""), wide: true, body: body, onClose: function () { S.openIs(null); } });
       S.openIs(c.n);
     }).catch(EK.fail);
   }

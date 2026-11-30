@@ -478,6 +478,15 @@ Under the strip, the tabs:
   it runs, beside it what runs right now, the runs that failed and the AI's
   spend; with an answer, first what changes, the held-back cases and every
   measure on them. Then *What next*.
+- **Combinations** — every combination as a row (not on a bake-off): its state,
+  why it stopped, the goal's change as a bar around today, every other measure,
+  and every setting, tinted where it is not today's (a code study: the lines
+  added and removed). Chips show one state, or one reason; *+ Filter* adds a
+  condition on a measure or a setting; a press on a head sorts; *Find a number*
+  opens a combination wherever it is. Tick up to two: they stay picked and are
+  ringed in every plot. *Save as .csv* has every combination, whatever the
+  filter shows. The address keeps the state, the reason, the sort and the
+  combination that is open.
 - **Cases** — a row per study case, a dot per try, and how many tries beat
   today on it (*ahead of today*, never *better*: these are not checked).
 - **Settings** — one panel per tuned setting: the value tried across, the
@@ -493,16 +502,16 @@ Under the strip, the tabs:
   `how_it_ran` nor `saved_line`), the rounds and
   combinations of the plan, the run to scale in time, the final check, and
   *Check again with more runs* where it is offered. *What went wrong*: each
-  reason with its runs, its combinations (a press lists them, each with its own
-  why and its drawer) and what to do about it, the runs of the final check that
+  reason with its runs, its combinations (a press shows them in Combinations)
+  and what to do about it, the runs of the final check that
   failed and the starting point's; *Nothing went wrong* only when none of these
   is there. *What it cost*: the time, the AI's spend, the search's runs. *Files*: the settings to use or to keep, the summary,
   the report, every download, the study as a zip (of a finished run only). *Figures*: the held-back
   cases, the cases it learned from and every measure, in folded tables. While
   the run goes the same cards say what ran so far.
 
-Hover, focus or tap a dot for its card; click it (or Enter) to follow that
-combination across the tabs. When the answer is *use it*, the checked
+Hover, focus or tap a dot for its card; click it (or Enter) to keep the card,
+with *Pick it* and *Details*. When the answer is *use it*, the checked
 combination and its family — the combinations it came from, back to today's
 settings — are marked on the chart. *Details* shows one combination in
 full: every setting it changed, its result case by case, and for a run that
@@ -588,11 +597,10 @@ whatever its format, and its `rule.md` keeps the sentence it was written
 with.
 
 Every figure for a combination is written as the report writes it: one
-decimal and the measure's own direction, never *better* — the chosen
-combination's chip reads *Combination 2 · 7.5 % lower on the cases it
-learned from, not checked*. Once the final check has decided, the chip shows
-no figure: on the combination it checked it says the decision (*Combination
-17 · final check: keep*), on any other just its number. The tabs' counts
+decimal and the measure's own direction, never *better* — a dot's card reads
+*7.5 % lower (not checked)*. Once the final check has decided, the combination
+it checked says the decision (*Combination 17 · final check: keep*; its row
+*Final check: keep*), and no other carries a judgement. The tabs' counts
 follow the run as it goes. The held-back table under *Figures* on The run gives
 each case's change as the verdict computes it, the mean of the paired runs.
 
