@@ -37,9 +37,10 @@ Rules:
 
 
 def build_scratchpad_messages(
-    config: Config, entries: Sequence[str]
+    config: Config, entries: Sequence[str], note: str | None = None
 ) -> list[dict[str, str]]:
-    """Two messages: the standing instruction, and the elite digest."""
+    """Two messages: the standing instruction, and the elite digest. `note`:
+    what the scores below it are under (the balance of a round)."""
     problem = config.problem.description.strip().splitlines()
     context = " ".join(problem[:3]).strip()
     body = "\n".join(f"- {entry}" for entry in entries) or "- (no elites yet)"
@@ -48,7 +49,9 @@ def build_scratchpad_messages(
             "role": "system",
             "content": SCRATCHPAD_INSTRUCTION.format(limit=SCRATCHPAD_LIMIT),
         },
-        {"role": "user", "content": f"Problem: {context}\n\n## Elites\n{body}"},
+        {"role": "user", "content": "\n\n".join(
+            part for part in (f"Problem: {context}", note, f"## Elites\n{body}") if part
+        )},
     ]
 
 
@@ -91,13 +94,14 @@ class Scratchpad:
         provider: Provider,
         entries: Sequence[str],
         generation: int,
+        note: str | None = None,
     ) -> tuple[str, Completion | None, list[dict[str, str]], str | None]:
         """One small-model call. Returns `(text, completion, messages, error)`.
 
         A failure here is never fatal: the notes simply stay as they were.
         """
         model_cfg = config.models.by_role("small")
-        messages = build_scratchpad_messages(config, entries)
+        messages = build_scratchpad_messages(config, entries, note)
         try:
             completion = provider.complete(
                 messages,

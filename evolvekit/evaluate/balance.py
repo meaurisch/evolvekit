@@ -47,7 +47,7 @@ if TYPE_CHECKING:  # annotations only
     from evolvekit.config import ScoreConfig
     from evolvekit.evaluate.noise import Noise
 
-__all__ = ["BALANCE_FILE", "Balance", "BalanceBook", "balance_weights", "measures_of", "rescored", "under_view"]
+__all__ = ["BALANCE_FILE", "Balance", "BalanceBook", "balance_weights", "measures_of", "rescored", "under_view", "viewed"]
 
 BALANCE_FILE = "balance.json"
 SCHEMA = 1
@@ -130,9 +130,12 @@ def _text(path: Path) -> str | None:
             return path.read_text(encoding="utf-8")
         except FileNotFoundError:
             return None
-        except PermissionError:
+        except PermissionError as exc:
             if attempt == READ_RETRIES:
-                raise
+                raise PermissionError(
+                    exc.errno, f"{path.name} is held open by another program and cannot be read; close that program "
+                    "and run the same command again", str(path)
+                ) from exc
             time.sleep(READ_PAUSE_S)
     raise AssertionError("not reached")
 
@@ -218,6 +221,12 @@ class BalanceBook:
         """The balance of the round; None before round 1, when every score is 0."""
         self.view: Balance | None = None
         """The one balance everything outside the search reads rows under."""
+        self.on_curve: tuple[str, ...] = ()
+        """The ids on the curve as of the round closed last in this process."""
+        self.unsaved = False
+        """The file was held open the last time it was to be written. The next
+        writing has the whole book, and a run that ends before it has the rows
+        to rebuild it from (`restore`): no reason to end a search."""
         self.starts: dict[str, dict[str, float]] = {}
         self._opened: dict[int, Balance] = {}
         self._closed: dict[int, _Closed] = {}
@@ -268,7 +277,18 @@ class BalanceBook:
     def _names(self) -> list[dict[str, Any]]:
         return [{"kpi": m.kpi, "direction": m.direction, "positive": m.positive} for m in self.measures]
 
-    def _save(self) -> None:
+    def save(self) -> bool:
+        """Write the book; False while another program holds the file open
+        (`_atomic_write` tries for a second)."""
+        try:
+            self._write()
+        except PermissionError:
+            self.unsaved = True
+            return False
+        self.unsaved = False
+        return True
+
+    def _write(self) -> None:
         rounds: dict[str, dict[str, Any]] = {}
         for number in sorted({*self._opened, *self._closed}):
             entry = rounds[str(number)] = {}
@@ -306,7 +326,16 @@ class BalanceBook:
             kept[m.kpi] = number
         if self.starts.get(stage) != kept:
             self.starts[stage] = kept
-            self._save()
+            self.save()
+
+    def new_start(self) -> None:
+        """The starting point is run (again): nothing written so far is of it.
+        One that fails at a later stage must not leave its first values beside
+        the later ones of another."""
+        self.starts, self.current, self.view, self.on_curve = {}, None, None, ()
+        self._opened, self._closed, self._measured = {}, {}, {}
+        if self.path.exists():
+            self.save()
 
     # -- gains and scores ----------------------------------------------------
 
@@ -350,6 +379,11 @@ class BalanceBook:
         """The balance of a round as it was written; None when it was not."""
         return self._opened.get(number)
 
+    def changed(self, number: int) -> bool | None:
+        """Whether round `number` added to the curve; None when it is not closed."""
+        closed = self._closed.get(number)
+        return None if closed is None else closed.changed
+
     def note(self, rows: Iterable[Mapping[str, Any]]) -> None:
         """Remember the rows' measures per stage, which `points` reads. What
         `open_round` and `close_round` are given is noted by them; a resumed
@@ -381,11 +415,8 @@ class BalanceBook:
         rows = list(rows)
         self.note(rows)
         if number not in self._opened:
-            spread = self._spread(noise)
-            found = self._standing(rows, number - 1, spread)
-            front = self._curve(found, spread)
-            self._opened[number] = self._over(number, found, front, spread)
-            self._save()
+            self._opened[number] = self._drawn(number, rows, noise)
+            self.save()
         self.current = self._opened[number]
         return self.current
 
@@ -400,6 +431,39 @@ class BalanceBook:
             return self._closed[number].changed
         rows = list(rows)
         self.note(rows)
+        changed = self._close(number, rows, noise)
+        self.save()
+        return changed
+
+    def restore(
+        self, starts: Mapping[str, Mapping[str, float]], flags: Mapping[int, bool], rows: Iterable[Mapping[str, Any]],
+        last: int, *, noise: "Noise",
+    ) -> None:
+        """Rebuild what is missing of a book whose last recorded round is
+        `last`: from `starts`, the starting point's values per stage as its row
+        has them, the `flags` its rounds were closed with as far as they are on
+        record (they stand, whatever today's noise would say), and the `rows`.
+        The reference of a round that changed is the curve as of then. A round
+        without a flag is closed anew, but `last`: that is the caller's, as of
+        any run that ended there. The balance of `last` is drawn again from the
+        rows before it. What the book has stays as it is."""
+        rows = list(rows)
+        self.note(rows)
+        if self.start is None:
+            kpis = [m.kpi for m in self.measures]
+            self.starts = {stage: {kpi: _finite(values[kpi]) for kpi in kpis}
+                           for stage, values in starts.items() if all(kpi in values for kpi in kpis)}
+        for number in range(last + 1):
+            if number not in self._closed and (number in flags or number < last):
+                self._close(number, rows, noise, flags.get(number))
+        if last >= 1 and last not in self._opened:
+            self._opened[last] = self._drawn(last, rows, noise)
+        self.save()
+
+    def _close(
+        self, number: int, rows: Sequence[Mapping[str, Any]], noise: "Noise", recorded: bool | None = None
+    ) -> bool:
+        """`close_round` of a round that is not closed; `recorded`: what it was closed with."""
         spread = self._spread(noise)
         found = self._standing(rows, number, spread)
         front = self._curve(found, spread)
@@ -413,12 +477,14 @@ class BalanceBook:
             new = [each for each in found.values() if _generation(each.row) == number]
             runs = min((each.runs for each in (*new, *against)), default=1)
             margins = self._margins(spread, runs, tradeoff.SETTLED_Z)
-            changed = tradeoff.grows([each.gain for each in new], [each.gain for each in against], margins)
+            changed = recorded
+            if changed is None:
+                changed = tradeoff.grows([each.gain for each in new], [each.gain for each in against], margins)
             if changed:
                 reference = front
         self._closed[number] = _Closed(changed, tuple(reference))
         self.view = self._over(0, found, front, spread)
-        self._save()
+        self.on_curve = tuple(front)
         return changed
 
     def _spread(self, noise: "Noise") -> dict[str, MeasureNoise]:
@@ -466,6 +532,12 @@ class BalanceBook:
             runs={i: each.runs for i, each in found.items()},
         )
         return on
+
+    def _drawn(self, number: int, rows: Sequence[Mapping[str, Any]], noise: "Noise") -> Balance:
+        """The balance of round `number` over the curve of the rounds before it."""
+        spread = self._spread(noise)
+        found = self._standing(rows, number - 1, spread)
+        return self._over(number, found, self._curve(found, spread), spread)
 
     def _over(
         self, number: int, found: "Mapping[str, _Standing]", front: Sequence[str], spread: Mapping[str, MeasureNoise]
@@ -522,9 +594,17 @@ def under_view(rows: Sequence[dict], run_dir: Path) -> list[dict]:
     numbers of two rounds are not of one scale. `rows` itself when the run has
     no view (one that trades no measures, or whose starting point has not
     finished). A row without measures was never run and stays as it is; a
-    failed one keeps its score. A score that was absent stays absent."""
+    failed one keeps its score, and one the view cannot score has none. A
+    score that was absent stays absent."""
     book = BalanceBook._read(Path(run_dir) / "work" / BALANCE_FILE)
     if book is None or book.view is None:
+        return rows  # type: ignore[return-value]
+    return viewed(rows, book)
+
+
+def viewed(rows: Sequence[dict], book: BalanceBook) -> list[dict]:
+    """`under_view` by the run's own book, which a running search has at hand."""
+    if book.view is None:
         return rows  # type: ignore[return-value]
     return [_viewed(row, book) if row.get("stage_measures") else row for row in rows]
 
@@ -535,7 +615,7 @@ def _viewed(row: dict, book: BalanceBook) -> dict:
         book=book, balance=book.view,
     )
     shown = {**row, "stage_scores": scores}
-    if score is not None:
+    if not row.get("last_failure"):
         shown.update({key: score for key in ("score", "public_score", "ranking_score") if row.get(key) is not None})
     shown["behaviour_values"] = {
         stage: {**kept, "score": scores[stage]} if stage in scores else kept

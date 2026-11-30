@@ -614,6 +614,140 @@ def test_a_loaded_book_that_was_lost_starts_over(tmp_path):
     assert again(book).starts == STARTS and again(book).view == fresh.view
 
 
+# -- a book that was lost, a start that is run again, a file held open --------
+
+
+def a_search(book, rounds=6, noise=EXACT, upto=None):
+    """Rounds of two combinations, of which the odd ones grow the curve; the flags they were closed with."""
+    rows, flags = [a_seed()], {}
+    flags[0] = book.close_round(0, rows, noise=noise)
+    for number in range(1, rounds + 1):
+        book.open_round(number, rows, noise=noise)
+        grown = 3.0 * ((number + 1) // 2)
+        rows += [a_row(f"a{number}", number, full=values(100.0 - grown, 50.0), screen=values(9.0, 8.0)),
+                 a_row(f"b{number}", number, full=values(100.0, 50.0 + grown), screen=values(10.0, 8.5))]
+        if upto is None or number <= upto:
+            flags[number] = book.close_round(number, rows, noise=noise)
+    return rows, flags
+
+
+@pytest.mark.parametrize("known", [(0, 1, 2, 3, 4, 5, 6), (0, 1, 2, 5), ()])
+def test_a_lost_book_is_rebuilt_from_the_rows_and_the_recorded_flags(tmp_path, known):
+    """Whatever flags are on record, the rebuilt ones are the live ones, and so is all the rest."""
+    book = a_book(tmp_path)
+    rows, flags = a_search(book)
+    assert flags == {0: True, 1: True, 2: False, 3: True, 4: False, 5: True, 6: False}
+    lost = BalanceBook(tmp_path / "lost" / BALANCE_FILE, TWO, 7, "full")
+    lost.restore(STARTS, {n: flags[n] for n in known}, rows, 6, noise=EXACT)
+    assert lost.starts == book.starts and lost.round(6) == book.round(6)
+    last = 6 if 6 in known else 5  # the last round without a record is the driver's to close
+    assert {n: lost.changed(n) for n in range(7)} == {**{n: flags[n] for n in range(last + 1)}, **({} if last == 6 else {6: None})}
+    for number in range(last + 1):
+        assert entry(lost, number)["reference"] == entry(book, number)["reference"]
+    if last == 6:
+        assert lost.view == book.view
+    assert again(lost).starts == STARTS and again(lost).round(6) == book.round(6)
+    assert lost.close_round(6, rows, noise=EXACT) is flags[6] and lost.view == book.view
+    assert lost.open_round(7, rows, noise=EXACT) == book.open_round(7, rows, noise=EXACT)
+
+
+def test_a_recorded_flag_stands_where_today_s_noise_would_say_otherwise(tmp_path):
+    book = a_book(tmp_path)
+    rows, flags = a_search(book, 4)
+    lost = BalanceBook(tmp_path / "lost" / BALANCE_FILE, TWO, 7, "full")
+    loud = Spread(cost=90.0, speed=90.0)  # no round would add anything by so much noise
+    lost.restore(STARTS, flags, rows, 4, noise=loud)
+    assert {n: lost.changed(n) for n in range(5)} == flags
+    unrecorded = BalanceBook(tmp_path / "other" / BALANCE_FILE, TWO, 7, "full")
+    unrecorded.restore(STARTS, {}, rows, 4, noise=loud)
+    assert [unrecorded.changed(n) for n in range(4)] == [True, False, False, False]
+
+
+def test_a_restored_round_is_drawn_from_the_rows_before_it(tmp_path):
+    book = a_book(tmp_path)
+    rows, flags = a_search(book, 2, upto=1)
+    lost = BalanceBook(tmp_path / "lost" / BALANCE_FILE, TWO, 7, "full")
+    lost.restore(STARTS, flags, [*rows, a_row("z", 2, full=values(1.0, 900.0))], 2, noise=EXACT)
+    assert lost.round(2) == book.round(2) and lost.round(1) is None and lost.changed(2) is None
+
+
+def test_what_a_book_has_is_not_rebuilt(tmp_path):
+    book = a_book(tmp_path)
+    rows, _ = a_search(book, 3, upto=2)
+    before = [entry(book, n) for n in range(3)], book.round(3)
+    book.restore(STARTS, {n: n == 2 for n in range(3)}, rows, 3, noise=Spread(cost=9.0))
+    assert ([entry(book, n) for n in range(3)], book.round(3)) == before
+
+
+def test_restoring_holds_no_list_that_grows_with_the_rows(tmp_path):
+    book = BalanceBook(tmp_path / "work" / BALANCE_FILE, TWO, 7, "full")
+    rows, flags = a_search(a_book(tmp_path / "live"), 3)
+    starts = {stage: dict(kept) for stage, kept in STARTS.items()}
+    book.restore(starts, flags, rows, 3, noise=EXACT)
+    kept = entry(book, 3)["reference"]
+    starts["full"]["cost"] = 1.0
+    rows.append(a_row("z", 4, full=values(1.0, 900.0)))
+    assert book.starts == STARTS and entry(book, 3)["reference"] == kept
+    assert book.close_round(4, rows, noise=EXACT) is True  # and the new round is not covered by itself
+
+
+def test_a_start_that_is_run_again_starts_the_book_over(tmp_path):
+    """One that fails after the screen leaves the screen's new value alone, not beside the old full one."""
+    book = a_book(tmp_path)
+    a_search(book, 2)
+    book.new_start()
+    assert (book.starts, book.start, book.view, book.current, book.round(1), book.changed(0)) == ({}, None, None, None, None, None)
+    book.set_start("screen", values(20.0, 4.0))
+    found = again(book)
+    assert found.starts == {"screen": values(20.0, 4.0)} and found.start is None and found.round(1) is None
+
+
+def test_the_curve_of_the_last_closed_round_is_known(tmp_path):
+    book = a_book(tmp_path)
+    assert book.on_curve == ()
+    a_search(book, 1)
+    assert book.on_curve == ("a1", "b1")
+
+
+def test_a_book_that_cannot_be_written_for_now_goes_on_and_is_written_whole_the_next_time(tmp_path, monkeypatch):
+    book = a_book(tmp_path)
+    rows = [a_seed()]
+    written = book.path.read_bytes()
+
+    def held(path, text):
+        raise PermissionError(13, "in use")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(balance, "_atomic_write", held)
+        assert book.close_round(0, rows, noise=EXACT) is True
+        now = book.open_round(1, rows, noise=EXACT)
+    assert book.unsaved and book.current is now and book.path.read_bytes() == written
+    assert book.save() and not book.unsaved
+    assert again(book).round(1) == now and again(book).changed(0) is True
+
+
+def test_a_book_that_stays_held_open_says_what_to_do(tmp_path, monkeypatch):
+    book = a_book(tmp_path)
+
+    def held(path, *args, **kwargs):
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(Path, "read_text", held)
+    monkeypatch.setattr(balance.time, "sleep", lambda s: None)
+    with pytest.raises(PermissionError, match="balance.json is held open by another program"):
+        again(book)
+
+
+def test_a_row_the_view_cannot_score_shows_no_score_of_another_round(tmp_path):
+    book = a_book(tmp_path, (DRIFT, Measure("toll", "lower", says="toll")), starts={"full": {"drift": 1.0, "toll": 1.0}})
+    book.close_round(0, [a_row("s0", 0, full={"drift": 1.0, "toll": 1.0}, operator=SEED)], noise=EXACT)
+    row = a_row("far", 1, full={"drift": 1e308, "toll": 1.0}, score=5.0, public_score=5.0, ranking_score=5.0, stage_scores={"full": 5.0})
+    (shown,) = under_view([row], tmp_path)
+    assert (shown["score"], shown["public_score"], shown["ranking_score"], shown["stage_scores"]) == (None, None, None, {})
+    (kept,) = under_view([{**row, "last_failure": "crashed", "score": -1e9}], tmp_path)
+    assert kept["score"] == -1e9
+
+
 # -- rows under one balance --------------------------------------------------
 
 
