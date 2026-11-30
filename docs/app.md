@@ -356,7 +356,9 @@ must keep), **Data changes** and AI help.
 
 ## The Study page
 
-<!-- picture: overview-running -->
+| Light | Dark |
+|---|---|
+| ![The Study page while the study runs: the strip, the best so far over time, what runs now](app/overview-running-light.png) | ![The same page in dark](app/overview-running-dark.png) |
 
 The page is, from the top: the header (when the run ran, what it studies, its goal or
 its goals in order of importance, *Past runs*, *Set up*), notices, the **status
@@ -437,9 +439,9 @@ offers *Start it again*.
 | *No sign of life* (yellow) | the run stopped reporting, or one run is far past its limit: *It may be stuck in round 6*. The timeline is frozen at the last report; *Ends: Not known* | *Stop it and continue where it stopped*, or *Keep waiting*, which folds the warning until the state changes |
 | *Stopped without finishing* (red) | the run's process is gone (the computer restarted, say): where it ended and why, and what is kept | *Continue where it stopped*, *Run the final check now*, *Start it again* |
 
-<!-- picture: silent -->
+![A study that shows no sign of life: the yellow strip](app/silent-light.png)
 
-<!-- picture: gone -->
+![A study that stopped without finishing: the red strip](app/gone-light.png)
 
 *Stop it and continue where it stopped* asks once, stops the run, and goes on by
 itself when it has stopped; keep the app open until then. A run that cannot go
@@ -449,7 +451,7 @@ the check, not the search.
 
 ### The strip with an answer
 
-<!-- picture: overview-use -->
+![A finished study whose final check says use it: the verdict, its range, what changes, the held-back cases](app/overview-use-light.png)
 
 The strip becomes the verdict when the final check has decided. Once there is a
 verdict, the strip's headline and the sentence under it are the verdict's own
@@ -519,7 +521,7 @@ own decision.
   held back (*Search for longer*); *The search did not run* (*Continue for 22 h
   more*); *Final check stopped*, with the range so far (*Continue the check*).
 
-<!-- picture: overview-keep -->
+![A finished study whose final check says keep: the verdict, why keep, the settings found and not recommended](app/overview-keep-dark.png)
 
 Beside the words stand the range and *How it ran*: the timeline as it was, and a
 line (*All 14 rounds · 163 combinations tried · 17 h 42 min*). A campaign's run
@@ -585,7 +587,7 @@ other carries a judgement.
 
 ### Combinations
 
-<!-- picture: combinations -->
+![Combinations: a row per combination, with its measures and settings](app/combinations-light.png)
 
 A row per combination (a bake-off has no search, so no such tab), with its state
 and *Why it stopped* in one sentence:
@@ -627,7 +629,7 @@ muted, and its tooltip says today's on those very cases.
 - **Save as .csv** has every combination, whatever the filter shows, and opens in
   Excel with a double-click.
 
-<!-- picture: combinations-big -->
+![Combinations of a study of 20 settings and 500 combinations, dark](app/combinations-big-dark.png)
 
 While the run goes the table follows it and keeps your order, filter, page, ticks
 and place. The address keeps the state, the reason, the order and the
@@ -636,7 +638,7 @@ reasons of *What went wrong*.
 
 ### One combination, and two side by side
 
-<!-- picture: combination -->
+![One combination in the drawer: case by case, and what it changed](app/combination-light.png)
 
 A press on a row, *Details* on a dot's card, or a picked number opens one
 combination in full, in a drawer: its state with its figure or its reason; the
@@ -679,7 +681,7 @@ rows are of more than one group.
 
 ### The run
 
-<!-- picture: the-run -->
+![The run: the set-up, how it ran, what went wrong, what it cost, the files](app/the-run-light.png)
 
 | Card | Says |
 |---|---|
@@ -710,11 +712,9 @@ today's, as *today → value*; *Only changes* leaves out its line of measures),
 *Sort* and *Filter* are sheets, *Show 25 more* adds to the list, and what is
 picked stays on top of it, with a tray at the bottom (*Compare*).
 
-<!-- picture: phone-running -->
-
-<!-- picture: phone-use -->
-
-<!-- picture: phone-combinations -->
+| While it runs | With an answer | Combinations |
+|---|---|---|
+| ![The Study page on a phone while the study runs, dark](app/phone-running-dark.png) | ![The Study page on a phone with an answer](app/phone-use-light.png) | ![Combinations on a phone: a card per combination](app/phone-combinations-light.png) |
 
 ### Past runs, and a newer run
 
@@ -1288,4 +1288,4 @@ says: the verdict mark, Pepper's phase, the card's lines), `drawer.js`
 (drawers, Ask Pepper, the companion), `pages/*.js` and `app.js` (the router).
 The page's own files are served under `/static/` without the key; nothing
 loads from the internet. `docs/app/make_screenshots.py` takes this page's
-pictures.
+pictures, of made-up studies that it writes itself (`tests/made_up_studies.py`).
