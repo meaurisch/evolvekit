@@ -8,6 +8,7 @@ process (seconds, not minutes). All data is made up.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import random
@@ -24,6 +25,7 @@ from evolvekit.evaluate import stages
 from evolvekit.evaluate.balance import BALANCE_FILE, Balance, BalanceBook, balance_weights
 from evolvekit.evaluate.process import BoundedRun
 from evolvekit.events import read_events
+from evolvekit.providers.base import Completion
 from evolvekit.search import driver as driver_module
 from evolvekit.search.archive import Archive
 from evolvekit.search.driver import Driver, _competes
@@ -305,6 +307,17 @@ def test_the_summary_is_on_the_view_s_scale(world, tmp_path):
     assert [p.best for p in summary.economics] == sorted(p.best for p in summary.economics)
 
 
+def test_the_margin_at_the_end_is_read_where_the_curve_is(world, tmp_path):
+    """The view has its front: the elite rule of the last `archive.json` reads the noise near the top, as a round's."""
+    driver, _ = a_run(tmp_path)
+    book = driver.book
+    front = [c for c in driver.archive if c.id in book.view.front and c.operator != SEED_OPERATOR]
+    assert book.current is book.view and len(front) >= 3 and len(book.points("full")) == 1 + len(front)
+    idle = Driver(a_config(tmp_path, generations=4), run_dir=tmp_path / "run")
+    idle.run()
+    assert idle.book.points("full") == book.points("full") and idle.grid.noise_sd == driver.grid.noise_sd
+
+
 def test_the_archive_s_file_says_the_round_while_the_search_runs(world, tmp_path):
     seen = []
 
@@ -396,6 +409,7 @@ def test_the_hint_and_the_notes_name_the_round_s_balance(world, tmp_path):
     driver, _ = a_run(tmp_path, config=a_config(tmp_path, generations=1))
     driver._open_round(2)
     said = "This round's balance: 5 % costs, 95 % deliveries per hour."
+    assert driver.book.view.front and driver.book.current.round == 2
     assert said in driver._compose_hint(driver.best)
     driver._dead_ends.append("`x` (child of a) == b")
     hint = driver._compose_hint(driver.best)
@@ -583,6 +597,84 @@ def test_patience_counts_rounds_that_add_nothing_to_the_trade_off():
         "stop.patience reached: no combination added to the trade-off for 2 generation(s)")
 
 
+# -- with a model ----------------------------------------------------------------
+
+
+class Model:
+    """Answers a prompt by its digest: the same prompt, the same change."""
+
+    name = "stub"
+
+    def __init__(self):
+        self.prompts: list[str] = []
+
+    def complete(self, messages, *, model, max_tokens, temperature, **_):
+        prompt = "\n".join(m["content"] for m in messages)
+        self.prompts.append(prompt)
+        if "## Elites" in prompt:
+            text = "Costs fall with x."
+        else:
+            share = [byte / 255 for byte in hashlib.sha256(prompt.encode("utf-8")).digest()[:3]]
+            text = (f"```python\ndef configure():\n    return {{'x': {share[0]:.3f}, 'y': {share[1]:.3f}, "
+                    f"'n': {1 + int(19 * share[2])}, 'mode': 'a'}}\n```")
+        return Completion(text=text, input_tokens=100, output_tokens=50, model=model, provider=self.name)
+
+    def notes(self):
+        return [p for p in self.prompts if "## Elites" in p]
+
+
+def a_model_run(tmp_path, run_dir, generations=3, **kw):
+    role = {"provider": "fake", "model": "stub", "options": {"responses": ["-"]}}
+    config = a_config(tmp_path, generations=generations, models={"small": role, "strong": role}, search={
+        "seed": 16, "operators": {"rewrite": 0.5, "param_local": 0.5}, "scratchpad_every": 1})
+    model = Model()
+    return Filmed(config, run_dir=run_dir, providers={"small": model, "strong": model}, **kw), model
+
+
+def test_a_search_with_a_model_killed_after_a_bill_goes_on_as_the_uninterrupted_one(world, tmp_path):
+    film = {"mid-round": tmp_path / "killed", "2 bred": tmp_path / "bred"}
+    live, model = a_model_run(tmp_path, tmp_path / "run", film=film)
+    live.run()
+    assert "rewrite" in {r["operator"] for r in the_rows(tmp_path / "run") if r["generation"] == 2}
+    for killed in film.values():
+        bills = [json.loads(line) for line in (killed / "usage.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert any(bill["generation"] == 2 and bill["operator"] != "scratchpad" for bill in bills)
+        assert not [r for r in the_rows(killed) if r["generation"] == 2]
+        driver, again = a_model_run(tmp_path, killed, kill_at_breed=3)
+        with pytest.raises(Killed):
+            driver.run()
+        for key, want in live.stands[3].items():
+            assert driver.stands[3][key] == want, key
+        assert again.notes()[-1] == model.notes()[-1], "the notes of round 3 are asked for with the same scores"
+    written = [p for p in model.prompts if "## Elites" not in p]
+    assert written and all("This round's balance: " in p for p in written)
+
+
+def test_the_notes_are_asked_for_with_the_round_s_scores_and_kept_with_its_balance(world, tmp_path):
+    driver, model = a_model_run(tmp_path, tmp_path / "run")
+    asked, kept = [], []
+
+    def refresh(generation, real=driver._maybe_refresh_scratchpad):
+        real(generation)
+        asked.append({c.id: c.fitness for c in driver.grid.elites()[:8]})
+        kept.append(driver.scratchpad.text.splitlines())
+        assert driver.book.current.round == generation
+
+    driver._maybe_refresh_scratchpad = refresh
+    driver.run()
+    assert len(asked) == len(model.notes()) == 3
+    for number, (scores, prompt) in enumerate(zip(asked, model.notes()), start=1):
+        weights = balance_weights(16, number, ("cost", "speed"))
+        words = f"{100 * weights['cost']:.0f} % costs, {100 * weights['speed']:.0f} % deliveries per hour"
+        assert f"This round's balance: {words}." in prompt
+        for name, score in scores.items():
+            assert f"- {name} (gen" in prompt and f"score {score:.6g}" in prompt
+        assert kept[number - 1] == [
+            f"Written in round {number}, balance {words}; scores of other rounds do not compare", "Costs fall with x."]
+    last = [p for p in model.prompts if "## Elites" not in p][-1]
+    assert kept[-1][0] in last
+
+
 # -- killed and resumed ----------------------------------------------------------
 
 POINTS = {
@@ -662,6 +754,29 @@ def test_a_round_that_was_closed_has_its_screening_check_behind_it(filmed, world
     assert resumed(folder, "0 finished", tmp_path, 1).checks == []
 
 
+def test_a_bill_of_the_open_round_neither_ends_the_flat_count_nor_the_big_steps_counted(filmed, world, tmp_path):
+    """Killed while round 3 was bred, after a paid call: the bill is on record, the round is not."""
+    folder, uninterrupted = filmed
+
+    def billed(run):
+        with (run / "usage.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"candidate_id": "g003-c0001", "generation": 3, "usd": 0.01, "input_tokens": 10,
+                                     "output_tokens": 10}) + "\n")
+
+    driver = resumed(folder, "3 opened", tmp_path, 3, billed)
+    assert uninterrupted.stands[3]["flat"] == 1
+    for key, want in uninterrupted.stands[3].items():
+        assert driver.stands[3][key] == want, key
+
+    counted = Driver(a_config(folder, **FILM), run_dir=driver.ledger.run_dir)
+    counted.resume()
+    counted.archive[-1].operator, counted.archive[-1].block = "big_step/rewrite", "# another change"
+    counted.stop_policy.big_steps_in_window = 0
+    counted._restore_stop_policy()
+    assert (counted.stop_policy.stagnant, counted.stop_policy.big_steps_in_window,
+            counted.stop_policy.big_steps_applied_in_window) == (1, 1, 1)
+
+
 @pytest.mark.parametrize("lost", ["deleted", "unreadable"])
 @pytest.mark.parametrize("point", ["0 stepped", "0 finished", "2 bred", "mid-round", "2 stepped", "2 finished", "4 finished"])
 def test_a_run_whose_balance_file_is_lost_goes_on_and_says_so(point, lost, filmed, world, tmp_path):
@@ -679,7 +794,14 @@ def test_a_run_whose_balance_file_is_lost_goes_on_and_says_so(point, lost, filme
     at = POINTS[point]
     before = world.calls.count("full")
     driver = resumed(folder, point, tmp_path, at, lose)
-    assert len([line for line in driver.lines if "was not on record" in line]) == 1, driver.lines
+    said = [line for line in driver.lines if "was not on record" in line]
+    read = "the starting point's values and which rounds added to the curve were read back from the run's record"
+    last = max(r["generation"] for r in the_rows(folder / point))
+    expected = [f"gen {last}  work/balance.json was not on record: {read}"
+                + (", and the round's balance was drawn again" if last else "")]
+    if point in ("2 bred", "mid-round"):  # the children wait in pending.json, and round 2's balance was lost with the file
+        expected.append("gen 2  the round's balance was not on record and was drawn again")
+    assert said == expected
     run = driver.ledger.run_dir
     assert len([r for r in the_rows(run) if r["generation"] == 0]) == 1
     if point in ("0 stepped", "0 finished", "2 finished", "4 finished"):
@@ -700,6 +822,64 @@ def test_a_run_whose_balance_file_is_lost_goes_on_and_says_so(point, lost, filme
     for c in driver.archive:
         if c.stage_measures and not c.last_failure:
             assert c.stage_scores == {s: book.score(s, v, book.round(at)) for s, v in c.stage_measures.items()}
+
+
+def test_a_first_round_whose_balance_is_lost_with_its_children_bred_says_so(world, tmp_path):
+    film = {"1 bred": tmp_path / "killed"}
+    Filmed(a_config(tmp_path, generations=1), run_dir=tmp_path / "run", film=film).run()
+    (tmp_path / "killed" / "work" / BALANCE_FILE).unlink()
+    driver = Filmed(a_config(tmp_path, generations=1), run_dir=tmp_path / "killed")
+    assert driver.run().generations == 1
+    assert [line for line in driver.lines if "was not on record" in line] == [
+        "gen 0  work/balance.json was not on record: the starting point's values and which rounds added to the curve "
+        "were read back from the run's record",
+        "gen 1  the round's balance was not on record and was drawn again",
+    ]
+
+
+def test_a_round_whose_balance_was_never_written_is_drawn_again_for_its_waiting_children(world, tmp_path, monkeypatch):
+    """The file was held open while round 2 opened, and the run died after `pending.json`."""
+    real, film = balance_module._atomic_write, {"2 bred": tmp_path / "killed"}
+    live = Filmed(a_config(tmp_path, generations=3), run_dir=tmp_path / "run", film=film)
+
+    def write(path, text):
+        if live._generation_now is not None and live.book.round(2) is not None and live.book.round(3) is None:
+            raise PermissionError(13, "in use")
+        real(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(balance_module, "_atomic_write", write)
+        live.run()
+    assert "2" not in on_disk(tmp_path / "killed")["rounds"] and (tmp_path / "killed" / "pending.json").exists()
+    driver = Filmed(a_config(tmp_path, generations=3), run_dir=tmp_path / "killed", kill_at_breed=3)
+    with pytest.raises(Killed):
+        driver.run()
+    assert [line for line in driver.lines if "drawn again" in line] == [
+        "gen 2  the round's balance was not on record and was drawn again"]
+    for key, want in live.stands[3].items():
+        assert driver.stands[3][key] == want, key
+
+
+def test_a_file_that_is_only_behind_is_not_said_to_be_lost(world, tmp_path, monkeypatch):
+    real = balance_module._atomic_write
+    live = Filmed(a_config(tmp_path, generations=3), run_dir=tmp_path / "run")
+
+    def write(path, text):
+        if live.book.round(2) is not None:
+            raise PermissionError(13, "in use")
+        real(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(balance_module, "_atomic_write", write)
+        live.run()
+    assert set(on_disk(tmp_path / "run")["rounds"]) == {"0", "1"}
+    driver = Filmed(a_config(tmp_path, generations=4), run_dir=tmp_path / "run")
+    assert driver.run().generations == 1
+    assert [line for line in driver.lines if "balance.json" in line] == [
+        "gen 3  work/balance.json ends before this round: the round's balance was drawn again, and which rounds added to "
+        "the curve was read back from the run's record"]
+    events = finished(tmp_path / "run")
+    assert [driver.book.changed(n) for n in range(4)] == [events[n]["curve_changed"] for n in range(4)]
 
 
 def test_a_lost_file_and_a_lost_event_log_close_the_rounds_anew(filmed, world, tmp_path):

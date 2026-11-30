@@ -16,7 +16,7 @@ closed round), because scores of two rounds are no numbers of one scale.
     {"schema": 1, "final": "<stage>",
      "measures": [{"kpi", "direction", "positive"}],
      "starts": {stage: {kpi: value}},
-     "view": {"weights", "ranges"} | null,
+     "view": {"weights", "ranges", "front"} | null,
      "rounds": {"<r>": {"weights", "ranges", "front", "changed", "reference"}}}
 
 `starts` are the starting point's values per stage: gains at a stage are
@@ -221,8 +221,6 @@ class BalanceBook:
         """The balance of the round; None before round 1, when every score is 0."""
         self.view: Balance | None = None
         """The one balance everything outside the search reads rows under."""
-        self.on_curve: tuple[str, ...] = ()
-        """The ids on the curve as of the round closed last in this process."""
         self.unsaved = False
         """The file was held open the last time it was to be written. The next
         writing has the whole book, and a run that ends before it has the rows
@@ -298,7 +296,7 @@ class BalanceBook:
             if closed is not None:
                 entry.update(changed=closed.changed, reference=list(closed.reference))
         head = {"schema": SCHEMA, "final": self.final, "measures": self._names(), "starts": self.starts,
-                "view": None if self.view is None else self.view.to_json()}
+                "view": None if self.view is None else {**self.view.to_json(), "front": list(self.view.front)}}
         _atomic_write(self.path, _lines(head)[:-2] + f',\n "rounds": {_lines(rounds)}\n}}\n')
 
     # -- the starting point ------------------------------------------------
@@ -332,7 +330,7 @@ class BalanceBook:
         """The starting point is run (again): nothing written so far is of it.
         One that fails at a later stage must not leave its first values beside
         the later ones of another."""
-        self.starts, self.current, self.view, self.on_curve = {}, None, None, ()
+        self.starts, self.current, self.view = {}, None, None
         self._opened, self._closed, self._measured = {}, {}, {}
         if self.path.exists():
             self.save()
@@ -484,7 +482,6 @@ class BalanceBook:
                 reference = front
         self._closed[number] = _Closed(changed, tuple(reference))
         self.view = self._over(0, found, front, spread)
-        self.on_curve = tuple(front)
         return changed
 
     def _spread(self, noise: "Noise") -> dict[str, MeasureNoise]:
@@ -545,7 +542,7 @@ class BalanceBook:
         """The weights of `number` over the ranges of the curve `front`."""
         spans = tradeoff.ranges([found[i].gain for i in front], spread, self.measures, self._known_start())
         weights = balance_weights(self.seed, number, [m.kpi for m in self.measures])
-        return Balance(number, weights, spans, tuple(front) if number > 0 else ())
+        return Balance(number, weights, spans, tuple(front))
 
 
 def _generation(row: Mapping[str, Any]) -> int:

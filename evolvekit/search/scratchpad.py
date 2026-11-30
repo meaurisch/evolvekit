@@ -73,9 +73,11 @@ class Scratchpad:
     def due(self, generation: int) -> bool:
         return self.enabled and generation > 0 and generation % self.every == 0
 
-    def store(self, text: str, generation: int) -> str:
-        """Trim to the line budget, cache on disk, return what will be shown."""
-        lines = [line.rstrip() for line in text.strip().splitlines()]
+    def store(self, text: str, generation: int, heading: str | None = None) -> str:
+        """Trim to the line budget, cache on disk, return what will be shown.
+        `heading`: a first line of the kept notes, within the budget."""
+        lines = [heading] if heading else []
+        lines += [line.rstrip() for line in text.strip().splitlines()]
         trimmed = "\n".join(lines[:SCRATCHPAD_LIMIT]).strip()
         self.text = trimmed
         self.refreshed_at = generation
@@ -95,6 +97,7 @@ class Scratchpad:
         entries: Sequence[str],
         generation: int,
         note: str | None = None,
+        heading: str | None = None,
     ) -> tuple[str, Completion | None, list[dict[str, str]], str | None]:
         """One small-model call. Returns `(text, completion, messages, error)`.
 
@@ -111,4 +114,4 @@ class Scratchpad:
             )
         except ProviderError as exc:  # billed what it cost, when it ran and said so
             return self.text, exc.completion, messages, str(exc)
-        return self.store(completion.text, generation), completion, messages, None
+        return self.store(completion.text, generation, heading), completion, messages, None

@@ -238,8 +238,6 @@ class Driver:
         """With `evaluate.score.measures`: the run's balances (`evaluate/balance.py`),
         a round's opened by `_open_round` and closed by `_close_round`. `None`,
         and nothing of it happens, in any other run."""
-        self._balance_restored = False
-        """The book was lost and rebuilt when this session resumed (`_resume_balance`)."""
         self.rng = _random_stream(config.search.seed, len(self.ledger.runs()))
         self._lhs: dict[str, dict] = self._read_lhs()
         """The run's Latin hypercubes (`work/lhs.json`), one per space: what
@@ -681,7 +679,7 @@ class Driver:
             return
         redrawn = book.round(generation) is None and self._pending_generation() == generation
         balance = book.open_round(generation, self._book_rows(), noise=self.cascade.noise)
-        if redrawn and not self._balance_restored:  # its children were bred under a balance that was lost
+        if redrawn:  # its children, which wait in `pending.json`, were bred under one that was lost
             self.log(f"gen {generation:<2} the round's balance was not on record and was drawn again")
         self._note_unsaved()
         self._rescore(balance)
@@ -713,6 +711,13 @@ class Driver:
         balance = None if self.book is None else self.book.current
         return None if balance is None else f"This round's balance: {self._balance_words(balance)}."
 
+    def _notes_heading(self, generation: int) -> str | None:
+        """The first line of the notes a later round's prompt shows beside scores of its own balance."""
+        balance = None if self.book is None else self.book.current
+        if balance is None:
+            return None
+        return f"Written in round {generation}, balance {self._balance_words(balance)}; scores of other rounds do not compare"
+
     def _note_unsaved(self) -> None:
         """Said once: the book could not be written (`BalanceBook.unsaved`)."""
         note = "balance unsaved"
@@ -731,13 +736,18 @@ class Driver:
             return
         rows = self._book_rows()
         book.note(rows)
-        if book.start is None or (last_generation >= 1 and book.round(last_generation) is None):
+        lost, redrawn = book.start is None, last_generation >= 1 and book.round(last_generation) is None
+        if lost or redrawn:
             flags = _generation_flags(read_events(self.ledger.run_dir))
             book.restore(seed.stage_measures, flags, rows, last_generation, noise=self.cascade.noise)
-            self._balance_restored = True
-            drawn = "the round's balance was drawn again, and " if last_generation >= 1 else ""
-            self.log(f"gen {last_generation:<2} work/{BALANCE_FILE} was not on record: {drawn}the starting point's values "
-                     "and which rounds added to the curve were read back from the run's record")
+            if lost:
+                drawn = ", and the round's balance was drawn again" if redrawn else ""
+                said = ("was not on record: the starting point's values and which rounds added to the curve were read "
+                        f"back from the run's record{drawn}")
+            else:  # it was held open when the last rounds would have been written
+                said = ("ends before this round: the round's balance was drawn again, and which rounds added to the "
+                        "curve was read back from the run's record")
+            self.log(f"gen {last_generation:<2} work/{BALANCE_FILE} {said}")
             self._note_unsaved()
         book.current = book.round(last_generation)
         self._refresh_noise()
@@ -1143,7 +1153,7 @@ class Driver:
                 break
 
             stands = (f"best={_fmt(best.fitness if best else None)}" if self.book is None
-                      else f"curve={len(self.book.on_curve)}")
+                      else f"curve={self._curve_size()}")
             self.log(
                 f"gen {generation:<2} {len(children)} child(ren)  {stands}  "
                 f"cells={len(self.grid.cells)}  "
@@ -1392,7 +1402,7 @@ class Driver:
             book.save()
         if book.view is None:
             return
-        book.current = book.view
+        book.current = book.view  # its front too, so that the margin is read where the curve is
         self._rescore(book.view)
         self.grid.front = []
         self._refresh_noise()
@@ -1488,7 +1498,11 @@ class Driver:
                     plateau=plateau,
                 )
             if self.book is not None:
-                decision = self.stop_policy.update_curve(self.book.changed(point.generation) is not False, point)
+                # A generation with a bill and no rows (killed while it was bred or
+                # run) was never closed, and is no round yet: live it counted as none.
+                changed = self.book.changed(point.generation)
+                if changed is not None:
+                    decision = self.stop_policy.update_curve(changed, point)
                 continue
             # As live: the round by its own candidates, then the bar moved to
             # the pooled best where the best was re-evaluated at its end.
@@ -1546,7 +1560,7 @@ class Driver:
         if self.book is not None:
             best = round_best = epsilon = None
             traded = {"balance_round": self._balance_round(), "curve_changed": curve_changed,
-                      "curve": None if curve_changed is None else len(self.book.on_curve)}
+                      "curve": self._curve_size()}
         duration = round(time.perf_counter() - began, 3)
         self._durations[generation] = duration
         self.events.emit(
@@ -1570,6 +1584,11 @@ class Driver:
             **traded,
         )
         self._snapshot_archive()
+
+    def _curve_size(self) -> int | None:
+        """The combinations on the curve as of the last closed round (the view's)."""
+        view = None if self.book is None else self.book.view
+        return None if view is None else len(view.front)
 
     def _balance_round(self) -> int:
         """The round whose balance the scores in memory are under; 0 before the
@@ -2312,7 +2331,7 @@ class Driver:
         # handing back the same program three times; asking twice is worth the
         # cheap call, asking a third time is how v1 built its token bill.
         # A big step's re-prompt still says why it is due, as its first attempt did.
-        retry_hint = "\n\n".join(part for part in (reason, verdict.retry_hint) if part)
+        retry_hint = "\n\n".join(part for part in (reason, self._balance_note(), verdict.retry_hint) if part)
         retry = self._invoke(operator, parent, inspirations, role, retry_hint, candidate_id, ledger)
         attempts += 1
         self._bill(retry, candidate_id, generation, operator, role)
@@ -2542,6 +2561,7 @@ class Driver:
             entries=entries,
             generation=generation,
             note=self._balance_note(),
+            heading=self._notes_heading(generation),
         )
         trace_id = f"scratchpad-g{generation:03d}"
         if completion is not None:

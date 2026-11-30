@@ -385,7 +385,7 @@ def test_round_0_closes_with_the_start_as_the_reference_and_the_first_view(tmp_p
     book = a_book(tmp_path)
     assert book.close_round(0, [a_seed()], noise=EXACT) is True
     assert entry(book, 0) == {"changed": True, "reference": ["s0"]}
-    assert book.view == Balance(0, {"cost": 0.5, "speed": 0.5}, {"cost": (0.0, 0.01), "speed": (0.0, 0.01)})
+    assert book.view == Balance(0, {"cost": 0.5, "speed": 0.5}, {"cost": (0.0, 0.01), "speed": (0.0, 0.01)}, ("s0",))
     assert again(book).view == book.view
 
 
@@ -702,11 +702,10 @@ def test_a_start_that_is_run_again_starts_the_book_over(tmp_path):
     assert found.starts == {"screen": values(20.0, 4.0)} and found.start is None and found.round(1) is None
 
 
-def test_the_curve_of_the_last_closed_round_is_known(tmp_path):
+def test_the_view_has_the_curve_of_the_last_closed_round_also_when_it_is_read_back(tmp_path):
     book = a_book(tmp_path)
-    assert book.on_curve == ()
     a_search(book, 1)
-    assert book.on_curve == ("a1", "b1")
+    assert book.view.front == again(book).view.front == ("a1", "b1")
 
 
 def test_a_book_that_cannot_be_written_for_now_goes_on_and_is_written_whole_the_next_time(tmp_path, monkeypatch):
