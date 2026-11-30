@@ -142,3 +142,7 @@ five confusions, all changed (T1, T3, T4, T9, T10).
 **Reviews.** Every task had a reviewer; the faults that mattered: a plot never redrawn after the verdict, a
 .csv of another kind of case, a drawer that opened for the wrong press, *Save its settings file* of another
 kind. Whole-branch review: two important (T2, T8's `/runs`), ten minor; one wave.
+
+**Gate:** `python tasks.py check` on 76de23e: **4206 passed, 5 skipped, 1 failed in 1 h 04 min 42 s**: the same
+one-second timing test as 3b's (1.20 s). Run alone right after, in turns: the base f68cbe8 0.69 to 0.71 s, this
+commit 0.66 to 0.72 s, all passed. 3c does not touch `status.py` (nor did 3b).
