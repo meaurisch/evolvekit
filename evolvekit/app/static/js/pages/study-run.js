@@ -1,5 +1,5 @@
 /* evolvekit app: the Study page's The run: its set-up, its figures on every
-   case, how it went and what went wrong. */
+   case, how it went, what went wrong, and its files. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -12,7 +12,7 @@
     return (r && r.spent) || (s.spent && s.spent.line ? s.spent : null);
   }
   function theRun() {
-    var parts = details().filter(function (part) { return String(part); });
+    var parts = details().concat(handOver()).filter(function (part) { return String(part); });
     if (!parts.length) return S.slot("run", html`<div class="plot-empty"><p class="type-body">Nothing to show yet.</p></div>`);
     return html`${parts.map(function (part, i) { return S.slot("run-" + i, part); })}`;
   }
@@ -55,15 +55,35 @@
     var lost = (s.life || {}).why && s.error;
     if ((s.failures || []).length || lost) {
       var failing = S.st.tries && (s.failures || []).length ? S.st.tries.combinations.filter(function (c) { return c.failed_runs; }).slice(-12).reverse() : [];
-      parts.push(html`<div class="sub-section"><h3>What went wrong</h3>${lost ? html`<pre class="strip-error">${s.error}</pre>` : ""}
+      parts.push(html`<div class="sub-section"><h3 id="went-wrong" tabindex="-1">What went wrong</h3>${lost ? html`<pre class="strip-error">${s.error}</pre>` : ""}
         ${(s.failures || []).map(function (fl) { return EK.notice("warning", fl.count + " × " + fl.message + (fl.todo ? " " + fl.todo : "")); })}
         ${failing.length ? html`<p class="type-small ink-2">Show the output of a combination with failed runs:</p><div class="actions">${failing.map(function (c) {
           return EK.button("No. " + c.n, { kind: "secondary", size: "s", act: "details", arg: c.id, label: "Show combination " + c.n + " and its failed runs" });
         })}</div>` : ""}</div>`);
     }
     if (s.gated_line) parts.push(html`<p class="type-small ink-2">${s.gated_line}</p>`);
-    if (s.best && s.best.line && !S.isLive()) parts.push(html`<p class="type-small ink-2">${s.best.line}</p>`);
+    // With goals in order of importance it can say that nothing was found beside where the best was found: then it is left out.
+    if (s.best && s.best.line && !S.isLive() && !(s.best.found && S.viewKeys().indexOf("tradeoff") >= 0)) parts.push(html`<p class="type-small ink-2">${s.best.line}</p>`);
     return parts;
+  }
+
+  /** The files of a run that is over: its settings, summary, report and downloads. */
+  function handOver() {
+    var r = S.st.results;
+    if (!r || S.st.status.phase !== "done" || S.unread()) return "";
+    var dl = (r.downloads || []).map(function (x) {
+      return EK.link(x.label, { href: EK.withToken(EK.studyPath(S.st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(S.st.run) + S.groupQ())), download: true, icon: EK.gl("file", 18) });
+    });
+    var keepIt = S.decisionOf() !== "use", code = S.isCode(), notRun = !!(r.final || {}).not_run;
+    var title = code ? (keepIt ? "Code to keep" : "The code change to use") : (keepIt ? "Settings to keep" : "Settings to use");
+    if (S.perGroup()) title += " · " + S.perGroup().group;  // a per-group run: the group shown, by its own verdict
+    return html`<section class="section" aria-labelledby="hand-title"><h2 id="hand-title">${title}</h2>
+      <div class="actions">${keepIt && S.hasExport("settings_json") ? EK.button("Show today’s settings", { act: "show-today" }) : ""}
+        ${S.hasExport("settings_json") && !notRun ? EK.button(keepIt ? "Settings found, not recommended" : "Show the settings file", { kind: "secondary", act: "show-settings" }) : ""}
+        ${code && !S.isBakeoff() && r.best_id && S.combo(r.best_id) ? EK.button("Show the change", { kind: "secondary", act: "details", arg: r.best_id }) : ""}
+        ${EK.button("Copy a summary", { kind: "secondary", act: "copy-summary" })}
+        ${EK.link("Open the report", { href: S.reportHref(), target: "_blank" })}</div>
+      <div class="link-row">${dl}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div></section>`;
   }
 
   Object.assign(S, { theRun: theRun });

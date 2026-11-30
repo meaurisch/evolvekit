@@ -1,7 +1,8 @@
 /* evolvekit app: the Study page's plots, drawn from GET …/tries.
-   triesPlot   every try by when it finished and its % change vs the starting point (not checked);
-               the best-so-far line (full looks only); rings for tries
-               running now; the chosen combination and its family.
+   bestChart   every combination by when it finished and its % change vs the starting point, on the
+               timeline's seconds; the best-so-far line (full looks only); rings for what runs now;
+               the final check's place and, once it decided, what it found; the chosen one and its family.
+   chartLegend what the signs on it are.
    casesView   a row per study case, a dot per try, the tally of wins.
    settingsPanel  one panel per tuned setting: the value tried across, the
                result up; the band of good values; today's value dashed.
@@ -33,26 +34,6 @@
   };
   EK.caseLabel = function (name, phone) { return phone ? EK.shortCase(name) : String(name).length > 22 ? String(name).slice(0, 21) + "…" : String(name); };
 
-  function axisHours(end, W, X, H, phone) {
-    var out = [];
-    if (end * 3600 < 120) {
-      var secs = end * 3600, ss = secs <= 15 ? 2 : secs <= 40 ? 5 : secs <= 80 ? 10 : 20;
-      if (phone) ss *= 2;
-      for (var t = 0; t <= secs + 1e-9; t += ss) out.push('<text x="' + f(X(t / 3600)) + '" y="' + (H - 10) + '" text-anchor="middle" style="fill:var(--ink-2);font:500 11px var(--mono)">' + t + " s</text>");
-      return out.join("");
-    }
-    if (end < 1.5) {
-      var mins = end * 60, step = mins <= 20 ? 5 : mins <= 45 ? 10 : 15;
-      if (phone) step *= 2;
-      for (var m = 0; m <= mins + 1e-9; m += step) out.push('<text x="' + f(X(m / 60)) + '" y="' + (H - 10) + '" text-anchor="middle" style="fill:var(--ink-2);font:500 11px var(--mono)">' + m + " min</text>");
-      return out.join("");
-    }
-    var hs = end <= 4 ? 0.5 : end <= 10 ? 1 : end <= 30 ? 3 : end <= 72 ? 6 : 12;
-    if (phone) hs *= 2;
-    for (var h = 0; h <= end + 1e-9; h += hs) out.push('<text x="' + f(X(h)) + '" y="' + (H - 10) + '" text-anchor="middle" style="fill:var(--ink-2);font:500 11px var(--mono)">' + (Math.round(h * 10) / 10) + " h</text>");
-    return out.join("");
-  }
-
   function lineage(byId, id, base) {
     var out = [], seen = {};
     while (id && byId[id] && !seen[id]) { out.push(byId[id]); seen[id] = 1; id = byId[id].parent; }
@@ -60,131 +41,207 @@
     return out;
   }
 
-  /** o: {W, H, phone, chosen, family, keepWord} */
-  EK.triesPlot = function (d, o) {
-    var W = o.W, H = o.H, phone = !!o.phone, done = d.done;
-    var l = phone ? 44 : 56, r = done ? (phone ? 20 : 24) : (phone ? 36 : 70), top = phone ? 22 : 26, b = phone ? 30 : 34;
-    var combos = d.combinations.filter(function (c) { return !c.base; });
-    var hi = 5, lo = -6;
-    combos.forEach(function (c) { if (c.pct != null && c.full) hi = Math.max(hi, Math.ceil(c.pct + 1)); });
-    hi = Math.min(hi, 50);
-    var end = Math.max(d.end_h, done ? 0 : o.planH || 0, 1 / 3600); // while it runs, the axis spans the planned time
-    function X(h) { return l + h / end * (W - l - r); }
-    function Y(p) { return top + (hi - Math.max(lo, Math.min(hi, p))) / (hi - lo) * (H - top - b); }
-    var base = H - b, out = [], points = [];
-    var rounds = d.rounds || [];
-    rounds.forEach(function (rd, i) {
-      if (rd.round % 2 === 0) return;
-      var e = i + 1 < rounds.length ? rounds[i + 1].start_h : end;
-      out.push('<rect x="' + f(X(rd.start_h)) + '" y="' + top + '" width="' + f(Math.max(0, X(e) - X(rd.start_h))) + '" height="' + f(base - top) + '" style="fill:var(--surface-panel)" opacity=".7"/>');
+  /** The values the chart's axis reaches from and to: all that must be seen (`must`), and the dots about it; not the few
+      that are further off than the axis would be long without them, which are drawn as arrows at its edge. */
+  function reachOf(must, values) {
+    var sorted = values.slice().sort(function (a, b) { return a - b; }), n = sorted.length, low = Math.min.apply(null, must), high = Math.max.apply(null, must);
+    if (!n) return [low, high];
+    var room = Math.max(1, high - low), tenth = n > 4 ? Math.max(1, Math.floor(n / 10)) : 0;
+    return [Math.min(low, Math.max(sorted[0], Math.min(low - room, sorted[tenth]))),
+      Math.max(high, Math.min(sorted[n - 1], Math.max(high + room, sorted[n - 1 - tenth])))];
+  }
+  /** The step between the lines of an axis that long, for at most `lines` of them. */
+  function stepOf(length, lines) {
+    var steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+    return steps.filter(function (s) { return length / s <= lines; })[0] || length;
+  }
+  function label(x, y, text, cls, anchor) { return '<text class="' + cls + '" x="' + f(x) + '" y="' + f(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : "") + ">" + esc(text) + "</text>"; }
+  function cross(x, y) { return '<path class="bc-cross" d="M' + f(x - 3.5) + " " + f(y - 3.5) + 'l7 7m0-7l-7 7"/>'; }
+
+  /** BestChart: every combination by when its last run finished (the timeline's active seconds) and by its one figure
+      (`EK.changeOf`: the change against the starting point on the cases it learned from), with the best so far as a line.
+      d is the digest (GET …/tries). o: {W, H, phone, segments (the status document's `timeline`), now_s, eta, steps
+      (`best.steps`; the digest's `best_line` without them), live, started, ended (the labels at the axis' ends), bestWords
+      (at the end of the line), chosen, family, checked ({id, n}: the combination the final check checked), use (the
+      verdict says use: the accent), found (the label under the checked one), near ({floor, words}: the band of the close
+      ones), check ({mean, range: [low, high], words}: what the final check found), decided (it has)}.
+      Live it has a *now* edge, the time to come hatched, the check's place and the end's band. */
+  EK.bestChart = function (d, o) {
+    var W = o.W, H = o.H, phone = !!o.phone, live = !!o.live, eta = o.eta || {}, l = phone ? 40 : 48, r = phone ? 8 : 16, top = phone ? 20 : 22, base = H - 30;
+    var combos = (d.combinations || []).filter(function (c) { return !c.base; }), byId = {};
+    (d.combinations || []).forEach(function (c) { byId[c.id] = c; });
+    // A run whose events do not say the seconds is drawn to the digest's hours, without a timeline.
+    var sec = !combos.length || combos.some(function (c) { return c.end_s != null; });
+    function time(c) { return sec ? c.end_s : c.end_h; }
+    var segments = sec ? (o.segments || []).filter(function (s) { return live || s.state !== "planned"; }) : [];
+    var rounds = segments.filter(function (s) { return !s.check; }), check = segments.filter(function (s) { return s.check; })[0];
+    var now = live ? (sec ? o.now_s : d.now_h) : null, steps = sec ? o.steps || (d.best_line || []).map(function (p) { return { s: p.s, pct: p.change_pct }; }) : [];
+    steps = steps.filter(function (p) { return p.s != null && p.pct != null; });
+    var placed = combos.filter(function (c) { return time(c) != null; });
+    var end = Math.max.apply(null, segments.map(function (s) { return s.end_s; }).concat(sec ? [eta.to_s, eta.at_s] : [], [now], placed.map(time)).filter(function (v) { return v > 0; }).concat(1e-9));
+    function X(t) { return l + t / end * (W - l - r); }
+
+    var chk = o.check && check ? o.check : null, marked = o.checked && byId[o.checked.id];
+    var must = [0].concat(steps.map(function (p) { return p.pct; }), chk ? [chk.mean].concat(chk.range || []) : [], o.near ? [o.near.floor] : [],
+      marked && EK.changeOf(marked) != null ? [EK.changeOf(marked)] : []);
+    function shows(c) { return !c.failed && EK.changeOf(c) != null; }
+    var reach = reachOf(must, placed.filter(shows).map(EK.changeOf)), room = Math.max(1, reach[1] - reach[0]) * 0.07, lo = reach[0] - room, hi = reach[1] + room;
+    function Y(v) { return top + (hi - v) / (hi - lo) * (base - top); }
+
+    var out = [], points = [];
+    function rect(cls, x0, x1) { return '<rect class="' + cls + '" x="' + f(x0) + '" y="' + top + '" width="' + f(Math.max(0, x1 - x0)) + '" height="' + f(base - top) + '"/>'; }
+    // The rounds as bands, their numbers on top where they fit.
+    var starts = rounds.length ? rounds : (d.rounds || []).map(function (rd, i, all) {
+      var key = sec ? "start_s" : "start_h", next = all[i + 1];
+      return { round: rd.round, start_s: rd[key], end_s: next ? next[key] : end, state: "done" };
+    }), last = -1;
+    starts.forEach(function (s) {
+      if (!(s.round > 0) || s.start_s == null || s.end_s == null) return;
+      var x0 = X(s.start_s), x1 = X(s.end_s), mid = (x0 + x1) / 2, half = String(s.round).length * 3.2;
+      if (s.state !== "planned") out.push(rect("bc-round" + (s.round % 2 ? " is-odd" : ""), x0, x1));
+      if (x1 - x0 >= 5 && mid - half > last + 4) { out.push(label(mid, top - 5, s.round, "bc-number", "middle")); last = mid + half; }
     });
-    var grid = [];
-    var gstep = hi - lo > 20 ? 5 : 2;
-    for (var g = Math.floor(lo / gstep) * gstep; g <= hi; g += gstep) if (g !== 0 && g >= lo) grid.push(g);
-    if (phone) grid = grid.filter(function (g) { return g % (gstep * 2) === 0; });
-    grid.forEach(function (p) {
-      out.push('<line x1="' + l + '" y1="' + f(Y(p)) + '" x2="' + (W - r) + '" y2="' + f(Y(p)) + '" style="stroke:var(--line-rule)" stroke-width="1"/>' +
-        '<text x="' + (l - 8) + '" y="' + f(Y(p) + 4) + '" text-anchor="end" style="fill:var(--ink-2);font:500 11px var(--mono)">' + (p > 0 ? "+" : "−") + Math.abs(p) + " %</text>");
+    var step = stepOf(hi - lo, phone ? 5 : 6), digits = step < 1 ? 1 : 0;
+    for (var g = Math.ceil(lo / step); g * step <= hi; g++) {
+      var v = g * step;
+      out.push('<line class="bc-grid' + (g ? "" : " is-start") + '" x1="' + l + '" y1="' + f(Y(v)) + '" x2="' + (W - r) + '" y2="' + f(Y(v)) + '"/>' +
+        label(l - 6, Y(v) + 4, (g > 0 ? "+" : g < 0 ? "−" : "") + Math.abs(v).toFixed(digits) + " %", "bc-axis", "end"));
+    }
+    var ranTo = check && check.state !== "planned" ? check.start_s : live ? now : end;
+    if (o.near && marked && EK.changeOf(marked) != null) {
+      var from = steps.filter(function (p) { return p.pct >= o.near.floor; })[0], x0 = X(from ? from.s : 0);
+      [EK.changeOf(marked), o.near.floor].forEach(function (p) { out.push('<line class="bc-near" x1="' + f(x0) + '" y1="' + f(Y(p)) + '" x2="' + f(X(ranTo)) + '" y2="' + f(Y(p)) + '"/>'); });
+    }
+    // Its place and, when it has a figure, its column; a check without one (stopped, held back, read on another goal) has none.
+    if (check && (live || chk)) {
+      var cx0 = X(check.start_s), cx1 = Math.max(X(check.end_s), cx0 + 10);
+      out.push(rect("bc-check", cx0, cx1));
+      if (live && check.state === "planned" && !phone && cx1 - cx0 >= 14) out.push('<text class="bc-small" transform="translate(' + f((cx0 + cx1) / 2 + 4) + "," + f((top + base) / 2) + ') rotate(-90)" text-anchor="middle">final check</text>');
+    }
+    var ahead = live ? (check && check.state === "planned" ? check.start_s : Math.max(check ? check.end_s : 0, sec && eta.at_s || 0)) : null;
+    if (live && ahead > now) {
+      out.push('<defs><pattern id="bc-lines" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="bc-stripe" x1="0" y1="0" x2="0" y2="8"/></pattern></defs>' +
+        rect("bc-hatch", X(now), X(ahead)).replace("/>", ' fill="url(#bc-lines)"/>'));
+    }
+    ((sec ? d.restarts_s : d.restarts) || []).forEach(function (t) {
+      out.push('<line class="bc-restart" x1="' + f(X(t)) + '" y1="' + (base - 16) + '" x2="' + f(X(t)) + '" y2="' + base + '"/>' + (phone ? "" : label(X(t) + 4, base - 6, "restarted", "bc-small")));
     });
-    out.push('<line x1="' + l + '" y1="' + f(Y(0)) + '" x2="' + (W - r) + '" y2="' + f(Y(0)) + '" style="stroke:var(--ink-1)" stroke-width="1.5"/>' +
-      '<text x="' + (l - 8) + '" y="' + f(Y(0) + 4) + '" text-anchor="end" style="fill:var(--ink-2);font:500 11px var(--mono)">0</text>' +
-      '<text x="' + (l + 6) + '" y="' + f(Y(0) + 15) + '" style="fill:var(--ink-1);font:700 10px var(--sans);letter-spacing:.12em">' + esc((o.keepWord || "STARTING POINT").toUpperCase()) + "</text>");
-    out.push(axisHours(end, W, X, H, phone));
-    // Every point here is unchecked, and the axis says so: no claim before the verdict (persona round 3, E5).
-    out.push('<text x="' + (phone ? 2 : l) + '" y="12" style="fill:var(--ink-2);font:600 ' + (phone ? 9 : 10) + 'px var(--sans)">' +
-      "% change vs starting point, on the cases it learned from (not checked)</text>");
-    (d.restarts || []).forEach(function (h) {
-      out.push('<line x1="' + f(X(h)) + '" y1="' + (base - 16) + '" x2="' + f(X(h)) + '" y2="' + base + '" style="stroke:var(--ink-2)" stroke-width="1.2"/>' +
-        (phone ? "" : '<text x="' + f(X(h) + 4) + '" y="' + (base - 6) + '" style="fill:var(--ink-2);font:600 10px var(--sans)">restarted</text>'));
-    });
-    var byId = {};
-    d.combinations.forEach(function (c) { byId[c.id] = c; });
+
     var family = {};
     if (o.family && o.chosen && byId[o.chosen]) {
-      var members = lineage(byId, o.chosen, d.base);
+      var members = lineage(byId, o.chosen, d.base).filter(function (c) { return time(c) != null && (c.base || EK.changeOf(c) != null); });
       members.forEach(function (c) { if (!c.base && c.id !== o.chosen) family[c.id] = 1; });
-      var fl = members.map(function (c) { return f(X(c.end_h)) + "," + f(Y(c.base ? 0 : c.pct || 0)); });
-      out.push('<polyline points="' + fl.join(" ") + '" fill="none" style="stroke:var(--accent-line)" stroke-width="2" stroke-dasharray="6 4"/>');
+      out.push('<polyline class="bc-family" points="' + members.map(function (c) { return f(X(time(c))) + "," + f(Y(c.base ? 0 : EK.changeOf(c))); }).join(" ") + '"/>');
     }
-    if ((d.best || []).length) {
-      var pts = [], prev = null;
-      d.best.forEach(function (s) {
-        if (prev != null) pts.push(f(X(s.h)) + "," + f(Y(prev)));
-        pts.push(f(X(s.h)) + "," + f(Y(s.pct)));
-        prev = s.pct;
-      });
-      pts.push(f(X(done ? end : d.now_h)) + "," + f(Y(prev)));
-      out.push('<polyline points="' + pts.join(" ") + '" fill="none" style="stroke:var(--accent-line)" stroke-width="3" stroke-linejoin="round"/>');
+    var tip = null;
+    if (steps.length) {
+      var lastStep = steps[steps.length - 1], to = Math.max(ranTo, lastStep.s), path = "M" + f(X(steps[0].s)) + "," + f(Y(steps[0].pct));
+      steps.slice(1).forEach(function (p) { path += "H" + f(X(p.s)) + "V" + f(Y(p.pct)); });
+      out.push('<path class="bc-best" d="' + path + "H" + f(X(to)) + '"/>');
+      tip = [X(to), Y(lastStep.pct)];
     }
-    var rr = phone ? 0.8 : 1;
-    combos.forEach(function (c) {
-      var x = X(c.end_h);
-      if (c.failed || c.pct == null) {
-        out.push('<path d="M' + f(x - 3.5) + " " + f(base - 9.5) + 'l7 7m0-7l-7 7" style="stroke:var(--ink-2)" stroke-width="1.4"/>');
-        points.push({ id: c.id, x: x, y: base - 6 });
-        return;
-      }
-      if (c.excluded) {
-        var ey = Y(c.pct);
-        out.push('<path d="M' + f(x - 3.5) + " " + f(ey - 3.5) + 'l7 7m0-7l-7 7" style="stroke:var(--ink-2)" stroke-width="1.4"/>');
-        points.push({ id: c.id, x: x, y: ey });
-        return;
-      }
-      if (c.pct < lo) {
-        out.push('<path d="M' + f(x - 4) + " " + f(base - 10) + 'h8l-4 7z" style="fill:var(--ink-2)"/>');
-        points.push({ id: c.id, x: x, y: base - 7 });
-        return;
-      }
-      var y = Y(c.pct);
-      if (c.best) out.push('<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(4.6 * rr) + '" style="fill:var(--ink-1);stroke:var(--surface-page)" stroke-width="1.2"/>');
-      else if (c.full) out.push('<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(3.6 * rr) + '" style="fill:var(--ink-1)"/>');
-      else out.push('<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(3.2 * rr) + '" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.4"/>');
+    var small = phone ? 2.6 : 3.4;
+    placed.forEach(function (c) {
+      var x = X(time(c)), v = EK.changeOf(c), y;
+      if (!shows(c)) { y = base - 6; out.push(cross(x, y)); }
+      else if (v < lo) { y = base - 7; out.push('<path class="bc-far" d="M' + f(x - 4) + " " + f(base - 10) + 'h8l-4 7z"/>'); }
+      else if (v > hi) { y = top + 7; out.push('<path class="bc-far" d="M' + f(x - 4) + " " + f(top + 10) + 'h8l-4 -7z"/>'); }
+      else if (c.excluded) { y = Y(v); out.push(cross(x, y)); }
+      else { y = Y(v); out.push('<circle class="' + (c.full ? "bc-full" : "bc-quick") + '" cx="' + f(x) + '" cy="' + f(y) + '" r="' + (c.full ? small : small - 0.2) + '"/>'); }
       points.push({ id: c.id, x: x, y: y });
     });
-    Object.keys(family).forEach(function (id) {
-      var m = byId[id];
-      if (m.pct == null || m.pct < lo) return;
-      out.push('<circle cx="' + f(X(m.end_h)) + '" cy="' + f(Y(m.pct)) + '" r="4.6" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.2"/>');
-    });
-    if (o.chosen && byId[o.chosen] && !byId[o.chosen].base) {
-      var c = byId[o.chosen], cy = c.pct == null ? base - 6 : Y(c.pct);
-      out.push('<circle cx="' + f(X(c.end_h)) + '" cy="' + f(cy) + '" r="5.5" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.5"/>' +
-        '<circle cx="' + f(X(c.end_h)) + '" cy="' + f(cy) + '" r="10" fill="none" style="stroke:var(--ink-1)" stroke-width="2"/>');
+    var placeOf = {};
+    points.forEach(function (p) { placeOf[p.id] = p; });
+    Object.keys(family).forEach(function (id) { if (placeOf[id]) out.push('<circle class="bc-relative" cx="' + f(placeOf[id].x) + '" cy="' + f(placeOf[id].y) + '" r="4.6"/>'); });
+    var chosen = placeOf[o.chosen];
+    if (chosen) out.push('<circle class="bc-chosen" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="5.5"/>' + (o.checked && o.checked.id === o.chosen ? "" : '<circle class="bc-halo" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="10"/>'));
+
+    // What the final check found, at its own place in time, with the range.
+    var mark = "bc-mark" + (o.use ? " is-use" : ""), big = phone ? 5 : 7;
+    if (chk) {
+      var cx = (cx0 + cx1) / 2, range = chk.range;
+      if (range) {
+        out.push('<path class="bc-whisker" d="M' + f(cx) + " " + f(Y(range[0])) + "V" + f(Y(range[1])) + "M" + f(cx - big) + " " + f(Y(range[0])) + "h" + 2 * big + "M" + f(cx - big) + " " + f(Y(range[1])) + "h" + 2 * big + '"/>');
+      }
+      out.push('<circle class="' + mark + '" cx="' + f(cx) + '" cy="' + f(Y(chk.mean)) + '" r="' + big + '"/>');
+      if (chk.words && !phone) out.push(boxed(cx0 - 8, Math.min(base - 8, Y(range ? range[0] : chk.mean) + 24), chk.words, "end"));
     }
-    if (!done) {
-      var nx = X(d.now_h);
-      out.push('<line x1="' + f(nx) + '" y1="' + top + '" x2="' + f(nx) + '" y2="' + base + '" style="stroke:var(--ink-1)" stroke-width="1" stroke-dasharray="2 3"/>' +
-        '<text x="' + f(nx) + '" y="' + (top - 8) + '" text-anchor="middle" style="fill:var(--ink-1);font:700 10px var(--sans);letter-spacing:.12em">NOW</text>');
-      var R = phone ? 5.5 : 7, step = phone ? 15 : 21, circ = 2 * Math.PI * R;
-      (d.running || []).slice(0, Math.floor((base - top - 12) / step)).forEach(function (it, i) {
-        var cx = nx + (phone ? 13 : 20), cy2 = top + 12 + i * step, frac = Math.min(1, it.done / Math.max(1, it.need));
-        out.push('<circle cx="' + f(cx) + '" cy="' + f(cy2) + '" r="' + R + '" fill="none" style="stroke:var(--line-rule)" stroke-width="3"/>' +
-          '<circle cx="' + f(cx) + '" cy="' + f(cy2) + '" r="' + R + '" fill="none" style="stroke:var(--accent-line)" stroke-width="3" class="breathe" stroke-dasharray="' +
-          f(frac * circ) + " " + f(circ) + '" transform="rotate(-90 ' + f(cx) + " " + f(cy2) + ')"/>');
+    var dot = o.checked && placeOf[o.checked.id];
+    if (dot) {
+      out.push('<circle class="' + mark + '" cx="' + f(dot.x) + '" cy="' + f(dot.y) + '" r="' + big + '"/>');
+      out.push(boxed(dot.x, dot.y - 16 < top + 8 ? dot.y + 24 : dot.y - 14, String(o.checked.n), "middle"));
+    }
+    if (o.near && o.near.words && !phone && x0 != null) out.push(boxed(x0 + 6, Y(o.near.floor) + 18, o.near.words, "start", "bc-small"));
+    function boxed(x, y, text, anchor, cls) {
+      var w = text.length * (cls ? 6.8 : 7.4) + 8, left = anchor === "end" ? x - w : anchor === "middle" ? x - w / 2 : x;
+      left = Math.max(l, Math.min(W - r - w, left));
+      return '<rect class="bc-ground" x="' + f(left) + '" y="' + f(y - 13) + '" width="' + f(w) + '" height="18" rx="3"/>' + label(left + 4, y, text, cls || "bc-strong");
+    }
+
+    if (live) {
+      var nx = X(now);
+      if (sec && eta.from_s != null && eta.to_s != null) out.push('<rect class="bc-end" x="' + f(X(eta.from_s)) + '" y="' + base + '" width="' + f(X(eta.to_s) - X(eta.from_s)) + '" height="6" rx="3"/>');
+      out.push('<line class="bc-now" x1="' + f(nx) + '" y1="' + top + '" x2="' + f(nx) + '" y2="' + (base + 6) + '"/>');
+      if (tip) {
+        out.push('<circle class="bc-mark is-use" cx="' + f(tip[0]) + '" cy="' + f(tip[1]) + '" r="' + (phone ? 4.5 : 5.5) + '"/>');
+        if (o.bestWords) {
+          var wide = o.bestWords.length * 7.4 + 8, right = tip[0] + 10 + wide <= W - r;
+          var over = tip[1] - 26 > top ? tip[1] - 12 : tip[1] + 24;  // beside the line's end; where there is no room, not on the line
+          out.push(boxed(right ? tip[0] + 10 : tip[0] - 4, right ? Math.max(top + 14, tip[1] + 4) : over, o.bestWords, right ? "start" : "end"));
+        }
+      }
+      // The combinations that run now, as rings that fill: in the time to come, from the foot up.
+      var R = phone ? 5.5 : 7, stack = phone ? 15 : 20, circ = 2 * Math.PI * R;
+      (d.running || []).slice(0, Math.max(0, Math.floor((base - top - 40) / stack))).forEach(function (it, i) {
+        var rx = Math.min(W - r - R, nx + (phone ? 13 : 18)), ry = base - 14 - i * stack, part = Math.min(1, it.done / Math.max(1, it.need));
+        out.push('<circle class="bc-ring" cx="' + f(rx) + '" cy="' + f(ry) + '" r="' + R + '"/>' +
+          '<circle class="bc-ring is-done breathe" cx="' + f(rx) + '" cy="' + f(ry) + '" r="' + R + '" stroke-dasharray="' + f(part * circ) + " " + f(circ) + '" transform="rotate(-90 ' + f(rx) + " " + f(ry) + ')"/>');
       });
     }
-    var n = d.cases.length;
-    var aria = "Every try so far, by time and by its % change vs starting point on the cases it learned from (not checked); the orange line counts eligible full looks on all " + n + " study cases" +
-      (done ? "" : "; rings at now are tries still running") + ". Use the arrow keys to go from try to try, Enter to follow one.";
-    return { svg: '<svg class="plot" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="tries">' + out.join("") + "</svg>", points: points };
+
+    // The labels under the axis, the most important first: one that would overlap another is left out.
+    var taken = [];
+    function under(x, text, cls, anchor) {
+      if (!text) return;
+      var w = text.length * (cls === "bc-strong" ? 7.3 : 6.7), left = anchor === "end" ? x - w : anchor === "middle" ? Math.max(l, Math.min(W - r - w, x - w / 2)) : x;
+      if (taken.some(function (t) { return left < t[1] + 8 && left + w > t[0] - 8; })) return;
+      taken.push([left, left + w]);
+      out.push(label(left, H - 7, text, cls));
+    }
+    var give = eta.spread_s != null ? " ± " + EK.duration(eta.spread_s) : "";
+    under(W - r, live ? (eta.words ? (phone ? eta.words : "ends " + (give ? "" : "about ") + eta.words + give) : "") : phone && chk ? "check" : o.ended, "bc-small", "end");
+    if (live) under(X(now), "now", "bc-strong", "middle");
+    if (dot) under(dot.x, phone ? "" : o.found, "bc-strong", "middle");
+    under(l, o.started, "bc-small", "start");
+
+    var aria = "Every combination by when it finished and by its change against the starting point on the cases it learned from" + (o.decided ? "" : " (not checked)") +
+      "; the line is the best so far, on full looks only" + (live ? "; hatched is the time to come; rings are combinations still running" : "") +
+      (chk && chk.words ? "; final check on held-back cases: " + chk.words.replace(/^check /, "") : "") + ". Use the arrow keys to go from one to the next, Enter to follow one.";
+    return { svg: '<svg class="plot best-chart" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="tries">' + out.join("") + "</svg>", points: points };
   };
 
-  EK.triesLegend = function (d, o) {
-    var quick = d.quick_cases && d.quick_cases < d.cases.length && d.combinations.some(function (c) { return !c.full && !c.base; });
-    // The line is each case's change averaged: not the strip's best so far (the plain averages), so said.
-    var it = [["line", "eligible best so far, each case’s change averaged"], ["full", "full look, " + d.cases.length + (d.cases.length === 1 ? " case" : " cases")]];
-    if (quick) it.push(["quick", "quick look, " + d.quick_cases + (d.quick_cases === 1 ? " case" : " cases")]);
-    it.push(["x", "did not finish"]);
-    if (d.combinations.some(function (c) { return c.excluded; })) it.push(["x", "excluded: does not count"]);
-    if (!d.done) it.push(["ring", "running"]);
-    if (o && o.family) it.push(["fam", "its family: the combinations it came from"]);
+  /** What the chart's signs are: those that are on it. `o` is the chart's. */
+  EK.chartLegend = function (d, o) {
+    var combos = (d.combinations || []).filter(function (c) { return !c.base; }), n = (d.cases || []).length, quick = d.quick_cases, it = [];
+    function any(test) { return combos.some(test); }
+    function cases(k) { return k ? ", " + EK.int(k) + (k === 1 ? " case" : " cases") : ""; }
+    it.push(["full", "Full look" + (o.phone ? "" : cases(n))]);
+    if (any(function (c) { return !c.full && !c.failed && !c.excluded; })) it.push(["quick", "Quick look" + (o.phone ? "" : cases(quick))]);
+    if ((o.steps || d.best_line || []).length) it.push(["line", "Best so far"]);
+    if (any(function (c) { return c.failed || c.excluded || EK.changeOf(c) == null; })) it.push(["cross", o.phone ? "Did not count" : "Did not finish, or left out"]);
+    if (o.live && (d.running || []).length) it.push(["ring", "Running"]);
+    if (o.family) it.push(["fam", "Its family"]);
+    if (o.live && !o.phone) it.push(["now", "Now"]);
+    if (o.check && (o.segments || []).some(function (s) { return s.check; })) it.push(["mark", "Final check, held-back cases"]);
     var g = {
-      line: '<svg width="22" height="8" aria-hidden="true"><path d="M0 4h22" style="stroke:var(--accent-line)" stroke-width="3"/></svg>',
-      full: '<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.6" style="fill:var(--ink-1)"/></svg>',
-      quick: '<svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.2" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.4"/></svg>',
-      x: '<svg width="10" height="10" aria-hidden="true"><path d="M1.5 1.5l7 7m0-7l-7 7" style="stroke:var(--ink-2)" stroke-width="1.4"/></svg>',
-      ring: '<svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" style="stroke:var(--line-rule)" stroke-width="3"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" style="stroke:var(--accent-line)" stroke-width="3"/></svg>',
-      fam: '<svg width="30" height="10" aria-hidden="true"><path d="M0 5h30" style="stroke:var(--accent-line)" stroke-width="2" stroke-dasharray="6 4"/><circle cx="15" cy="5" r="4" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.2"/></svg>'
+      line: '<svg width="20" height="8" aria-hidden="true"><path class="bc-best" d="M0 4h20"/></svg>',
+      full: '<svg width="10" height="10" aria-hidden="true"><circle class="bc-full" cx="5" cy="5" r="4"/></svg>',
+      quick: '<svg width="10" height="10" aria-hidden="true"><circle class="bc-quick" cx="5" cy="5" r="4"/></svg>',
+      cross: '<svg width="10" height="10" aria-hidden="true">' + cross(5, 5) + "</svg>",
+      ring: '<svg width="16" height="16" aria-hidden="true"><circle class="bc-ring" cx="8" cy="8" r="6"/><path class="bc-ring is-done" d="M8 2a6 6 0 0 1 6 6"/></svg>',
+      fam: '<svg width="30" height="10" aria-hidden="true"><path class="bc-family" d="M0 5h30"/><circle class="bc-relative" cx="15" cy="5" r="4"/></svg>',
+      now: '<svg width="4" height="14" aria-hidden="true"><path class="bc-now" d="M2 0v14"/></svg>',
+      mark: '<svg width="16" height="16" aria-hidden="true"><circle class="bc-mark' + (o.use ? " is-use" : "") + '" cx="8" cy="8" r="6"/></svg>'
     };
     return EK.raw('<div class="plot-legend">' + it.map(function (x) { return "<span>" + g[x[0]] + esc(x[1]) + "</span>"; }).join("") + "</div>");
   };

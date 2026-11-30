@@ -455,6 +455,7 @@
   function acts(main) {
     return {
       view: function (el) {
+        var place = el.getAttribute("data-arg2");
         S.st.view = el.getAttribute("data-arg");
         EK.$$(".tab", main).forEach(function (t) { var on = t.getAttribute("data-arg") === S.st.view; t.classList.toggle("is-on", on); t.setAttribute("aria-selected", on ? "true" : "false"); t.tabIndex = on ? 0 : -1; });
         document.getElementById("view-panel").setAttribute("aria-labelledby", "tab-" + S.st.view);
@@ -462,7 +463,9 @@
         drawStrip();
         drawView();
         keepAddress();
-        if (!el.isConnected) { var tab = document.getElementById("tab-" + S.st.view); if (tab) tab.focus(); }  // a link of the strip that was redrawn
+        // A link to a place of the tab; else one that is gone with what it stood in gives the focus to the tab.
+        var to = (place && document.getElementById(place)) || (el.isConnected ? null : document.getElementById("tab-" + S.st.view));
+        if (to) { to.focus({ preventScroll: to.id === place }); if (to.id === place) to.scrollIntoView({ block: "start" }); }
       },
       tabkey: function (el, ev) {
         var order = viewKeys(), i = order.indexOf(S.st.view);

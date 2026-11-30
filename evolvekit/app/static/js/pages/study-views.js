@@ -254,7 +254,7 @@
     var c = combo(id);
     if (!c) return;
     return EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(id) + S.runQ())).then(function (d) {
-      var params = (d.parameters || []).filter(function (p) { return p.changed; });
+      var params = (d.parameters || []).filter(function (p) { return p.changed; }), kept = (d.parameters || []).filter(function (p) { return !p.changed; });
       var per = c.cases[S.st.tries.full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
       var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
       var parent = d.parent_id && combo(d.parent_id);
@@ -265,7 +265,9 @@
           ${c.diff_stat ? html`<p class="type-small ink-2">${diffWords(c.diff_stat)}</p>` : ""}
           ${d.diff ? diffView(d.diff) : d.diff === "" ? "" : params.length ? html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Setting</th><th>Today</th><th>This one</th></tr></thead><tbody>
             ${params.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.default)}</td><td class="new">${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>`
-            : html`<p class="type-small ink-2">Nothing: these are today’s settings.</p>`}</div>
+            : html`<p class="type-small ink-2">Nothing: these are today’s settings.</p>`}
+          ${!d.diff && kept.length ? html`<h4 class="type-label ink-2">As today</h4><div class="cases-wrap"><table class="changed-table"><tbody>
+            ${kept.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>` : ""}</div>
         <div class="sub-section"><h3 class="type-heading">Case by case</h3><div class="cases-wrap"><table class="changed-table"><tbody>
           ${Object.keys(per).sort().map(function (cs) { return html`<tr><td class="mono">${cs}</td><td>${EK.change(per[cs], chipFigure(c).direction)}</td></tr>`; })}</tbody></table></div></div>
         ${failed.length ? html`<div class="sub-section"><h3 class="type-heading">${EK.plural(failed.length, "failed run")}</h3>

@@ -1,105 +1,220 @@
-/* evolvekit app: the Study page's Overview: the verdict per kind of case, every
-   try by time, what to hand over and what to do next. */
+/* evolvekit app: the Study page's Overview, a card per question.
+   While it runs: the best so far over time, what runs right now, the runs that
+   failed, the AI so far. With an answer: what changes, the held-back cases,
+   every measure on them, how the search got there. Then what next; on a run per
+   kind of case, every kind's own verdict first. Each card is a slot: a poll
+   redraws the ones that changed. Every figure and sentence is a key of the
+   status, the results or the tries document (docs/app.md). */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
   var S = (EK.study = EK.study || {});
 
+  /** Whether what is shown is over: the run, or, of a run per kind of case, the kind (the run may go on with another). */
+  function shownOver() { var g = S.st.status.group; return g ? g.phase === "done" : S.st.status.phase === "done"; }
+  /** Whether what is shown goes on now. */
+  function goesOn() { return S.isLive() && !shownOver(); }
+  /** The decision of the final check shown, when it has one: use, keep, worse or single; else null. A bake-off's is its branches'. */
+  function answer() {
+    var f = S.finalOf(), d = f.decision || { confirmed: "use", unclear: "keep", same: "keep", worse: "worse", single: "single" }[f.state];
+    return shownOver() && !S.isBakeoff() && ["use", "keep", "worse", "single"].indexOf(d) >= 0 ? d : null;
+  }
+  /** The results of what is shown; empty while they have not arrived. */
+  function results() { return (!S.unread() && S.st.results) || {}; }
+  function goalDirection() { return (S.goalOf() || {}).direction; }
+  /** The final check's figure, when it is the goal's own: null without one, and when it is another level's. */
+  function checkedMean() {
+    var f = S.finalOf(), from = results().numbers_from;
+    return answer() && f.mean != null && !(from && from.level !== 1) ? f.mean : null;
+  }
+  function wide() { return window.innerWidth >= 1100; }
+
   function overview() {
-    return html`${S.slot("kinds", groupVerdicts())}${S.slot("tries", triesView())}${S.slot("hand", handOver())}${S.slot("next", nextSteps())}`;
-  }
-  /** Every try by when it finished, with the best so far: the Tries plot and its legend. */
-  function triesView() {
-    var empty = S.noTries();
-    if (empty) return empty;
-    var t = S.st.tries, phone = EK.isPhone();
-    var family = !!S.st.chosen && S.decisionOf() === "use", say = sayLine(t, family);
-    var planH = S.isLive() && S.st.status.time && S.st.status.time.hours ? S.st.status.time.hours * 0.85 : 0;
-    var p = EK.triesPlot(t, { W: S.viewWidth(), H: phone ? 250 : 380, phone: phone, chosen: S.st.chosen, family: family, keepWord: "starting point", planH: planH });
-    S.plotPoints.push({ el: "tries", points: p.points });
-    return html`${say ? html`<p class="type-body view-say">${say}</p>` : ""}${EK.raw(p.svg)}${EK.triesLegend(t, { family: family })}`;
-  }
-  /** One sentence over the Tries plot: what is new, or what is marked. */
-  function sayLine(t, family) {
-    if (family) return "The chosen combination and its family, back to the starting point.";
-    if (S.st.chosen) {
-      var r = S.st.results, final = (r && r.final) || {};
-      var checked = S.st.status.phase === "done" && ["confirmed", "unclear", "worse", "single"].indexOf(final.state) >= 0 && S.st.chosen === r.best_id;
-      return checked ? "The checked combination is marked." : "The selected combination is marked.";
+    var kinds = S.slot("kinds", groupVerdicts()), next = S.slot("next", nextSteps());
+    if (S.isBakeoff()) return html`${bakeoff()}${next}`;
+    if (answer()) {
+      var held = S.slot("held", heldCard()), measures = S.slot("measures", measuresCard());
+      // A long list of changes has the measures beside it too, under the held-back cases.
+      var long = String(held) && (results().changed || []).filter(function (c) { return c.changed; }).length > 8;
+      return html`${kinds}<div class="ov-two${String(held) ? long ? " is-long" : "" : " is-alone"}">${S.slot("changes", whatChanges())}${long ? html`<div class="ov-side">${held}${measures}</div>` : held}</div>${long ? "" : measures}${S.slot("chart", chartCard())}${next}`;
     }
-    var best = (t.best || []).slice(-1)[0], running = (t.running || []).length;
-    if (!S.isLive() || !best) return "";
-    var ago = Math.max(0, t.now_h - best.h);
-    var when = best.id === t.base ? "" : ago < 1 ? "A new best " + Math.max(1, Math.round(ago * 60)) + " min ago." : "Nothing better for " + EK.hours(ago) + ".";
-    return (when + (running ? " " + EK.plural(running, "try", "tries") + " running now." : "")).trim();
+    var side = [S.slot("now", rightNow()), S.slot("failed", failedCard()), S.slot("ai", aiCard())].filter(String);
+    var changes = S.st.status.phase === "done" ? S.slot("changes", whatChanges()) : "";
+    return html`${kinds}<div class="ov-live${side.length ? "" : " is-alone"}">${S.slot("chart", chartCard(side.length))}${side.length ? html`<div class="ov-side">${side}</div>` : ""}</div>${changes}${next}`;
   }
-  /** A per-group run's verdict, group by group: each group's mark, name, cases and its own line,
-      verbatim (the verdict document's); the run's own line is the strip's. */
-  function groupVerdicts() {
-    var pg = S.perGroup();
-    if (!pg || !(pg.groups || []).length) return "";
-    return html`<section class="section" aria-labelledby="kinds-title"><h2 id="kinds-title">Per kind of case</h2>
-      <ul class="group-verdicts">${pg.groups.map(function (g) {
-        var mark = EK.markOf({ kind: g.decision === "pending" || g.decision === "stopped" ? "running" : "finished", decision: g.decision });
-        var cases = g.cases || {};
-        return html`<li>${EK.verdictMark(mark, 28)}<div><p class="type-body"><strong>${g.name}</strong>
-          <span class="ink-2"> · ${EK.plural(cases.training || 0, "case")} to learn from, ${cases.test || 0} held back</span></p>
-          <p class="type-small">${EK.figures(g.line || "")}</p></div></li>`;
-      })}</ul>
-      ${(pg.rule || []).length && S.st.status.phase === "done" ? html`<div class="sub-section"><h3>Which cases get which settings</h3>${pg.rule.map(function (line) { return html`<p class="type-small">${line}</p>`; })}</div>` : ""}</section>`;
+
+  // ------------------------------------------------------------------ the chart
+  /** How wide the chart is drawn: its card, less what stands beside it. */
+  function chartWidth(beside, facts) {
+    var panel = S.viewWidth();
+    if (EK.isPhone()) return Math.max(260, panel - 34);
+    if (!wide()) return panel - 42;
+    return Math.round(facts ? panel - 42 - 268 : beside ? (panel - 20) * 2.1 / 3.1 - 42 : panel - 42);
   }
-  function changedTable() {
-    var ch = ((S.st.results || {}).changed || []).filter(function (c) { return c.changed; });
-    if (S.isCode()) return codeChange(ch);
+  /** Every combination over time with the best so far; once the final check decided, what it checked and found. */
+  function chartCard(beside) {
+    var title = shownOver() ? "How the search got there" : "Best so far, over time", empty = S.noTries();
+    if (empty) return EK.card({ id: "chart", title: title }, empty);
+    var s = S.st.status, t = S.st.tries, r = results(), f = S.finalOf(), time = s.time || {}, phone = EK.isPhone(), d = answer(), live = goesOn(), goal = S.goalOf() || {};
+    var mean = checkedMean(), range = EK.shownRange(f), checked = d && S.combo(r.best_id), near = d && r.near, family = !!S.st.chosen && d === "use";
+    var facts = d ? searchFacts(mean) : [], best = S.st.status.best || {};
+    var o = { W: chartWidth(beside, facts.length), H: phone ? 226 : 300, phone: phone, live: live, decided: !!d, use: d === "use", segments: s.timeline, now_s: time.now_s, eta: s.eta,
+      steps: best.steps, started: time.started, ended: time.ended, chosen: S.st.chosen, family: family,
+      bestWords: live && best.pct > 0 ? EK.change(best.pct, goal.direction).replace(/ (lower|higher)$/, "") + (phone ? "" : " · not checked yet") : "",
+      checked: checked && !checked.base ? { id: checked.id, n: checked.n } : null, found: d && r.found ? "best found, round " + r.found.round : "",
+      near: near ? { floor: near.floor_pct, words: "within " + near.within_pct.toFixed(1) + " % of the best" } : null,
+      check: mean != null ? { mean: mean, range: range && range[1] != null ? [range[1], range[2]] : null, words: "check " + EK.change(mean, goal.direction) } : null };
+    var p = EK.bestChart(t, o), say = sayLine(family);
+    S.plotPoints.push({ el: "tries", points: p.points });
+    // A quick look higher than the line is no mistake: the question stands under the chart, on a phone beside its heading.
+    var hollow = t.combinations.some(function (c) { return !c.base && !c.full && !c.failed && !c.excluded; });
+    var why = hollow ? html`<span class="chart-why">${phone ? "" : html`<span>Why is a higher dot not the best?</span> `}${S.openNote("higher-dot", "Why is a higher dot not the best?",
+      "Hollow dots are quick looks on a few cases. Only a full look, on every study case, can become the best so far.")}</span>` : "";
+    var sub = "% " + (goal.direction === "higher" ? "higher" : "lower") + (goal.says ? " " + goal.says : "") + " than today · cases it learned from" + (d ? "" : " · not checked");
+    var drawn = html`<div class="chart-main">${say ? html`<p class="type-small ink-2">${say}</p>` : ""}${EK.raw(p.svg)}<div class="chart-foot">${EK.chartLegend(t, o)}${phone ? "" : why}</div></div>`;
+    return EK.card({ id: "chart", title: title, sub: sub, side: phone ? why : "" }, facts.length ? html`<div class="chart-beside">${drawn}<dl class="chart-facts">${facts}</dl></div>` : drawn);
+  }
+  /** Beside the finished chart: when the best was found, how many came close, and the search's figure against the check's. */
+  function searchFacts(mean) {
+    var r = results(), dir = goalDirection(), out = [];
+    function fact(label, value, of, sub) {
+      out.push(html`<div class="chart-fact"><dt class="type-label">${label}</dt><dd><span class="fact-value">${value}${of ? html` <span class="of">${of}</span>` : ""}</span>${sub ? html`<span class="fact-sub">${sub}</span>` : ""}</dd></div>`);
+    }
+    if (r.found) fact("Best found", "Round " + r.found.round, "of " + r.found.of, String(r.found.line || "").replace(/^[^.]*\.\s*/, ""));
+    if (r.near) {
+      fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} % ${S.openNote("near", "What close to it means",
+        r.near.line + " One run of a combination varies by about that much.")}`);
+    }
+    if (mean != null && r.learned_pct != null) {
+      var both = r.learned_pct > 0 && mean > 0 && EK.change(mean, dir) !== "the same";
+      fact("Learned vs held back", (both ? EK.change(r.learned_pct, dir).replace(/ % (lower|higher)$/, "") : EK.change(r.learned_pct, dir)) + " → " + (both ? EK.change(mean, dir).replace(/ (lower|higher)$/, "") : EK.change(mean, dir)));
+    }
+    return out;
+  }
+  /** One sentence over the chart: what is marked on it. */
+  function sayLine(family) {
+    if (family) return "The chosen combination and its family, back to the starting point.";
+    if (!S.st.chosen) return "";
+    return answer() && S.st.chosen === results().best_id ? "The checked combination is marked." : "The selected combination is marked.";
+  }
+
+  // ------------------------------------------------------------------ while it runs
+  /** The runs going now, the longest first: which combination on which case, and how long of its time limit. */
+  function rightNow() {
+    var s = S.st.status, g = s.group, runs = s.in_flight || [], workers = (s.stage || {}).workers;
+    if (!S.isLive() || (g && g.name !== g.current) || shownOver()) return "";
+    var shown = runs.slice(0, 6);
+    var body = shown.length ? html`<ul class="now-runs">${shown.map(function (x) {
+      return html`<li class="now-run"><span>${x.n == null ? "starting point" : x.n} · ${String(x.case).replace(/\.[A-Za-z0-9]+$/, "")}</span><span class="now-time">${EK.clock(x.running_s)}${x.timeout_s ? " of " + EK.clock(x.timeout_s) : ""}</span>${EK.meter(x.running_s, x.timeout_s, { accent: true })}</li>`;
+    })}</ul>${runs.length > shown.length ? html`<p class="type-small ink-2">and ${runs.length - shown.length} more</p>` : ""}<p class="card-note wide-only">Combination · case · minutes of the time limit</p>`
+      : html`<p class="type-small ink-2">${s.writing ? "Writing changes" : "Nothing running"}</p>`;
+    return EK.card({ id: "now", title: "Right now", sub: workers && shown.length ? EK.int(workers) + " at a time" : "" }, body);
+  }
+  /** The search's failed runs by reason; *Which* goes to them on The run. */
+  function failedCard() {
+    var runs = S.st.status.runs;
+    return EK.card({ id: "failed", title: "Runs that failed", side: runs && runs.failed ? EK.link("Which", { act: "view", arg: "run", arg2: "went-wrong" }) : "" }, EK.failBar(runs));
+  }
+  /** What the AI spent so far, of its cap: the status document's while it goes, the results' after; a run without AI has none. */
+  function aiCard() {
+    var s = S.st.status, spent = S.isLive() ? s.spent : results().spent || s.spent;
+    if (!spent) return "";
+    var money = spent.usd != null, requests = spent.requests != null ? EK.plural(spent.requests, "request") : "", tokens = spent.tokens ? EK.plural(spent.tokens, "token") : "";
+    return EK.card({ id: "ai", title: "AI so far", side: S.viewKeys().indexOf("ai") >= 0 ? EK.link("What it proposed", { act: "view", arg: "ai" }) : "" }, html`<p class="big-figure">${money ? html`<span>$${spent.usd.toFixed(2)}</span>${spent.cap_usd ? " of $" + spent.cap_usd.toFixed(2) : ""}`
+      : html`<span>${EK.int(spent.requests)}</span> ${spent.requests === 1 ? "request" : "requests"}`}</p>${money ? EK.meter(spent.usd, spent.cap_usd) : ""}
+      <p class="type-small ink-2">${[tokens, money ? requests : ""].filter(Boolean).join(" · ")}</p>`);
+  }
+
+  // ------------------------------------------------------------------ with an answer
+  /** What changes: each changed setting on the range that was tried, the ones as today in a line. Nothing is recommended
+      unless the verdict says use: then today's is what to keep, and it says so first. */
+  function whatChanges() {
+    var r = results(), use = answer() === "use", code = S.isCode(), notRun = !!S.finalOf().not_run;
+    if (!S.st.results || S.unread()) return "";
+    var combo = r.best_id && !r.is_seed && S.combo(r.best_id), same = r.unchanged || [];
+    var rows = changedRows(), listed = same.length > 6 ? same.slice(0, 5).join(", ") + " and " + (same.length - 5) + " more" : same.join(", ");
+    var keep = use ? "" : html`<p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}${(r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : ""}.</p>
+      <p class="type-small ink-2">${notRun ? "The search did not run, so there is nothing it found to show."
+        : code ? "Keep today’s code. Below it is the change that came closest: not proven on held-back cases, so not recommended."
+        : "Hand over today’s settings. Below them is what the search found: not proven on held-back cases, so not recommended."}</p>`;
+    var all = combo && !code ? EK.link("All settings of " + combo.n, { act: "details", arg: combo.id }) : "";
+    var foot = listed && !code && !notRun || all ? html`<p class="chg-foot"><span>${listed && !code ? "As today: " + listed : ""}</span>${all}</p>` : "";
+    var tracks = rows.tracks ? html`<span class="card-sub chg-key" aria-hidden="true"><i class="is-today"></i>today <i class="is-new"></i>new <span class="wide-only">· in its range tried</span></span>` : "";
+    return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : code ? "Change found, not recommended" : "Settings found, not recommended") + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },
+      html`${keep}${rows.markup}${foot}`);
+  }
+  /** The changed settings as rows, `{markup, tracks (a range is drawn)}`; a sentence where nothing changed. */
+  function changedRows() {
+    var r = results(), ch = (r.changed || []).filter(function (c) { return c.changed; });
+    if (S.isCode()) return { markup: codeChange(ch) };
     // A search that did not run found nothing and kept nothing as best (persona p5, J1).
-    var notRun = !!((S.st.results || {}).final || {}).not_run;
-    if (!ch.length) return html`<p class="type-body ink-2">${notRun ? "Nothing: the search did not run." : (S.st.results || {}).is_seed ? "Nothing: the starting point stayed the best." : "No changes."}</p>`;
-    return html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Setting</th><th>Today</th><th>New</th></tr></thead><tbody>
-      ${ch.map(function (c) { return html`<tr><td>${c.label || c.name}${c.help ? html`<br><span class="ink-2">${c.help}</span>` : ""}</td><td>${c.old_text}</td><td class="new">${c.new_text}</td></tr>`; })}</tbody></table></div>`;
+    var notRun = !!S.finalOf().not_run;
+    if (!ch.length) return { markup: html`<p class="type-body ink-2">${notRun ? "Nothing: the search did not run." : r.is_seed ? "Nothing: the starting point stayed the best." : "No changes."}</p>` };
+    var tuned = (S.st.tries || {}).parameters || [];
+    return { tracks: true, markup: html`<div class="chgs">${ch.map(function (c) {
+      var p = tuned.filter(function (x) { return x.name === c.name; })[0] || {};
+      return EK.trackRow(Object.assign({}, c, { log: !!p.log, note: S.openNote("set-" + c.name, "What is “" + (c.label || c.name) + "”?", c.help) }));
+    })}</div>` };
   }
-  /** A code study's hand-over: the change against today's code (its diff in lines, and Details for the
-      diff itself); a bake-off's branches are on the page that shows them side by side. */
+  /** A code study's: the change against today's code (its diff in lines, and Details for the diff itself). */
   function codeChange(ch) {
-    var r = S.st.results || {};
-    if (S.isBakeoff()) return html`<p class="type-body ink-2">Each branch’s own answer is on the page that shows them side by side.</p>`;
+    var r = results();
     // A code study's search that did not run: nothing found, nothing stayed best (persona p5 fix round 1, I1).
-    if (!ch.length) return html`<p class="type-body ink-2">${(r.final || {}).not_run ? "Nothing: the search did not run." : r.is_seed ? "Nothing: today’s code stayed the best." : "No change to the code."}</p>`;
+    if (!ch.length) return html`<p class="type-body ink-2">${S.finalOf().not_run ? "Nothing: the search did not run." : r.is_seed ? "Nothing: today’s code stayed the best." : "No change to the code."}</p>`;
     var c = ch[0];
     return html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Source</th><th>Today’s code</th><th>The change</th></tr></thead><tbody>
       <tr><td>${c.label || "The source"}</td><td class="mono">${c.old_text}</td><td class="new">${c.new_text}</td></tr></tbody></table></div>
       ${r.best_id && S.combo(r.best_id) ? html`<div class="actions">${EK.button("Show the change", { kind: "secondary", act: "details", arg: r.best_id })}</div>` : ""}`;
   }
-  function handOver() {
-    var r = S.st.results;
-    if (!r || S.st.status.phase !== "done" || S.unread()) return "";
-    var d = S.decisionOf();
-    var dl = (r.downloads || []).map(function (x) {
-      return EK.link(x.label, { href: EK.withToken(EK.studyPath(S.st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(S.st.run) + S.groupQ())), download: true, icon: EK.gl("file", 18) });
-    });
-    var keepIt = d !== "use", code = S.isCode(), notRun = !!(r.final || {}).not_run;
-    var title = code ? (keepIt ? "Code to keep" : "The code change to use") : (keepIt ? "Settings to keep" : "Settings to use");
-    if (S.perGroup()) title += " · " + S.perGroup().group;  // a per-group run: the group shown, by its own verdict
-    return html`<section class="section" aria-labelledby="hand-title"><h2 id="hand-title">${title}</h2>
-      ${keepIt ? html`<p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}${(r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : ""}.</p>
-        <p class="type-small ink-2">${notRun ? "The search did not run, so there is nothing it found to show."
-          : code && S.isBakeoff() ? "Keep today’s code: no branch is shown to beat it."
-          : code ? "Keep today’s code. Below it is the change that came closest: not proven on held-back cases, so not recommended."
-          : "Hand over today’s settings. Below them is what the search found: not proven on held-back cases, so not recommended."}</p>` : ""}
-      ${changedTable()}
-      <div class="actions">${keepIt && S.hasExport("settings_json") ? EK.button("Show today’s settings", { act: "show-today" }) : ""}
-        ${S.hasExport("settings_json") && !notRun ? EK.button(keepIt ? "Settings found, not recommended" : "Show the settings file", { kind: "secondary", act: "show-settings" }) : ""}
-        ${EK.button("Copy a summary", { kind: "secondary", act: "copy-summary" })}
-        ${EK.link("Open the report", { href: S.reportHref(), target: "_blank" })}</div>
-      <div class="link-row">${dl}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div></section>`;
+  /** The held-back cases: the document's counts, and a bar per case from today. */
+  function heldCard() {
+    var r = results(), counts = r.held_back || {}, runs = (r.check || {}).runs_per_case, rows = (r.by_case || {}).held || [], panel = S.viewWidth();
+    var line = counts.better == null ? "" : html`<p class="held-counts">${EK.int(counts.better)} of ${EK.int(counts.cases)} better${counts.worse ? html`, <span class="is-worse">${EK.int(counts.worse)} worse</span>` : ""}${
+      counts.same ? ", " + EK.int(counts.same) + " the same" : ""}${counts.failed ? html`, <span class="is-worse">${EK.int(counts.failed)} failed</span>` : ""}</p>`;
+    var bars = EK.caseBars(rows, { direction: goalDirection(), mean: checkedMean(), width: EK.isPhone() ? panel - 250 : wide() ? (panel - 20) * 5 / 12 - 290 : panel - 290 });
+    return EK.card({ id: "held", title: "Held-back cases", sub: runs ? "mean of " + EK.plural(runs, "paired run") + " each" : "" }, String(line) || String(bars) ? html`${line}${bars}` : "");
+  }
+  /** Every measure on the held-back cases, the goal first; with goals to trade, one that moved against its direction says so. */
+  function measuresCard() {
+    var trade = S.viewKeys().indexOf("tradeoff") >= 0, phone = EK.isPhone();  // a phone has no room for the bars
+    return EK.card({ id: "measures", title: phone ? "Every measure" : "Every measure, on the held-back cases", sub: phone ? "held-back cases" : "bar to the right: better than today" }, EK.measureBars((results().measures || []).map(function (m) {
+      return trade && m.outcome === "worse" ? Object.assign({}, m, { link: { text: "See the trade-off", act: "view", arg: "tradeoff" } }) : m;
+    })));
+  }
+
+  // ------------------------------------------------------------------ per kind of case, a bake-off, what next
+  /** A per-group run's verdict, group by group: each group's mark, name, cases and its own line,
+      verbatim (the verdict document's); the run's own line is the strip's. */
+  function groupVerdicts() {
+    var pg = S.perGroup();
+    if (!pg || !(pg.groups || []).length) return "";
+    return EK.card({ id: "kinds", title: "Per kind of case" }, html`<ul class="group-verdicts">${pg.groups.map(function (g) {
+      var mark = EK.markOf({ kind: g.decision === "pending" || g.decision === "stopped" ? "running" : "finished", decision: g.decision });
+      var cases = g.cases || {};
+      return html`<li>${EK.verdictMark(mark, 28)}<div><p class="type-body"><strong>${g.name}</strong>
+        <span class="ink-2"> · ${EK.plural(cases.training || 0, "case")} to learn from, ${cases.test || 0} held back</span></p>
+        <p class="type-small">${EK.figures(g.line || "")}</p></div></li>`;
+    })}</ul>
+      ${(pg.rule || []).length && S.st.status.phase === "done" ? html`<div class="sub-section"><h3>Which cases get which settings</h3>${pg.rule.map(function (line) { return html`<p class="type-small">${line}</p>`; })}</div>` : ""}`);
+  }
+  /** A bake-off has no search: while it runs, what runs now; then that each branch has its own answer, and each one's line. */
+  function bakeoff() {
+    var now = S.slot("now", rightNow()), done = S.st.status.phase === "done", lines = results().candidates || [];
+    var said = done ? html`<p class="type-body">Each branch’s own answer is on the page that shows them side by side.</p>${lines.length ? html`<ul class="plain-list">${lines.map(function (b) {
+      return html`<li class="type-small"><span class="mono">${b.ref}</span>: ${EK.figures(b.line)}</li>`;
+    })}</ul>` : ""}` : String(now) ? "" : S.noTries();
+    return html`${now}${S.slot("branches", EK.card({ id: "branches", title: "Branches" }, said))}`;
   }
   function nextSteps() {
     var s = S.st.status, out = [];
     S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
     if ((s.phase === "done" || s.phase === "stopped") && !s.group) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
+    if (S.isCode() && !S.isLive()) out.push(EK.button("Compare branches", { kind: "secondary", act: "branches" }));
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
     if (!s.group) out.push(EK.link("Compare with…", { href: "#/compare?a=" + EK.q(S.st.slug + "/" + S.st.run) }));
-    return html`<section class="section" aria-labelledby="next-title"><h2 id="next-title">What next</h2><div class="actions">${out}</div></section>`;
+    if (!out.length || s.phase === "queued" || s.phase === "starting") return "";
+    return html`<section class="next-row" aria-labelledby="next-title"><h2 id="next-title">What next</h2><div class="actions">${out}</div></section>`;
   }
 
   Object.assign(S, { overview: overview });

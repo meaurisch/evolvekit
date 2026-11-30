@@ -301,7 +301,9 @@ def test_compare_branches_is_offered_whenever_no_run_is_live():
     and on Set up for a code study that has never run; one drawer for both."""
     study_js = STUDY_PAGE
     assert 'var BRANCHES_WHEN = ["done", "stopped", "failed"];' in study_js
-    gate = study_js[study_js.index("BRANCHES_WHEN.indexOf(s.phase)") - 40:study_js.index('act: "branches" }')]
+    at = study_js.index("BRANCHES_WHEN.indexOf(s.phase)")
+    gate = study_js[at - 40:study_js.index('act: "branches" }', at)]
+    assert 'if (S.isCode() && !S.isLive()) out.push(EK.button("Compare branches"' in study_js, "What next offers it in the same states"
     assert "isCode()" in gate and 's.phase === "done" && isCode()' not in study_js
     assert "EK.branchesDrawer(S.st.slug, heldCount())" in study_js
     setup_js = (STATIC / "js" / "pages" / "setup.js").read_text(encoding="utf-8")

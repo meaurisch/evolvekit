@@ -676,6 +676,90 @@
         <span>Held-back cases</span><span class="wk-track">${today}${has ? html`<span class="wk-range" style="left:${at(lo)}%;width:${share(hi - lo, b - a)}%"></span>` : ""}<span class="wk-dot" style="left:${at(mean)}%"></span></span><span class="wk-figure">${figure(mean, digits)}</span></div></div>`;
   };
 
+  // ------------------------------------------------------------------ Overview's cards
+  /** Card: a part of Overview under its heading. o: {id, title, sub (a line beside the heading), side (a link or an (i)
+      there), cls}, and what it holds; nothing when that says nothing. */
+  EK.card = function (o, body) {
+    if (!String(body || "")) return "";
+    return html`<section class="ov-card${o.cls ? " " + o.cls : ""}" aria-labelledby="ov-${o.id}"><div class="card-head"><h2 id="ov-${o.id}">${o.title}</h2>${o.sub ? html`<span class="card-sub">${o.sub}</span>` : ""}${o.side || ""}</div>${body}</section>`;
+  };
+
+  /** An end of a range as it was declared: "0.9999", "50,000". */
+  function endText(v) { return Number(v.toPrecision(4)).toLocaleString("en-GB", { maximumFractionDigits: 8 }); }
+  /** TrackRow: one setting that changes: its name (with c.note, an (i) with its help), a ring where it is today and a dot
+      where it is new on the range that was tried, the stretch between them marked, and *today → new* in the server's words.
+      A choice, or a switch, is its options; a value without a range is its words alone.
+      c: a row of the results' `changed`, and `log` (the range is on a logarithmic scale). */
+  EK.trackRow = function (c) {
+    var track = "", options = typeof c.old === "boolean" && typeof c.new === "boolean" ? [[false, c.old ? c.new_text : c.old_text], [true, c.old ? c.old_text : c.new_text]]
+      : (c.choices || []).length && c.choices.length <= 6 ? c.choices.map(function (v) { return [v, String(v)]; }) : null;
+    function is(a, b) { return String(a) === String(b); }
+    if (options) {
+      track = html`<div class="chg-options" aria-hidden="true">${options.map(function (v) { return html`<span class="opt-${is(v[0], c.new) ? "new" : is(v[0], c.old) ? "today" : "other"}">${v[1]}</span>`; })}</div>`;
+    } else if ([c.old, c.new, c.low, c.high].every(function (v) { return typeof v === "number" && isFinite(v); }) && c.high > c.low) {
+      var log = c.log && c.low > 0 && c.old > 0 && c.new > 0, on = function (v) { return log ? Math.log(v) : v; };
+      var at = function (v) { return share(on(v) - on(c.low), on(c.high) - on(c.low)); }, from = Math.min(at(c.old), at(c.new)), to = Math.max(at(c.old), at(c.new));
+      track = html`<div class="chg-track" aria-hidden="true"><span class="trk-axis"></span><span class="trk-way" style="left:${from.toFixed(2)}%;width:${(to - from).toFixed(2)}%"></span>
+        <span class="trk-today" style="left:${at(c.old)}%"></span><span class="trk-new" style="left:${at(c.new)}%"></span><span class="trk-low">${endText(c.low)}</span><span class="trk-high">${endText(c.high)}</span></div>`;
+    }
+    return html`<div class="chg"><span class="chg-name"><span>${c.label || c.name}</span>${c.note || ""}</span>${track || html`<span></span>`}<span class="chg-vals"><span>${c.old_text}</span> → <b>${c.new_text}</b></span></div>`;
+  };
+
+  /** CaseBars: a held-back case per row as a bar from *today*, right where it is better, the best first, those that failed
+      last; the overall figure dashed. rows: the results' `by_case.held`. o: {direction, mean (the overall figure; none
+      without), width (px, for the labels under the bars)}. */
+  EK.caseBars = function (rows, o) {
+    if (!(rows || []).length) return "";
+    function has(x) { return x.change_pct != null && x.outcome !== "failed"; }
+    var sorted = rows.slice().sort(function (a, b) { return (has(b) - has(a)) || (has(a) ? b.change_pct - a.change_pct : 0); });
+    var vals = [0].concat(rows.filter(has).map(function (x) { return x.change_pct; }), o.mean != null ? [o.mean] : []);
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), room = (hi - lo || 1) * 0.07, a = lo - room, b = hi + room;
+    function at(v) { return share(v - a, b - a); }
+    function says(v) { return EK.change(v, o.direction); }
+    var today = html`<span class="case-today" style="left:${at(0)}%"></span>`, avg = o.mean != null ? html`<span class="case-avg" style="left:${at(o.mean)}%"></span>` : "";
+    // Under the bars: *today*, and the overall figure where it is; where both do not fit, the figure alone.
+    var width = o.width || 300, mean = o.mean != null ? says(o.mean) + " overall" : "", m = mean ? labelAt(at(o.mean), mean, width) : null, t = labelAt(at(0), "today", width);
+    var foot = html`${m && m.left < t.right + CHAR && m.right + CHAR > t.left ? "" : html`<span style="${t.style}">today</span>`}${m ? html`<span class="is-mean" style="${m.style}">${mean}</span>` : ""}`;
+    return html`<div class="case-bars">${sorted.map(function (x) {
+      var known = has(x), v = known ? x.change_pct : 0, kind = known ? x.outcome || (v < 0 ? "worse" : "better") : "failed";
+      return html`<span class="case-name">${String(x.case).replace(/\.[A-Za-z0-9]+$/, "")}</span>
+        <span class="case-track" aria-hidden="true">${today}${avg}${known ? html`<span class="case-bar is-${kind}" style="left:${at(Math.min(0, v))}%;width:${share(Math.abs(v), b - a)}%"></span><span class="case-dot is-${kind}" style="left:${at(v)}%"></span>` : ""}</span>
+        <span class="case-figure is-${kind}">${known ? says(v) : "failed"}</span>`;
+    })}<span></span><span class="case-foot" aria-hidden="true">${foot}</span><span></span></div>`;
+  };
+
+  /** MeasureBars: every measure on the held-back cases: *today → new*, a bar to the right where it is better by its own
+      direction, and the change in that direction's word. rows: the results' `measures` (a `link` beside one's change). */
+  EK.measureBars = function (rows) {
+    if (!(rows || []).length) return "";
+    var most = Math.max.apply(null, rows.map(function (m) { return Math.abs(m.change_pct || 0); }));
+    return html`<div class="meas">${rows.map(function (m) {
+      var v = m.change_pct, kind = m.outcome || "same", toward = m.direction === "higher" ? "higher" : "lower", away = toward === "lower" ? "higher" : "lower";
+      var bar = v != null && kind !== "same" && most > 0 ? html`<i class="is-${kind}" style="${v > 0 ? "left" : "right"}:50%;width:${share(Math.abs(v) / 2, most)}%"></i>` : "";
+      var said = kind === "same" ? "the same" : v != null ? EK.change(v, m.direction) : kind === "better" ? toward : away;
+      return html`<div class="meas-one"><span class="type-label">${m.label}${m.goal ? " · the goal" : ""}</span>
+        <span class="meas-values">${EK.num(m.start) || "–"} → <b>${EK.num(m.best) || "–"}</b>${m.unit ? " " + m.unit : ""}</span><span class="meas-bar" aria-hidden="true"><span></span>${bar}</span>
+        <span class="meas-said">${m.outcome ? html`<span class="pill is-${kind}">${said}</span>` : ""}${m.link ? EK.link(m.link.text, m.link) : ""}</span></div>`;
+    })}</div>`;
+  };
+
+  /** FailBar: how many of the runs failed, as a bar by reason with each reason's name and count (two with one name: their
+      words). runs: the status document's `runs`; nothing before there are any. */
+  EK.failBar = function (runs) {
+    if (!runs || !runs.total) return "";
+    if (!runs.failed) return html`<p class="type-small ink-2">None of ${EK.plural(runs.total, "run")}</p>`;
+    var reasons = (runs.reasons || []).filter(function (r) { return r.runs; }), names = {};
+    reasons.forEach(function (r) { names[r.label] = (names[r.label] || 0) + 1; });
+    function kind(r) { return r.kind === "time" || r.kind === "error" ? r.kind : "other"; }
+    function said(r) {
+      var text = names[r.label] > 1 && r.words ? "× " + r.words.replace(/\.$/, "") : r.label;
+      return EK.int(r.runs) + " " + text.replace(/[A-Z](?=[a-z ])/, function (c) { return c.toLowerCase(); });
+    }
+    return html`<p class="big-figure"><span>${EK.int(runs.failed)}</span> of ${EK.plural(runs.total, "run")}</p>
+      <div class="fail-stack" aria-hidden="true">${reasons.map(function (r) { return html`<i class="is-${kind(r)}" style="flex-grow:${r.runs}"></i>`; })}</div>
+      <ul class="fail-reasons">${reasons.map(function (r) { return html`<li><i class="is-${kind(r)}" aria-hidden="true"></i><span>${said(r)}</span></li>`; })}</ul>`;
+  };
+
   /** ReservedPlace: a tab whose content is designed next: one sentence. */
   EK.reservedPlace = function (sentence) {
     return html`<div class="reserved-place"><p class="type-body">${sentence}</p></div>`;

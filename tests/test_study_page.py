@@ -140,20 +140,20 @@ def test_on_a_phone_a_decision_is_its_word_and_the_verdicts_two_figures(drawn, s
 
 
 def test_overview_and_the_run_hold_what_the_page_had(drawn):
-    """Nothing of the page goes missing: the plot, the hand-over and What next on Overview, Details on The run."""
+    """Nothing of the page goes missing: the chart, what changes and What next on Overview, the files and Details on The run."""
     for state in ("use", "keep", "worse", "single", "levels"):
         views = {k: _words(v) for k, v in drawn[state]["wide"]["views"].items()}
         assert 'data-plot="tries"' in drawn[state]["wide"]["views"]["overview"]
-        for said in ("eligible best so far", "Copy a summary", "Open the report", "Save the study as zip", "What next", "Compare with…"):
+        for said in ("Best so far", "What next", "Compare with…", "All settings of", "Held-back cases"):
             assert said in views["overview"], (state, said)
-        for said in ("Time per case", "Held-back cases", "Cases it learned from", "Every measure"):
+        for said in ("Copy a summary", "Open the report", "Save the study as zip", "Time per case", "Held-back cases", "Cases it learned from", "Every measure"):
             assert said in views["run"], (state, said)
-    assert "Settings to use" in drawn["use"]["wide"]["views"]["overview"]
-    assert "Settings to keep" in drawn["keep"]["wide"]["views"]["overview"]
+    assert "Settings to use" in drawn["use"]["wide"]["views"]["run"]
+    assert "Settings to keep" in drawn["keep"]["wide"]["views"]["run"]
     assert "Nothing to change: keep" in drawn["keep"]["wide"]["views"]["overview"]
     assert "What went wrong" in drawn["running"]["wide"]["views"]["run"]
     assert "Per kind of case" in drawn["per-group"]["wide"]["views"]["overview"]
-    assert "The code change to use" in drawn["code"]["wide"]["views"]["overview"]
+    assert "The code change to use" in drawn["code"]["wide"]["views"]["run"] and "What changes" in drawn["code"]["wide"]["views"]["overview"]
 
 
 def test_the_header_says_the_dates_and_the_goal_of_every_study(drawn, study_documents):
@@ -1078,3 +1078,328 @@ def test_a_phone_has_the_answer_then_the_range_then_the_buttons(answers):
         at = [phone[state]["strip"].index(f'class="{p}') if p != "strip-rule" else phone[state]["strip"].index(p) for p in parts]
         assert at == sorted(at), (state, at)
     assert "90 % range, held" not in _words(phone["use"]["strip"]) and "90 % range " in _words(phone["use"]["strip"]).split("Use the new settings")[1]
+
+
+# ---------------------------------------------------------------------------
+# v2 stage 3b: Overview
+# ---------------------------------------------------------------------------
+
+def _overviews(documents: dict[str, Any], *, phone: bool = False, notes: tuple[str, ...] = ()) -> dict[str, dict[str, Any]]:
+    """`{state: {"markup", "run", "slots": {name: its markup}, "points"}}`: each document's Overview, and its The run."""
+    return _study(DRAW, f"var docs = {json.dumps(documents)}, notes = {json.dumps({n: True for n in notes})};",
+                  f"phone({json.dumps(phone)}); window.innerWidth = {390 if phone else 1280};", """
+      var out = {}, slot = S.slot;
+      Object.keys(docs).forEach(function (k) {
+        var slots = {};
+        S.slot = function (name, content) { if (String(content || "")) slots[name] = String(content); return slot(name, content); };
+        open(docs[k]);
+        S.st.openNotes = notes;
+        var markup = String(S.viewHtml("overview")), points = S.plotPoints.map(function (g) { return [g.el, g.points.length]; });
+        out[k] = {markup: markup, points: points, slots: slots, run: String(S.viewHtml("run"))};
+      });
+      process.stdout.write(JSON.stringify(out));""")
+
+
+def _with(document: dict[str, Any], **results: Any) -> dict[str, Any]:
+    """A copy of a study's documents with other values in its results."""
+    d = copy.deepcopy(document)
+    d["results"].update(results)
+    return d
+
+
+@pytest.fixture(scope="module")
+def kinds(made_up_library, study_documents):
+    """Every kind of case of the run per kind of case, as the page gets each (`?group=`) while the run goes on (the library's
+    children have ended, so what says that it goes on is put back)."""
+    import made_up_studies
+    from evolvekit.app.server import AppServer
+
+    library, out = made_up_library[0], {}
+    server = AppServer(library.home, port=0)
+    try:
+        for name in study_documents["per-group"]["status"]["group"]["order"]:
+            out[name] = copy.deepcopy(study_documents["per-group"])
+            for key in ("status", "tries", "results"):
+                if name != study_documents["per-group"]["status"]["group"]["name"]:
+                    out[name][key] = made_up_studies._asked(server, f"/api/studies/per-group/{key}", {"run": library.runs["per-group"], "group": name})
+    finally:
+        server.stop()
+    return {name: d if name == "long-haul" else _changed(d, phase="search", life={"note": "ok"}, group={"current": "long-haul"}) for name, d in out.items()}
+
+
+@pytest.fixture(scope="module")
+def overviews(answers):
+    """`(documents, overviews, overviews on a phone)` of every state with an answer."""
+    documents = answers[0]
+    return documents, _overviews(documents), _overviews(documents, phone=True)
+
+
+DECIDED = {"use": "use", "keep": "keep", "worse": "worse", "single": "single", "levels": "use", "code": "use", "recheck": "keep", "same": "keep",
+           "failed-more": "keep", "old-use": "use", "old-use-crossing": "use", "old-keep": "keep", "warm": "use"}
+KINDS_OVER = ("kinds-use", "kinds-keep", "kinds-waiting")
+"""Of these the kind that is shown has an answer of its own."""
+
+
+def test_the_finished_cards_show_only_with_a_decision(overviews, study_documents):
+    """Ruling 17: What changes, Held-back cases and Every measure only when the shown final check decided; else the chart,
+    the runs that failed, and, on a done run, what changes headed as not recommended."""
+    documents, got, _ = overviews
+    for state, page in got.items():
+        slots = set(page["slots"]) - {"kinds"}
+        if state in DECIDED:
+            assert {"changes", "held", "chart", "next"} <= slots and not slots & {"now", "failed"}, (state, slots)
+        elif state in KINDS_OVER:
+            assert {"changes", "chart"} <= slots and not slots & {"now", "failed"}, (state, slots)
+        elif state.startswith("bakeoff"):
+            assert not slots & {"held", "changes", "chart"} and "next" in slots, (state, slots)
+        else:
+            assert not slots & {"held", "measures", "now"} and {"chart", "failed"} <= slots, (state, slots)
+            assert ("next" in slots) == (not state.startswith("kinds")), state
+    for state in ("skipped", "skipped-over", "not-run", "missing"):
+        assert "not recommended" in got[state]["slots"]["changes"], state
+    assert "changes" not in got["stopped"]["slots"]
+    live = _overviews({k: study_documents[k] for k in ("running", "quiet", "silent", "check", "ai-running", "per-group", "queued", "stopped", "failed", "gone")})
+    for state, page in live.items():
+        assert not {"changes", "held"} & set(page["slots"]), state
+        assert ("now" in page["slots"]) == (state in LIVE), state
+        assert ("ai" in page["slots"]) == (state == "ai-running"), state
+    assert "Waiting for its turn" in live["queued"]["slots"]["chart"] and "failed" not in live["queued"]["slots"]
+
+
+def test_what_changes_is_not_recommended_unless_the_verdict_says_use(overviews):
+    """Every decision: the heading, and over a result that is none to use the words that say to keep today's."""
+    _, got, _ = overviews
+    for state, decision in DECIDED.items():
+        card = got[state]["slots"]["changes"]
+        head = _words(re.search(r"<h2[^>]*>(.*?)</h2>", card, re.S)[1])
+        if decision == "use":
+            assert head == "What changes" and "not recommended" not in card and "Nothing to change" not in card, (state, head)
+        else:
+            assert head == "Settings found, not recommended" and "Nothing to change: keep today’s settings" in card, (state, head)
+            assert "Hand over today’s settings" in card, state
+
+
+def test_what_changes_draws_each_changed_setting_on_its_range(overviews):
+    documents, got, _ = overviews
+    for state in ("use", "levels", "keep"):
+        card, results, tries = got[state]["slots"]["changes"], documents[state]["results"], documents[state]["tries"]
+        changed = [c for c in results["changed"] if c["changed"]]
+        assert card.count('class="chg"') == len(changed)
+        for c in changed:
+            assert c["label"] in _words(card) and c["help"] not in _words(card), "its help is behind the (i)"
+            assert f"{c['old_text']} → {c['new_text']}" in _words(card)
+        assert f"All settings of {[x['n'] for x in tries['combinations'] if x['id'] == results['best_id']][0]}" in card
+        assert ("As today: " + ", ".join(results["unchanged"]) in _words(card)) == bool(results["unchanged"])
+    opened = _overviews({"use": documents["use"]}, notes=("set-neighbours",))["use"]["slots"]["changes"]
+    assert documents["use"]["results"]["changed"][0]["help"] in _words(opened)
+    code = got["code"]["slots"]["changes"]
+    assert "The change" in code and "Show the change" in code and 'class="chg"' not in code
+    none = _overviews({"seed": _with(documents["skipped"], changed=[], is_seed=True), "not-run": _with(documents["not-run"], changed=[]),
+                       "no-code": _with(documents["code"], changed=[], is_seed=True)})
+    assert "Nothing: the starting point stayed the best." in _words(none["seed"]["slots"]["changes"])
+    assert "Nothing: the search did not run." in _words(none["not-run"]["slots"]["changes"]) and "there is nothing it found to show" in _words(none["not-run"]["slots"]["changes"])
+    assert "Nothing: today’s code stayed the best." in _words(none["no-code"]["slots"]["changes"])
+
+
+def test_the_held_back_counts_are_the_documents(overviews):
+    """*4 of 5 better, 1 worse*: the document's counts, never counted from the rows; the bars are the rows."""
+    documents, got, _ = overviews
+    for state in ("use", "keep", "worse", "single"):
+        counts, card = documents[state]["results"]["held_back"], _words(got[state]["slots"]["held"])
+        assert f"{counts['better']} of {counts['cases']} better" in card, (state, card)
+        assert (f", {counts['worse']} worse" in card) == bool(counts["worse"]), state
+        for row in documents[state]["results"]["by_case"]["held"]:
+            assert row["case"] in card, (state, row)
+        assert f"mean of {documents[state]['results']['check']['runs_per_case']} paired runs each" in card
+    odd = copy.deepcopy(documents["use"])
+    odd["results"]["held_back"].update(better=1, worse=1, same=2, failed=1)
+    none = copy.deepcopy(documents["use"])
+    none["results"]["held_back"] = {"cases": 5, "runs_per_case": None}
+    changed = _overviews({"odd": odd, "none": none})
+    assert "1 of 5 better , 1 worse , 2 the same , 1 failed" in _words(changed["odd"]["slots"]["held"]).replace("better,", "better ,").replace("worse,", "worse ,").replace("same,", "same ,")
+    assert "of 5 better" not in _words(changed["none"]["slots"]["held"])
+
+
+def test_the_overall_mark_is_the_goals_own_figure_or_absent(overviews):
+    """Ruling 9: goals in order of importance read on another level, and no figure: no overall mark, no column of the
+    check in the chart, no *Learned vs held back*."""
+    documents, got, _ = overviews
+    for state in ("use", "keep", "worse"):
+        assert "case-avg" in got[state]["slots"]["held"] and "bc-whisker" in got[state]["slots"]["chart"], state
+        assert "Learned vs held back" in got[state]["slots"]["chart"], state
+    for state in ("levels", "same"):
+        assert "bc-check" not in got[state]["slots"]["chart"], state
+        assert "case-avg" not in got[state]["slots"]["held"] and "bc-whisker" not in got[state]["slots"]["chart"], state
+        assert "Learned vs held back" not in got[state]["slots"]["chart"], state
+    assert "3.9 → 3.4 %" in _words(got["use"]["slots"]["chart"])
+    assert "2.8 % lower → 1.9 % higher" in _words(got["worse"]["slots"]["chart"])
+
+
+def test_near_and_found_are_absent_when_the_document_has_none(overviews):
+    documents, got, _ = overviews
+    chart, near = _words(got["use"]["slots"]["chart"]), documents["use"]["results"]["near"]
+    assert "Round 9 of 14 The last 5 rounds found nothing better." in chart and f"{near['count']} others" in chart and "best found, round 9" in chart
+    assert near["line"] not in chart, "behind its (i)"
+    bare = _overviews({"b": _with(documents["use"], near=None, found=None)})["b"]["slots"]["chart"]
+    assert near["line"] in _words(_overviews({"u": documents["use"]}, notes=("near",))["u"]["slots"]["chart"])
+    for gone in ("Best found", "best found", "Close to it", "within 0.5", "bc-near"):
+        assert gone not in bare, gone
+    assert "bc-near" not in got["levels"]["slots"]["chart"] and "Close to it" not in got["levels"]["slots"]["chart"]
+
+
+def test_every_measure_is_the_verdicts_rows_and_flags_a_trade_off_only_with_two_goals(overviews):
+    documents, got, _ = overviews
+    for state in ("use", "levels"):
+        card, rows = _words(got[state]["slots"]["measures"]), documents[state]["results"]["measures"]
+        places = [card.index(m["label"]) for m in rows]
+        assert places == sorted(places) and rows[0]["label"] + " · the goal" in card
+    worse = copy.deepcopy(documents["levels"])
+    worse["results"]["measures"][0].update(outcome="worse", change_pct=-1.0)
+    flagged = _overviews({"w": worse})["w"]["slots"]["measures"]
+    assert "See the trade-off" in flagged and 'data-arg="tradeoff"' in flagged
+    assert "is-worse" in got["use"]["slots"]["measures"] and "See the trade-off" not in got["use"]["slots"]["measures"], "one goal: nothing to trade"
+
+
+def test_a_live_chart_is_not_checked_and_has_the_time_to_come(study_documents):
+    got = _overviews({k: study_documents[k] for k in ("running", "check", "silent", "gone", "stopped")})
+    run = got["running"]["slots"]["chart"]
+    for part in ("Best so far, over time", "not checked yet", "bc-now", "bc-hatch", "bc-check", "bc-end", "ends " + study_documents["running"]["status"]["eta"]["words"], "bc-ring"):
+        assert part in run, part
+    said = _words(re.sub(r'<span class="chart-why">.*?</span>', "", run, flags=re.S)).lower()
+    assert "better" not in said and got["running"]["points"] == [["tries", 68]]
+    assert "bc-end" not in got["silent"]["slots"]["chart"] and "bc-now" in got["silent"]["slots"]["chart"]
+    for state in ("gone", "stopped"):
+        chart = got[state]["slots"]["chart"]
+        assert not [p for p in ("bc-now", "bc-ring", "bc-hatch", "bc-check", "not checked yet") if p in chart], state
+        assert "· not checked" in _words(chart), state
+    assert got["check"]["slots"]["chart"].count("bc-check") == 1 and "How the search got there" not in got["check"]["slots"]["chart"]
+
+
+def test_the_failed_runs_and_the_ai_say_the_documents_figures(study_documents, overviews):
+    counted = _changed(study_documents["ai-running"])
+    counted["status"]["spent"] = {"requests": 14, "line": "AI: 14 requests", "tokens": 900, "tokens_in": 800, "tokens_out": 100}
+    stopped = _changed(overviews[0]["code"], phase="stopped", spent=None)
+    stopped["results"]["final"] = {"state": "stopped", "line": "Stopped.", "advice": ""}
+    got = _overviews({**{k: study_documents[k] for k in ("running", "ai-running")}, "counted": counted, "stopped": stopped})
+    failed, runs = got["running"]["slots"]["failed"], study_documents["running"]["status"]["runs"]
+    assert f"{runs['failed']} of {runs['total']} runs" in _words(failed)
+    assert 'data-act="view" data-arg="run" data-arg2="went-wrong"' in failed and 'id="went-wrong"' in got["running"]["run"]
+    ai, spent = got["ai-running"]["slots"]["ai"], study_documents["ai-running"]["status"]["spent"]
+    assert f"${spent['usd']:.2f} of $1.50 {spent['tokens']:,} tokens · {spent['requests']} requests" in _words(ai) and 'data-arg="ai"' in ai and "meter" in ai
+    said = _words(got["counted"]["slots"]["ai"])
+    assert "14 requests" in said and "900 tokens" in said and "$" not in said and "meter" not in got["counted"]["slots"]["ai"]
+    assert "$3.65 of $4.00" in _words(got["stopped"]["slots"]["ai"]), "after the run the results' own (ruling 24)"
+
+
+def test_each_kind_of_case_has_its_own_overview(kinds):
+    """Ruling 17: a kind that has its answer shows its cards while the run goes on with another; one whose answer is held
+    back shows the chart and no figure of it; the one that is searched is live."""
+    got = _overviews(kinds)
+    compact, scattered, longhaul = (got[k] for k in ("compact", "scattered", "long-haul"))
+    for page in got.values():
+        assert "Per kind of case" in page["slots"]["kinds"] and page["markup"].index("Per kind of case") < page["markup"].index('data-slot="chart"')
+        assert "Compare with" not in page["markup"]
+    assert {"changes", "held", "measures"} <= set(compact["slots"]) and "now" not in compact["slots"] and "bc-now" not in compact["slots"]["chart"]
+    assert "Settings found, not recommended" in compact["slots"]["changes"] and "bc-whisker" in compact["slots"]["chart"]
+    assert not {"changes", "held", "measures", "now"} & set(scattered["slots"]) and "bc-whisker" not in scattered["markup"] and "bc-check" not in scattered["markup"]
+    assert "· not checked" in _words(scattered["slots"]["chart"]) and "bc-mark" not in scattered["slots"]["chart"]
+    assert "now" in longhaul["slots"] and "bc-now" in longhaul["slots"]["chart"]
+
+
+def test_a_bakeoff_has_its_sentence_its_branches_and_what_next(overviews):
+    documents, got, _ = overviews
+    page = got["bakeoff"]
+    said = _words(page["markup"])
+    assert "Each branch’s own answer is on the page that shows them side by side." in said
+    for c in documents["bakeoff"]["results"]["candidates"]:
+        assert c["ref"] in said and re.sub(r"\s", "", c["line"]) in re.sub(r"\s", "", said)
+    assert "Compare branches" in page["slots"]["next"] and "data-plot" not in page["markup"]
+
+
+def test_what_next_keeps_todays_buttons_and_rules(overviews, study_documents):
+    _, got, _ = overviews
+    for said in ("Continue for 18 h more", "Start a new study from this", "Compare with…"):
+        assert said in got["use"]["slots"]["next"], said
+    assert "Compare branches" in got["code"]["slots"]["next"] and "Compare branches" not in got["use"]["slots"]["next"]
+    live = _overviews({k: study_documents[k] for k in ("running", "queued")})
+    assert _words(live["running"]["slots"]["next"]) == "What next Compare with…" and "next" not in live["queued"]["slots"]
+
+
+def test_the_files_are_on_the_run(overviews):
+    """Ruling 19: what today's hand-over had besides what changes."""
+    documents, got, _ = overviews
+    for state in ("use", "keep"):
+        for said in ("Copy a summary", "Open the report", "Save the study as zip", *(d["label"] for d in documents[state]["results"]["downloads"])):
+            assert said in _words(got[state]["run"]), (state, said)
+            assert said not in _words(got[state]["markup"]), (state, said)
+    assert "Show the settings file" in got["use"]["run"] and "Show today’s settings" in got["keep"]["run"] and "Settings found, not recommended" in got["keep"]["run"]
+    assert "Copy a summary" not in got["kinds-owed"]["run"], "the results have not arrived"
+
+
+def test_goals_in_order_do_not_say_that_nothing_was_found_beside_what_was(study_documents):
+    """Ruling 30: with several goals *No combination beat the starting point* and where the best was found can stand
+    against each other: the first is said only when nothing was found."""
+    levels = study_documents["levels"]
+    nothing = _changed(levels)
+    nothing["status"]["best"]["found"] = None
+    got = _overviews({"levels": levels, "nothing": nothing, "use": study_documents["use"]})
+    line = levels["status"]["best"]["line"]
+    assert levels["status"]["best"]["found"] and line not in _words(got["levels"]["run"]) and line in _words(got["nothing"]["run"])
+    assert study_documents["use"]["status"]["best"]["line"] in _words(got["use"]["run"])
+
+
+def test_on_a_phone_what_changes_comes_first(overviews):
+    _, _, phone = overviews
+    for state in ("use", "keep", "worse"):
+        order = [phone[state]["markup"].index(f'data-slot="{name}"') for name in ("changes", "held", "measures", "chart", "next")]
+        assert order == sorted(order), state
+
+
+def test_overview_of_a_run_from_before_the_keys_draws(overviews):
+    """None of 3a's keys: the chart, what changes, the held-back cases and what next still draw, what is missing is absent."""
+    old = _before_3a(overviews[0])
+    for phone in (False, True):
+        for state, page in _overviews(old, phone=phone).items():
+            for wrong in ("undefined", "NaN", "[object", ">null<"):
+                assert wrong not in page["markup"] and wrong not in page["run"], (state, wrong)
+            if not state.startswith("bakeoff"):
+                assert "data-plot" in page["slots"]["chart"], state
+    use = _overviews({"u": old["use"]})["u"]
+    assert {"changes", "held", "chart", "next"} <= set(use["slots"]) and "measures" not in use["slots"]
+    assert "bc-best" not in use["slots"]["chart"] and "Best found" not in use["slots"]["chart"]
+
+
+def test_results_that_have_not_arrived_answer_nothing_on_overview(overviews):
+    owed = _overviews({"o": {**overviews[0]["use"], "owed": True}})["o"]
+    assert not {"changes", "held", "measures"} & set(owed["slots"]) and "chart" in owed["slots"] and "bc-mark" not in owed["markup"]
+
+
+def test_overview_says_few_words_before_a_click(overviews, study_documents):
+    """The budget: about 100 words, the chart's labels, the tables and the help behind an (i) apart; a *keep* has its two
+    sentences of what to hand over besides (ruling 19)."""
+    pages = {**{k: overviews[1][k] for k in ("use", "keep", "levels")}, **_overviews({k: study_documents[k] for k in ("running", "ai-running")})}
+    counts = {state: _count(page["markup"]) for state, page in pages.items()}
+    assert max(v for k, v in counts.items() if k != "keep") <= 100 and counts["keep"] <= 130, counts
+
+
+def _count(markup: str) -> int:
+    """The words of an Overview, what is drawn apart: the chart with its axis' title and its signs, the bars, the settings' rows."""
+    for cls in ("chg", "case-bars", "meas", "plot-legend"):
+        markup = _without(markup, cls)
+    markup = re.sub(r'<span class="card-sub">% .*?</span>', " ", markup)
+    markup = re.sub(r"<svg.*?</svg>|<table.*?</table>", " ", markup, flags=re.S)
+    return len(re.findall(r"[^\W\d_][\w’'-]*", _words(markup)))
+
+
+def _without(markup: str, cls: str) -> str:
+    """The markup less every `<div class="{cls}">…</div>`, whatever it holds."""
+    while True:
+        start = re.search(rf'<div class="{cls}[ "]', markup)
+        if not start:
+            return markup
+        depth, at = 0, start.start()
+        for tag in re.finditer(r"<(/?)div\b", markup[at:]):
+            depth += -1 if tag[1] else 1
+            if not depth:
+                markup = markup[:at] + " " + markup[at + tag.end() + 1:]
+                break

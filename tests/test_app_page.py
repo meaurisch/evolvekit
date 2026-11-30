@@ -76,10 +76,10 @@ SOURCE = "\n".join(p.read_text(encoding="utf-8") for p in SCRIPTS)
 COMPONENTS = [
     "appBar", "button", "notice", "toast", "undoBar", "studyCard", "dropZone", "kindChoice", "caseStrip", "summaryRow",
     "planBar", "tuneDrawer", "settingRow", "infoTip", "goalPicker", "serviceChoice", "numberUnit", "statusStrip",
-    "runTimeline", "intervalStrip", "verdictMark", "triesPlot", "casesView", "settingsPanel", "hoverCard", "chosenChip",
+    "runTimeline", "intervalStrip", "verdictMark", "bestChart", "chartLegend", "casesView", "settingsPanel", "hoverCard", "chosenChip",
     "companion", "assistantDrawer", "proposalCard", "chatBubble", "compareView", "casePair", "runList", "lockedPage",
     "viewTabs", "textInput", "pepper", "mark", "compactStrip", "reservedPlace", "readouts", "meter", "infoNote", "liveTimeline",
-    "ranTimeline", "rangeBand", "whyKeep",
+    "ranTimeline", "rangeBand", "whyKeep", "trackRow", "caseBars", "measureBars", "failBar",
 ]
 
 
@@ -342,7 +342,7 @@ def test_the_study_page_notices_a_new_run_and_a_runs_end():
 def test_the_strip_shows_the_one_best_so_far_in_study_status_words():
     """Persona round 1, F3: the strip said "Best so far: 8.99 % better" (the Tries digest's figure) while
     `study status` said "0.4 % lower". The strip reads the status document's `best` -- `pct` to decide,
-    `says` to say it -- and says on which cases it is; the Tries line is labelled as what it is."""
+    `says` to say it -- and says on which cases it is; the chart's line is that very figure over time (`best.steps`)."""
     best = _page_function(STUDY_PAGE, "bestPct")
     assert "S.st.status.best" in best and "S.st.tries" not in best and "t.best" not in best
     body = _strip_branches(STUDY_PAGE)
@@ -353,9 +353,7 @@ def test_the_strip_shows_the_one_best_so_far_in_study_status_words():
     words = (STATIC / "js" / "words.js").read_text(encoding="utf-8")
     card = words[words.index("EK.cardOf = function"):]
     assert "s.best_says" in card and "EK.better(s.best_pct)" not in card, "the Home card: the same words"
-    plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
-    legend = plots[plots.index("EK.triesLegend = function"):]
-    assert "best so far, each case’s change averaged" in legend[:600], "the plot's line is on another base: said so"
+    assert "S.st.status.best" in _page_function(STUDY_PAGE, "chartCard") and ".steps" in _page_function(STUDY_PAGE, "chartCard")
 
 
 def test_a_code_study_speaks_of_code_not_settings():
@@ -370,11 +368,10 @@ def test_a_code_study_speaks_of_code_not_settings():
     assert "EK.viewTabs(S.st.view, " in STUDY_PAGE and "viewKeys())" in _page_function(STUDY_PAGE, "tabsHtml")
     view = _page_function(STUDY_PAGE, "codeView")
     assert "diffWords(c.diff_stat)" in view and 'act: "details"' in view and "EK.better" not in view and ".pct" not in view, \
-        "the Code view lists the changes; the figures stay in Tries, on one base"
-    assert 'whatOf() === "code" ? "today’s code"' in STUDY_PAGE, "the Tries plot's zero line"
+        "the Code view lists the changes; the figures stay on Overview, on one base"
     hand = _page_function(STUDY_PAGE, "codeChange")
     assert "Today’s code" in hand and "The change" in hand and "<th>Setting</th>" not in hand
-    assert "codeChange(" in _page_function(STUDY_PAGE, "changedTable")
+    assert "codeChange(" in _page_function(STUDY_PAGE, "changedRows")
     busy = STUDY_PAGE[STUDY_PAGE.index("busy: function"):STUDY_PAGE.index("latest: function")]
     assert "today’s settings and the new ones" not in busy
     assert 'what: "settings"' not in COMPARE_PAGE and "s.what" in COMPARE_PAGE, "two runs compared: each in its own words"
@@ -565,51 +562,22 @@ def test_a_code_studys_header_counts_no_settings():
     assert "isCode()" in head and 'EK.plural(tuned, "setting")' in head, head
 
 
-TRIES_AXIS = "% change vs starting point, on the cases it learned from (not checked)"
-
-
-def test_the_tries_plots_axis_says_its_points_are_not_checked():
-    """Persona round 3, E5: the y-axis read "% BETTER THAN TODAY" over points no final check had seen."""
-    plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
-    tries = plots[plots.index("EK.triesPlot = function"):plots.index("EK.triesLegend = function")]
-    assert TRIES_AXIS in tries, "the axis label, as it is (not upper-cased)"
-    assert "better" not in tries.lower(), "never 'better' over unchecked points, the axis and its aria label included"
-
-
-def test_the_tries_plot_names_its_own_start_and_marks_excluded_trials():
-    out = _node((STATIC / "js" / "plots.js").read_text(encoding="utf-8"), """
-      var d = {done: true, end_h: 1, cases: ["a"], rounds: [], best: [],
-        combinations: [{id: "c1", n: 1, end_h: 0.5, pct: 10, full: true, excluded: "Safety limit exceeded"}]};
-      process.stdout.write(JSON.stringify({
-        svg: EK.triesPlot(d, {W: 900, H: 380}).svg,
-        legend: String(EK.triesLegend(d)),
-        chip: String(EK.chosenChip(d.combinations[0], {})),
-        finishedChip: String(EK.chosenChip(d.combinations[0], {after: ""}))
-      }));""")
-    assert TRIES_AXIS in out["svg"] and "STARTING POINT" in out["svg"]
-    assert "today" not in out["svg"].lower()
-    assert "excluded" in out["legend"].lower() and "does not count" in out["legend"]
-    assert "<circle" not in out["svg"], "an excluded trial is a cross, not an eligible full-look dot"
-    for key in ("chip", "finishedChip"):
-        assert "excluded" in out[key].lower() and "Safety limit exceeded" in out[key]
-
-
-def test_the_tries_caption_only_calls_the_completed_final_check_candidate_checked():
-    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("isLive", "unread", "finalOf", "decisionOf", "sayLine")), """
+def test_the_charts_caption_only_calls_the_completed_final_check_candidate_checked():
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("isLive", "unread", "finalOf", "goes", "results", "answer", "shownOver", "sayLine")), """
       S.st = {status: {phase: "done"}, chosen: "c1", results: {best_id: "c1", final: {state: "skipped"}}};
-      S.isLive = function () { return false; };
-      var t = {best: [], running: []}, skipped = sayLine(t, false);
+      S.isLive = isLive; S.unread = unread; S.finalOf = finalOf; S.isBakeoff = function () { return false; };
+      var skipped = sayLine(false);
       S.st.results.final = {state: "unclear", decision: "keep"};
-      var checked = sayLine(t, false);
+      var checked = sayLine(false);
       S.st.chosen = "c2";
-      var other = sayLine(t, false);
+      var other = sayLine(false);
       S.st.results.final = {state: "stopped"};
-      var stopped = sayLine(t, false);
+      var stopped = sayLine(false);
       S.st.results.final = {state: "missing"};
-      var missing = sayLine(t, false);
+      var missing = sayLine(false);
       S.st.results.final = {};
       process.stdout.write(JSON.stringify({skipped: skipped, checked: checked, other: other,
-        stopped: stopped, missing: missing, noCheck: sayLine(t, false), family: sayLine(t, true)}));""")
+        stopped: stopped, missing: missing, noCheck: sayLine(false), family: sayLine(true)}));""")
     assert out["checked"] == "The checked combination is marked."
     for key in ("skipped", "other", "stopped", "missing", "noCheck"):
         assert out[key] == "The selected combination is marked.", out
@@ -1145,10 +1113,10 @@ def test_a_search_that_did_not_run_says_so_on_home_and_offers_continue():
     assert words == ["The search did not run", "Nothing beat the starting point"]
     strip = _strip_branches(STUDY_PAGE)
     assert 'd === "skipped" && f.not_run' in strip and '"The search did not run"' in strip
-    table = _page_function(STUDY_PAGE, "changedTable")
+    table = _page_function(STUDY_PAGE, "changedRows")
     assert '"Nothing: the search did not run."' in table, "never 'the starting point stayed the best' for it"
     code = _page_function(STUDY_PAGE, "codeChange")
-    assert code.index("(r.final || {}).not_run") < code.index("today’s code stayed the best"), "a code study too (I1)"
+    assert code.index("S.finalOf().not_run") < code.index("today’s code stayed the best"), "a code study too (I1)"
 
 
 def test_a_continuation_says_how_much_more_and_a_restart_says_restart():
@@ -1242,15 +1210,6 @@ def test_a_range_written_before_a1_keeps_its_own_name_and_digits():
         shown: EK.shownRange({ mean: 1, ci95: [-1.234, 3.456] }), none: EK.shownRange({ mean: 1 })}));""")
     assert out["keep"] == "Chance under 90 % · 95 % range from 1.23 % worse to 3.46 % better"
     assert out["shown"] == [1, -1.234, 3.456, "95 % range", 2] and out["none"] is None
-
-
-def test_the_tries_legend_says_one_case_not_1_cases():
-    """Persona round 2: "full look, 1 cases"."""
-    plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
-    legend = plots[plots.index("EK.triesLegend = function"):]
-    legend = legend[:legend.index("};")]
-    assert '(d.cases.length === 1 ? " case" : " cases")' in legend
-    assert '(d.quick_cases === 1 ? " case" : " cases")' in legend
 
 
 # ---------------------------------------------------------------------------
@@ -1364,13 +1323,13 @@ def test_results_that_could_not_be_read_are_kept_and_asked_for_again():
 
 
 def test_a_run_whose_results_have_not_arrived_claims_nothing_and_is_asked_again():
-    """The poll that lands `done` and fails to read the results: no decision, no *Settings to keep*, nothing announced, and
+    """The poll that lands `done` and fails to read the results: no decision, no *Settings found, not recommended*, nothing announced, and
     the poll goes on until they arrive; then the page is drawn as ever. Nothing was read at first: the same."""
     out = _study("""
       var keep = {decision: "keep", state: "unclear", line: "Not proven.", advice: "Keep today's settings."};
       function look(o, owed) {
         study(o); S.st.owed = owed;
-        return {decision: S.decisionOf(), strip: String(S.statusStrip()).replace(/<[^>]*>/g, " "), hand: String(S.overview()).indexOf("to keep") >= 0,
+        return {decision: S.decisionOf(), strip: String(S.statusStrip()).replace(/<[^>]*>/g, " "), hand: String(S.overview()).indexOf("not recommended") >= 0,
                 compact: String(S.compactStrip()), kinds: S.perGroup()};
       }
       var done = {phase: "done"}, stale = {final: {state: "missing", line: "There is no final check for this run."}, per_group: {line: "Not all.", groups: []}};
@@ -1541,13 +1500,14 @@ def test_every_place_says_a_combinations_one_figure():
 
 
 def test_the_overview_holds_what_was_under_the_views_and_the_run_the_details():
-    """Nothing of the page goes missing in the new frame: the Tries plot with its legend, the groups' verdicts, the
-    hand-over and What next are Overview's; Details, open, is The run's."""
+    """Nothing of the page goes missing in the new frame: the chart with its legend, the groups' verdicts, what changes and
+    What next are Overview's; Details, open, and the files are The run's."""
     overview = _page_function(STUDY_PAGE, "overview")
-    for part in ("groupVerdicts()", "triesView()", "handOver()", "nextSteps()"):
+    for part in ("groupVerdicts()", "chartCard(", "whatChanges(", "nextSteps()"):
         assert part in overview
-    tries = _page_function(STUDY_PAGE, "triesView")
-    assert "EK.triesPlot(" in tries and "EK.triesLegend(" in tries and "sayLine(" in tries
+    chart = _page_function(STUDY_PAGE, "chartCard")
+    assert "EK.bestChart(" in chart and "EK.chartLegend(" in chart and "sayLine(" in chart
+    assert "handOver()" in _page_function(STUDY_PAGE, "theRun"), "the files"
     assert "details()" in _page_function(STUDY_PAGE, "theRun") and "section-fold" not in STUDY_PAGE
     draw = _page_function(STUDY_PAGE, "draw")
     order = [draw.index(x) for x in ("header()", "notices()", "strip-slot", "groupChips()", "tabs-slot", "view-panel")]
@@ -2073,3 +2033,218 @@ def test_the_answers_strip_fits_every_width():
     assert "overflow-wrap: anywhere" in _css(".strip-verdict") and "min-width: 0" in _css(".study-strip > *")
     narrow = css[css.index("@media (max-width: 1099.98px) {"):]
     assert ".study-strip.is-answer { grid-template-columns: minmax(0, 1fr)" in narrow[:narrow.index("\n}\n")]
+
+
+# ---------------------------------------------------------------------------
+# Overview: the chart and the cards (in every state: `test_study_page.py`)
+# ---------------------------------------------------------------------------
+
+def _chart(options: str = "{}", more: str = "{}") -> dict:
+    """`{svg, at, ids, legend}` of `EK.bestChart` on a made-up run of two rounds and a check, 1000 s: full looks 2 (+1 %),
+    3 (+3 %), 5 (-40 %), quick look 4 (+6 %), 6 left out (+2 %), 7 that did not finish. `options` are the chart's, `more` the digest's."""
+    return _study("""
+      function combo(n, s, pct, o) { return Object.assign({id: "c" + n, n: n, round: n < 4 ? 1 : 2, end_s: s, end_h: 100 - n, pct: 99, change_pct: pct, full: true, cases: {}}, o); }
+      var d = Object.assign({base: "c1", cases: ["a", "b"], quick_cases: 1, full_stage: "full", now_h: 50, end_h: 100, done: false,
+        rounds: [{round: 0, start_s: 0, start_h: 0}, {round: 1, start_s: 100, start_h: 1}, {round: 2, start_s: 400, start_h: 2}], restarts: [7], restarts_s: [450],
+        best: [{h: 90, pct: 77, id: "c9"}], best_line: [{s: 100, round: 0, change_pct: 0}, {s: 400, round: 1, change_pct: 1}, {s: 700, round: 2, change_pct: 3}],
+        running: [{id: "c8", done: 1, need: 2}],
+        combinations: [combo(1, 90, 0, {base: true}), combo(2, 300, 1), combo(3, 600, 3, {parent: "c2"}), combo(4, 500, 6, {full: false}), combo(5, 550, -40),
+          combo(6, 620, 2, {excluded: "Broke a rule"}), combo(7, 640, null, {failed: true})]}, """ + more + """);
+      var seg = [{round: 0, start_s: 0, end_s: 100, state: "done"}, {round: 1, start_s: 100, end_s: 400, state: "done"}, {round: 2, start_s: 400, end_s: 800, state: "done"},
+        {check: true, start_s: 800, end_s: 1000, state: "done"}];
+      var o = Object.assign({W: 800, H: 300, segments: seg, now_s: 1000, steps: [{s: 100, pct: 0}, {s: 400, pct: 1}, {s: 700, pct: 3}], direction: "lower", says: "tour length"}, """ + options + """);
+      var c = EK.bestChart(d, o), at = {};
+      c.points.forEach(function (p) { at[p.id] = [p.x, p.y]; });
+      process.stdout.write(JSON.stringify({svg: c.svg, at: at, ids: c.points.map(function (p) { return p.id; }), legend: String(EK.chartLegend(d, o))}));""")
+
+
+def test_the_charts_best_line_is_best_line_not_the_digests_best():
+    """The orange line is `best.steps` (the digest's `best_line` on the timeline's seconds), in the dots' own figure: it
+    goes through the dots that set it. The digest's `best` (the mean of each case's change) is read nowhere."""
+    got = _chart()
+    line = re.search(r'class="bc-best" d="([^"]+)"', got["svg"])[1]
+    ys = [float(y) for y in re.findall(r"[MV](?:[\d.]+,)?([\d.]+)", line)]
+    assert len(ys) == 3 and abs(ys[1] - got["at"]["c2"][1]) < 0.11 and abs(ys[2] - got["at"]["c3"][1]) < 0.11
+    assert _chart(more="{best: []}")["svg"] == got["svg"]
+    plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
+    chart = plots[plots.index("EK.bestChart = function"):plots.index("EK.chartLegend = function")]
+    assert "d.best)" not in chart and "d.best." not in chart and "c.pct" not in chart and "EK.changeOf(" in chart
+    assert "bc-best" not in _chart("{steps: []}", "{best_line: []}")["svg"]
+    assert re.search(r'class="bc-best" d="([^"]+)"', _chart("{steps: null}")["svg"])[1] == line, "without `best.steps` the digest's `best_line`"
+
+
+def test_the_chart_is_drawn_to_the_timelines_seconds():
+    """Ruling 7: dots, rounds, restarts, now and the check on one axis of active seconds, never on wall hours."""
+    got = _chart()
+    at = got["at"]
+    scale = (at["c3"][0] - at["c2"][0]) / 300
+    assert at["c4"][0] - at["c2"][0] == pytest.approx(200 * scale, abs=0.2), "no end_h in it"
+    x = [float(v) for v in re.findall(r'class="bc-round[^"]*" x="([\d.]+)"', got["svg"])]
+    assert x and x[0] == pytest.approx(at["c2"][0] - 200 * scale, abs=0.2), "round 1 begins at 100 s"
+    check = float(re.search(r'class="bc-check" x="([\d.]+)"', _chart("{check: {mean: 2, range: null, words: 'check'}}")["svg"])[1])
+    assert check == pytest.approx(at["c2"][0] + 500 * scale, abs=0.2)
+    restart = float(re.search(r'class="bc-restart" x1="([\d.]+)"', got["svg"])[1])
+    assert restart == pytest.approx(at["c2"][0] + 150 * scale, abs=0.2)
+    live = _chart("{live: true, now_s: 640, eta: {at_s: 1000, from_s: 900, to_s: 1100, spread_s: 100, words: 'Tue 13:50'}}")
+    now = float(re.search(r'class="bc-now" x1="([\d.]+)"', live["svg"])[1])
+    assert now == pytest.approx(live["at"]["c3"][0] + 40 * (live["at"]["c3"][0] - live["at"]["c2"][0]) / 300, abs=0.2)
+    assert "bc-end" in live["svg"] and "ends Tue 13:50 ± 2 min" in live["svg"] and "bc-hatch" in live["svg"]
+
+
+def test_a_hollow_dot_above_the_line_is_explained():
+    """A quick look higher than the line stays where it is, hollow; the question under the chart says why in its note."""
+    got = _chart()
+    assert got["at"]["c4"][1] < got["at"]["c3"][1]
+    assert 'class="bc-quick" cx="%s" cy="%s"' % tuple(re.sub(r"\.0$", "", f"{v:.1f}") for v in got["at"]["c4"]) in got["svg"]
+    assert "Quick look, 1 case<" in got["legend"] and "Full look, 2 cases<" in got["legend"]
+    out = _study("""
+      function page(full) {
+        study({tries: {available: true, base: "s", cases: ["a"], quick_cases: 1, combinations: [{id: "s", base: true, n: 1, end_s: 1, change_pct: 0, full: true, cases: {}},
+          {id: "c2", n: 2, round: 1, end_s: 5, change_pct: 2, full: full, cases: {}}], rounds: [], running: []}});
+        S.st.openNotes = {"higher-dot": true};
+        return String(S.overview());
+      }
+      process.stdout.write(JSON.stringify({quick: page(false), full: page(true)}));""")
+    said = re.sub(r"<[^>]*>", "", out["quick"])
+    assert "Why is a higher dot not the best?" in said
+    assert "Hollow dots are quick looks on a few cases. Only a full look, on every study case, can become the best so far." in said
+    assert "Why is a higher dot" not in out["full"], "no hollow dot, no question"
+
+
+def test_the_axis_names_the_direction_and_says_not_checked():
+    """Persona round 3, E5: never "better" over points no final check had seen: the line over the chart says the goal's
+    direction, on which cases, and, until the final check has decided, that nothing is checked."""
+    out = _study("""
+      var t = {available: true, base: "s", cases: ["a"], quick_cases: 1, combinations: [{id: "s", base: true, n: 1, end_s: 1, change_pct: 0, full: true, cases: {}}], rounds: [], running: []};
+      function head(o) { study(Object.assign({tries: t}, o)); return /class="card-sub">([^<]*)</.exec(String(S.overview()).split('data-slot="chart"')[1])[1]; }
+      var done = {phase: "done", timeline: [], best: {}}, decided = {best_id: "s", final: {state: "confirmed", decision: "use", mean: 3, range90: [1, 5]}};
+      process.stdout.write(JSON.stringify({live: head({}), up: head({status: {goal: {kpi: "s", says: "share on time", direction: "higher"}}}),
+        stopped: head({status: {phase: "stopped"}}), done: head({status: done, results: decided})}));""")
+    assert out["live"] == "% lower tour length than today · cases it learned from · not checked"
+    assert out["up"] == "% higher share on time than today · cases it learned from · not checked"
+    assert out["stopped"].endswith("not checked") and out["done"] == "% lower tour length than today · cases it learned from"
+    svg = _chart("{live: true}")["svg"]
+    assert "better" not in svg.lower() and "against the starting point" in svg and "not checked" in svg
+
+
+def test_the_chart_marks_what_was_left_out_and_what_is_far_below():
+    got = _chart()
+    assert got["ids"] == ["c2", "c3", "c4", "c5", "c6", "c7"], "every one can be pointed at; the starting point has no dot"
+    assert got["svg"].count('class="bc-cross"') == 2 and got["svg"].count('class="bc-far"') == 1
+    assert got["at"]["c5"][1] > got["at"]["c6"][1] and got["at"]["c7"][1] > 250, "did not finish: at the foot"
+    assert "did not finish, or left out" in got["legend"].lower()
+    live = _chart("{live: true, now_s: 700}")
+    assert "bc-ring" in live["svg"] and "Running" in live["legend"] and "bc-ring" not in got["svg"], "rings only while it runs"
+    family = _chart('{chosen: "c3", family: true}')
+    assert "bc-family" in family["svg"] and "Its family" in family["legend"]
+    chip = _study("""process.stdout.write(JSON.stringify([{}, {after: ""}].map(function (o) {
+      return String(EK.chosenChip({id: "c1", n: 1, pct: 10, excluded: "Safety limit exceeded"}, o)); })));""")
+    assert all("excluded" in c and "Safety limit exceeded" in c for c in chip)
+
+
+def test_a_chart_without_seconds_is_drawn_to_the_digests_hours():
+    """A run whose events do not say when, or documents from before the timeline had seconds."""
+    got = _chart("{segments: [], steps: null, now_s: null}",
+                 "{best_line: null, restarts_s: null, combinations: [{id: 'c2', n: 2, end_h: 1, pct: 2, full: true}, {id: 'c3', n: 3, end_h: 2, pct: 3, full: true}]}")
+    assert got["ids"] == ["c2", "c3"] and got["at"]["c3"][0] > got["at"]["c2"][0] and "NaN" not in got["svg"] and "undefined" not in got["svg"]
+
+
+def test_the_finished_chart_marks_the_checked_one_and_the_checks_range():
+    got = _chart('{checked: {id: "c3", n: 3}, use: true, found: "best found, round 2", near: {floor: 2.5, words: "within 0.5 % of the best"}, '
+                 'check: {mean: 2, range: [0.5, 3.5], words: "check 2.0 % lower"}}')
+    for part in ("bc-mark is-use", "bc-near", "bc-whisker", ">3<", "best found, round 2", "within 0.5 % of the best", "check 2.0 % lower"):
+        assert part in got["svg"], part
+    assert "Final check, held-back cases" in got["legend"]
+    assert "is-use" not in _chart('{checked: {id: "c3", n: 3}}')["svg"], "the accent is for a use"
+    one = _chart('{check: {mean: 2, range: null, words: "check"}}')["svg"]
+    assert "bc-whisker" not in one and "bc-mark" in one, "one case has no range"
+
+
+def test_a_settings_track_goes_from_today_to_the_new_value():
+    out = _study("""
+      function row(c) { return String(EK.trackRow(Object.assign({label: "A", old_text: "o", new_text: "n"}, c))); }
+      process.stdout.write(JSON.stringify({num: row({old: 8, new: 2, low: 0, high: 10}), log: row({old: 1, new: 100, low: 1, high: 10000, log: true}),
+        choice: row({old: "x", new: "y", choices: ["x", "y", "z"]}), bool: row({old: false, new: true, old_text: "off", new_text: "on"}), none: row({old: 3, new: 4}),
+        esc: row({label: "<b>", old_text: "<i>", old: 3, new: 4})}));""")
+    num = out["num"]
+    assert "left:80.00%" in num and "left:20.00%;width:60.00%" in num and ">0<" in num and ">10<" in num
+    assert "left:50.00%" in out["log"], "on the scale it was drawn on"
+    assert re.findall(r'class="opt-([a-z]*)"[^>]*>([^<]*)<', out["choice"]) == [("today", "x"), ("new", "y"), ("other", "z")]
+    assert re.findall(r'class="opt-([a-z]*)"[^>]*>([^<]*)<', out["bool"]) == [("today", "off"), ("new", "on")]
+    assert "trk-" not in out["none"] and "opt-" not in out["none"] and "&lt;b&gt;" in out["esc"] and "&lt;i&gt;" in out["esc"]
+
+
+def test_the_bar_of_a_measure_goes_right_where_right_is_better():
+    """`change_pct` is positive where the measure is better by its own direction: a higher-is-better measure's gain too."""
+    out = _study("""
+      process.stdout.write(JSON.stringify(String(EK.measureBars([
+        {label: "Tour length", unit: "km", direction: "lower", goal: true, start: 10, best: 9, change_pct: 4, outcome: "better"},
+        {label: "On time", unit: "%", direction: "higher", start: 1, best: 0.9, change_pct: -2, outcome: "worse", link: {text: "See the trade-off", act: "view", arg: "tradeoff"}},
+        {label: "Moves", unit: "", direction: "higher", start: 5, best: 6, change_pct: 1, outcome: "better"},
+        {label: "Late", unit: "", direction: "lower", start: 2, best: 2, change_pct: 0.01, outcome: "same"},
+        {label: "No change", unit: "", direction: "lower", start: 0, best: 2, change_pct: null, outcome: "worse"}]))));""")
+    parts = out.split('class="meas-one"')[1:]
+    words = [re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", "<a " + p)).strip() for p in parts]
+    assert "left:50%;width:50.00%" in parts[0] and "Tour length · the goal" in words[0] and "10.00 → 9.00 km" in words[0] and "4.0 % lower" in words[0]
+    assert "right:50%;width:25.00%" in parts[1] and "2.0 % lower" in words[1] and 'data-arg="tradeoff"' in parts[1] and "is-worse" in parts[1]
+    assert "left:50%;width:12.50%" in parts[2] and "1.0 % higher" in words[2]
+    assert "the same" in words[3] and "width" not in parts[3] and "is-same" in parts[3]
+    assert "width" not in parts[4] and words[4].endswith("higher") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
+
+
+def test_the_runs_that_failed_are_counted_by_reason():
+    out = _study("""
+      function bar(r) { return String(EK.failBar(r)); }
+      process.stdout.write(JSON.stringify({some: bar({total: 730, failed: 9, reasons: [{key: "twin", label: "Same as another", kind: "twin", runs: 0, words: "x"},
+          {key: "e1", label: "Ended with error", kind: "error", runs: 5, words: "Runs ended with an error: exit code 1."}, {key: "e2", label: "Ended with error", kind: "error", runs: 1, words: "Runs ended with an error: <b>."},
+          {key: "time", label: "Out of time", kind: "time", runs: 3, words: "Runs did not come back in time."}]}),
+        none: bar({total: 730, failed: 0, reasons: []}), not: bar({total: null, failed: null, reasons: []}), old: bar(undefined)}));""")
+    said = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out["some"]))
+    assert "9 of 730 runs" in said and "3 out of time" in said and "Same as another" not in said
+    assert "5 × runs ended with an error: exit code 1" in said and "&lt;b&gt;" in out["some"], "two errors with one name: each in its words"
+    assert re.findall(r"flex-grow:(\d+)", out["some"]) == ["5", "1", "3"]
+    assert re.sub(r"<[^>]*>", "", out["none"]).strip() == "None of 730 runs" and out["not"] == "" and out["old"] == ""
+
+
+def test_the_held_back_cases_are_bars_from_today():
+    out = _study("""
+      process.stdout.write(JSON.stringify({some: String(EK.caseBars([{case: "x.json", change_pct: -1, outcome: "worse"}, {case: "y", change_pct: 4, outcome: "better"}, {case: "z", change_pct: null, outcome: "failed"}],
+        {direction: "lower", mean: 2, width: 300})), none: String(EK.caseBars([], {}))}));""")
+    words = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out["some"]))
+    assert re.search(r"y 4\.0 % lower .*x 1\.0 % higher .*z failed", words), "the best first, what failed last"
+    assert "2.0 % lower overall" in words and "case-avg" in out["some"] and out["none"] == ""
+
+
+def test_right_now_shows_at_most_six_runs():
+    out = _study("""
+      function now(n, status) {
+        var runs = [];
+        for (var i = 0; i < n; i++) runs.push({combination: "c" + i, n: i ? 60 + i : null, case: "case-" + i + ".json", running_s: 130, timeout_s: 300});
+        study({status: Object.assign({in_flight: runs, stage: {workers: 3}}, status)});
+        return String(S.overview());
+      }
+      process.stdout.write(JSON.stringify({ten: now(10), one: now(1), none: now(0), writing: now(0, {writing: {done: 1, planned: 4}})}));""")
+    said = {k: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", v)) for k, v in out.items()}
+    assert out["ten"].count('class="now-run"') == 6 and "and 4 more" in said["ten"] and "3 at a time" in said["ten"]
+    assert "2:10 of 5:00" in said["ten"] and "61 · case-1" in said["ten"] and "starting point · case-0" in said["ten"]
+    assert "more" not in said["one"].split("Right now")[1] and "Nothing running" in said["none"] and "Writing changes" in said["writing"]
+    assert "Nothing running" not in said["writing"]
+
+
+def test_one_combinations_drawer_lists_the_settings_as_today_too():
+    """Ruling 21: *All settings of 87*: what changed, and under it what is as today."""
+    out = _study("""
+      study({tries: {available: true, base: "s", cases: ["a"], full_stage: "full", combinations: [{id: "s", base: true, n: 1, cases: {}}, {id: "c2", n: 2, round: 1, full: true, change_pct: 2, cases: {full: {a: 2}}}]}});
+      S.st.h = {settings: [{name: "x", label: "Moves"}, {name: "y", label: "Start"}]};
+      var body;
+      EK.get = function () { return Promise.resolve({parameters: [{name: "x", type: "int", changed: true, default: 1, value: 2}, {name: "y", type: "choice", changed: false, default: "far", value: "far"}]}); };
+      EK.openDrawer = function (o) { body = String(o.body); };
+      S.comboDrawer("c2").then(function () { process.stdout.write(JSON.stringify(body)); });""")
+    said = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out))
+    assert "Moves 1 2 As today Start far Case by case" in said
+
+
+def test_which_goes_to_what_went_wrong_on_the_run():
+    view = STUDY_PAGE[STUDY_PAGE.index("      view: function (el) {"):STUDY_PAGE.index("      tabkey: function")]
+    assert 'el.getAttribute("data-arg2")' in view and "scrollIntoView" in view and "focus(" in view
+    assert 'arg2: "went-wrong"' in _page_function(STUDY_PAGE, "failedCard") and 'id="went-wrong" tabindex="-1"' in _page_function(STUDY_PAGE, "details")
