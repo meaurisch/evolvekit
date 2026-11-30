@@ -332,8 +332,8 @@ def test_a_stopped_final_check_keeps_its_range_and_its_button(study_documents):
     assert words.startswith(f"Final check stopped · {runs} of {planned} runs The final check was stopped before it finished. Continue it.")
     assert "range-band" in got["s"]["strip"] and "So far, on the final check · 90 % range" in words and _acts(got["s"]["strip"]) == ["check"]
     assert _acts(got["cannot"]["strip"]) == ["restart"]
-    assert f"final check {runs} of {planned} runs" in got["s"]["strip"] and _words(got["unplanned"]["strip"]).startswith(f"Final check stopped · {runs} runs ")
-    assert ", final check" not in got["unplanned"]["strip"], "no fill without a planned number"
+    assert _words(got["unplanned"]["strip"]).startswith(f"Final check stopped · {runs} runs ")
+    assert "the final check cut off" in got["s"]["strip"], "the finished timeline says where it ended"
 
 
 def test_an_error_of_thirty_lines_is_shown_whole(study_documents):
@@ -801,3 +801,261 @@ def test_a_still_strip_without_the_new_keys_is_todays(study_documents):
     old = _strips(_before_3a({k: study_documents[k] for k in NOTES}))
     assert _words(old["quiet"]["strip"]).startswith("Searching ") and _words(old["silent"]["strip"]).startswith("Searching ")
     assert _words(old["gone"]["strip"]).startswith("Stopped by an error ") and _acts(old["gone"]["strip"]) == ["resume", "restart"]
+
+
+# ---------------------------------------------------------------------------
+# v2 stage 3b: the strip with an answer
+# ---------------------------------------------------------------------------
+
+def _final(document: dict[str, Any], final: dict[str, Any] | None = None, results: dict[str, Any] | None = None, **status: Any) -> dict[str, Any]:
+    """A copy of a finished study's documents with other values in its results' `final`, its results and its status."""
+    d = _changed(document, **status)
+    d["results"]["final"] = {**d["results"]["final"], **(final or {})}
+    d["results"].update(results or {})
+    return d
+
+
+def _kinds(document: dict[str, Any], decision: str, line: str) -> dict[str, Any]:
+    """The run per kind of case, over: its own decision and line; the kind shown says *use* by itself."""
+    d = _changed(document, phase="done", group={"phase": "done", "current": None})
+    d["results"]["per_group"].update(decision=decision, line=line, advice="The advice of the run.")
+    d["results"]["final"] = {"state": "confirmed", "decision": "use", "line": "The line of one kind.", "advice": "", "n": 2, "mean": 3.0, "range90": [1.0, 5.0], "why_keep": "Why one kind keeps.",
+                             "chance": 0.98, "posterior": True}
+    d["results"]["downloads"] = [{"name": "settings_by_group"}, {"name": "settings_json"}, {"name": "report"}]
+    return d
+
+
+def _answers(docs: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every state a strip with an answer can be in: the made-up library's, and those it has no study of."""
+    use, keep = docs["use"], docs["keep"]
+    old = {"posterior": False, "range90": None}
+    none = {k: None for k in ("mean", "ci95", "range90", "chance", "chance_words", "worst_pct", "why_keep")}
+    skipped = {**none, "state": "skipped", "decision": None, "line": "Nothing beat the starting point: keep it.", "advice": "Search for longer."}
+    stopped = _changed(docs["check"], phase="stopped", stage=None, can_check=True)
+    stopped["status"]["timeline"][-1]["state"] = "cut"
+    stopped["results"]["final"] = {"state": "stopped", "line": "The final check was stopped before it finished.", "advice": "Continue it."}
+    no_why, searched = {"why_not_search": None}, [s for s in keep["status"]["timeline"] if not s.get("check")]
+    not_run = _final(keep, {**skipped, "not_run": True, "line": "The search did not run: there was no time for its first round."},
+                     {"why_not_search": None, "learned_pct": None}, can_continue=True, rounds={"done": 0}, timeline=keep["status"]["timeline"][:1])
+    return {
+        **{state: docs[state] for state in ("use", "keep", "worse", "single", "levels", "code", "bakeoff")},
+        "recheck": _final(keep, {"recheck": {"seeds": 12, "label": "Check again", "why": "Steadier."}}),
+        "same": _final(keep, {**none, "state": "same", "line": "No difference in any run: every run gave exactly today's result."}, no_why),
+        "failed-more": _final(keep, {"failed_more": 4, "chance": 0.99}, no_why),
+        "old-use": _final(use, {**old, "ci95": [1.234, 5.678], "rule": "The old rule."}),
+        "old-use-crossing": _final(use, {**old, "ci95": [-0.432, 5.678]}),
+        "old-keep": _final(keep, {**old, "ci95": [-1.234, 3.456]}, no_why),
+        "skipped": _final(keep, skipped, no_why, can_continue=True, timeline=searched),
+        "skipped-over": _final(keep, skipped, no_why, can_continue=False, timeline=searched),
+        "not-run": not_run,
+        "stopped": stopped,
+        "missing": _final(keep, {**none, "state": "missing", "decision": None, "line": "There is no final check for this run.", "advice": ""}, no_why, timeline=searched),
+        "kinds-use": _kinds(docs["per-group"], "use", "Per kind of case: use the new settings for every group."),
+        "kinds-keep": _kinds(docs["per-group"], "keep", "Per kind of case: not every group is shown to beat today's settings."),
+        "kinds-waiting": _kinds(docs["per-group"], "pending", "Per kind of case: the final check of long-haul has not finished."),
+        "bakeoff-keep": _final(docs["bakeoff"], {**none, "state": "unclear", "decision": "keep", "line": "No branch is shown to beat today's code.", "advice": "Keep it."}),
+        "warm": _final(use, None, {"against_defaults": {"line": "On the same held-back cases, against the harness defaults: 5.8 % lower.", "note": "The same runs."}}),
+    }
+
+
+def _offered(strip: str) -> list[str]:
+    """What the strip's buttons say, in their order, links drawn as buttons among them."""
+    return [_words(text) for _, text in re.findall(r'<(a|button) [^>]*class="btn [^>]*>(.*?)</\1>', strip, re.S)]
+
+
+def _note(strip: str) -> str:
+    return _words(re.search(r'<span class="info-note[^>]*>(.*?)</span>', strip, re.S)[1])
+
+
+@pytest.fixture(scope="module")
+def answers(study_documents):
+    """`(documents, strips, strips on a phone)` of every state with an answer."""
+    documents = _answers(study_documents)
+    return documents, _strips(documents), _strips(documents, phone=True)
+
+
+def test_an_answers_strip_is_the_verdicts_line_why_and_advice_word_for_word(answers):
+    """The headline is the verdict's `line`, then `why_keep`, then `advice`, each whole; on a desktop and on a phone."""
+    documents, *sizes = answers
+    for strips in sizes:
+        for state, got in strips.items():
+            final, kinds = documents[state]["results"]["final"], documents[state]["results"].get("per_group")
+            said = kinds or final
+            head = re.search(r'<h2 class="strip-verdict">(.*?)</h2>', got["strip"], re.S)[1]
+            assert re.sub(r"\s", "", html.unescape(re.sub(r"<[^>]*>", "", head))) == re.sub(r"\s", "", said["line"]), state
+            paragraphs = [_words(p) for p in re.findall(r"<p(?: [^>]*)?>(.*?)</p>", got["strip"], re.S)]
+            told = [x for x in ("" if kinds else final.get("why_keep"), said.get("advice")) if x]
+            assert paragraphs[:len(told)] == [re.sub(r"\s+", " ", x) for x in told], (state, paragraphs)
+            assert got["strip"].count("<section") == 1 and "study-strip" in got["strip"], state
+            for wrong in ("undefined", "NaN", "[object", ">null<", "status-strip", "interval-strip", "run-timeline"):
+                assert wrong not in got["strip"], (state, wrong)
+
+
+def test_the_use_colour_is_only_on_a_use_verdict(answers):
+    """Every decision: the accent on the strip, its buttons and its band only where the run's own decision is *use*."""
+    _, wide, phone = answers
+    use = {"use", "levels", "code", "bakeoff", "old-use", "old-use-crossing", "warm", "kinds-use"}
+    for strips in (wide, phone):
+        for state, got in strips.items():
+            for part in ("strip", "compact"):
+                assert ("is-accent" in got[part]) == (state in use), (state, part)
+            assert ("on-accent" in got["strip"]) == (state in use), state
+            assert (got["x"]["mark"] == "use") == (state in use), state
+            assert "The line of one kind" not in got["strip"] and "Why one kind keeps" not in got["strip"], state
+
+
+def test_why_keep_is_shown_only_with_the_verdicts_sentence(answers, study_documents):
+    documents, wide, phone = answers
+    for strips in (wide, phone):
+        for state, got in strips.items():
+            assert ("Why keep, when the search showed" in _words(got["strip"])) == bool(documents[state]["results"].get("why_not_search")), state
+    strip, keep = wide["keep"]["strip"], study_documents["keep"]["results"]
+    words = _words(strip)
+    assert "Why keep, when the search showed 3.9 %?" in words and "Cases it learned from 3.9 % Held-back cases 1.3 %" in words, words
+    assert "Cases it learned from: 3.9 % lower. Held-back cases: 1.3 % lower, 90 % range from 0.4 % higher to 3.0 % lower." in html.unescape(strip)
+    assert keep["why_not_search"] not in html.unescape(strip) and 'data-arg="why-not-search"' in strip
+    assert keep["why_not_search"] in html.unescape(_strips({"k": study_documents["keep"]}, open_notes="why-not-search")["k"]["strip"])
+    loss = _final(study_documents["keep"], {"mean": -0.4, "range90": [-2.0, 1.2]}, {"learned_pct": 3.8})
+    assert "Cases it learned from 3.8 % Held-back cases 0.4 % higher" in _words(_strips({"k": loss})["k"]["strip"]), "a loss in the direction's word"
+    without = [_final(study_documents["keep"], None, {"learned_pct": None}), _final(study_documents["keep"], {"mean": None})]
+    for got in _strips({str(i): d for i, d in enumerate(without)}).values():
+        assert "Why keep, when" not in _words(got["strip"]), "never without both figures"
+    use = _final(study_documents["use"], None, {"why_not_search": "A sentence that does not belong here."})
+    assert "Why keep, when" not in _words(_strips({"u": use})["u"]["strip"])
+
+
+def test_the_ranges_ends_are_figures_and_its_low_end_is_the_sentences_at_least(answers):
+    documents, wide, phone = answers
+    for strips in (wide, phone):
+        for state in ("use", "levels", "code", "bakeoff", "warm"):
+            final = documents[state]["results"]["final"]
+            said = re.search(r"at least (\d+\.\d %) better", final["line"])
+            least = said[1] if said else f"{final['range90'][0]:.1f} %"
+            assert said or state == "levels"
+            ends = _words(" ".join(re.findall(r'<span class="rb-label is-end".*?</span></span>', strips[state]["strip"], re.S)))
+            assert ends.replace(" to ", " ") == f"{least} lower {final['range90'][1]:.1f} % lower", (state, ends)
+            assert "is-losing" not in strips[state]["strip"], state
+        ends = re.findall(r'<span class="rb-label is-end".*?</span></span>', strips["keep"]["strip"], re.S)
+        assert [_words(e) for e in ends] == ["0.4 % higher", "3.0 % lower"] and "at worst 0.4 % worse" in documents["keep"]["results"]["final"]["line"]
+        assert "is-losing" in ends[0] and "is-losing" not in ends[1], "the losing end is in the critical ink"
+    assert "90 % range, held-back cases" in _words(wide["use"]["strip"]) and "90 % range, held-back cases" in _words(wide["keep"]["strip"])
+    assert "lower longest leg →" in _words(wide["levels"]["strip"]), "the measure that decided, not the goal"
+    one = _words(wide["single"]["strip"].split("strip-range")[1])
+    assert "4.7 % lower" in one and "One case: a number, no range" in one and "rb-range" not in wide["single"]["strip"] and "90 % range" not in one
+    for state in ("same", "skipped", "not-run", "missing", "kinds-use", "kinds-keep", "bakeoff-keep"):
+        assert "range-band" not in wide[state]["strip"], state
+    assert "Each branch’s answer is on the page that shows them side by side" in _words(wide["bakeoff-keep"]["strip"])
+    assert "So far, on the final check · 90 % range" in _words(wide["stopped"]["strip"]) and "range-band" in wide["stopped"]["strip"]
+
+
+def test_a_legacy_range_keeps_its_name(answers):
+    """A run written before A1 has its 95 % range, in its own two decimals, and the rule it was decided by."""
+    _, wide, _ = answers
+    for state, ends in {"old-use": ("1.23 % lower", "5.68 % lower"), "old-keep": ("1.23 % higher", "3.46 % lower"), "old-use-crossing": ("0.43 % higher", "5.68 % lower")}.items():
+        said = _words(wide[state]["strip"].split("strip-range")[1])
+        assert said.count("95 % range, held-back cases") == 1 and "90 % range" not in said, (state, said)
+        assert all(end in said for end in ends), (state, said)
+        assert "The rule: use it at a 90 % chance or better, worst within 1 %." in _words(wide[state]["strip"]), state
+
+
+def test_every_finished_state_keeps_its_buttons(answers):
+    """Today's buttons of every state, in artboard 5's order, *Open the report* among them where a report exists."""
+    _, wide, phone = answers
+    report = "Open the report"
+    table = {
+        "use": ["Save settings file", report, "Copy a summary"], "levels": ["Save settings file", report, "Copy a summary"],
+        "old-use": ["Save settings file", report, "Copy a summary"], "old-use-crossing": ["Save settings file", report, "Copy a summary"],
+        "warm": ["Save settings file", report, "Copy a summary"], "code": [report, "Copy a summary", "Compare branches"],
+        "bakeoff": [report, "Copy a summary", "See the branches side by side", "Compare branches"],
+        "bakeoff-keep": [report, "See the branches side by side", "Compare branches"],
+        "keep": [report], "same": [report], "failed-more": [report], "old-keep": [report], "recheck": ["Check with more runs", report],
+        "worse": ["Start a new study", report], "single": ["Hold back more cases", report],
+        "skipped": ["Search for longer", report], "skipped-over": [report], "not-run": ["Continue for 18 h more", report], "missing": [report],
+        "stopped": ["Continue the check"],
+        "kinds-use": [report, "Copy a summary"], "kinds-keep": [report, "Copy a summary"], "kinds-waiting": [report, "Copy a summary"],
+    }
+    for strips in (wide, phone):
+        assert {state: _offered(got["strip"]) for state, got in strips.items()} == table
+    acts = {s: _acts(wide[s]["strip"]) for s in ("use", "recheck", "worse", "single", "skipped", "not-run", "stopped", "bakeoff")}
+    assert acts == {"use": ["save-settings", "copy-summary"], "recheck": ["recheck"], "worse": ["next"], "single": ["next"], "skipped": ["continue"],
+                    "not-run": ["continue"], "stopped": ["check"], "bakeoff": ["copy-summary", "candidates", "branches"]}
+    link = re.search(r'<a [^>]*class="btn [^>]*>', wide["keep"]["strip"])[0]
+    assert "/download/report?run=" in link and "view=1" in link and 'target="_blank"' in link and 'rel="noopener"' in link
+    first = {s: re.search(r'class="btn btn-(\w+)', wide[s]["strip"])[1] for s in ("use", "recheck", "not-run", "stopped", "worse", "keep", "skipped")}
+    assert first == {"use": "primary", "recheck": "primary", "not-run": "primary", "stopped": "primary", "worse": "secondary", "keep": "secondary", "skipped": "secondary"}
+
+
+def test_a_strip_offers_no_report_where_there_is_none(study_documents):
+    assert _offered(_strips({"k": _final(study_documents["keep"], None, {"downloads": []})})["k"]["strip"]) == []
+
+
+def test_the_rule_and_the_ranges_caption_are_behind_one_i(answers):
+    documents, wide, _ = answers
+    ruled = {"use", "levels", "code", "bakeoff", "warm", "old-use", "old-use-crossing", "keep", "recheck", "same", "failed-more", "old-keep", "worse", "bakeoff-keep",
+             "kinds-use", "kinds-keep", "kinds-waiting"}
+    opened = _strips(documents, open_notes="rule")
+    for state in documents:
+        assert ("The rule: use it at a " in _words(wide[state]["strip"])) == (state in ruled) == ('data-arg="rule"' in wide[state]["strip"]), state
+        assert "which the search never saw." not in wide[state]["strip"] and 'data-act="why"' not in wide[state]["strip"], state
+    assert _note(opened["use"]["strip"]) == (
+        "Use when the chance of a gain is at least 95 %. The final check runs the best combination and today’s settings on the "
+        "held-back cases, which the search never saw. Chance about 98 % · 90 % range from 0.8 % better to 5.9 % better.")
+    assert _note(opened["keep"]["strip"]).endswith("Chance under 95 % · 90 % range from 0.4 % worse to 3.0 % better.")
+    assert _note(opened["same"]["strip"]).endswith("which the search never saw.")
+    assert _note(opened["old-use"]["strip"]).startswith("The old rule. ") and _note(opened["old-use"]["strip"]).endswith("saw.")
+    assert _note(opened["kinds-use"]["strip"]).endswith("which the search never saw."), "no figure of one kind of case"
+    assert "The chance does not decide: it failed 4 runs the starting point finished" in _words(wide["failed-more"]["strip"]), "its sentence stays under the band"
+    assert _note(opened["failed-more"]["strip"]).endswith("saw. 90 % range from 0.4 % worse to 3.0 % better.")
+
+
+def test_how_it_ran_is_the_finished_timeline_and_one_line(answers):
+    documents, wide, phone = answers
+    for strips in (wide, phone):
+        for state in ("use", "keep", "worse", "single", "levels", "code", "missing", "same"):
+            status, words = documents[state]["status"], _words(strips[state]["strip"])
+            assert words.count("How it ran") == 1 and words.count(status["ran"]["line"]) == 1, state
+            assert 'class="rtl"' in strips[state]["strip"] and f"{status['time']['started']} to {status['time']['ended']}." in strips[state]["strip"], state
+    assert "11 of 14 rounds · 125 combinations · 13 h 36 min" in _words(wide["worse"]["strip"])
+    assert documents["keep"]["status"]["ran"]["line"] + " · no final check" in _words(wide["skipped"]["strip"])
+    said, ran = _words(wide["not-run"]["strip"]), documents["not-run"]["status"]["ran"]
+    assert "No round ran · no final check" in said and ran["line"] not in said
+    assert f"The search did not run · {ran['used']}" in said, "what it ran, not the time until someone looked"
+    for state in ("kinds-use", "kinds-keep", "kinds-waiting"):
+        assert "How it ran" not in _words(wide[state]["strip"]) and 'class="rtl"' not in wide[state]["strip"], "the times there are one kind's"
+    assert 'class="rtl"' in wide["bakeoff"]["strip"] and "rtl-seg is-cut is-check" in wide["stopped"]["strip"]
+
+
+def test_against_the_defaults_the_branches_and_the_windows_are_said_under_the_answer(answers, study_documents):
+    documents, wide, phone = answers
+    for strips in (wide, phone):
+        said = _words(strips["warm"]["strip"])
+        assert "against the harness defaults: 5.8 % lower. The same runs." in said and said.index("Use the new settings") < said.index("On the same held-back")
+        for b in documents["bakeoff"]["results"]["candidates"]:
+            assert f"{b['ref']}:{b['line']}".replace(" ", "") in _words(strips["bakeoff"]["strip"]).replace(" ", ""), b["ref"]
+    d = copy.deepcopy(study_documents["use"])
+    d["study"]["campaign"] = {"history_by_run": {d["status"]["run"]: "Ran in its windows: Sat 00:04 – Sun 09:27"}}
+    assert "Ran in its windows: Sat 00:04 – Sun 09:27" in _words(_strips({"u": d})["u"]["strip"])
+
+
+def test_an_answer_without_the_new_keys_draws(study_documents):
+    """A run from before 3a: no *How it ran*, no *Why keep*; its line, range and buttons."""
+    before = _before_3a(_answers(study_documents))
+    for phone in (False, True):
+        for state, got in _strips(before, phone=phone).items():
+            for wrong in ("undefined", "NaN", "[object", ">null<", 'class="rtl"', "Why keep, when"):
+                assert wrong not in got["strip"], (state, wrong)
+            final = before[state]["results"].get("per_group") or before[state]["results"]["final"]
+            assert re.sub(r"\s", "", final["line"]) in re.sub(r"\s", "", _words(got["strip"])), state
+    got = _strips(before)
+    assert "range-band" in got["use"]["strip"] and _offered(got["use"]["strip"])[0] == "Save settings file"
+    assert "14 of 14 rounds · no final check" in _words(got["skipped"]["strip"]), "the status document's own figures, nothing added"
+
+
+def test_a_phone_has_the_answer_then_the_range_then_the_buttons(answers):
+    """Artboard 6's order: the words, the range, (why keep), the buttons, the rule, how it ran."""
+    _, _, phone = answers
+    for state, parts in {"use": ["strip-verdict", "strip-range", "strip-acts", "strip-rule", 'strip-ran"'],
+                         "keep": ["strip-verdict", "strip-range", "why-keep", "strip-acts", "strip-rule", 'strip-ran"']}.items():
+        at = [phone[state]["strip"].index(f'class="{p}') if p != "strip-rule" else phone[state]["strip"].index(p) for p in parts]
+        assert at == sorted(at), (state, at)
+    assert "90 % range, held" not in _words(phone["use"]["strip"]) and "90 % range " in _words(phone["use"]["strip"]).split("Use the new settings")[1]

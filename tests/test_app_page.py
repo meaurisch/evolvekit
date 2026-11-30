@@ -79,7 +79,7 @@ COMPONENTS = [
     "runTimeline", "intervalStrip", "verdictMark", "triesPlot", "casesView", "settingsPanel", "hoverCard", "chosenChip",
     "companion", "assistantDrawer", "proposalCard", "chatBubble", "compareView", "casePair", "runList", "lockedPage",
     "viewTabs", "textInput", "pepper", "mark", "compactStrip", "reservedPlace", "readouts", "meter", "infoNote", "liveTimeline",
-    "ranTimeline", "rangeBand",
+    "ranTimeline", "rangeBand", "whyKeep",
 ]
 
 
@@ -390,10 +390,10 @@ def test_the_line_against_the_defaults_is_the_documents_own_under_the_answer():
     """A4.3c: a warm-started study's line against the harness defaults, rendered from the verdict
     document only (its `line` and `note`), right under the answer's advice in the status strip."""
     shown = _page_function(STUDY_PAGE, "againstDefaults")
-    assert "S.st.results.against_defaults" in shown and "a.line" in shown and "a.note" in shown
+    assert "resultsOf().against_defaults" in shown and "a.line" in shown and "a.note" in shown
     assert "chance" not in shown and "decision" not in shown, "nothing computed on the page"
-    strip = _page_function(STUDY_PAGE, "statusStrip")
-    assert strip.index('${x.sub || ""}</p>') < strip.index("${againstDefaults(acc)}")
+    strip = _page_function(STUDY_PAGE, "answerStrip")
+    assert strip.index("x.sub") < strip.index("againstDefaults(acc)")
 
 
 def test_no_difference_in_any_run_shows_its_line_and_no_band():
@@ -403,7 +403,7 @@ def test_no_difference_in_any_run_shows_its_line_and_no_band():
     keep = body[body.index('d === "keep"'):body.index('d === "worse"')]
     assert 'f.state === "same"' in keep
     lines = _page_function(STUDY_PAGE, "branchLines")
-    assert "b.line" in lines and "intervalStrip" not in lines and "branchLines(acc)" in _page_function(STUDY_PAGE, "statusStrip"), \
+    assert "b.line" in lines and "intervalStrip" not in lines and "branchLines(acc)" in _page_function(STUDY_PAGE, "answerStrip"), \
         "a finished bake-off's strip says each branch's own line, with no band"
     out = _node(_page_function(COMPARE_PAGE, "caseName"), _page_function(COMPARE_PAGE, "caseFigures"),
                 _page_function(COMPARE_PAGE, "candidatesView"), """
@@ -428,8 +428,8 @@ def test_the_strip_and_the_drawer_never_push_the_page_sideways():
     start = css.index("@keyframes slide-in")
     slide = css[start:css.index("\n", start)]
     assert "translate" not in slide, slide
-    assert ".status-strip > *" in css and "min-width: 0" in css[css.index(".status-strip > *"):][:80]
-    words = css[css.index(".strip-words .type-display"):][:120]
+    assert ".study-strip > *" in css and "min-width: 0" in css[css.index(".study-strip > *"):][:80]
+    words = css[css.index(".strip-verdict {"):][:160]
     assert "overflow-wrap: anywhere" in words
 
 
@@ -816,7 +816,7 @@ def test_a_keep_card_says_why_under_its_line():
 def test_the_study_strip_says_why_under_the_line():
     strip = _page_function(STUDY_PAGE, "strip")
     assert "why_keep" in strip
-    shown = _page_function(STUDY_PAGE, "statusStrip")
+    shown = _page_function(STUDY_PAGE, "answerStrip")
     assert "x.why" in shown and shown.index("x.head") < shown.index("x.why") < shown.index("x.sub"), shown
 
 
@@ -1203,7 +1203,7 @@ def test_a_keep_that_failed_more_runs_never_captions_its_chance_as_almost_certai
     assert out[1].startswith("The chance does not decide: it failed 1 run the starting point finished · ")
     assert "Almost certain" not in out[0] + out[1]
     assert out[2].startswith("Chance under 95 % · ")
-    assert "failed_more: f.failed_more" in STUDY_PAGE
+    assert "EK.failedMoreWords(f.failed_more)" in STUDY_PAGE, "its sentence stays visible under the band"
 
 
 def test_the_pages_range_is_the_90_range_and_its_low_end_is_the_sentences_at_least():
@@ -1232,8 +1232,6 @@ def test_the_pages_range_is_the_90_range_and_its_low_end_is_the_sentences_at_lea
     assert out["keep"] == "Chance under 95 % · 90 % range from 8.0 % worse to 11.5 % better", "one decimal, as the sentence"
     assert f"90 % range from {at_least} % better" in out["aria"] and "95 %" not in out["aria"]
     assert out["card"] == [6.0, *summary["range90"], "90 % range", 1], "the card draws the 90 % range, not ci95"
-    assert 'f.range90 ? EK.rangeCaption({ decision: "use"' in STUDY_PAGE and STUDY_PAGE.count('"Likely range') == 1, \
-        "a use's caption names the 90 % range; only a run written before A1 keeps its old caption"
     assert "range90: f.range90" in STUDY_PAGE and "EK.shownRange(f)" in STUDY_PAGE
 
 
@@ -1997,3 +1995,78 @@ def test_the_tints_of_a_still_strip_are_readable_in_both_themes():
         for ground, inks in (("warning-tint", ("ink-1", "ink-2", "warning")), ("critical-tint", ("ink-1", "ink-2", "critical", "accent-ink"))):
             for ink in inks:
                 assert _contrast(colour[ink], colour[ground]) >= 4.5, (ink, ground, _contrast(colour[ink], colour[ground]))
+
+
+# ---------------------------------------------------------------------------
+# v2 stage 3b: the strip with an answer
+# ---------------------------------------------------------------------------
+
+def test_why_keep_draws_two_rows_on_one_axis():
+    """The search's figure as a bar from today, the held-back cases' as a dot with its range, on the same axis."""
+    out = _node("""function why(learned, range, direction) { return String(EK.whyKeep({learned: learned, range: range, direction: direction || "lower", note: EK.raw("<i>i</i>")})); }
+      process.stdout.write(JSON.stringify({keep: why(3.8, [1.2, -0.6, 3.0, "90 % range", 1]), loss: why(3.8, [-0.4, -2.0, 1.2, "90 % range", 1]),
+        higher: why(3.8, [-0.4, -2.0, 1.2, "90 % range", 1], "higher"), dot: why(3.8, [1.2, null, null]), none: why(null, [1.2, null, null]) + why(3.8, null)}));""")
+    said = {k: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", v)).strip() for k, v in out.items()}
+    assert said["keep"] == "Why keep, when the search showed 3.8 %? i Cases it learned from 3.8 % Held-back cases 1.2 %"
+    assert said["loss"].endswith("Held-back cases 0.4 % higher") and said["higher"].endswith("Held-back cases 0.4 % lower")
+    assert 'aria-label="Cases it learned from: 3.8 % lower. Held-back cases: 1.2 % lower, 90 % range from 0.6 % higher to 3.0 % lower."' in out["keep"]
+    today = re.findall(r'class="wk-today" style="left:([\d.]+)%"', out["keep"])
+    assert len(today) == 2 and today[0] == today[1], "one axis"
+    bar, dot = (float(re.search(p, out["keep"])[1]) for p in (r'wk-bar" style="left:[\d.]+%;width:([\d.]+)%', r'wk-dot" style="left:([\d.]+)%'))
+    assert float(today[0]) + bar > dot > float(today[0])
+    assert "wk-range" in out["keep"] and "wk-range" not in out["dot"] and "range" not in re.search(r'aria-label="([^"]*)"', out["dot"])[1]
+    assert out["none"] == "", "nothing without both figures"
+
+
+def test_a_button_can_be_a_link():
+    out = _node("""process.stdout.write(JSON.stringify([String(EK.button("Open <it>", {href: "/x?a=1&b=2", target: "_blank", kind: "secondary", onAccent: true})),
+      String(EK.button("Go", {act: "go"}))]));""")
+    assert out[0] == '<a href="/x?a=1&amp;b=2" target="_blank" rel="noopener" class="btn btn-secondary on-accent"><span>Open &lt;it&gt;</span></a>'
+    assert out[1].startswith("<button") and "href" not in out[1]
+
+
+def test_the_band_on_the_accent_uses_the_accents_own_ink():
+    """The critical ink does not read on the accent: there a losing stretch is hollow, and its figure says the direction."""
+    out = _node("""process.stdout.write(JSON.stringify(String(EK.rangeBand([3, -0.4, 5.7, "95 % range", 2], {direction: "lower", onAccent: true}))));""")
+    assert 'class="range-band on-accent"' in out and "0.40 % higher" in out
+    tokens = (STATIC / "css" / "tokens.css").read_text(encoding="utf-8")
+    for selector in (".on-accent .rb-label, .on-accent .rb-label .is-losing, .on-accent .rb-sides", ".study-strip.is-accent"):
+        assert "color: var(--on-accent)" in _css(selector), selector
+    assert "var(--critical)" not in _css(".range-band.on-accent .rb-range.is-losing")
+    for theme in (tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")]):
+        colour = dict(re.findall(r"--([a-z0-9-]+): (#[0-9A-F]{6})", theme))
+        assert _contrast(colour["on-accent"], colour["accent"]) >= 4.5
+        for ground in ("surface-panel", "surface-raised"):
+            assert _contrast(colour["critical"], colour[ground]) >= 4.5 and _contrast(colour["ink-2"], colour[ground]) >= 4.5
+
+
+def test_the_strip_with_an_answer_reads_the_final_check_through_one_place():
+    """Results that have not arrived answer nothing (`finalOf`): no part of the strip reads `results.final` itself, and the
+    round arithmetic of the old strip is gone."""
+    strip = (STATIC / "js" / "pages" / "study-strip.js").read_text(encoding="utf-8")
+    assert "results.final" not in strip and ".final ||" not in strip and "status-strip" not in strip and "intervalStrip" not in strip
+    assert "done || 0) + 1" not in strip and "roundWord" not in strip
+    recheck = STUDY_PAGE[STUDY_PAGE.index("recheck: function ()"):][:300]
+    assert "finalOf().recheck" in recheck
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert ".status-strip" not in css, "nothing uses it"
+
+
+def test_results_that_have_not_arrived_offer_no_report_and_say_nothing_of_the_run_before():
+    """The results on the page are the search's: no report, no line against the defaults, no branch's line, no rule."""
+    out = _study("""
+      study({status: {phase: "done", ran: {line: "All 4 rounds"}}, results: {final: {decision: "use", line: "Old."}, downloads: [{name: "report"}, {name: "settings_json"}],
+        against_defaults: {line: "Against the defaults"}, why_not_search: "Why"}});
+      S.st.owed = true;
+      process.stdout.write(JSON.stringify(String(S.statusStrip())));""")
+    for said in ("Open the report", "Against the defaults", "Old.", "The rule", "Why keep"):
+        assert said not in out, said
+    assert "No answer yet" in out and "All 4 rounds" in out
+
+
+def test_the_answers_strip_fits_every_width():
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert "minmax(0, 1.45fr) minmax(0, 1fr)" in _css(".study-strip.is-answer")
+    assert "overflow-wrap: anywhere" in _css(".strip-verdict") and "min-width: 0" in _css(".study-strip > *")
+    narrow = css[css.index("@media (max-width: 1099.98px) {"):]
+    assert ".study-strip.is-answer { grid-template-columns: minmax(0, 1fr)" in narrow[:narrow.index("\n}\n")]

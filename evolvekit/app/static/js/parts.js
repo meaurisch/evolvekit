@@ -58,12 +58,14 @@
   }
 
   // ------------------------------------------------------------------ controls
-  /** Button: primary, secondary, quiet; size m (44 px) or s (36 px, 44 on phones); disabled; on the accent fill. */
+  /** Button: primary, secondary, quiet; size m (44 px) or s (36 px, 44 on phones); disabled; on the accent fill; with an
+      `href` a link that looks like one. */
   EK.button = function (text, o) {
     o = o || {};
     var cls = "btn btn-" + (o.kind || "primary") + (o.size === "s" ? " btn-s" : "") + (o.onAccent ? " on-accent" : "") + (o.cls ? " " + o.cls : "");
     var a = Object.assign({ type: o.type || "button", class: cls, disabled: !!o.disabled, "aria-describedby": o.describedby,
       "aria-label": o.label, "aria-haspopup": o.haspopup, "aria-expanded": o.expanded, id: o.id, form: o.form }, act(o), o.attrs || {});
+    if (o.href) return html`<a${attrs({ href: o.href, target: o.target, rel: o.target ? "noopener" : null, class: cls })}>${o.icon || ""}<span>${text}</span></a>`;
     return html`<button${attrs(a)}>${o.icon || ""}<span>${text}</span></button>`;
   };
   /** A link that looks like the design's quiet text link; `href` or an action. */
@@ -620,6 +622,8 @@
     })}${o.started ? html`<span class="tl-label" style="left:0">${o.started}</span>` : ""}${o.ended ? html`<span class="tl-label" style="right:0">${o.ended}</span>` : ""}</div>`;
   };
 
+  /** The whole percents an axis that holds these values begins and ends at, a little clear of them. */
+  function axisOf(vals) { return [Math.floor(Math.min.apply(null, vals) - 0.6), Math.ceil(Math.max.apply(null, vals) + 0.6)]; }
   /** RangeBand: the range of a final check as a band through *today*: the estimate's dot with its figure above, both ends as
       figures under it, in the direction's words, the end on the losing side in the critical ink. `range` is a `shownRange`
       (improvements in percent: positive is a gain, drawn to the right); one case has an estimate and no ends.
@@ -628,7 +632,7 @@
     if (!range || range[0] == null) return "";
     o = o || {};
     var mean = range[0], lo = range[1], hi = range[2], has = lo != null && hi != null, digits = range[4] == null ? 1 : range[4], width = o.width || 440;
-    var vals = [0, mean].concat(has ? [lo, hi] : []), a = Math.floor(Math.min.apply(null, vals) - 0.6), b = Math.ceil(Math.max.apply(null, vals) + 0.6);
+    var axis = axisOf([0, mean].concat(has ? [lo, hi] : [])), a = axis[0], b = axis[1];
     var step = b - a <= 8 ? 1 : b - a <= 16 ? 2 : b - a <= 40 ? 5 : 10, ticks = [], out = [];
     function at(v) { return share(v - a, b - a); }
     function says(v) { return EK.change(v, o.direction, digits); }
@@ -651,6 +655,25 @@
     var aria = "Most likely " + says(mean) + (has ? ", " + (range[3] || EK.RANGE_NAME) + " from " + says(lo) + " to " + says(hi) : ", no range from one case") + "; today at 0.";
     return html`<div class="range-band${o.onAccent ? " on-accent" : ""}"><div class="rb" role="img" aria-label="${aria}"><span class="rb-axis"></span>${ticks}${out}</div>
       <div class="rb-sides type-small"><span>← ${loss}</span><span>${gain}${o.says ? " " + o.says : ""} →</span></div></div>`;
+  };
+
+  /** WhyKeep: why the search's figure did not become the answer, in two rows on one axis: what the search showed on the
+      cases it learned from as a bar from *today*, and the held-back cases' estimate as a dot with its range. A gain is its
+      figure alone, a loss has the direction's word. o: {learned (percent), range (a `shownRange`), direction, note (the
+      (i) with the verdict's sentence)}; nothing without both figures. */
+  EK.whyKeep = function (o) {
+    var r = o.range || [];
+    if (o.learned == null || r[0] == null) return "";
+    var mean = r[0], lo = r[1], hi = r[2], has = lo != null && hi != null, digits = r[4] == null ? 1 : r[4];
+    var axis = axisOf([0, o.learned, mean].concat(has ? [lo, hi] : [])), a = axis[0], b = axis[1];
+    function at(v) { return share(v - a, b - a); }
+    function says(v, d) { return EK.change(v, o.direction, d); }
+    function figure(v, d) { return v > 0 ? says(v, d).replace(/ (lower|higher)$/, "") : says(v, d); }
+    var today = html`<span class="wk-today" style="left:${at(0)}%"></span>`, from = Math.min(0, o.learned), to = Math.max(0, o.learned);
+    var aria = "Cases it learned from: " + says(o.learned) + ". Held-back cases: " + says(mean, digits) + (has ? ", " + r[3] + " from " + says(lo, digits) + " to " + says(hi, digits) : "") + ".";
+    return html`<div class="why-keep"><div class="wk-head"><span class="type-label">Why keep, when the search showed <span>${figure(o.learned)}?</span></span>${o.note || ""}</div>
+      <div class="wk" role="img" aria-label="${aria}"><span>Cases it learned from</span><span class="wk-track">${today}<span class="wk-bar" style="left:${at(from)}%;width:${share(to - from, b - a)}%"></span></span><span class="wk-figure">${figure(o.learned)}</span>
+        <span>Held-back cases</span><span class="wk-track">${today}${has ? html`<span class="wk-range" style="left:${at(lo)}%;width:${share(hi - lo, b - a)}%"></span>` : ""}<span class="wk-dot" style="left:${at(mean)}%"></span></span><span class="wk-figure">${figure(mean, digits)}</span></div></div>`;
   };
 
   /** ReservedPlace: a tab whose content is designed next: one sentence. */

@@ -208,6 +208,8 @@
   }
   function goalOf() { return (S.st.results && S.st.results.goal) || (S.st.status && S.st.status.goal) || null; }
   function hasExport(name) { return ((S.st.results && S.st.results.downloads) || []).some(function (d) { return d.name === name; }); }
+  /** Where the run's report opens in the browser. */
+  function reportHref() { return EK.withToken(EK.studyPath(S.st.slug, "/download/report?run=" + EK.q(S.st.run) + groupQ() + "&view=1")); }
 
   // ------------------------------------------------------------------ Pepper and the page title
   function companion() {
@@ -504,7 +506,8 @@
       waiting: function () { S.st.waiting = S.st.waiting ? null : (S.st.status.life || {}).note; drawStrip(); },
       check: function () { EK.post(EK.studyPath(S.st.slug, "/final-check" + runQ())).then(function () { EK.toast("done", "The final check started"); EK.rerender(); }).catch(EK.fail); },
       recheck: function () {
-        var r = S.st.results.final.recheck;
+        var r = finalOf().recheck;
+        if (!r) return;
         EK.post(EK.studyPath(S.st.slug, "/final-check" + runQ()), { seeds: r.seeds }).then(function () { EK.toast("done", "Checking again with more runs"); EK.go(EK.studyHref(S.st.slug)); }).catch(EK.fail);
       },
       "resume-campaign": function () {
@@ -554,10 +557,6 @@
             acts: { copy: function () { EK.copy(text).then(function (ok) { EK.toast(ok ? "done" : "error", ok ? "Copied" : "Could not copy"); }); },
               save: function () { location.href = EK.withToken(EK.studyPath(S.st.slug, "/download/settings_json?run=" + EK.q(S.st.run) + groupQ())); } } });
         }).catch(EK.fail);
-      },
-      why: function () {
-        EK.openDrawer({ title: "The rule", body: html`<p class="type-body">${(S.st.results && S.st.results.final && S.st.results.final.rule) || "Use when the chance of a gain is at least 95 %."}</p>
-          <p class="type-small ink-2">The final check runs the best combination and today’s ${whatOf()} on the held-back cases, which the search never saw.</p>` });
       },
       busy: function () {
         EK.openDrawer({ title: "Your computer is busy", body: html`<p class="type-body">Other programs used this computer while the study ran.</p>
@@ -693,7 +692,7 @@
 
   Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
-    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, header: header, tabsHtml: tabsHtml,
+    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
     slot: slot, drawView: drawView, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();

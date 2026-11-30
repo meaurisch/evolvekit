@@ -4,11 +4,14 @@
    What it says is `strip()`. While nothing has an answer (queued, starting,
    searching, the final check, stopped by you, stopped by an error) it has a
    state word, and is drawn as a state row with the buttons, readouts, the run's
-   timeline and the facts (`liveStrip`); with an answer it is the verdict. When
-   nothing has moved it is one of three: quiet, silent or gone, which the status
-   document's `life.note` says and nothing on the page. Every figure is a key of
-   the status document (docs/app.md). No part of it is a live region: what is
-   spoken is `said`, the state and the headline alone. */
+   timeline and the facts (`liveStrip`). With an answer it is the verdict's own
+   words with the buttons and the rule, and beside them the held-back cases'
+   range, why keep, and how it ran (`answerStrip`): the accent is for a *use*
+   and nothing else. When nothing has moved it is one of three: quiet, silent or
+   gone, which the status document's `life.note` says and nothing on the page.
+   Every figure is a key of the status or the results document (docs/app.md). No
+   part of it is a live region: what is spoken is `said`, the state and the
+   headline alone. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -22,17 +25,8 @@
       check_stopped: d === "stopped" || (s.phase === "stopped" && f.state === "stopped"), what: S.whatOf() };
   }
   function branchCount() { return EK.plural(S.st.status.bakeoff_refs.length, "branch", "branches"); }
-  function roundWord() {
-    var r = S.st.status.rounds || {}, now = Math.min((r.done || 0) + 1, r.planned || 99);
-    return r.planned ? "round " + now + " of " + r.planned : "round " + now;
-  }
-  /** The timeline of a strip with an answer that has no range to show. */
-  function timeline() {
-    var r = S.st.status.rounds || {}, ch = checkRuns();
-    var o = { rounds: Math.max(1, r.planned || (r.done || 0) + 1), done: Math.min(r.done || 0, r.planned || 999) };
-    if (ch) { o.done = o.rounds; o.check = ch.runs_planned ? [ch.runs_done, ch.runs_planned] : null; }
-    return o;
-  }
+  /** The results of a run that is over; empty while they have not arrived. */
+  function resultsOf() { return (S.st.status.phase === "done" && !S.unread() && S.st.results) || {}; }
   /** The final check's range so far, from the tries. */
   function check() { return (S.st.tries && S.st.tries.check) || null; }
   /** The final check's runs: `{runs_done, runs_planned}` of its stage while it runs, else of its place on the timeline;
@@ -63,7 +57,12 @@
     // A `word` makes it a live strip: {word, place (beside the word in the compact strip), life, title, reads, error,
     // found (since when the best has stood), idle (no pulse), blank (no timeline), note ("quiet", "silent" or "gone": its
     // tint, its sign and its timeline), stop (the compact strip's button, where the whole one has another), folded}.
-    var x = { tone: "panel", mark: "open", kickerTone: "accent", tag: "", right: "timeline", range: null, caption: "", acts: [], rule: false };
+    // Without one it is an answer: {tone, mark, kicker, head, why, sub, range, label (over the range, in place of its
+    // name), under (the sentence under it), keptWhy (`EK.whyKeep`'s figures), ran (false: not how it ran; or the words in
+    // place of its line), rule (the rule's line and its (i)), told (the note's last sentence)}.
+    var x = { tone: "panel", mark: "open", kickerTone: "accent", tag: "", range: null, caption: "", acts: [], rule: false };
+    var report = s.phase === "done" && !S.unread() && S.hasExport("report") ? { text: "Open the report", kind: "secondary", href: S.reportHref(), target: "_blank" } : null;
+    var copy = { text: "Copy a summary", kind: "secondary", act: "copy-summary" };
     var ch = check(), t = s.time || {}, b = bestPct();
     // Goals in order of importance: a best that does not gain on the first goal has no figure, and is not nothing.
     var best = b ? "Best so far: " + bestSays() : (s.best || {}).found ? "Not checked yet" : "Best so far: nothing yet", tag = b ? "Not checked yet" : "";
@@ -116,55 +115,56 @@
       var pg = S.perGroup();
       Object.assign(x, { tone: pg.decision === "use" ? "accent" : "panel", mark: EK.markOf({ kind: "finished", decision: pg.decision }), kickerTone: "",
         kicker: "Per kind of case · " + EK.plural(pg.groups.length, "group"), head: pg.line || "No answer yet", sub: pg.advice || "",
-        right: "", rule: true, acts: [{ text: "Copy", kind: "secondary", act: "copy-summary", label: "Copy a summary" }] });
+        ran: false, rule: true, acts: [report, copy] });
     } else if (d === "use") {
       Object.assign(x, { tone: "accent", mark: "use", kickerTone: "", kicker: "Use it · final check on " + EK.plural(f.n || S.heldCount(), "case"), head: verdictHead(f),
-        sub: verdictSub(f), right: "range",
-        range: EK.shownRange(f) || [f.mean, null, null],
-        // The chance in figures and the 90 % range, whose low end is the sentence's "at least" (decision 15);
-        // a run written before A1 keeps its own caption.
-        caption: f.range90 ? EK.rangeCaption({ decision: "use", chance: f.chance, range90: f.range90, posterior: f.posterior }) : "Likely range, on the final check", rule: true,
-        acts: [S.hasExport("settings_json") ? { text: "Save settings file", act: "save-settings" } : null, { text: "Copy", kind: "secondary", act: "copy-summary", label: "Copy a summary" }].filter(Boolean) });
+        sub: verdictSub(f), range: EK.shownRange(f) || [f.mean, null, null], rule: true,
+        // The chance in figures and the 90 % range, whose low end is the sentence's "at least" (decision 15); a run
+        // written before A1 has no such sentence.
+        told: f.range90 ? EK.rangeCaption({ decision: "use", chance: f.chance, range90: f.range90, posterior: f.posterior }) : "",
+        acts: [S.hasExport("settings_json") ? { text: "Save settings file", act: "save-settings" } : null, report, copy] });
     } else if (d === "keep") {
       // "No difference in any run" (`state: same`): the verdict's line, and no band, range or chance.
-      var same = f.state === "same";
+      var same = f.state === "same", kept = same ? null : EK.shownRange(f);
       Object.assign(x, { mark: "keep", kickerTone: "", kicker: "Keep · final check on " + EK.plural(f.n || S.heldCount(), "held-back case"), head: verdictHead(f),
-        sub: verdictSub(f), right: "range",
-        range: !same ? EK.shownRange(f) : null,
-        caption: same ? "" : S.isBakeoff() && !f.ci95 ? "Each branch’s answer is on the page that shows them side by side" : EK.rangeCaption({ decision: "keep", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior, failed_more: f.failed_more }), rule: true,
-        acts: [f.recheck ? { text: "Check with more runs", kind: "secondary", act: "recheck" } : null].filter(Boolean) });
+        sub: verdictSub(f), range: kept, rule: true,
+        under: f.failed_more ? EK.failedMoreWords(f.failed_more) : S.isBakeoff() && !same && !f.ci95 ? "Each branch’s answer is on the page that shows them side by side" : "",
+        told: kept ? EK.rangeCaption({ decision: "keep", chance: f.failed_more ? null : f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior }) : "",
+        keptWhy: resultsOf().why_not_search && kept ? { learned: resultsOf().learned_pct, range: kept, text: resultsOf().why_not_search } : null,
+        acts: [f.recheck ? { text: "Check with more runs", act: "recheck" } : null, report] });
     } else if (d === "worse") {
       Object.assign(x, { mark: "worse", kickerTone: "", kicker: "Worse · final check on " + EK.plural(f.n || S.heldCount(), "case"), head: verdictHead(f),
-        sub: verdictSub(f), right: "range", range: EK.shownRange(f), caption: EK.rangeCaption({ decision: "worse", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior }), rule: true,
-        acts: [{ text: "Start a new study", kind: "secondary", act: "next" }] });
+        sub: verdictSub(f), range: EK.shownRange(f), rule: true,
+        told: EK.shownRange(f) ? EK.rangeCaption({ decision: "worse", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior }) : "",
+        acts: [{ text: "Start a new study", kind: "secondary", act: "next" }, report] });
     } else if (d === "single") {
       Object.assign(x, { mark: "none", kickerTone: "", kicker: "Final check done · 1 held-back case", head: verdictHead(f),
-        sub: verdictSub(f), right: "range", range: [f.mean, null, null], caption: "One case: a number, no range",
-        acts: [{ text: "Hold back more cases", kind: "secondary", act: "next" }] });
+        sub: verdictSub(f), range: [f.mean, null, null], label: "Held-back case", under: "One case: a number, no range",
+        acts: [{ text: "Hold back more cases", kind: "secondary", act: "next" }, report] });
     } else if (d === "skipped" && f.not_run) {
       // The search stopped before its first round (persona p5, J1): why, in plain words, and Continue first.
-      Object.assign(x, { mark: "none", kickerTone: "warning", kicker: "The search did not run" + (s.time && s.time.used ? " · " + s.time.used : ""),
-        head: verdictHead(f), sub: verdictSub(f), caption: "No round ran · no final check", stoppedAt: true,
-        acts: S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").map(function (a, i) { return i === 0 ? Object.assign({}, a, { kind: "primary" }) : a; }) });
+      Object.assign(x, { mark: "none", kickerTone: "warning", kicker: ["The search did not run", ranUsed()].filter(Boolean).join(" · "),
+        head: verdictHead(f), sub: verdictSub(f), ran: "No round ran · no final check",
+        acts: S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").map(function (a, i) { return i === 0 ? Object.assign({}, a, { kind: "primary" }) : a; }).concat(report) });
     } else if (d === "skipped") {
-      Object.assign(x, { mark: "none", kickerTone: "", kicker: "Search done" + (s.time && s.time.used ? " · " + s.time.used : ""),
-        head: verdictHead(f), sub: verdictSub(f),
-        caption: EK.capital(roundWord()) + " · no final check", stoppedAt: true,
-        acts: S.continueActs("Search for longer") });
+      Object.assign(x, { mark: "none", kickerTone: "", kicker: ["Search done", ranUsed()].filter(Boolean).join(" · "),
+        head: verdictHead(f), sub: verdictSub(f), ran: [(s.ran || {}).line || roundsRan(), "no final check"].filter(Boolean).join(" · "),
+        acts: S.continueActs("Search for longer").concat(report) });
     } else if (d === "stopped" || s.phase === "stopped") {
       // The final check was stopped (the run's phase is `stopped`, and so is its check's state): what it has so far.
       var runs = checkRuns();
       Object.assign(x, { kickerTone: "", kicker: "Final check stopped" + (runs ? " · " + EK.int(runs.runs_done) + (runs.runs_planned ? " of " + EK.int(runs.runs_planned) : "") + " runs" : ""),
-        head: verdictHead(f), sub: verdictSub(f), right: ch && ch.mean != null ? "both" : "timeline", range: rangeSoFar(ch), caption: soFarWords("So far, on the final check", ch),
+        head: verdictHead(f), sub: verdictSub(f), range: rangeSoFar(ch), label: soFarWords("So far, on the final check", ch),
         acts: s.can_check ? [{ text: "Continue the check", act: "check" }] : [] });
     } else {
-      Object.assign(x, { mark: "none", kickerTone: "", kicker: "Finished", head: verdictHead(f), sub: verdictSub(f), acts: [] });
+      Object.assign(x, { mark: "none", kickerTone: "", kicker: "Finished", head: verdictHead(f), sub: verdictSub(f), acts: [report] });
     }
+    x.acts = x.acts.filter(Boolean);
     if (note === "quiet" && !x.idle && (s.phase === "search" || s.phase === "check")) {
       Object.assign(x, { note: note, word: x.word + " · quiet, and that is fine", place: "", life: s.phase === "check" ? x.head : "", reads: quietReads(x.reads[0]) });
     }
     // Why a keep is still keep when every held-back case improved (persona p4, H2): under the line.
-    if (s.phase === "done" && f.why_keep) x.why = f.why_keep;
+    if (s.phase === "done" && f.why_keep && !pg) x.why = f.why_keep;  // not one kind of case's, under the run's line
     if (s.group && s.phase === "stopped") {
       // A run per kind of case cannot carry on, nor check again (D37): it starts again.
       x.sub = x.life = PER_GROUP_STOPPED;
@@ -344,8 +344,15 @@
   }
   /** " in round 5", " in the final check", " after round 4"; nothing when it is not known. */
   function endedWords() { var e = endedRead(); return !e ? "" : (e.label === "Ended in" ? " in " : " ") + lower(e.value); }
-  /** "stopped at 5 h 17 min": what a run that is over ran (`ran.used`). */
-  function ranFor() { var s = S.st.status, used = (s.ran || {}).used || (s.time || {}).used; return used ? "stopped at " + used : ""; }
+  /** What a run that is over ran (`ran.used`). */
+  function ranUsed() { var s = S.st.status; return (s.ran || {}).used || (s.time || {}).used || ""; }
+  /** "stopped at 5 h 17 min". */
+  function ranFor() { return ranUsed() ? "stopped at " + ranUsed() : ""; }
+  /** "14 of 14 rounds", where the document has no line of how it ran. */
+  function roundsRan() {
+    var r = S.st.status.rounds || {};
+    return r.done == null ? "" : r.planned ? EK.int(r.done) + " of " + EK.plural(r.planned, "round") : EK.plural(r.done, "round");
+  }
   /** Kept: the finished rounds and the combinations of a run that is over. */
   function keptRead() {
     var k = S.st.status.kept;
@@ -378,25 +385,46 @@
   /** Whether the strip's sign is the one of a run that goes (a pulse, or the calm ring), and not a mark. */
   function moves(x) { return S.isLive() && S.st.status.phase !== "queued" && !x.idle && x.note !== "silent"; }
   function statusStrip() {
-    var x = strip(), acc = x.tone === "accent", phone = EK.isPhone();
-    var facts = liveFacts(S.st.status).concat(runFacts());
-    var factLine = facts.length ? html`<div class="strip-facts${acc ? "" : " ink-2"}">${facts.map(function (f) { return html`<span>${f}</span>`; })}</div>` : "";
-    if (x.word) return liveStrip(x, factLine);
-    var tl = timeline();
-    if (x.stoppedAt) tl.stoppedAt = (tl.done || 0) + 1;
-    var w = phone ? Math.max(280, window.innerWidth - 64) : 440;
-    var vis = x.right === "timeline" ? EK.runTimeline(Object.assign({ width: w }, tl))
-      : x.right === "both" ? html`${EK.runTimeline(Object.assign({ width: w }, tl))}${EK.rangeBand(x.range, { direction: measureOf().direction, says: measureOf().says, width: w })}`
-      : x.range ? EK.rangeStrip(x.range, { width: w, onAccent: acc }) : "";
+    var x = strip(), facts = liveFacts(S.st.status).concat(runFacts());
+    var factLine = facts.length ? html`<div class="strip-facts${x.tone === "accent" ? "" : " ink-2"}">${facts.map(function (f) { return html`<span>${f}</span>`; })}</div>` : "";
+    return x.word ? liveStrip(x, factLine) : answerStrip(x, factLine);
+  }
+  /** The strip with an answer: the mark and the state word, the verdict's words whole, the buttons and the rule; beside
+      them (below 1100 px under them) the range, why keep, how it ran. On a phone the range is above the buttons. */
+  function answerStrip(x, facts) {
+    var acc = x.tone === "accent", phone = EK.isPhone(), dim = acc ? "" : " ink-2";
     var acts = x.acts.map(function (a) { return EK.button(a.text, Object.assign({ kind: "primary", onAccent: acc }, a)); });
-    var rule = x.rule ? html`<p class="type-small strip-rule${acc ? "" : " ink-2"}">${S.st.results && S.st.results.final && S.st.results.final.posterior === false ? "The rule: use it at a 90 % chance or better, worst within 1 %." : "The rule: use it at a 95 % chance or better."} ${EK.link("Why", { act: "why", cls: acc ? "on-accent-link" : "" })}</p>` : "";
-    return html`<section class="status-strip${acc ? " is-accent" : ""}" aria-label="Status">
-      <div class="strip-main">${EK.verdictMark(x.mark, phone ? 36 : 44, acc)}<div class="strip-words">
-        <span class="type-label${x.kickerTone === "accent" && !acc ? " accent-ink" : x.kickerTone === "critical" ? " tone-critical" : ""}">${x.kicker}</span>
-        <p class="${acc ? "type-display" : "strip-head"}">${EK.figures(x.head)}${x.tag ? html` <span class="strip-tag">${x.tag}</span>` : ""}</p>
-        ${x.why ? html`<p class="type-body strip-why">${x.why}</p>` : ""}<p class="type-body${acc ? "" : " ink-2"}">${x.sub || ""}</p>${againstDefaults(acc)}${factLine}${branchLines(acc)}</div></div>
-      <div class="strip-side">${vis}${x.caption ? html`<span class="type-small${acc ? "" : " ink-2"}">${x.caption}</span>` : ""}
-        ${acts.length ? html`<div class="actions">${acts}</div>` : ""}${rule}</div></section>`;
+    var words = html`<div class="strip-said"><div class="strip-row">${EK.verdictMark(x.mark, phone ? 34 : 40, acc)}<span class="type-label${x.kickerTone === "warning" ? " tone-warning" : ""}">${x.kicker}</span></div>
+      <h2 class="strip-verdict">${EK.figures(x.head)}</h2>${x.why ? html`<p class="type-body strip-why">${x.why}</p>` : ""}${x.sub ? html`<p class="type-body${dim}">${x.sub}</p>` : ""}${againstDefaults(acc)}${facts}${branchLines(acc)}</div>`;
+    var does = html`${acts.length ? html`<div class="strip-acts">${acts}</div>` : ""}${x.rule ? ruleLine(x, dim) : ""}`;
+    var measured = html`${rangePart(x, acc, phone)}${x.keptWhy ? EK.whyKeep(Object.assign({ direction: measureOf().direction,
+      note: openNote("why-not-search", "Read why the search’s gain did not become the answer", x.keptWhy.text) }, x.keptWhy)) : ""}`;
+    var ran = howItRan(x), alone = !String(measured) && !String(ran);
+    return html`<section class="study-strip is-answer${acc ? " is-accent" : ""}${alone ? " is-alone" : ""}" aria-label="Status">${phone ? html`${words}${measured}${does}${ran}`
+      : html`<div class="strip-main">${words}${does}</div>${alone ? "" : html`<div class="strip-side">${measured}${ran}</div>`}`}</section>`;
+  }
+  function openNote(id, label, text) { return EK.infoNote(id, label, text, !!(S.st.openNotes || {})[id]); }
+  /** The rule in one line; behind its (i) the rule's own sentence, what the final check runs, and the range's caption. */
+  function ruleLine(x, dim) {
+    var f = S.finalOf();
+    var note = [f.rule || "Use when the chance of a gain is at least 95 %.", "The final check runs the best combination and today’s " + S.whatOf() + " on the held-back cases, which the search never saw.",
+      x.told ? x.told + "." : ""].filter(Boolean).join(" ");
+    return html`<p class="type-small strip-rule${dim}"><span>${f.posterior === false ? "The rule: use it at a 90 % chance or better, worst within 1 %." : "The rule: use it at a 95 % chance or better."}</span> ${openNote("rule", "Why this rule", note)}</p>`;
+  }
+  /** The final check's range as a band through today, under the name of the range it is; the sentence under it. */
+  function rangePart(x, acc, phone) {
+    var measure = measureOf(), width = phone ? Math.max(260, window.innerWidth - 64) : window.innerWidth < 1100 ? 440 : Math.min(440, (Math.min(1280, window.innerWidth) - 164) / 2.45);
+    var band = EK.rangeBand(x.range, { direction: measure.direction, says: measure.says, width: width, onAccent: acc }), name = (x.range || [])[3];
+    if (!band && !x.under) return "";
+    var label = x.label || (name ? name + (phone ? "" : ", held-back cases") : "Held-back cases");
+    return html`<div class="strip-range">${band ? html`<span class="type-label">${label}</span>${band}` : ""}${x.under ? html`<span class="type-small">${x.under}</span>` : ""}</div>`;
+  }
+  /** How a run that is over ran: its timeline, finished, and one line of facts (`ran.line`). Not of a run per kind of
+      case: the times the document has are one kind's. */
+  function howItRan(x) {
+    var s = S.st.status, t = s.time || {}, line = x.ran || (s.ran || {}).line || "", drawn = EK.ranTimeline({ segments: s.timeline, started: t.started, ended: t.ended });
+    if (x.ran === false || (!drawn && !line)) return "";
+    return html`<div class="strip-ran"><span class="type-label">How it ran</span>${drawn}${line ? html`<span class="type-small">${line}</span>` : ""}</div>`;
   }
   /** What is spoken when it changes: the state word and the headline, never the figures of every second. */
   function said() {
@@ -407,14 +435,14 @@
       document's own line and note under the answer, verbatim (as `study verdict` prints it):
       information about the same runs, never a second answer. */
   function againstDefaults(acc) {
-    var a = (S.st.results && S.st.status && S.st.status.phase === "done" && S.st.results.against_defaults) || null;
+    var a = resultsOf().against_defaults;
     if (!a || !a.line) return "";
     return html`<p class="type-small strip-against${acc ? "" : " ink-2"}">${EK.figures(a.line)}${a.note ? " " + a.note : ""}</p>`;
   }
   /** A finished bake-off: each branch's own line under the verdict, verbatim (as `study verdict` prints
       them), so a branch no run told from today's says so here too; its band, if any, is on Compare branches. */
   function branchLines(acc) {
-    var c = (S.st.results && S.st.status.phase === "done" && S.st.results.candidates) || [];
+    var c = resultsOf().candidates || [];
     if (!S.isBakeoff() || !c.length) return "";
     return html`<ul class="strip-branches type-small${acc ? "" : " ink-2"}">${c.map(function (b) {
       return html`<li><span class="mono">${b.ref}</span>: ${EK.figures(b.line)}</li>`;
@@ -434,15 +462,16 @@
       button: short ? null : x.acts.filter(function (a) { return a.act === "stop" || a.act === "save-settings"; })[0] || x.stop,
       link: short ? { text: "The answer", act: "view", arg: "overview" } : null });
   }
-  /** The measure that decided, or will: the results document's, else the goal; `says` is what a sentence calls it. */
+  /** The measure that decided, or will: the results document's, else the goal; `says` is what a sentence calls it: the
+      goal's words, else the measure's label, which is no sentence's beginning ("longest leg"). */
   function measureOf() {
     var goal = S.goalOf() || {}, measure = (S.st.results || {}).measure || goal;
-    return { direction: measure.direction, says: measure.says || (!measure.kpi || measure.kpi === goal.kpi ? goal.says : "") || measure.label };
+    return { direction: measure.direction, says: measure.says || (!measure.kpi || measure.kpi === goal.kpi ? goal.says : "") || String(measure.label || "").replace(/^[A-Z](?=[a-z ])/, lower) };
   }
   /** The verdict's two figures, "3.1 % lower · about 97 %": its `mean` in the direction of the measure that decided, and
       its `chance_words`. None without a mean, nor when they are those of another level than the goal (`numbers_from`). */
   function answerFigures() {
-    var r = S.st.results || {}, f = r.final || {};
+    var r = S.st.results || {}, f = S.finalOf();
     if (f.mean == null || (r.numbers_from && r.numbers_from.level !== 1)) return "";
     return [EK.change(f.mean, measureOf().direction), f.chance_words].filter(Boolean).join(" · ");
   }

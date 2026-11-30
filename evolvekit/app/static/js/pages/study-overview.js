@@ -89,7 +89,7 @@
       <div class="actions">${keepIt && S.hasExport("settings_json") ? EK.button("Show today’s settings", { act: "show-today" }) : ""}
         ${S.hasExport("settings_json") && !notRun ? EK.button(keepIt ? "Settings found, not recommended" : "Show the settings file", { kind: "secondary", act: "show-settings" }) : ""}
         ${EK.button("Copy a summary", { kind: "secondary", act: "copy-summary" })}
-        ${EK.link("Open the report", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/report?run=" + EK.q(S.st.run) + S.groupQ() + "&view=1")), target: "_blank" })}</div>
+        ${EK.link("Open the report", { href: S.reportHref(), target: "_blank" })}</div>
       <div class="link-row">${dl}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div></section>`;
   }
   function nextSteps() {
