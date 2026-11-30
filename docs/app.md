@@ -356,26 +356,109 @@ must keep), **Data changes** and AI help.
 
 ## The Study page
 
-![The Study page](app/study-light.png)
+<!-- picture: overview-running -->
 
-The page is, from the top: the header (when the run ran, what it studies),
-notices, the **status strip**, on a run per kind of case a chip per kind, and
-the tabs: **Overview**, **Settings** (a code study: **Code**), **Cases**,
-**The run**, with two or more goals **Trade-off** and with AI help **AI**. The
-strip is whole on Overview and in one row on every other tab.
+The page is, from the top: the header (when the run ran, what it studies, *Past
+runs*, *Set up*), notices, the **status strip**, on a run per kind of case a
+chip per kind, and the tabs: **Overview**, **Combinations**, **Settings** (a
+code study: **Code**), **Cases**, **The run**, with two or more goals
+**Trade-off** and with AI help **AI**. The strip is whole on Overview; on every
+other tab it is one row, with one button (*Stop*, or *Save settings file*). The
+tab is in the address, so a link opens the tab it was copied from.
 
-The strip says the study's one answer right now — the round, what is left,
-when it ends, and *Best so far: 1.9 % lower cost on the cases it learned
-from · Not checked yet* — and becomes the verdict when the final check
-has decided. The best so far is one figure, the one `evolvekit study status`
-prints, in its words; the Home card says the same. Nothing says *use
-it* before then. Once there is a verdict, the strip's headline and the
-sentence under it are the verdict's own `line` and `advice`, word for word,
-as `evolvekit study verdict` prints them: the page never composes its own.
-While the final check runs there is no verdict yet, so the strip says *No
-answer yet*. The app decides by one fixed rule, stated under the answer:
-*Use when the chance of a gain is at least 95 %.* It says *worse* when
-the chance of a gain is 5 % or less (as strict as use), and
+A *notice* is a line between the header and the strip: a campaign's next window
+(a paused one has *Resume the campaign*), a busy computer (*Is it still fair?*),
+a rehearsal clock, too few held-back cases for a firm answer, *An older run of
+this study* (*See the latest*).
+
+### The words
+
+| Word | Means |
+|---|---|
+| starting point, *today* | what the application runs with now: what everything is compared with |
+| combination | one set of values to try; its number is the same everywhere on the page |
+| round | one pass of the search over a group of combinations |
+| full look, quick look | tried on every study case; tried on a few cases and then stopped |
+| held-back case, final check | a case the search never saw; the best combination against the starting point on those cases |
+| cases it learned from | the study cases. A figure on them is of the best of many tries, so it is *not checked* |
+| give or take | how far the end may be from the time that is said, either way |
+
+### The strip while the study runs
+
+The strip says the study's one answer right now: four figures over the run's
+timeline.
+
+| Figure | Says |
+|---|---|
+| *Now* | the round, of how many, and the runs done of the part that runs now (*58 of 144 runs done · on 4 cases*: first the quick look, then the full look) |
+| *Left* | the time left, what is used, and *check included*: the final check is counted |
+| *Ends* | the day and time, *give or take* how much; before two rounds have finished, *about*. The (i) says what the time is based on and, when the pace so far buys fewer rounds than planned, *At this pace the time buys about 2 of the 11 planned rounds.* |
+| *Best so far* | one figure, on the cases it learned from, always with *Not checked yet*, and since when it has stood (*flat since round 4 (1 h 12 min)*) |
+
+The best so far is one figure, the one `evolvekit study status` prints, in its
+words; the Home card says the same. Nothing says *use it* before the final
+check has decided.
+
+The **timeline** is to scale in time: a block per round, done rounds filled, the
+running one filled as its runs finish, rounds to come dashed, the final check
+last. The line above the blocks is the best so far, the upright line is now, and
+the band around the end is as wide as *give or take*. It is wide while the
+search may settle: it may end soon, or run on. (On recorded and made-up runs the
+true end lay inside the band about 95 % of the time.) A search that has settled
+-- no round gained beyond the noise for a third of its planned rounds in a row,
+at least 3 -- ends early, unless its rounds were set by hand, and the time it
+leaves may go to the final check. "Settled" is a fact about the search, never
+about the result. Under the timeline stands what the AI has spent of its cap
+(*AI: $0.42 of $1.00*, or *AI: 4 requests* for a provider that counts
+requests), a fact too.
+
+Above the figures stand the state and when the last run finished (*last run
+done 40 s ago*):
+
+| State | Means | Press |
+|---|---|---|
+| *Queued* | it starts after another study, by itself: you can close the page | *Remove from queue* |
+| *Starting* | it gets ready, or measures today's settings | *Stop* |
+| *Searching*, *Searching again* | the rounds run; *again* after a stop, or with more time | *Stop* |
+| *Writing changes: 7 of 12* | the AI writes this round's changes, until their runs begin (never without AI help) | *Stop* |
+| *Final check* | the best combination and today's settings run on the held-back cases: *No answer yet*, and the range *So far* as a band | *Stop the check* |
+| *Stopping* | it was asked to stop and is ending | |
+| *Stopped by you* | where it ended, what is kept, the best so far | *Run the final check*, *Carry on* |
+| *Stopped by an error* | where it stopped, and the whole error | *Continue where it stopped*, *Start it again* |
+
+A stop keeps everything that is done. A run that has nothing to go on from
+offers *Start it again*.
+
+### When nothing moves
+
+| The strip | Means | Press |
+|---|---|---|
+| *Searching · quiet, and that is fine* | a long run, within its limit: for how long nothing has finished, how far the longest run is of its limit, when it ends | nothing, or *Stop* |
+| *No sign of life* (yellow) | the run stopped reporting, or one run is far past its limit: *It may be stuck in round 6*. The timeline is frozen at the last report; *Ends: Not known* | *Stop it and continue where it stopped*, or *Keep waiting*, which folds the warning until the state changes |
+| *Stopped without finishing* (red) | the run's process is gone (the computer restarted, say): where it ended and why, and what is kept | *Continue where it stopped*, *Run the final check now*, *Start it again* |
+
+<!-- picture: silent -->
+
+<!-- picture: gone -->
+
+*Stop it and continue where it stopped* asks once, stops the run, and goes on by
+itself when it has stopped; keep the app open until then. A run that cannot go
+on from there (per kind of case, a bake-off) and one of a campaign, which goes
+on in its windows, are only stopped. A run that died in its final check offers
+the check, not the search.
+
+### The strip with an answer
+
+<!-- picture: overview-use -->
+
+The strip becomes the verdict when the final check has decided. Once there is a
+verdict, the strip's headline and the sentence under it are the verdict's own
+`line` and `advice`, word for word, as `evolvekit study verdict` prints them:
+the page never composes its own. While the final check runs there is no verdict
+yet, so the strip says *No answer yet*. The app decides by one fixed rule, stated
+under the answer (*The rule: use it at a 95 % chance or better.*) and behind its
+(i) in its own sentence: *Use when the chance of a gain is at least 95 %.* It
+says *worse* when the chance of a gain is 5 % or less (as strict as use), and
 never *use* for a change that failed more runs than today's settings did: that
 is keep, and its line says so first (*Not proven on 3 held-back cases: it
 failed 4 runs the starting point finished; …*). A keep's chance just above 5 %
@@ -383,6 +466,7 @@ reads *over 5 %*, never like worse's; one just under 95 % reads *under 95 %*. Wi
 case (pure run noise) reads *use* in about 8.9 % of studies and *worse* in
 about 5 %. The chance shown is
 the chance the rule reads, so a *use* never shows a loss as its worst case.
+
 Every estimate shows its **90 % range** (the posterior's 5 % and 95 %
 quantiles) as a band through *today*, with both ends as figures in the
 measure's direction (*0.8 % lower*, *5.9 % lower*; on Home and Compare marked
@@ -399,54 +483,16 @@ was written before this rule keeps the rule it was decided by (*use it at a 90 %
 chance or better, worst within 1 %*), with its own words, its own 95 % range and its
 own decision.
 
-When nothing has moved the strip is one of three, as `life.note` says. *Quiet*
-(a long run, within its limit) keeps the plain strip: *quiet, and that is fine*,
-for how long, how far the longest run is of its limit, and when it ends.
-*Silent* (no heartbeat, or a run far past its limit) is tinted: *No sign of
-life*, the timeline frozen at the last report, no end, and two buttons: *Stop
-it and continue where it stopped* (a run that cannot go on from there, and a
-campaign's, is only stopped) and *Keep waiting*, which folds the warning until
-the note changes. *Gone* (its process died) is *Stopped without finishing*: where it
-ended and why, what is kept, then *Continue where it stopped*, *Run the final
-check now*, *Start it again*.
-
-While a round's changes are being written by the AI the strip says so —
-*Writing changes: 7 of 12.* — until that round's runs begin; a study without
-AI help writes no changes, so it never says it. Two facts are said as the
-status document has them: under the timeline what the AI has spent of its cap
-(*AI: $0.42 of $1.00*, or *AI: 4 requests* for a provider that counts
-requests), and behind the (i) of *Ends*, after the first round, when the pace
-so far buys fewer rounds than planned, *At this pace the time buys about 2 of
-the 11 planned rounds.* Neither is a claim about the result. The number is
-the run's own: after every round the search re-plans from what its rounds
-measured and writes it into `job.json`'s `plan`, beside the planned numbers
-(which stay): `rounds_done` (the rounds finished), `rounds_left` (the rounds
-the search time left buys at the measured pace; `null` until the first round)
-and `measured` (`{"round_s", "ai_child_s"}`: one round as measured, the median
-round's runs plus the children's AI writing time, and the AI's seconds per
-child, from the rounds whose changes this session wrote; `null` until the
-first round). The pace is `rounds_done + rounds_left`; a run from before
-these keys keeps reading the pace from its rounds' times. A search that has
-settled -- no round gained beyond the noise for a third of its planned
-rounds in a row, at least 3 -- ends early, unless its rounds were set by hand:
-`job.json`'s `search` then has `converged: true`, `flat_rounds`, `window` and
-`used_s` (the search's active seconds when it ended), and the final check's
-`final.saved` says what became of the time it left: `{"s", "spent", "why"}`,
-the seconds saved, whether the check's one extension spent them on more runs
-per held-back case, and `why` -- `extended` (it did), `cases` (only more
-held-back cases could firm up the answer), `answered` (the first read already
-gave it) or `at_cap` (no run could be added: every case already had 12, the
-time left paid for no run, or a stop was asked for). "Settled" is a fact about the search, never about the
-result. The run says the spend too, and once the run is finished the verdict's
-own figure.
-
-- **Use it** (the strip turns orange): *Probably better: 1.4 % lower cost
-  on 3 held-back cases, a chance of about 96 %; …*, then *Use the new
-  settings: they are probably better on cases the search never saw.*;
-  *Save settings file*, *Open the report*, *Copy a summary*.
+- **Use it** (the strip turns orange, only then): *Probably better: 1.4 % lower
+  cost, a chance of about 96 %; …*, then *Use the new settings: they are
+  probably better on cases the search never saw.*; *Save settings file*, *Open
+  the report*, *Copy a summary*.
 - **Keep**: *Not proven on 3 held-back cases: …* (*a chance under 95 %*),
-  then *Keep today's settings … for now: the gain is not proven.*; *Check
-  with more runs* (twice the runs per case, said on the button) keeps the runs it did and adds others. It is offered
+  then *Keep today's settings … for now: the gain is not proven.* When the
+  search showed a larger gain, *Why keep, when the search showed 3.8 %?* draws
+  both figures, and its (i) says why the held-back one is the answer.
+  *Check with more runs* (twice the runs per case; The run says how many and how
+  long) keeps the runs it did and adds others. It is offered
   only after a single read of the answer: the final check reads its answer
   after its first runs and, while the answer is keep and more runs can help,
   adds all its extra runs at once and reads it once more, so an answer has
@@ -458,98 +504,265 @@ own figure.
   a loss, the verdict's `why_keep` stands between the line and the advice:
   *Every held-back case was lower (3.1 % and 8.2 %), but with only 2 cases
   the range is too wide to rule out a loss: hold back more cases for a firmer
-  answer.* A campaign's run says among the strip's facts when it ran, on the
-  window clock (*Ran in its windows: Sat 00:04 – Sun 09:27*).
+  answer.*
 - **One case**: *Not proven, one held-back case: 4.8 % lower tour length.*,
   then *Keep today's settings …: one held-back case is too few cases to tell
   (the 11 runs were all on it); a study that holds back three or more can.*;
   *Hold back more cases*.
-- **Worse**, **nothing beat
-  the starting point**, a **stopped** check (*Continue the check*), a study
-  **stopped by you** (*Run the final check*, *Carry on*) or **by an error**
-  (*Continue where it stopped*), and **queued** (*Remove from queue*).
+- **The others**, each with the verdict's own words: *Worse* (*Start a new
+  study*); *Search done*, when nothing beat the starting point or no case was
+  held back (*Search for longer*); *The search did not run* (*Continue for 22 h
+  more*); *Final check stopped*, with the range so far (*Continue the check*).
 
-Under the strip, the tabs:
+<!-- picture: overview-keep -->
 
-- **Overview** — the chart *Best so far, over time*: every combination by when
-  it finished and its change against today on the cases it learned from; the
-  line is the best so far, on full looks only (all study cases), so a lucky
-  quick look on a few cases never sets it, and its figure is the strip's. While
-  it runs, beside it what runs right now, the runs that failed and the AI's
-  spend; with an answer, first what changes, the held-back cases and every
-  measure on them. Then *What next*.
-- **Combinations** — every combination as a row (not on a bake-off): its state,
-  why it stopped, the goal's change as a bar around today, every other measure,
-  and every setting, tinted where it is not today's (a code study: the lines
-  added and removed). It opens sorted by the goal: full looks first, then quick
-  looks and what runs, then what failed or was left out, each in the goal's
-  order; a press on a head sorts by that column, plainly. Chips show one state,
-  or one reason; the (i) beside *All* says what it counts, and what the strip's
-  *combinations tried* does. *+ Filter* adds a condition on a measure or a
-  setting (*above*, *below*, *equal to*, *one of*; on the goal *at least* and
-  *at most* so many percent lower or higher). *Find a number* opens a
-  combination wherever it is. Tick up to two: they stay picked, are ringed in
-  every plot (in a code study marked in Code), and *Compare the two* puts them
-  side by side. *Save as .csv* has every combination, whatever the filter shows.
-  Other places lead here: *See them* (Overview: the full looks about as close as
-  the best, filtered by the goal), *Which* (Overview: those that failed), *All
-  settings of combination 98* (Overview: its drawer) and the reasons of *What
-  went wrong*. The address keeps the state, the reason, the sort and the
-  combination that is open; of a run per kind of case the links and the file are
-  of the kind that is shown. On a phone each combination is a card (its settings
-  that are not today's, as *today → value*; *Only changes* leaves out its line
-  of measures), *Sort* and *Filter* are sheets, *Show 25 more* adds to the list,
-  and what is picked stays on top of it, with a tray at the bottom.
-- **Cases** — a row per study case, a dot per try, and how many tries beat
-  today on it (*ahead of today*, never *better*: these are not checked). A dot
-  says what the row of its combination does, here, on Overview and in Settings:
-  filled a full look, hollow not one, a cross left out.
-- **Settings** — one panel per tuned setting: the value tried across, the
-  result up, today's value dashed and the band of values that did well; the
-  settings that moved the result most come first.
-- **The run** — a card per question. *The set-up*: the starting point, goal,
-  what decides (the rule in its own sentence, before the final check too),
-  rules, cases (*which* lists them), times, application and harness as the run
-  recorded them (what an older run did not record is left out), and what is
-  tuned, today's value on the range tried. *How it ran*: the verdict's own
-  sentence (*As planned* only when it is done and was checked, was not
-  continued, ran exactly its planned rounds and the document has neither
-  `how_it_ran` nor `saved_line`), the rounds and
-  combinations of the plan, the run to scale in time, the final check, and
-  *Check again with more runs* where it is offered. *What went wrong*: each
-  reason with its runs, its combinations (a press shows them in Combinations)
-  and what to do about it, the runs of the final check that
-  failed and the starting point's; *Nothing went wrong* only when none of these
-  is there. *What it cost*: the time, the AI's spend, the search's runs. *Files*: the settings to use or to keep, the summary,
-  the report, every download, the study as a zip (of a finished run only). *Figures*: the held-back
-  cases, the cases it learned from and every measure, in folded tables. While
-  the run goes the same cards say what ran so far.
+Beside the words stand the range and *How it ran*: the timeline as it was, and a
+line (*All 14 rounds · 163 combinations tried · 17 h 42 min*). A campaign's run
+says when it ran, on the window clock (*Ran in its windows: Sat 00:04 – Sun
+09:27*), and a warm-started study how it compares with the harness defaults.
 
-Hover, focus or tap a dot for its card; click it (or Enter) to keep the card,
-with *Pick it* and *Details*. When the answer is *use it*, the checked
-combination and its family — the combinations it came from, back to today's
-settings — are marked on the chart. *Details*, a row of
-Combinations and a picked number open one combination in full, in a drawer
-(full screen on a phone): its state with its figure or its reason, and why;
-the combination it came from; *Case by case*, one cell per study case in the
-study's order, and the cases one by one; what it changed, today → this one on
-the range tried, and what is as today (a repeat, whose values the run did not
-keep: the one it is the same as, to open, or today's values); and what its
-failed runs printed and how each was started. *Compare with another* asks for a
-number and puts the two side by side; *Save its settings file* saves the file of
-its values (where the run has a settings file). The drawer stays open and up to
-date while the run goes and when it ends.
+### Overview
 
-Two that are picked stand **side by side** with *Compare the two* (*Compare* in
-a phone's tray), in a drawer of the same kind: in how many settings they
-differ; every measure, and each setting that differs, with the one (a dot), the
-other (a ring) and today (a line) on one axis, and the values; the settings
-that are the same in both, and the cases of both, on a press. Two that ran on
-different cases have a today each, and a line says so. *Compare with today
-instead* puts the starting point in the place of the second, and back. The
-accent marks only the one the final check says to use. In a code study the
-changes stand side by side, each with *Show the change*. Closing it leaves the
-table, what is picked and the focus as they were.
+**While it runs** its chart is *Best so far, over time*: every combination by
+when it finished, up by its change against today on the cases it learned from.
+
+| Sign | Is |
+|---|---|
+| filled dot | a full look |
+| hollow dot | a quick look. It may stand above the line: only a full look, on every study case, can become the best so far |
+| cross | it did not finish, or was left out |
+| filling ring | running now |
+| orange line | the best so far; its end is the strip's figure |
+| arrowhead at the edge | further off than the axis goes |
+
+The time to come is hatched, the final check's place marked. Hover, focus or tap
+a dot for its card; click it (or Enter) to keep the card, with *Pick it* and
+*Details*; the arrow keys go from dot to dot, Escape closes the card. Beside the
+chart: *Right now* (each run that is going: combination, case, minutes of its
+time limit), *Runs that failed* by reason (*Which* opens them) and, with AI
+help, *AI so far*.
+
+**With an answer**, first what it says, then how the search got there:
+
+- *What changes*: each changed setting as *today → new* on the range that was
+  tried, the others in a line, *All settings of combination 98*. Unless the
+  answer is use it says *Nothing to change: keep today's settings* first, and is
+  headed *Settings found, not recommended*.
+- *Held-back cases*: how many came out better and worse, and a bar per case from
+  *today*, the overall figure dashed. A case's change is the verdict's, the mean
+  of the paired runs.
+- *Every measure, on the held-back cases*: today → new, and a bar to the right
+  where it is better. With several goals, one that moved against its direction
+  has *See the trade-off*.
+- *How the search got there*: the same chart, complete, with what the final check
+  found at its right end and the checked combination marked, on *use* with its family (the
+  combinations it came from, back to today's settings). Beside it
+  *Best found* (the round), *Close to it* (how many other full looks are within
+  what one run varies; *See them*) and *Learned vs held back*, the two figures.
+
+**What next**, at the foot: *Continue for 22 h more* (the same run goes on: the
+rounds done are kept, then the final check runs again; on a study with a
+schedule *Search 18 min more in the next window (Sat 00:00)*, which waits for
+that window, and a smaller *Search now instead*; neither while the campaign is
+armed or a new campaign waits to start a fresh run, and both are disabled from
+the first click until the app answers), *Start a new study from this*, *Compare
+with…*.
+
+Every figure for a combination is written as the report writes it: one
+decimal and the measure's own direction, never *better* — a dot's card reads
+*7.5 % lower (not checked)*. Once the final check has decided, the combination
+it checked says the decision (*Combination 17 · final check: keep*), and no
+other carries a judgement.
+
+### Combinations
+
+<!-- picture: combinations -->
+
+A row per combination (a bake-off has no search, so no such tab), with its state
+and *Why it stopped* in one sentence:
+
+| State | Means |
+|---|---|
+| *Running* | being tried now |
+| *Full look* | finished on every study case |
+| *Quick look only* | stopped after a few cases: others were ahead, or the run ended |
+| *Failed* | its runs did not finish (one that worked on its retry is not failed) |
+| *Left out* | broke a rule, the same as another, could not be tried, or the run stopped before it was measured |
+| *Best so far* | the strip's combination, while the run goes |
+| *Final check: use it*, *Final check: keep*, … | the one the final check checked, with its decision; no other row has one |
+
+Then the goal's change as a bar around today (hollow: on fewer cases than all),
+every other measure, and every setting, tinted where it is not today's; today's
+value stands under the column's name. A code study has one column instead of the
+settings: the lines added and removed. A measure on fewer cases than all is
+muted, and its tooltip says today's on those very cases.
+
+- **Order.** By the goal: full looks first, then quick looks and what runs, then
+  what failed or was left out, each best first. A press on a column's name sorts
+  by it, a second press turns it round. 25 rows a page.
+- **Filter.** The chips show one state; under *Failed* and *Left out* a second row
+  of chips shows one reason. *+ Filter* adds a condition on a measure or a
+  setting (*above*, *below*, *equal to*, *one of*; on the goal *at least* and *at
+  most* so many percent lower or higher); several must all hold. The (i) beside
+  *All* says what it counts, and what the strip's *combinations tried* does.
+- **Columns** chooses which are shown, or *Only settings changed on this page*;
+  *Only changes* puts a dot where a setting is as today. A line under the table
+  says how many settings are further right.
+- **Find a number** opens a combination wherever it is.
+- **Pick** up to two with the tick boxes (a third lets the first go). They stay
+  picked, are ringed in every plot (in a code study marked in Code), and *Compare
+  the two* puts them side by side.
+- **Save as .csv** has every combination, whatever the filter shows, and opens in
+  Excel with a double-click.
+
+<!-- picture: combinations-big -->
+
+While the run goes the table follows it and keeps your order, filter, page, ticks
+and place. The address keeps the state, the reason, the order and the
+combination that is open. Other places lead here: *See them*, *Which*, and the
+reasons of *What went wrong*.
+
+### One combination, and two side by side
+
+<!-- picture: combination -->
+
+A press on a row, *Details* on a dot's card, or a picked number opens one
+combination in full, in a drawer: its state with its figure or its reason; the
+combination it *came from*; *Case by case*, one cell per study case in the
+study's order, and the cases one by one; *What it changed*, today → this one on
+the range tried, and what is as today (a repeat names the one it is the same
+as); and what its failed runs printed and how each was started. *Compare with
+another* asks for a number. *Save its settings file* saves the file of its
+values (where the run has a settings file). The drawer stays open and up to date
+while the run goes and when it ends.
+
+**Two side by side**: in how many settings they differ; every measure, and each
+setting that differs, with the one (a dot), the other (a ring) and today (a
+line) on one axis, and the values; the settings that are the same in both, and
+the cases of both, on a press. Two that ran on different cases have a today
+each, and a line says so. *Compare with today instead* puts the starting point
+in the place of the second, and back. Orange marks only the one the final check
+says to use. In a code study the changes stand side by side, each with *Show the
+change*. Closing it leaves the table, what is picked and the focus as they were.
+
+### Settings and Cases
+
+**Settings** has one panel per tuned setting: the value tried across, the result
+up, today's value dashed and, shaded, the stretch of values of tries over 1 % ahead of
+today (not checked). The settings that moved the result most come first; *Show
+all* has those after the sixth.
+
+**Cases** has a row per study case, a dot per try, and in how many full looks it
+was ahead of today there (*ahead*, never *better*: these are not checked), and
+names the hardest case. The checked combination and those picked are lines
+through the cases. A dot says what the row of its combination does: filled a
+full look, hollow not one, a cross left out. Each case's group stands as a small
+badge before its name: for a run per kind of case, the group the run gave it;
+for any other run, the case's group in `groups.json` (from `study groups` or the
+tags), when there is one. A held-back case's group is the one the rule gives it,
+not the one its features are nearest: the groups are made from the cases to
+learn from alone, and the final check then checks the rule a planner will use.
+On a phone, where the plot has no width to spare, the badges show only when the
+rows are of more than one group.
+
+### The run
+
+<!-- picture: the-run -->
+
+| Card | Says |
+|---|---|
+| *The set-up* | the starting point, the goal, what *decides* (the rule, before the final check too), the rules, the cases (*which* lists them), the times, the application and the harness as the run recorded them (what an older run did not record is left out), and what is tuned, today's value on the range tried |
+| *How it ran* | *As planned*, or the verdict's own sentence on how much of the plan ran and why; rounds and combinations of the plan; the run to scale in time; the final check in a line; *Check again with … runs per case* where it is offered. The search's best is said as past (*The search's best was … The final check's verdict is the answer on the cases the search never saw.*, or *It was not checked …*) |
+| *What went wrong* | each reason with its runs, its combinations (a press shows them in Combinations) and *What to do about it*; the runs of the final check that failed, and the starting point's. *Nothing went wrong* only when none of these is there |
+| *What it cost* | the time, the AI's spend, the search's runs |
+| *Files* | of a finished run: *Settings to use*, or *Settings to keep* with today's first and what was found as *not recommended*; *Copy a summary*; *Open the report* (every number on one page, to read or send as `report.html`: it leads with the verdict's line and advice; the search's figure comes after it, on the cases the search learned from, not checked); the harness's files (the settings, as flags, the data changes, the changed requests) and the study itself as one zip |
+| *Figures* | the held-back cases, the cases it learned from and every measure, in folded tables |
+
+*As planned* stands only when the run is done and was checked, was not
+continued, ran exactly its planned rounds, and nothing is said of how it ran or
+of saved time. While the run goes the same cards say what ran so far.
+
+### Trade-off and AI
+
+Places kept for what is designed next; each says so in one sentence.
+**Trade-off** stands on a study with two or more goals, **AI** on one with AI
+help, and neither on any other.
+
+### On a phone
+
+*Ends* stands on top of the figures and *Best so far* under the timeline; the
+tabs scroll sideways; drawers fill the screen. On every tab but Overview a
+decided strip is its word and the verdict's two figures, and *The answer* opens
+Overview. In Combinations each combination is a card (its settings that are not
+today's, as *today → value*; *Only changes* leaves out its line of measures),
+*Sort* and *Filter* are sheets, *Show 25 more* adds to the list, and what is
+picked stays on top of it, with a tray at the bottom (*Compare*).
+
+<!-- picture: phone-running -->
+
+<!-- picture: phone-use -->
+
+<!-- picture: phone-combinations -->
+
+### Past runs, and a newer run
+
+*Past runs* lists every run of the study with its verdict, newest first, with
+*Compare two runs*. When the latest run does not say use and an earlier run of
+the study did, the header (on the latest run's page), Home's card and `study
+status` add one line: *An earlier run (<id>) says use: <its verdict line>*. A
+run `study pr` made a branch for says so in its header and in `study status`:
+*Branch <name> pushed to <remote>*, or *made, not pushed* (from
+`runs/<id>/pr.json`).
+
+The page keeps up with the study while it is open: a run started elsewhere (a
+bake-off from the terminal) is shown within seconds, when the page showed the
+newest run, and *Past runs* follows every run that starts or ends. The app runs
+one study at a time. A study started while another runs waits its turn and
+starts by itself; a run that was continued after it died says *Searching again*
+and goes on with the rounds it had left. The tab's title says when a study is
+done.
+
+### A run per kind of case
+
+A run per kind of case (`per_group: true`, see the README's *Settings per
+kind of case*) has one search and one final check per group. While it goes the
+strip is of the kind that is shown; done, it says the run's own verdict line and
+advice (*Per kind of case: not every group is shown to beat today's settings
+(large: keep).*). First on Overview, **Per kind of
+case** lists each group — its verdict mark, its name, its cases to learn
+from and held back, and its own verdict line, word for word — and then
+*Which cases get which settings*, the sentences of `rule.md`. A kind whose
+answer is *use* by its own chance reads *Its answer is read once every kind of
+case is checked.* until all are done; the kinds are then judged together, and
+one that fails says *Not proven on 3 held-back cases with 3 kinds of case
+compared*. A kind with fewer than two held-back cases was joined to the
+nearest kind before the run, and `rule.md` names its tag with the kind that
+took it (*tagged large or small*).
+
+Over the tabs, one chip per group picks which group's combinations, cases,
+settings and times they show (while the run goes, the group it is on, marked
+*running*, else the first); a kind that is done, or has not begun, says so, and
+a drawer closes when another kind is shown. Each card of The run names its group,
+*Settings to use* or *to keep* is then that group's, by its own
+verdict, and the downloads add
+`settings_by_group.json` and `rule.md`. *Ends* is the whole run's, and the header
+says only when the run started. While the run goes, its card on Home
+and in *Past runs* says which group it is on (*running · group 2 of 3
+(large) · round 1 of 4 · 9 min left*).
+
+Such a run offers no *Continue*,
+*Carry on* or *Check with more runs*: it cannot yet go on, and starts again
+instead — stopped, its strip says *A run per kind of case cannot carry on
+yet: start the study again.* with *Start it again*; stopped or failed, the
+views show the group it stopped in. *Open the report* and *Copy a summary*
+lead with the run's own line and advice and each group's own line; what
+follows is the shown group's, and says so (*The final check of small*,
+*Final check (small): …*). A run per kind of case is never one side of a
+compare: the page, *Past runs* and Home offer none, and `/api/compare`
+answers 409 *a run tuned per kind of case is compared group by group on its
+own page*.
+
+### Code studies
 
 In a code study a combination is a change to the source. Its card's last
 line says how big it is — *+3 −1 lines in solver.py*, or *No change: today's
@@ -565,122 +778,7 @@ from the command line: `study export SLUG --diff` writes it as a patch, and
 `study pr SLUG` makes a branch and a pull request of it (only with `--yes`;
 see the README's [Code studies](reference.md#code-studies)).
 
-A run per kind of case (`per_group: true`, see the README's *Settings per
-kind of case*) has one search and one final check per group. Its strip says
-the run's own verdict line and advice (*Per kind of case: not every group is
-shown to beat today's settings (large: keep).*); under it, **Per kind of
-case** lists each group — its verdict mark, its name, its cases to learn
-from and held back, and its own verdict line, word for word — and then
-*Which cases get which settings*, the sentences of `rule.md`. A kind whose
-answer is *use* by its own chance reads *Its answer is read once every kind of
-case is checked.* until all are done; the kinds are then judged together, and
-one that fails says *Not proven on 3 held-back cases with 3 kinds of case
-compared*. A kind with fewer than two held-back cases was joined to the
-nearest kind before the run, and `rule.md` names its tag with the kind that
-took it (*tagged large or small*). Over the
-tabs, one chip per group picks which group's tries, cases, settings and times
-they show (`?group=` on the status, tries and results; while the run goes, the
-group it is on, marked *running*, else the first); each card of The run names
-that group, *Settings to use* or *to keep* is then that group's, by its own
-verdict, and the downloads add
-`settings_by_group.json` and `rule.md`. While the run goes, its card on Home
-and in *Past runs* says which group it is on (*running · group 2 of 3
-(large) · round 1 of 4 · 9 min left*). Such a run offers no *Continue*,
-*Carry on* or *Check with more runs*: it cannot yet go on, and starts again
-instead — stopped, its strip says *A run per kind of case cannot carry on
-yet: start the study again.* with *Start it again*; stopped or failed, the
-views show the group it stopped in. *Open the report* and *Copy a summary*
-lead with the run's own line and advice and each group's own line; what
-follows is the shown group's, and says so (*The final check of small*,
-*Final check (small): …*). A run per kind of case is never one side of a
-compare: the page, *Past runs* and Home offer none, and `/api/compare`
-answers 409 *a run tuned per kind of case is compared group by group on its
-own page*.
-
-The Cases view shows each case's group as a small badge before its name:
-for a run per kind of case, the group the run gave it; for any other run,
-the case's group in `groups.json` (from `study groups` or the tags), when
-there is one. A held-back case's group is the one the rule gives it, not the
-one its features are nearest: the groups are made from the cases to learn
-from alone, and the final check then checks the rule a planner will use.
-On a phone, where the plot has no width to spare, the badges show only when
-the rows are of more than one group.
-
-`groups.json` (`"format": 2`) holds what the grouping found: `method`
-(`features`, `tags` or `one`); `assigned`, how the held-back cases were put
-in groups (`stump` by the rule, `tags`, `one` for a single group, `nearest`
-to the nearest group's centre when no single split tells the groups apart:
-an asked-for 4 or 5 groups, or 2 or 3 left by a merge whose cases to learn
-from no one split separates); `k`;
-`silhouette`, the best one tried (kept on a single group too, when groups
-were tried and did not separate clearly); `min_silhouette` (0.5, not on a
-grouping by tags); `groups`, `{name: {training, test, merged_from}}`;
-`stump`, the rule over the cases to learn from (`{feature, thresholds,
-sides, misplaced}`); `accuracy`, `{training: {right, of}, held_back: {right,
-of}}` (the cases to learn from the rule puts in the group they were found
-in; of the held-back cases the rule could read, those it puts in the group
-whose centre is nearest — the notes name the others); `features` (a value
-that is not a number is `null`; a case to learn from with one is left out
-of making the groups and joins one afterwards, and a note says so), `describe`, `notes`, `cases`, `tags` and `stamps`. A study's
-file of format 1 grouped by features counts as out of date (the Cases view
-shows no group from it, and the next `study groups` or start of a run per
-kind of case computes the groups again), since it placed the held-back cases
-by k-means; one grouped by tags
-means the same and is read as it is; a finished run's own copy is read
-whatever its format, and its `rule.md` keeps the sentence it was written
-with.
-
-Every figure for a combination is written as the report writes it: one
-decimal and the measure's own direction, never *better* — a dot's card reads
-*7.5 % lower (not checked)*. Once the final check has decided, the combination
-it checked says the decision (*Combination 17 · final check: keep*; its row
-*Final check: keep*), and no other carries a judgement. The tabs' counts
-follow the run as it goes. The held-back table under *Figures* on The run gives
-each case's change as the verdict computes it, the mean of the paired runs.
-
-| Dark | Phone |
-|---|---|
-| ![The Study page in dark](app/study-dark.png) | ![The Study page on a phone](app/study-phone-dark.png) |
-
-On Overview *What changes* says what changed (old value → new, with what each
-setting does), headed as not recommended unless the answer is use. *Files* on
-The run — *Settings to use*, or *Settings to keep* with today's settings first
-when the answer is keep — has *Show the settings file*, *Copy a summary*, *Open
-the report* (every number on one page, to read or send as `report.html`: it
-leads with the verdict's line and advice; the search's figure comes after
-it, on the cases the search learned from, not checked; and when the verdict
-is not use, the settings file in it is headed *Settings found, not
-recommended (the verdict says keep today's)*), the
-harness's files (the settings, as flags, the data changes, the changed
-requests) and the study itself as one zip. **What next** on Overview: *Continue for
-another 22 h* (the same run goes on: the rounds done are kept, then the final
-check runs again; on a study with a schedule *Search 18 min more in the next
-window (Sat 00:00)*, which waits for that window, and a smaller *Search now
-instead*; neither while the campaign is armed or a new campaign waits to
-start a fresh run, and both are disabled from the first click until the
-app answers), *Start a new study from this*, *Compare with…*. Under *How it ran*
-a finished run's best so far is said as past (*The search's best was … The
-final check's verdict is the answer on the cases the search never saw.*, or
-*It was not checked …*). *Past
-runs* lists every run of the study with its verdict. When the latest run
-does not say use and an earlier run of the study did, the header (on the
-latest run's page), Home's card and `study status` add one line: *An earlier
-run (<id>) says use: <its verdict line>*. A run `study pr` made a branch for
-says so in its header and in `study status`: *Branch <name> pushed to
-<remote>*, or *made, not pushed* (from `runs/<id>/pr.json`). The page keeps up with
-the study while it is open: a run started elsewhere (a bake-off from the
-terminal) is shown as soon as it starts, when the page showed the newest run,
-and *Past runs* and its list follow every run that starts or ends. It asks
-for the study's runs as often as the runs route says (`poll_s`: every 5 s
-while a run is live, every 10 s when none is). A
-bake-off's strip lists each branch's own line under the verdict; a branch
-whose every run gave today's result says *No difference in any run* and has
-no band, there and on *Compare branches*.
-
-The app runs one study at a time. A study started while another runs waits
-its turn and starts by itself; a run that was continued after it died says
-*Searching again* and goes on with the rounds it had left. The tab's title
-says when a study is done.
+### Compare
 
 ![Compare](app/compare-light.png)
 
@@ -691,14 +789,17 @@ studies with different goals are shown, but not ranked; a side without a
 final check says its number may not hold on new cases.
 
 **Compare branches.** A code study's Study page offers *Compare branches*
-whenever no run is live (a run that is done, stopped or failed), and Set up
+whenever no run is live (in the strip of a run that stopped or failed, under
+*What next* of one that is done), and Set up
 offers it beside *Start* before the study's first run: a drawer that takes the names of your own
 branches (or tags, or commits), one per line, and checks each against the
 starting point on the held-back cases, with no search and no AI — as
 `study bakeoff SLUG --ref A --ref B` does. Only the open files may differ: a
 branch that changes another file, or whose change does not apply on the
-starting commit, is refused with a sentence saying what to do. When that run
-ends, *See the branches side by side* opens the Compare page for it: the
+starting commit, is refused with a sentence saying what to do. While it runs the
+strip says *Comparing branches*; done, it lists each branch's own line under the
+verdict (a branch whose every run gave today's result says *No difference in any
+run* and has no band). *See the branches side by side* opens the Compare page for it: the
 starting point's column (*Today's code*), then one column per branch with its
 commit, its mark, its own verdict line word for word, under it each
 held-back case's change (the mean of the paired runs, *4.1 % lower* or *the
@@ -782,12 +883,13 @@ everything it does.
 | a case *cannot be read* | open it: it is not a request the harness knows, or it is damaged; remove it |
 | *… is thin* under the plan | take one of the fixes it offers, or accept that the search may miss the best |
 | *fewer than 3 rounds* | press one of the plan's buttons (*Give each case 19 s*, *Allow 30 minutes*): each sets its value and works the plan out again; or take the other way out it names |
-| *The search did not run: …* | the time or a limit ended the run before its first round, so nothing was searched or compared: *Continue for …* gives the search its time |
-| *Not proven on the held-back cases* | keep what you use now, or press *Check with more runs* (offered once; not when the cases set the answer); for a firmer answer, a new study that holds back more cases |
-| *Keep today's settings* and you have time | *Continue for another …*: the search goes on from its best, and the check runs again |
+| *The search did not run: …* | the time or a limit ended the run before its first round, so nothing was searched or compared: *Continue for … more* gives the search its time |
+| *Not proven on … held-back cases* | keep what you use now, or press *Check with more runs* (offered once; not when the cases set the answer); for a firmer answer, a new study that holds back more cases |
+| *Keep today's settings* and you have time | *Continue for … more*: the search goes on from its best, and the check runs again |
 | *the starting point breaks a guardrail* | the guardrail is stricter than today's plans: loosen it, or give the application more time per case |
-| *It failed* after a restart of the computer | *Continue where it stopped*: the run goes on from its last round |
-| *It failed* | the message says why; fix that, then *Start it again* |
+| *No sign of life* | see [When nothing moves](#when-nothing-moves): *Stop it and continue where it stopped*, or *Keep waiting* |
+| *Stopped without finishing* (a restart of the computer, say) | *Continue where it stopped*: the run goes on from its last round |
+| *Stopped by an error* | the message says why; fix that, then *Start it again* |
 
 ## For developers
 
@@ -835,37 +937,18 @@ with N runs per case), `continue` (`{"run": RUN, "hours": H}`: a finished
 run searches on for H hours more, at most 48, then checks again; 409 while
 anything runs; on a study with a schedule the time goes to its next window
 instead, see below, and `{"now": true}` continues at once, as a session by
-hand), `status` (its `best` is the best so far as `study status` says it:
-`pct`, `says` in words such as "6.1 % lower tour length", and the combination's
-`id`; `spent` is the AI's spend of its cap, `pace` after the first round the
-rounds the pace so far buys when fewer than planned, `writing` how many of a
-round's changes the AI has written, and `notes` what to hear besides the plan,
-each with its `line` or sentences as the strip shows them; what is happening
-now, what is kept and how it ran, below), `runs` (every run
-as it is now and the newest, `{runs, latest, poll_s, earlier, campaign}` (`campaign` the scheduled study's campaign as it is now, else `null`, so the open page follows a campaign that finishes): the open Study page asks
+hand), `status`, `results`, `verdict`, `tries`, `tries/{combination}` and
+`combinations` (what each holds is below), `runs` (every run
+as it is now and the newest, `{runs, latest, poll_s, earlier, campaign}`
+(`campaign` the scheduled study's campaign as it is now, else `null`, so the
+open page follows a campaign that finishes): the open Study page asks
 it again after `poll_s` seconds, 5 while a run is live and 10 when none is, so a
 run started elsewhere, such as a bake-off from the terminal, or a run that
-ended shows without a reload; a run's `branch` is what `study pr` made for it,
+ended shows without a reload; a run is `{id, phase, started_at, finished_at,
+kind, line, tone, decision}`, with `branch` what `study pr` made for it and
+`per_group: true` on one per kind of case,
 and `earlier` the newest earlier run that said use when the latest does not),
-`results`, `tries` (every try of a run, digested for the
-Study page's chart and views: `evolvekit/app/tries.py`; in a code study each
-carries `diff_stat`, and `tries/{combination}` its `diff`; each also carries
-`change_pct`, the change of the plain averages that the strip shows, positive
-when better (a full look's on every study case, a quick look's on the cases it
-was run on, `null` without a result), beside `pct`, the mean of each case's
-change; `best_line` is the best so far in that figure, one `{h, s, id, n, round,
-change_pct}` per finished round, whose last point is the strip's; beside the
-wall hours (`start_h`, `end_h`, `since_h`, `restarts`, `h`) the same moments are
-in the timeline's active seconds, the time between sessions left out: `end_s`
-of a combination, `start_s` of a round and of a running try, `restarts_s`, and
-`best_line`'s `s`; `null` where the events do not say),
-`tries/{combination}` (one combination in full: what it set and every run of it
-with what a failed one printed; `by_case` is `[{case, outcome, change_pct}]` per
-study case in the study's order, its row's cells in `combinations` with by how
-many percent the goal's value is better than the starting point's there, `null`
-where it did not run; a combination of the round in progress, which has no row
-yet, is answered from its events: its runs, no parameters),
-`combinations` (every combination of a run as one row, below), `download/{export}`
+`download/{export}`
 (`download/report?view=1` opens the report in the browser; `download/study`
 is the study as a zip; `download/combinations` the combinations as a file, of a
 live run too; `download/settings_json?combination=<id>` is the settings file of
@@ -875,11 +958,8 @@ does not have, for one whose values it did not keep, and for a run that tunes no
 settings) and `next`. On a run per kind of case, `status`, `tries`,
 `tries/{combination}`, `combinations`, `results` and `download/{export}` take
 `?group=<name>` and read that group's folder (without it, the group the run
-is on while it goes, else the first; a 404 for a group the run does not
-have); `status` then has a `group` (`name`, `index`, `count`, `order`,
-`current`, its own `phase`), `results` a `per_group` (the group shown, the
-run's `decision`, `line`, `advice` and `rule`, each group's `name`,
-`decision`, `line` and `cases`, and `case_groups`), and
+is on, or stopped or failed in, else the first; a 404 for a group the run does not
+have), and
 `download/settings_by_group` and `download/rule` are the run's two files; a
 group folder's dashboard is at `/studies/{name}/runs/{run}/groups/{folder}/dashboard/`
 (the `dashboard` of `status` on such a run); and each run's dashboard at
@@ -899,8 +979,9 @@ back; `GET /api/compare?a=<name>[/<run>]&b=<name>[/<run>]` is two runs side
 by side. A run is `python -m evolvekit.app.job STUDY RUN`, started so that it
 outlives the app.
 
-**`status`** also says what is happening now, what is kept and how it ran
-(`evolvekit/app/progress.py`), so that a page calculates nothing. Every key is
+**`status`** says where a run is, what is happening now, what is kept and how
+it ran (`jobs.status`, `evolvekit/app/progress.py`), so that a page calculates
+nothing. Every key but `group` is
 there on every run; one that cannot be filled is `null` (a list: empty).
 Seconds are *active* seconds since the run's first event: the time between
 sessions is left out, and the final check's seconds follow the search's (an
@@ -908,6 +989,28 @@ earlier check that had its answer, or that more search followed, left out).
 Clocks are local, with an English weekday.
 
 | Key | Holds |
+|---|---|
+| `run`, `phase` | the run, and where its job is (`queued`, `starting`, `search`, `check`, `done`, `stopped`, `failed`) |
+| `sentence`, `now` | that in a sentence (*Waiting for '…' to finish.*), and what runs now (*Round 6: 12 combinations on 4 cases, 58 of 144 runs done.*); `now` is `""` when nothing does |
+| `error` | why it failed, whole; else `null` |
+| `goal` | `{kpi, says, label, direction}` of the first goal; `says` is the label as it stands in a sentence |
+| `rounds.done`, `rounds.planned` | the finished rounds (the starting point not counted) and the plan's |
+| `time.used`, `time.hours` | `time.used_s` in words, and the hours the run was given (its continuation's, on a run that was continued) |
+| `best.pct`, `best.id`, `best.says` | the best so far as `study status` says it: the figure, positive when better, its combination, and in words such as *6.1 % lower tour length* (`null` until it gains) |
+| `best.verdict`, `best.line` | the status document's word for it (`improvement.verdict`), and a sentence (*The search's best was …* on a finished run) |
+| `best.levels`, `best.levels_verdict` | with goals in order of importance, the status document's `progress.levels`; else `null` |
+| `series` | `[[elapsed_s, improvement_pct]]`, the status document's series |
+| `pace` | after the first round, when the pace so far buys fewer rounds than planned: `{rounds, planned, line}`; else `null` |
+| `writing` | while the AI writes a round's changes, `{done, planned}` of them; else `null` |
+| `notes` | sentences to hear besides the plan: too few held-back cases |
+| `failures` | the search's failed runs by message, `{count, stage, message, todo}` |
+| `gated`, `gated_line` | how many combinations broke a rule, and that in a sentence (`""` for none) |
+| `busy_line` | that other programs kept the computer busy; else `""` |
+| `final`, `bakeoff` | as `job.json` has them: what became of the final check; a bake-off's branches |
+| `bakeoff_refs` | the branches a bake-off compares, by name; `null` on any other run |
+| `can_check`, `can_resume`, `can_continue` | whether the final check can run, the search go on where it stopped, the run be given more time; all `false` on a run per kind of case |
+| `dashboard` | the address of the run's dashboard |
+| `group` | on a run per kind of case only: `{name, index, count, order, current, phase, cases}` of the group shown (`current` is the one the run is on, `phase` the group's own, `cases` its `{training, test}` counts; `name` is `null` before any has begun) |
 |---|---|
 | `rounds.current` | the round in progress while it searches (0 is the starting point), else `null` |
 | `time.started`, `time.ended` | when the run started and ended in words, *Mon 20:00*, with the date when it is more than six days ago (*Mon 24 Nov 20:00*); `ended` is `null` while it is live |
@@ -935,7 +1038,7 @@ cached on their stamps:
 
 | Key | Holds |
 |---|---|
-| `live`, `bakeoff` | whether the run has a process (on a run per kind of case: whether the shown group's search or check is going); a bake-off has no search, so `rows` is `[]` |
+| `run`, `live`, `bakeoff` | the run; whether the run has a process (on a run per kind of case: whether the shown group's search or check is going); a bake-off has no search, so `rows` is `[]` |
 | `measures` | every measure of the study: `{name, label, unit, direction, goal, help}`, `goal` on the first goal |
 | `settings` | every tuned setting and data change, in the study's order: `{name, label, type, today, today_text, low, high, choices, help}`; `today` is the starting point's value, `today_text` that value as `results` writes `old_text`. `[]` in a code study |
 | `start` | the starting point: `{id, n, measures, quick_measures, settings, cases}`; `quick_measures` are its measures on the quick look's cases (`{}` without a quick look), what a quick row is read against. `id` is `null` before it ran |
@@ -973,6 +1076,94 @@ Excel opens it with a double-click; a switch is `on` or `off`, and text that
 begins with `=`, `+`, `-` or `@` gets a leading `'` so that no spreadsheet runs it.
 `combinations.reasons(document, failures)` counts the rows of `core`'s document
 and the failed runs (`failed_runs`) per reason.
+
+**`tries`** (`evolvekit/app/tries.py`) is every combination that ran, digested for the
+chart, Settings, Cases and Code. Beside the wall hours (`*_h`, `restarts`) the
+same moments are in the timeline's active seconds (`*_s`), `null` where the
+events do not say:
+
+| Key | Holds |
+|---|---|
+| `run`, `available` | the run; `false` before its first event. Until a run has finished the lists are empty, and `objective`, `minimize`, `base`, `full_stage` and `quick_cases` are left out |
+| `objective`, `minimize` | the goal's measure, and whether lower is better |
+| `base` | the starting point's id |
+| `full_stage`, `quick_cases` | the stage of the full look, and on how many cases the first look is |
+| `cases` | the study cases, as the run names them |
+| `combinations` | `{id, n, round, parent, base, start_h, end_h, end_s, pct, change_pct, full, failed, excluded, best, cases, params, failed_runs, diff_stat}` each, the starting point (`base`) among them: `change_pct` is the one figure (`combinations`' own), `pct` the mean of each case's change, for older readers; `cases` is `{stage: {case: percent}}`; `diff_stat` is `{added, removed, files}`, `files` a list, in a code study only. What a row of `combinations` is called by its `state`, the page takes from there |
+| `best_line` | the best so far in that figure, `{h, s, id, n, round, change_pct}` per finished round, whose last point is the strip's |
+| `best` | the same in `pct`, `{h, pct, id}`, for older readers |
+| `rounds` | `{round, start_h, start_s}` each |
+| `running` | what runs: `{id, stage, since_h, start_s, done, need, full}`, `done` of the `need` cases of its stage |
+| `restarts`, `restarts_s` | when each later session began |
+| `parameters` | the tuned settings as the run declared them: `name`, `type`, `default`, `low`, `high`, `choices`, `log` |
+| `now_h`, `end_h`, `done` | where now and the axis' end are, and whether the search has ended |
+| `check` | the final check as far as it got, by the verdict's own summary: `{pairs, runs_per_case, cases, per_case, mean, ci95, range90, chance, worst}`; `null` before it |
+
+`tries/{combination}` is one combination in full: `id`, `generation`,
+`operator`, `parent_id`, `rejected`, `reject_reason`, `last_failure`, `gated`,
+`stages_reached`, `kpis`, `parameters` (its values and which changed),
+`evaluations` (every run, with what a failed one printed and how it was started),
+`diff` (a code study's, else `null`) and `by_case`, `[{case, outcome,
+change_pct}]` per study case in the study's order: its row's cells in
+`combinations` with by how many percent the goal's value is better than the
+starting point's there, `null` where it did not run. A combination of the round
+in progress, which has no row yet, is answered from its events: its runs, no
+parameters.
+
+**`results`** is a run's results for the page and the report, as the study it was
+started with describes them (409 on a run per kind of case before any group
+has begun):
+
+| Key | Holds |
+|---|---|
+| `run`, `phase`, `study`, `harness` | the run, its job's phase, the study's name and the harness's title |
+| `headline` | the search in a sentence, *not checked*: the report's, under the verdict |
+| `learned_pct`, `improvement_pct` | the change of the plain averages on the cases it learned from, both the same; the document's `learned_from.pct` |
+| `goal` | as in `status` |
+| `final` | the final check: `state` (`confirmed`, `unclear`, `same`, `worse`, `single`, `skipped`, `stopped`, `missing`), `line` and `advice`, `decision` as the document has it, `n` (cases), `seeds` (runs per case), `mean`, `ci95`, `range90`, `worst_pct`, `chance`, `chance_words` (the document's figures), `rule` (in its own sentence) and `posterior` (`false` of a check from before this rule), `failed_more`, `levels`, `numbers_from`, `why_keep`, `not_run`, `read_twice` and `next` (sentences), and `recheck`, `{seeds, seconds, over, label, why}` where *Check with more runs* is offered, else `null` |
+| `kpis` | every measure, `{name, says, unit, help, direction, training: {start, best}, test: {start, best}}`, and with an answer `change_pct` and `outcome` (as `measures`, but `direction` is always the measure's own) |
+| `guardrails`, `rules` | the limits as `{kpi, max, min}`; a sentence per rule of the study, then per limit (*Longest leg at most 5 km*, the words the combinations table says it broke) |
+| `changed` | every tuned setting and data change, `{name, label, help, old, new, old_text, new_text, changed, low, high, choices}`, the last three as in the document; a code study has one row |
+| `by_case` | `{learned, held}`, rows of `{case, start, best, runs, failed, change_pct}`; a `held` row's `change_pct` and `outcome` are the document's (no `outcome` while the run is live) |
+| `cases` | the case files, `{training, test}` |
+| `context` | `time_per_case_s`, `hours`, `runs_per_case`, `tried` (combinations, the starting point among them), `started_at`, `took`, `compared_with`, and the set-up as the run itself recorded it in the `study.yaml` it keeps: `application` (`{name, version}`), `harness` (`{title, version}`) and `cases` (`{training, test}`), each `null` where the run recorded none, never today's study's |
+| `best_id`, `is_seed` | the best combination's id, and whether it is the starting point |
+| `downloads` | the exports it offers, `{name, label}` |
+| `can_continue` | as in `status` |
+| `summary_text` | what *Copy a summary* copies |
+| `saved_line` | the document's `converged.line`, when it has one |
+| `bakeoff` | on a bake-off, as in `status` |
+| `per_group` | on a run per kind of case: `group` (the one shown), `order`, the run's `decision`, `line`, `advice` and `rule` (the sentences of `rule.md`), `groups` (`{name, decision, line, cases}` each), `by_case` (every group's held-back rows) and `case_groups` (`{name, group}` per case) |
+| `measure`, `numbers_from`, `found`, `near`, `held_back`, `measures`, `check`, `why_not_search`, `why_keep`, `unchanged`, `how_it_ran`, `time_note`, `planned`, `spent`, `against_defaults`, `candidates` | the verdict document's, where it has them |
+
+While a run per kind of case holds a kind's *use* back, its results withhold
+what its document does (`groups`, below), their `kpis` have no `change_pct` or
+`outcome` and `null` for `test.best`, and `final` is `pending` with no figures
+(`state` `missing`, `confirmed: false`).
+
+`groups.json` (`"format": 2`) holds what the grouping found: `method`
+(`features`, `tags` or `one`); `assigned`, how the held-back cases were put
+in groups (`stump` by the rule, `tags`, `one` for a single group, `nearest`
+to the nearest group's centre when no single split tells the groups apart:
+an asked-for 4 or 5 groups, or 2 or 3 left by a merge whose cases to learn
+from no one split separates); `k`;
+`silhouette`, the best one tried (kept on a single group too, when groups
+were tried and did not separate clearly); `min_silhouette` (0.5, not on a
+grouping by tags); `groups`, `{name: {training, test, merged_from}}`;
+`stump`, the rule over the cases to learn from (`{feature, thresholds,
+sides, misplaced}`); `accuracy`, `{training: {right, of}, held_back: {right,
+of}}` (the cases to learn from the rule puts in the group they were found
+in; of the held-back cases the rule could read, those it puts in the group
+whose centre is nearest — the notes name the others); `features` (a value
+that is not a number is `null`; a case to learn from with one is left out
+of making the groups and joins one afterwards, and a note says so), `describe`, `notes`, `cases`, `tags` and `stamps`. A study's
+file of format 1 grouped by features counts as out of date (the Cases view
+shows no group from it, and the next `study groups` or start of a run per
+kind of case computes the groups again), since it placed the held-back cases
+by k-means; one grouped by tags
+means the same and is read as it is; a finished run's own copy is read
+whatever its format, and its `rule.md` keeps the sentence it was written
+with.
 
 **A study with a schedule.** `GET /api/studies/{name}` then also has:
 
@@ -1027,19 +1218,10 @@ folder, the run's `job.json` and its `confirm/final/` files, needs no server,
 and returns one document. The Study page (through `results`), `evolvekit
 study verdict`, `study wait` and the report (`study report --markdown`,
 `evolvekit/app/report.py`) all render from it, so they cannot disagree;
-`evolvekit study verdict NAME --json` prints it. Its keys keep the engine's
-names. `results` carries `measure`, `numbers_from`, `found`, `near`, `measures`,
-`check`, `why_not_search` and `unchanged` under the same names; none of the last
-six has a say in `decision`, `line` or `advice`. Its `by_case.held` rows have the
-`outcome` of the document's `by_case` (not while the run is live), its `rules`
-one sentence per guardrail after the study's rules (*Longest leg at most 5 km*,
-the words the combinations table says it broke), and its `context` the set-up as
-the run itself recorded it in the `study.yaml` it keeps: `application`
-(`{name, version}`), `harness` (`{title, version}`) and `cases`
-(`{training, test}`), each `null` where the run recorded none, never today's
-study's. While a run per kind of case holds a kind's *use* back, its results
-withhold what its document does (`groups`, below), and their `kpis` have no
-`change_pct` or `outcome` and `null` for `test.best`:
+`evolvekit study verdict NAME --json` and `GET …/verdict` give it. Its keys keep
+the engine's names. `results` carries some of them under the same names (above);
+`found`, `near`, `measures`, `check`, `why_not_search` and `unchanged` have no
+say in `decision`, `line` or `advice`:
 
 | Key | Holds |
 |---|---|
@@ -1052,7 +1234,7 @@ withhold what its document does (`groups`, below), and their `kpis` have no
 | `measure` | `{"kpi", "label", "unit", "direction"}` of the measure that decided |
 | `held_back` | `{"cases", "runs_per_case"}`, and with an answer `better`, `worse`, `same` and `failed`: how many rows of `by_case` have that `outcome` (absent without rows, and on a bake-off with no branch named). `results` carries it |
 | `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance`, `chance_words` | the paired statistics, in percent of the starting point: the posterior mean, its 95 % credible range (for engineers), `range90_pct` its 90 % range -- the 5 % and 95 % quantiles, the range the page, the card, the report and the assistant show, named "90 % range" (`null` for a final check written before A1, which shows its 95 % range) -- `worst_pct` the 5 % bound the rule reads and `range90_pct`'s low end, the same number (the change is at least this with a 95 % chance), `chance` the chance of a gain; with goals in order of importance, those of the level the answer is read on (`numbers_from`); absent with `pending`, `stopped` and `skipped`, and on a `keep` whose every run gave exactly today's result (its `line` begins "No difference in any run"; the page shows that line and no band) |
-| `levels` | with goals in order of importance: one entry per goal with the same keys (its own `chance` among them), `deciding: true` on the one that decided and `read_on: true` on the one the answer is read on (the deciding one, else the level the comparison could go no further than) |
+| `levels` | with goals in order of importance: one entry per goal with the same keys (its own `chance` among them), its `kpi`, `label`, `unit` and `direction`, `state`, `compared_in` (the unit of the comparison) and `difference`, `deciding: true` on the one that decided and `read_on: true` on the one the answer is read on (the deciding one, else the level the comparison could go no further than) |
 | `numbers_from` | with goals in order of importance: `{"level", "kpi", "unit", "deciding"}`, the level whose figures `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` and `chance` are |
 | `limited_by` | `"cases"` when the final check found that only more held-back cases could firm the answer up (the runs' own noise is a small part of what keeps it open), so it added no runs; on a keep, `why_keep` then says so |
 | `learned_from` | `{"cases", "pct"}`: the cases the search learned from, labelled as such |
@@ -1065,12 +1247,12 @@ withhold what its document does (`groups`, below), and their `kpis` have no
 | `measures` | every measure of the study on the held-back cases, the goal first: `{"name", "label", "unit", "direction", "goal", "start", "best", "change_pct", "outcome"}`; `start` and `best` are the averages over the final check's runs, `change_pct` is by how many percent it is better by `direction` (negative when worse), `outcome` is `better`, `worse` or `same` (less than 0.05 % apart), as `change_pct` says. The goal's `change_pct` is the decision's own figure, `mean_pct`, not the change of the averages; with goals in order of importance each goal's is its level's, `null` when that was compared in the measure's own units. It is `null` too without both values and, for another measure, from a start of 0 (`outcome` then goes by the averages). `direction` is the one the study gives a goal, every one of them, else the measure's own. Only when the answer has figures: absent with `pending`, `stopped`, `skipped`, `none`, a change no run told from today's, and a bake-off with no branch named. The rows of `results`' `kpis` have the same `change_pct` and `outcome`, but their `direction` is always the measure's own: a page reads `measures` |
 | `check` | how much the final check ran: `{"elapsed_s", "runs_per_case", "reads", "line"}`, "5 held-back cases, 6 runs each, read once."; `elapsed_s` is the time of the check that gave this answer (`null` when its events are gone), `reads` how often its answer was read. Absent without a finished check, and on one written before it counted its reads |
 | `why_not_search` | only on a `keep` whose search showed a gain (`learned_from.pct`) larger than the held-back figure (`mean_pct`): one sentence that says which figure is the answer, "The search showed 3.8 % on the cases it learned from, and it picked the best of many tries there; the held-back cases, which it never saw, are the answer: 1.2 %." (a loss reads "0.4 % higher", in the goal's own word). Never on another decision, without a figure, on a bake-off, or with goals in order of importance read on another level than the first |
-| `candidates` | only on a bake-off's run (`study bakeoff`): one entry per branch in the order given, `ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance` — each against the starting point by the same rule; `same: true` and no figures on a branch whose every run gave exactly today's result; `by_case`, the branch's held-back rows in the keys of `by_case` (none on a branch at the starting commit) |
+| `candidates` | only on a bake-off's run (`study bakeoff`): one entry per branch in the order given, `ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance` — each against the starting point by the same rule; `same: true` and no figures on a branch whose every run gave exactly today's result, and `today: true` besides on a branch at the starting commit; `by_case`, the branch's held-back rows in the keys of `by_case` (none on a branch at the starting commit) |
 | `groups` | only on a run per kind of case (`per_group: true`): `{name: document}`, each group's own verdict document built from its folder `runs/<id>/groups/<slug>/` (with `group`; a group whose search has not begun is `pending`). The run's own document then has no figures, `levels`, `learned_from` or `changed` of its own: its `decision` is `pending` or `stopped` while a group has no answer, `use` only when every group checked on two or more held-back cases says use, `single` when no group has two, else `keep`. With several groups they are judged together: a group's *use* is read only once every group is checked, Holm's step-down over the groups then decides which of those *use*s stand (until then such a group is `pending`, *Its answer is read once every kind of case is checked.*); `held_back` counts every group's cases, `by_case` holds every group's rows, each with its `group`, `rule` adds the top-level rule, `rule_lines` are the sentences of `rule.md`, and `spent` (with AI) is every group's together, its `requests`, `tokens_in`, `tokens_out` and `tokens` added up too. A group whose answer is still held back has, as every `pending` document, no statistics (`mean_pct` to `chance_words`), and no `levels`, `numbers_from`, `near`, `measures`, `why_not_search`, `check` or counts in `held_back`; its `measure` is the first goal, and its rows of `by_case` have no `outcome`, and `null` for `best` and `change_pct`, in its document, in the run's own `by_case` and in its `results`; the run's own `held_back` has the counts over every group's rows once the run is not live and no answer is held back |
 | `files` | the exports in `runs/<id>/downloads/`, relative to the study folder |
 | `started_at`, `finished_at`, `elapsed_s`, `rounds`, `combinations` | how it ran |
 | `planned` | `{"rounds", "combinations"}` the plan promised; not on a bake-off |
-| `time_note` | only when the study's time per case is below the harness's own: "Tuned at 5 s a case; PyVRP's own time is 1 min: settings found here may not hold at a longer time limit." — Set up says it too (the Time row and the plan's notes), and the report's *How it ran* |
+| `time_note` | only when the study's time per case is below the harness's own: "Tuned at 5 s a case; PyVRP's own time is 1 min: settings found here may not hold at a longer time limit." — Set up says it too (the Time row and the plan's notes), and The run and the report under *How it ran* |
 | `how_it_ran` | whenever fewer rounds ran than planned: one sentence, such as "Ran 2 of the 11 planned rounds (25 combinations, about 132 planned): the time ran out; …", with the reason from the stop (*the time ran out*, *the search time was used*, *stopped*, *the search stopped early (…)*, *the AI budget was used up*); when every round ran but some combinations repeated one already tried, "Ran all 17 planned rounds (176 combinations, about 204 planned): 29 of the combinations tried repeated one already tried and were not measured again." (what it knows, not a claim that it is the whole shortfall) — the Study page shows it on The run, under *How it ran* |
 | `converged` | only when the search ended early because it settled (`search.converged` in `job.json`): `{"rounds", "planned", "saved_s", "spent", "line"}` -- the rounds it ran of the planned, the seconds of search it left (`final.saved.s`; `null` while the final check has not said), whether the final check spent them, and the line: "The time the search saved went to the final check: more runs per held-back case, read once more." when it did, else "The time the search saved (about 20 min) was not spent: …" with the reason (only more held-back cases could firm up this answer, not more runs; the final check's first read already gave the answer; no more runs could be added to the final check). `how_it_ran` then says "…: the search settled (no round gained beyond the noise for 4 rounds in a row), so it ended early." The line is empty when nothing was saved. `results` carries it as `saved_line`, and the Study page's The run, the report's *How it ran* and `study verdict` say it after `how_it_ran`. A fact about the search, never about the result |
 | `against_defaults` | only on a warm-started study (`study new --warm`) whose final check answered: the same held-back runs of the side the verdict names (the new settings on `use`, else the starting point, which is the previous winner) set against the runs of the latest finished study on the harness that started from the harness defaults (a settings study, not warm-started, with no start set by hand and no setting given by the study), paired run by run on the same case content (the case file's sha256) and the same run of the final check (its seed), read once by the same rule (no extension, no Holm). `{"measured": true, "decision", "chance", "range90_pct", "mean_pct", "line", "side", "note", "from": {"study", "name", "run", "cases", "seeds"}}` with the line "On the same held-back cases, against the harness defaults (the new settings): probably better: 5.8 % lower tour length, …" in the final check's own words; or `{"measured": false, "why", "line"}`, "Against the harness defaults: not measured (it held back other cases)." (the reasons: *no finished study on this application started from the harness defaults*, *it held back other cases*, *its final check has no runs on the same cases and runs*, *it ran at another time per case*, *it ran on another version of the harness*, *<that study's name> chose this study's starting point on these same held-back cases, so they cannot tell*, *the other studies could not be read*; nothing in it can cost the answer: any failure is logged and is "not measured"). The comparison is kept in `confirm/final/against_defaults.json`. Information about the same runs, never another answer: it never changes `decision`, `line` or `advice`. Because it reuses the runs the main answer was read on, it is selected on: measured on 10 000 seeded studies with no true difference anywhere, it says use in 6.2 % ± 0.24 overall, 14.9 % ± 1.2 after a main *use* and 5.4 % ± 0.24 otherwise. `against_defaults.json` has `reuses: true` (for engineers) when that study is in the warm study's own chain (it, or a study warm-started from it, chose the starting point on these same held-back cases: the usual path); the line is then not measured, "Against the harness defaults: not measured (Depot summer chose this study's starting point on these same held-back cases, so they cannot tell)." with no number, because on that path, measured on 20 000 seeded pairs with no true difference (the defaults study said use in 8.6 % ± 0.20 of them; the 1711 that did), the comparison would say use in 91.9 % ± 0.66: it would replay the choice. The same holds when the chain's root started from the defaults and held back any of the same cases while the line would be read against a later study from the defaults: a configuration's effect on a case is the same in every study, so that study's runs carry the case effects the root chose on (decision 17). Measured with no true difference, such a line would say use in 76.5 % when the cases vary more than the runs and 9.9 % the other way round (86 % and 17 % when a run repeats exactly at its seed), so it is not measured either, naming the root. `results` carries it, and the Study page (under the advice), the report and `study verdict` say its line |
