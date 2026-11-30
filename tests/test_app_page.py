@@ -2691,7 +2691,7 @@ def test_only_the_last_press_opens_its_drawer_and_only_on_the_page_and_kind_of_c
         start(); S.comboDrawer("c1"); here = false; answers[0][0](d); await settle(); seen.left = opened.slice();
         start(); S.comboDrawer("c1"); S.st.group = "b"; answers[0][0](d); await settle(); seen.group = opened.slice();
         start(); S.comboDrawer("c1"); var was = answers[0]; start(); was[0](d); await settle(); seen.page = opened.slice();
-        start(); S.st.group = "b"; S.st.status.group = {name: "a"}; S.comboDrawer("c1"); seen.notThere = answers.length;
+        start(); S.st.group = "b"; S.st.groupLanded = "a"; S.comboDrawer("c1"); seen.notThere = answers.length;
       }
       go().then(function () { process.stdout.write(JSON.stringify(seen)); });""")
     assert out == {"older": ["Combination 2 · round 1"], "error": [["Combination 2 · round 1"], 0], "left": [], "group": [], "page": [], "notThere": 0}
@@ -2771,3 +2771,100 @@ def test_an_address_is_held_against_the_documents_once_the_study_is_there():
       });""")
     assert out == ["gone", None, {"key": "change", "dir": "asc"}]
     assert _page_function(STUDY_PAGE, "render").index("S.st.doc = r[0]") < _page_function(STUDY_PAGE, "render").index("settleTable(S.st)")
+
+
+BEAT = """
+  study({status: {phase: "search"}});
+  var now = 1000, hangs = false, asked = 0, runs = 0, updates = 0, out = [], S0 = S.st;
+  S.st.runsAt = 0;
+  Date.now = function () { return now; };
+  EK.get = function (path) {
+    if (/runs$/.test(path)) { runs += 1; S.st.runsAt = 0; return new Promise(function () {}); }
+    if (/status/.test(path)) asked += 1;
+    if (/status/.test(path) && hangs) return new Promise(function (yes) { out.push(yes); });
+    return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}, n: asked} : /combinations/.test(path) ? {rows: [], counts: {}, measures: [], settings: [], start: {}} : null);
+  };
+  function settle() { return new Promise(function (r) { setTimeout(r, 2); }); }
+  async function beat(ms) { now += ms; S.st.runsAt = 0; S.beat(); await settle(); }
+"""
+
+
+def test_a_poll_that_never_answers_stops_the_page_for_30_s_and_no_longer():
+    """One poll at a time; after 30 s without an answer the next one goes out, and the one that hung, should it answer, neither
+    lands over a later one's nor lets a third out beside it."""
+    out = _study(BEAT, """
+      async function go() {
+        var seen = [];
+        hangs = true; await beat(2500); seen.push(asked);
+        await beat(2500); await beat(27400); seen.push(asked);
+        await beat(100); seen.push(asked);
+        await beat(2500); seen.push(asked);
+        out[0]({run: "r1", phase: "search", rounds: {}, n: "old"}); await settle(); seen.push(S.st.status.n);
+        await beat(2500); seen.push(asked);
+        out[1]({run: "r1", phase: "search", rounds: {}, n: "new"}); await settle(); seen.push(S.st.status.n);
+        hangs = false; await beat(2500); seen.push(asked);
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == [1, 1, 2, 2, "old", 2, "new", 3], "what hung answers first: it is the newest there is, and the one that is out still holds the next"
+
+
+def test_a_poll_or_a_drawing_that_throws_never_stops_the_polls_nor_the_runs():
+    out = _study(BEAT, """
+      console.error = function () {};
+      async function go() {
+        var seen = [];
+        EK.studyPath = (function (path) { return function (slug, rest) { if (throws && !rest) throw new Error("at once"); return path(slug, rest); }; })(EK.studyPath);
+        var throws = true;
+        S.beat(); await settle(); seen.push(asked, runs);
+        throws = false;
+        document.getElementById = function (id) { if (id === "strip-slot") { updates += 1; throw new Error("while it draws"); } return null; };
+        await beat(2500); seen.push(asked, runs, updates);
+        await beat(2500); seen.push(asked, runs, updates);
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == [0, 1, 1, 2, 1, 2, 3, 2]
+
+
+def test_combinations_asked_for_alone_land_only_on_the_page_that_asked():
+    out = _study("""
+      var answers = [], here = true, doc = {rows: [], counts: {}, measures: [], settings: [], start: {}};
+      EK.isCurrent = function () { return here; };
+      EK.get = function () { return new Promise(function (yes) { answers.push(yes); }); };
+      function settle() { return new Promise(function (r) { setTimeout(r, 2); }); }
+      function start() { study({status: {phase: "done"}}); Object.assign(S.st, {gen: 1, rowsOwed: true, rowsAt: 0, runsAt: 1e15, table: S.newTable({})}); S.beat(); return S.st; }
+      async function go() {
+        var seen = [], st = start(); answers.pop()(doc); await settle(); seen.push(!!st.combos);
+        st = start(); here = false; answers.pop()(doc); await settle(); seen.push(!!st.combos); here = true;
+        st = start(); study({status: {phase: "done"}}); answers.pop()(doc); await settle(); seen.push(!!st.combos, !!S.st.combos);
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == [True, False, False, False]
+
+
+def test_a_kind_of_case_the_server_does_not_know_still_opens_its_drawers():
+    """`?group=` of another run: the documents are the kind's that the server shows instead. A drawer waits only for the kind
+    that was pressed and is on its way."""
+    out = _study("""
+      var asked = [], doc = {rows: [{id: "c4", n: 4}], counts: {}, measures: [], settings: [], start: {}};
+      study(); S.st.gen = 1; S.st.group = "unknown"; S.st.table = S.newTable({});
+      EK.get = function (path) { asked.push(path); return /status/.test(path) ? Promise.resolve({run: "r1", phase: "search", rounds: {}, group: {name: "a"}}) : /combinations/.test(path) ? Promise.resolve(doc) : /tries[/]/.test(path) ? new Promise(function () {}) : Promise.resolve(null); };
+      function details() { return asked.filter(function (p) { return /tries[/]/.test(p); }).length; }
+      S.load(true).then(function () {
+        S.comboDrawer("c4"); var opens = details();
+        S.st.group = "b"; S.comboDrawer("c4");
+        process.stdout.write(JSON.stringify([opens, details()]));
+      });""")
+    assert out == [1, 1]
+
+
+def test_a_number_asked_for_of_a_run_without_combinations_is_let_go():
+    out = _study("""
+      study(); S.st.table = S.newTable({n: "4"}); S.st.toOpen = 4;
+      var said = [], owed = true;
+      EK.toast = function (k, text) { said.push(text); };
+      EK.get = function (path) { return /status/.test(path) ? Promise.resolve({run: "r1", phase: "queued", rounds: {}}) : /combinations/.test(path) ? Promise.reject({status: owed ? 500 : 409}) : Promise.resolve(null); };
+      S.load().then(function () { var kept = [S.st.toOpen, S.st.table.open]; owed = false; return S.load().then(function () { process.stdout.write(JSON.stringify([kept, S.st.toOpen, S.st.table.open, S.tableKeys(), said])); }); });""")
+    assert out == [[4, 4], None, None, {}, []]

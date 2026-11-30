@@ -255,8 +255,8 @@
       measured is not among the tries: its row of the combinations says its number, its round and why. The last press opens its
       drawer, on the page and the kind of case it was pressed on; what another asked for is dropped. */
   function comboDrawer(id) {
-    var st = S.st, group = st.group, shown = ((st.status || {}).group || {}).name, turn = st.drawerTurn = (st.drawerTurn || 0) + 1;
-    if (group && shown && group !== shown) return;  // another kind of case is on its way: what was pressed is of the one before
+    var st = S.st, group = st.group, turn = st.drawerTurn = (st.drawerTurn || 0) + 1;
+    if (st.groupLanded != null && group !== st.groupLanded) return;  // another kind of case is on its way: what was pressed is of the one before
     function over() { return S.st !== st || !EK.isCurrent(st.gen) || st.group !== group || st.drawerTurn !== turn; }
     var row = S.rowOf(id), known = combo(id), c = known || (row && { id: id, n: row.n, round: row.round, cases: {}, diff_stat: row.diff_stat });
     if (!c) return;

@@ -57,17 +57,20 @@
     resizeTimer = setTimeout(function () { whenFree(function () { S.hoverEscape(); S.st.lastPlot = ""; drawStrip(); drawView(); }); }, 150);
   }
   /** What is asked for now, if anything: the whole of a run that goes, or whose results are owed; of one that is over the
-      combinations alone, when they are owed. Nothing while the poll before is still out. */
+      combinations alone, when they are owed. Nothing while the poll before is still out; one that has not answered for
+   30 s no longer counts. Whatever a poll does, the runs are asked for. */
+  var POLL_MS = 30000;
   function beat() {
-    var st = S.st;
+    var st = S.st, now = Date.now();
     if (!st.status) return;
-    var poll = st.polling ? null : isLive() || st.owed ? load : st.rowsOwed && Date.now() >= st.rowsAt ? loadRows : null;
-    function over() { st.polling = false; }
+    var poll = st.polling && now - st.polling.at < POLL_MS ? null : isLive() || st.owed ? load : st.rowsOwed && now >= st.rowsAt ? loadRows : null;
     if (poll) {
-      st.polling = true;
-      poll().then(function () { over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, over);  // the next poll tries again
+      var mine = st.polling = { at: now }, over = function () { if (st.polling === mine) st.polling = null; };
+      new Promise(function (answer) { answer(poll()); })
+        .then(function () { over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, over)  // the next poll tries again
+        .catch(function (err) { console.error(err); });
     }
-    if (Date.now() + 1250 >= st.runsAt) watchRuns();  // the beat nearest the time the route asked for
+    if (now + 1250 >= st.runsAt) watchRuns();  // the beat nearest the time the route asked for
   }
   /** The drawer the address asked for (`n=`), once the combinations are there, or that there is no such combination. */
   function openAsked() {
@@ -201,7 +204,7 @@
       the next load asks again; combinations the same (`st.rowsOwed`). A 409 is an answer: there are none (no kind of case has begun), until the status wants
       them anew. An answer that comes after a later one's is dropped. */
   function load(first) {
-    var st = S.st, path = EK.studyPath(st.slug), q = runQ(), before = st.status, asked = st.asked = (st.asked || 0) + 1;
+    var st = S.st, path = EK.studyPath(st.slug), q = runQ(), group = st.group, before = st.status, asked = st.asked = (st.asked || 0) + 1;
     function results() { return EK.get(path + "/results" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
     function rows() { return readRows(path, q, before); }
     return Promise.all([
@@ -215,6 +218,7 @@
     }).then(function (r) {
       if (asked < st.landed) return;
       st.landed = asked;
+      st.groupLanded = group;  // the kind that was asked for: what came may be another's, where the server knows none of that name
       if (r[2]) {
         st.owed = !!r[2].owed;
         st.results = !r[2].owed ? r[2].doc : groupOf(st.status) === groupOf(r[0]) ? st.results : null;
@@ -243,13 +247,18 @@
     return EK.get(path + "/combinations" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; });
   }
   /** Put what came of it on the page: one that is owed leaves the one there (of the `same` group), and is asked for again
-      ever later. What the address asked for is held against the first that came, and against another group's. */
+      ever later. What the address asked for is held against the first that came, and against another group's; where there
+      are none, the drawer it asked for is let go. */
   var RETRY_MS = [2500, 5000, 10000, 30000];
   function landRows(st, found, same) {
     st.rowsOwed = !!found.owed;
     st.combos = !found.owed ? found.doc : same ? st.combos : null;
     st.rowsTries = found.owed ? (st.rowsTries || 0) + 1 : 0;
     st.rowsAt = Date.now() + RETRY_MS[Math.max(0, Math.min(st.rowsTries, RETRY_MS.length) - 1)];
+    if (!st.combos && !st.rowsOwed && st.drawerOf == null) {
+      st.toOpen = null;
+      if (st.table) st.table.open = null;
+    }
     settleTable(st);
   }
   /** Hold what the address asked for against the document (the study, which says what its columns are, is there too). */
@@ -260,9 +269,9 @@
   }
   /** The combinations alone, of a run that is over; what another load asked for meanwhile is newer. */
   function loadRows() {
-    var st = S.st, group = st.group, asked = st.asked;
+    var st = S.st, group = st.group, asked = st.asked = (st.asked || 0) + 1;
     return readRows(EK.studyPath(st.slug), runQ(), st.status).then(function (found) {
-      if (st.group === group && st.asked === asked) landRows(st, found, true);
+      if (S.st === st && EK.isCurrent(st.gen) && st.group === group && st.asked === asked) landRows(st, found, true);
     });
   }
   /** Whether the results are fetched again, from the status before and the new one: always while the final check
