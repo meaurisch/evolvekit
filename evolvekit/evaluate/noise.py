@@ -83,6 +83,7 @@ __all__ = [
     "about_pct",
     "check_seeds",
     "check_stage",
+    "gain_per_unit",
     "measurable",
     "record_check",
     "run_duration",
@@ -170,7 +171,7 @@ def _df_or_inf(df: float) -> float:
     return float(df) if df > 0 else math.inf
 
 
-def _gain_per_unit(m: "Measure", start: "Start", base: float) -> float:
+def gain_per_unit(m: "Measure", start: "Start", base: float) -> float:
     """The size of a gain (`tradeoff.gain_from`) per unit of the measure's
     value, to first order at a stage where the starting point has `base`
     (Decision 35): 1 in the absolute unit; in the log unit 1 over the stage's
@@ -185,7 +186,7 @@ def _gain_shift(m: "Measure", start: "Start", base: float, by: float) -> float:
     """The gain of the starting point's value at a stage moved `by`: `s *
     log1p(by / base)` in the log unit, its first order where there is no
     logarithm, and `s * by` in the absolute unit."""
-    shift = by * _gain_per_unit(m, start, base)
+    shift = by * gain_per_unit(m, start, base)
     if unit_of(m, start) == "log" and base > 0 and shift > -1.0:
         shift = math.log1p(shift)
     return shift if m.direction == "higher" else -shift
@@ -940,7 +941,7 @@ class Noise:
             )
             df = len(runs) - 1
         if var is None:
-            sigma = {m.kpi: self.sd(key, m.kpi) * _gain_per_unit(m, start, bases[m.kpi]) for m in book.measures}
+            sigma = {m.kpi: self.sd(key, m.kpi) * gain_per_unit(m, start, bases[m.kpi]) for m in book.measures}
             var = fmean(_first_order(point, balance, book.measures, sigma) for point in points)
             dfs = [self.df(key, kpi) for kpi in kpis if sigma[kpi] > 0]
             df = min(dfs) if dfs else 0  # type: ignore[assignment]

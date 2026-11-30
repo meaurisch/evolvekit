@@ -60,6 +60,8 @@ on a stage that is *not repeatable* and has a noise estimate
   the best such. A child within the noise of everything but ahead of all of it
   is evaluated -- on a noisy stage that is the only way to learn whether it is
   better.
+  In a run that trades measures there is no one score: the earlier candidate
+  has to be at least as good on every one of them, and the score is not read.
 
 On a repeatable stage (same program, same seed, same numbers) two programs
 that behave alike give equal numbers on the same seeds, so the 9-digit hash
@@ -193,14 +195,20 @@ class Behaviour:
     vectors: Mapping[str, Sequence[float]]
     score: float = 0.0
     """The candidate's score at that stage: a twin must have done at least as well."""
+    measures: Mapping[str, float] = field(default_factory=dict)
+    """In a run that trades measures, its value of each at that stage: a twin
+    must have done at least as well on every one. Empty in any other run."""
 
     def to_json(self) -> dict:
         """`behaviour_values[<stage>]` of a row: what a resumed run compares with."""
-        return {
+        kept: dict = {
             "kpis": dict(self.kpis),
             "vectors": {k: list(v) for k, v in self.vectors.items()},
             "score": float(self.score),
         }
+        if self.measures:
+            kept["measures"] = dict(self.measures)
+        return kept
 
     @classmethod
     def from_json(cls, raw: object) -> "Behaviour | None":
@@ -212,9 +220,20 @@ class Behaviour:
             kpis = {str(k): float(v) for k, v in dict(raw.get("kpis") or {}).items()}
             vectors = {str(k): [float(x) for x in v] for k, v in dict(raw.get("vectors") or {}).items()}
             score = float(raw.get("score", 0.0))
+            measures = {str(k): float(v) for k, v in dict(raw.get("measures") or {}).items()}
         except (TypeError, ValueError):
             return None
-        return cls(kpis, vectors, score)
+        return cls(kpis, vectors, score, measures)
+
+    def as_good_as(self, other: "Behaviour", goals: Mapping[str, str]) -> bool:
+        """Whether this is at least as good as `other` on every traded measure
+        of `goals` (measure: "higher" | "lower"), by the values themselves,
+        whose order is the gains'. False where either lacks one."""
+        for kpi, direction in goals.items():
+            mine, theirs = self.measures.get(kpi), other.measures.get(kpi)
+            if mine is None or theirs is None or (mine < theirs if direction == "higher" else mine > theirs):
+                return False
+        return True
 
 
 def compared_numbers(
@@ -387,6 +406,7 @@ class BehaviourIndex:
         exclude: str | None = None,
         before: int | None = None,
         exact_digits: int | None = None,
+        goals: Mapping[str, str] = {},
     ) -> BehaviourVerdict:
         """The noise rule (Decision 2): among the entries `within` the margins
         whose stage score is at least the child's, the one with the highest
@@ -397,13 +417,22 @@ class BehaviourIndex:
         margins, those of its own round (Decision 15) only for numbers equal at
         `exact_digits` (an exact duplicate is a twin in any order; with
         `exact_digits` None, not at all), so the order of evaluation inside a
-        round decides nothing a margin would."""
+        round decides nothing a margin would.
+
+        `goals`: the traded measures of a run that has them, each with its
+        better direction. A stored score is then of one round's balance and no
+        number to compare across rounds, so it is not read: a twin is the
+        first entry `within` that is at least as good on every goal measure
+        (`Behaviour.as_good_as`), and a child ahead on any of them is none."""
         best_id: str | None = None
         best_score = -math.inf
         for cid, entry in self.values.get(stage_id, {}).items():
-            if cid == exclude or entry.score < behaviour.score:
+            if cid == exclude:
                 continue
-            if best_id is not None and entry.score <= best_score:
+            if goals:
+                if best_id is not None or not entry.as_good_as(behaviour, goals):
+                    continue
+            elif entry.score < behaviour.score or (best_id is not None and entry.score <= best_score):
                 continue
             same_round = before is not None and self.generations.get(cid, before - 1) >= before
             if same_round:

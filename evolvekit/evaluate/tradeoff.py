@@ -36,7 +36,7 @@ __all__ = [
     "Measure", "Start", "MeasureNoise", "unit_of", "gain_of", "gain_from", "gains", "margin_of", "measure_noise",
     "noise_from_rows", "beats", "curve", "grows", "SETTLED_Z", "ranges", "balance_score", "area", "area_share", "corner",
     "Level", "Goal", "Row", "is_twin", "has_full_data", "over_limit", "loses_too_much",
-    "gives_up", "breaks_limit", "rank", "suggested", "document",
+    "gives_up", "breaks_limit", "gives_up_sentence", "unread_limit", "unread_limit_sentence", "rank", "suggested", "document",
 ]
 
 SUM_SHARE = 0.05
@@ -670,11 +670,22 @@ def breaks_limit(
     return row.get("id") != start.id and gives_up(measures, start, bases, gain, margins) is not None
 
 
-def _gives_up(m: Measure) -> str:
+def gives_up_sentence(m: Measure) -> str:
     """The sentence of a combination beyond `m.at_worst`."""
     value, relative = m.at_worst or (0.0, False)
     allowed = f"{100 * value:.10g} %" if relative else f"{value:.10g}"
     return f"gives up more than {allowed} on {m.says or m.kpi}"
+
+
+def unread_limit(m: Measure, base: float | None) -> bool:
+    """Whether the `at_worst` of `m` is a share of `base`, the starting
+    point's value, and that is 0: it is not applied (`loses_too_much`)."""
+    return m.at_worst is not None and m.at_worst[1] and base == 0
+
+
+def unread_limit_sentence(says: str) -> str:
+    """What is said of a limit that is not applied (`unread_limit`)."""
+    return f"the limit on {says} could not be read because the starting point has the value 0"
 
 
 def _broken(rows: Sequence[Row], goal: Goal, start: Start, noise: Mapping[str, MeasureNoise]) -> list[str | None]:
@@ -698,7 +709,7 @@ def _broken(rows: Sequence[Row], goal: Goal, start: Start, noise: Mapping[str, M
             margins = _margins(goal, noise)(min(row.runs, first.runs) if first else row.runs)
             gain = {m.kpi: gain_of(m, start, row.kpis.get(m.kpi)) for m in goal.measures}
             lost = gives_up(goal.measures, start, bases, gain, margins)
-            broke = None if lost is None else _gives_up(lost)
+            broke = None if lost is None else gives_up_sentence(lost)
         found.append(broke)
     return found
 
@@ -1017,7 +1028,6 @@ def _notes(
                   for having, names in lacking.items())
         found.append(f"measures outside the goal that some combinations lack: {'; '.join(listed)}")
     for m in goal.measures:
-        if m.at_worst is not None and m.at_worst[1] and _base(m, start) == 0:
-            found.append(
-                f"the limit on {says[m.kpi]} could not be read because the starting point has the value 0")
+        if unread_limit(m, _base(m, start)):
+            found.append(unread_limit_sentence(says[m.kpi]))
     return found

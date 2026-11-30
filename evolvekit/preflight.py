@@ -345,7 +345,7 @@ def _check_noise(
     objective = config.evaluate.score.objective
     check = (
         record_check(noise, stage.id, stage, outcome, extra, objective=objective,
-                     digits=config.evaluate.signature_digits, ignore=config.evaluate.signature_ignore,
+                     digits=config.evaluate.signature_digits, ignore=config.evaluate.ignored_kpis,
                      kept=config.evaluate.kept_kpis)
         if extra.ok else None
     )

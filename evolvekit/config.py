@@ -1276,6 +1276,15 @@ class EvaluateConfig:
     an evaluator whose answer to the same question is meant to change."""
 
     @property
+    def ignored_kpis(self) -> tuple[str, ...]:
+        """`signature_ignore` as it is applied (the behaviour signature, the
+        twin rule, the seed run again): less the measures of a trade-off, in
+        both spellings, which are never ignored -- a difference in a measure
+        that is searched for is a difference in behaviour."""
+        goals = {name for m in self.score.measures for name in (m.kpi, f"{m.kpi}_per_instance")}
+        return tuple(name for name in self.signature_ignore if name not in goals)
+
+    @property
     def required_kpis(self) -> tuple[str, ...]:
         """KPIs every command-stage run must report: the objective, every
         level's, every traded measure's and every gate's. A run that leaves one out has not been
