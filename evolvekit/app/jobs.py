@@ -1053,6 +1053,8 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
         cases = None
     if folder != run_dir:  # the group's own events: its dashboard (server: `runs/<id>/groups/<slug>/dashboard/`)
         out["dashboard"] = f"/studies/{root.name}/runs/{run}/groups/{folder.name}/dashboard/"
+    if out["rule"] == verdict_doc.rule_words():
+        out["rule"] = verdict_doc.PER_GROUP_RULE  # the run's, as its verdict document says it
     out.update({"phase": state, "error": job.get("error"), "group": {**words, "phase": own.get("phase"), "cases": cases},
                 "stopping": _stopping(run_dir, job), "can_check": False, "can_resume": False, "can_continue": False})
     return out
@@ -1211,6 +1213,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                  "hours": hours, **{key: now_keys.pop(key) for key in ("now_s", "started_at", "ended_at", "started", "ended")}},
         "rounds": {**rounds, "current": now_keys.pop("current")},
         "goal": goal,
+        # The rule that decides, in its own sentence (`verdict.rule_of`), before there is an answer too.
+        "rule": verdict_doc.rule_of(run_dir, job, study),
         # `says` is the figure in `study status`'s words ("6.1 % lower tour length"), so the page never
         # formats it a second way; `id` is the combination it belongs to.
         "best": {"pct": pct, "id": best_now["id"], "says": _best_says(pct, goal), "verdict": verdict, "line": best_line,
@@ -2128,7 +2132,7 @@ def writing(run_dir: Path, job: dict[str, Any]) -> dict[str, int] | None:
 def pace(series: list[dict[str, Any]], plan: dict[str, Any], job: dict[str, Any]) -> dict[str, Any] | None:
     """After the first round of a live search: how many of the planned rounds
     the time will buy at the pace so far, `{"rounds", "planned", "line"}` --
-    "At this pace about 2 of the 11 planned rounds will run." -- when that is
+    "At this pace the time buys about 2 of the 11 planned rounds." -- when that is
     fewer than planned; else None. `series` is the status document's
     `progress.series` (each round's `generation` and the active seconds when it
     ended, `elapsed_s`). The search stops on time as `RunStop.before_generation`
@@ -2176,7 +2180,7 @@ def _pace_of(rounds: int, planned: int) -> dict[str, Any] | None:
     if rounds >= planned:
         return None
     return {"rounds": rounds, "planned": planned,
-            "line": f"At this pace about {rounds} of the {planned} planned round{'s' if planned != 1 else ''} will run."}
+            "line": f"At this pace the time buys about {rounds} of the {planned} planned round{'s' if planned != 1 else ''}."}
 
 
 def _best_says(pct: float | None, goal: dict[str, Any]) -> str | None:

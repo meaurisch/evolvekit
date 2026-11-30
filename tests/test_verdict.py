@@ -1451,7 +1451,7 @@ def test_a_continuation_that_died_has_the_best_it_found_not_the_one_of_the_sessi
         monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: alive)
         best = jobs.status(root, RUN, build_status)["best"]
         assert best["id"] == cid and best["pct"] == best["steps"][-1]["pct"] == pytest.approx(30.0)
-        assert best["found"]["words"] == "found in round 2"
+        assert best["found"]["words"] == "found in round 2" + (", the last one finished" if alive else "")
         assert [r["id"] for r in combinations.document(root, RUN)["rows"] if r["best"]] == [cid]
     v = build_verdict(root, RUN)
     assert v["found"]["line"] == "The best was found in round 2 of 2." and v["learned_from"]["pct"] == pytest.approx(30.0)

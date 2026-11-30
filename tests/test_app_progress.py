@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 
 from evolvekit.app import combinations, jobs, progress, tries
+from evolvekit.app.verdict import PER_GROUP_RULE, build_verdict
+from evolvekit.confirm import RULE_WORDS
 from evolvekit.harness.study import load_study, save_study
 from evolvekit.status import build_status
 from test_app_combinations import (
@@ -327,7 +329,7 @@ def test_a_resumed_run_does_not_count_the_time_between_before_its_first_event(sc
     line = status["timeline"]
     assert [s["state"] for s in line] == ["done", "done", "cut", "planned", "planned"]
     assert (line[2]["end_s"], line[3]["start_s"]) == (27 * 60, 1320 + 660) and line[-1]["start_s"] <= 2880
-    assert status["best"]["found"]["words"] == "found in round 1"
+    assert status["best"]["found"]["words"] == "found in round 1, the last one finished"
 
 
 # ---------------------------------------------------------------------------
@@ -338,7 +340,16 @@ def test_a_resumed_run_does_not_count_the_time_between_before_its_first_event(sc
 def test_the_best_says_the_round_it_was_found_in(scene):
     best = live(scene)["best"]
     assert best["steps"] == [{"s": 480, "pct": 0.0}, {"s": 1260, "pct": best["pct"]}]
-    assert best["found"] == {"elapsed_s": 1260, "round": 1, "rounds_since": 0, "words": "found in round 1"}
+    assert best["found"] == {"elapsed_s": 1260, "round": 1, "rounds_since": 0, "words": "found in round 1, the last one finished"}
+
+
+def test_the_best_of_a_run_that_is_over_was_found_in_a_round_and_no_more(scene):
+    """Only while the run goes does it say whether the best is still getting better."""
+    scene.round_2()
+    scene.more([{"type": "run_interrupted", "ts": at(28)}])
+    scene.job(phase="stopped", finished_at=at(28), search={"stop_reason": "stopped on request", "generations": 1})
+    found = scene.status(60)["best"]["found"]
+    assert (found["rounds_since"], found["words"]) == (0, "found in round 1")
 
 
 def test_rounds_without_a_better_one_are_said_as_flat(scene):
@@ -386,7 +397,7 @@ def test_the_final_check_says_its_own_progress(scene):
                      "runs_done": 4, "runs_planned": 6}, "now, what its runs still need, and half of what it may add"
     assert status["time"]["now_s"] == 29 * 60 + 5.5 * 60, "active seconds: the check's after the search's"
     assert [s["state"] for s in status["timeline"]] == ["done", "done", "running"], "no round is planned any more"
-    assert status["best"]["found"]["words"] == "found in round 1"
+    assert status["best"]["found"]["words"] == "found in round 1, the last one finished"
 
 
 def test_a_run_of_the_check_read_again_counts_once(scene):
@@ -683,6 +694,26 @@ def test_a_kind_of_case_whose_search_ended_is_gone_with_its_run(tmp_path, monkey
     assert status["phase"] == "failed" and status["life"]["note"] == "gone" and KEYS <= set(status)
     monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: True)
     assert jobs.status(root, "r1", lambda folder: {}, group="small")["life"]["note"] == "ok"
+
+
+def test_the_status_says_the_rule_that_decides_before_there_is_an_answer(scene, tmp_path):
+    """`rule` is the verdict's own sentence; `null` where no case is held back: nothing decides."""
+    assert live(scene)["rule"] == RULE_WORDS == build_verdict(scene.root, RUN)["rule"]
+    scene.job(phase="queued")
+    assert scene.status(27.5)["rule"] == RULE_WORDS
+    for root in (scene.root, scene.run_dir):
+        if (root / "study.yaml").is_file():
+            save_study(replace(load_study(root), test=[]), root)
+    assert scene.status(27.5)["rule"] is None
+
+
+def test_the_rule_of_a_run_per_kind_of_case_is_the_runs(tmp_path):
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("use", 2)})
+    for group in ("small", "large"):
+        folder = run_dir / "groups" / group
+        (folder / "job.json").write_text(json.dumps({**json.loads((folder / "job.json").read_text(encoding="utf-8")), "phase": "search"}),
+                                         encoding="utf-8")
+        assert jobs.status(root, "r1", lambda folder: {}, group=group)["rule"] == PER_GROUP_RULE == build_verdict(root, "r1")["rule"]
 
 
 def test_the_event_log_is_read_once_per_poll_beside_the_status_document(scene, monkeypatch):

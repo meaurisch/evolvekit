@@ -399,14 +399,25 @@ was written before this rule keeps the rule it was decided by (*use it at a 90 %
 chance or better, worst within 1 %*), with its own words, its own 95 % range and its
 own decision.
 
+When nothing has moved the strip is one of three, as `life.note` says. *Quiet*
+(a long run, within its limit) keeps the plain strip: *quiet, and that is fine*,
+for how long, how far the longest run is of its limit, and when it ends.
+*Silent* (no heartbeat, or a run far past its limit) is tinted: *No sign of
+life*, the timeline frozen at the last report, no end, and two buttons: *Stop
+it and continue where it stopped* (a run that cannot go on from there, and a
+campaign's, is only stopped) and *Keep waiting*, which folds the warning until
+the note changes. *Gone* (its process died) is *Stopped without finishing*: where it
+ended and why, what is kept, then *Continue where it stopped*, *Run the final
+check now*, *Start it again*.
+
 While a round's changes are being written by the AI the strip says so —
 *Writing changes: 7 of 12.* — until that round's runs begin; a study without
-AI help writes no changes, so it never says it. Under a live
-run's sentence the strip gives two facts as the status document says them:
-what the AI has spent of its cap (*AI: $0.42 of $1.00*, or *AI: 4 requests*
-for a provider that counts requests), and after the first round, when the
-pace so far buys fewer rounds than planned, *At this pace about 2 of the 11
-planned rounds will run.* Neither is a claim about the result. The number is
+AI help writes no changes, so it never says it. Two facts are said as the
+status document has them: under the timeline what the AI has spent of its cap
+(*AI: $0.42 of $1.00*, or *AI: 4 requests* for a provider that counts
+requests), and behind the (i) of *Ends*, after the first round, when the pace
+so far buys fewer rounds than planned, *At this pace the time buys about 2 of
+the 11 planned rounds.* Neither is a claim about the result. The number is
 the run's own: after every round the search re-plans from what its rounds
 measured and writes it into `job.json`'s `plan`, beside the planned numbers
 (which stay): `rounds_done` (the rounds finished), `rounds_left` (the rounds
@@ -473,6 +484,7 @@ Under the strip, the tabs:
   result up, today's value dashed and the band of values that did well; the
   settings that moved the result most come first.
 - **The run** — a card per question. *The set-up*: the starting point, goal,
+  what decides (the rule in its own sentence, before the final check too),
   rules, cases (*which* lists them), times, application and harness as the run
   recorded them (what an older run did not record is left out), and what is
   tuned, today's value on the range tried. *How it ran*: the verdict's own
@@ -485,7 +497,7 @@ Under the strip, the tabs:
   why and its drawer) and what to do about it, the runs of the final check that
   failed and the starting point's; *Nothing went wrong* only when none of these
   is there. *What it cost*: the time, the AI's spend, the search's runs. *Files*: the settings to use or to keep, the summary,
-  the report, every download, the study as a zip. *Figures*: the held-back
+  the report, every download, the study as a zip (of a finished run only). *Figures*: the held-back
   cases, the cases it learned from and every measure, in folded tables. While
   the run goes the same cards say what ran so far.
 
@@ -856,6 +868,7 @@ Clocks are local, with an English weekday.
 | `stopping` | `true` while a stop request is out for a live run: it was asked to stop and has not ended yet (on a run per kind of case, the run's) |
 | `continued` | `true` on a run that was given more time (*Continue*), from then on: its rounds and hours are not its plan's alone. `job.json` keeps the hours of the last continuation only, so no key says the hours it was allowed in all |
 | `time.now_s`, `time.started_at`, `time.ended_at` | where *now* is on the timeline (on a run that ended, its end); when the run started and ended (ISO; `ended_at` is `null` while it is live, and the last report of a run whose process died) |
+| `rule` | the rule that decides in its own sentence, the results' `final.rule`, before the final check too (*Use when the chance of a gain is at least 95 %.*; of a run decided by the rule of before, that one; on a run per kind of case the run's, as its verdict document says it); `null` when no case is held back |
 | `stage` | `{kind, runs_done, runs_planned, combinations, cases, typical_run_s, workers}`; `kind` is `round` (the open stage of the round) or `check` (the final check: the combinations compared, the starting point not counted; a run counts once, however often it was tried), `null` when neither runs |
 | `life` | `{note, state, last_event_at, quiet_s, heartbeat_interval_s, typical_run_s, longest, over_limit_s, over_limit_of_s, words, last_s, silent_s, ended, why}`, of the search, or of the final check while it runs. `note` is `ok`, `quiet`, `silent` or `gone` (`status.life_note`, `docs/reference.md`): `gone` when the run's process is, `ok` on a run that was stopped, finished, or failed with a message of its own. `words` is the life line: *last run done 40 s ago*, *quiet for 6 min*, *last report 02:56* (*last report Tue 02:56* on another day), empty before a session's first run. `last_s` is the last report on the timeline; `silent_s` the seconds since it, only while `silent`; `ended` its weekday and time (*Tue 02:56*), only when `gone`; `why`, of a run whose process is gone, that in a sentence (*The run's process ended without finishing: it was ended from outside, or the computer restarted.*; `error` adds the last line it wrote), else `null`. The last report is the last heartbeat or event; of a run far past its limit whose process still beats, the last event. On a run per kind of case `note` is the run's, while `words`, `ended` and `last_s` are those of the group shown |
 | `eta` | the run's one end, the final check counted: `{at, words, spread_s, at_s, from_s, to_s, basis, basis_words}`. `at` is the moment (ISO), `words` its weekday and time (*Tue 13:50*). `spread_s`, give or take, is the half-width in seconds of the range the end is expected in; `null` until two rounds have finished (the starting point not counted), and then a page says *about*. `at_s`, `from_s` and `to_s` are the end and that range on the timeline's seconds (never beginning before now; `from_s` and `to_s` are `null` without a range). `basis` is what it is based on, in words `basis_words`: `plan` (no round has finished: the plan's own round and final check), `rounds` (the measured rounds), `check` (during the final check: its runs left at a typical run), `window` (a campaign's window ends before the search does; no range). The search is expected to run on as its own time rule lets it, with rounds as long as the median so far, and to settle at the earliest when its rule could (not when a person set the rounds, nor in a continuation); the final check may add runs while its answer is open and the study's hours pay for them. `at` counts the rounds halfway between the fewest and the most the search may run, then the check's first read and half of what it may add: the range reaches from the fewest rounds and no run added to the most and all of them, and further by how much the rounds' and the check's lengths vary. `progress.py` gives the formula and how often it held, which `benchmarks/eta_replay.py` checks on recorded runs. On a run per kind of case it is the whole run's end (the planned hours of the kinds not begun are added, and there is no range), so `at_s` lies beyond the last segment of the kind's own timeline, and it is `null` on a kind that has ended while another runs. Every value is `null` on a run that is not live, is `silent` or `gone` (`life.note`), or whose plan says no time |
@@ -864,7 +877,7 @@ Clocks are local, with an English weekday.
 | `in_flight` | the runs going, the longest first: `{combination, n, case, running_s, timeout_s}`; `combination` and `n` are `null` for the starting point. The final check's own while it runs |
 | `runs` | `{total, finished, failed, reasons}` of the search; `reasons` is `combinations.reasons`, whose `runs` add up to `failed`: `{key, label, kind, state, words, todo, runs, combinations, ids}`. `key` is stable and fits an address (its kind, such as `time` or `twin`; an error's `error-` and a short code made from its message, so two errors with different messages differ), `label` says it in up to three words (*Out of time*, *Broke a rule*, *Same as another*, *Run stopped*, *Ended with error*, *Could not try* for an error that kept it from being run, *Worked on retry*), and `ids` are its combinations, `{id, n}` in the table's order: the rows of `combinations` whose `reason` is the key, `combinations` of them. `todo` says what a person can do about it, empty where there is nothing to say; of one that could not be tried, *Nothing to do: the search went on without it.* A quick look is no reason |
 | `timeline` | `{round, start_s, end_s, state, runs_done, runs_planned}` per round, 0 the starting point, then `{check: true, start_s, …}`, the final check; `state` is `done`, `running`, `planned` or `cut` (the run ended in it). A running round has its stage's runs, a planned one none (`null`), a cut round no `runs_planned` (a check that was cut off keeps the number it planned). `end_s` of a running or planned segment is expected: a round takes the median of the finished ones, else the plan's `round_s`, no round ends after the check begins, and the last segment ends where `eta` says the run does: when a campaign's window ends it first, at the window, in the round that is cut there and with no check after it. Planned rounds are there while the run searches and when its process died: only as many as the end counts on, which the time or a search that settles makes fewer than `rounds.planned`. What is `planned` on a run that is not live begins where it ended, right after the round that was cut: a run that stopped, or failed with a message of its own, has only its check left there. The check is absent when no case is held back, and on a finished run that had nothing to check; a bake-off has it alone. Empty on a queued run and on one that ended before its first event |
-| `best.found` | `{elapsed_s, round, rounds_since, words}`: when the best was found, the finished rounds since, and *found in round 6* or *flat since round 4 (1 h 12 min)*; `null` while the starting point is the best |
+| `best.found` | `{elapsed_s, round, rounds_since, words}`: when the best was found, the finished rounds since, and *flat since round 4 (1 h 12 min)* or, with none since, *found in round 6, the last one finished* on a live run and *found in round 6* on one that is over; `null` while the starting point is the best |
 | `best.steps` | `[{s, pct}]`, the best so far per finished round: `tries`' `best_line` on the timeline's seconds |
 | `kept` | `{rounds, combinations}` a stopped, silent or dead run keeps: the finished rounds, and the rows of `combinations` that are `full` or `quick` and that the run recorded (a round that was cut off is not: it is run again); `null` on a bake-off |
 | `ran` | on a run that is not live and searched, `{line, rounds_done, rounds_planned, combinations, used_s, used}`: *All 14 rounds · 163 combinations · 17 h 42 min*, *6 of 14 rounds · …* when it did not run them all; `combinations` are counted as `how_it_ran` counts them (those measured, the starting point among them, where the table also has those that were refused), and `used_s`, in words `used`, is what it ran; else `null` |
