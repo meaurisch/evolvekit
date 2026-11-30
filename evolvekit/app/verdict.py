@@ -1064,11 +1064,13 @@ def best_so_far(run_dir: Path, goal: dict[str, Any], rows: list[dict[str, Any]] 
     evaluation finished on every case, pooled with its re-evaluations
     (`search.reevaluate_best_every`, `jobs._rows`): it moves while the best
     stays the same only when the best is run again. `pct` is None before there is a starting point and a best to
-    compare, and of a run that trades measures; 0.0 while the starting point is the best. `goal` is `jobs._goal`'s;
+    compare; 0.0 while the starting point is the best. Both are None of a run that trades measures. `goal` is `jobs._goal`'s;
     `rows` and `job` are the run's when the caller read them already."""
     from evolvekit.app import jobs
     from evolvekit.leaderboard import rank
 
+    if goal.get("tradeoff"):  # the first at equal weights is nobody's best
+        return {"id": None, "pct": None}
     rows = jobs._rows(run_dir) if rows is None else rows
     job = jobs.phase(run_dir) if job is None else job
     seed = next((r for r in rows if r.get("operator") == "human-seed"), None)

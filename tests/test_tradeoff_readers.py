@@ -12,6 +12,7 @@ import json
 import math
 import random
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -29,7 +30,7 @@ from evolvekit.app.verdict import best_so_far, build_verdict
 from evolvekit.candidate import SEED_OPERATOR
 from evolvekit.cli import main
 from evolvekit.config import build_config
-from evolvekit.dashboard import export_html
+from evolvekit.dashboard import PAGE, export_html
 from evolvekit.economics import series
 from evolvekit.evaluate import balance as balance_module
 from evolvekit.evaluate import tradeoff
@@ -138,7 +139,8 @@ def films(tmp_path_factory):
         shutil.copy(home / "studies" / SLUG / "study.yaml", folder / "study.yaml")
         job = {"phase": "stopped", "pid": 2 ** 22 + 7, "plan": {"hours": 0.5, "rounds": 5, "generations": 5},
                "started_at": "2026-11-30T08:00:00+00:00", "finished_at": "2026-11-30T09:00:00+00:00",
-               "search": {"generations": 5, "aborted": False, "stop_reason": "5 rounds ran"}}
+               "search": {"generations": 5, "aborted": False, "stop_reason": "5 rounds ran",
+                          "best_id": next(r["id"] for r in reversed(the_rows(folder)) if r["competes"])}}
         if folder.name == "done":
             job.update(phase="done", final={"skipped": "no point of the trade-off has been checked"})
         (folder / "job.json").write_text(json.dumps(job), encoding="utf-8")
@@ -178,6 +180,11 @@ def scramble(run_dir: Path) -> int:
         count += len(holders)
         rows.append(row)
     (run_dir / "runs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8", newline="\n")
+    path = run_dir / "archive.json"  # in the scores of the round it was written in
+    archive = json.loads(path.read_text(encoding="utf-8"))
+    for cell in archive["cells"]:
+        cell["fitness"], cell["score"] = rng.uniform(-50, 50), rng.uniform(-50, 50)
+    path.write_text(json.dumps(archive), encoding="utf-8")
     return count
 
 
@@ -297,6 +304,7 @@ def test_a_run_of_one_measure_is_read_as_it_always_was(world, tmp_path):
     document = build_status(run)
     found = document["progress"]["tradeoff"]
     assert found == {"available": False, "why": "the run trades no measures (evaluate.score.measures)", **NOTHING}
+    assert list(document["objective"]) == ["name", "direction", "known", "unit"]
     assert document["progress"]["improvement"]["why"] != "the goal is a trade-off: see progress.tradeoff"
     assert "trade-off" not in render_text(document) and "equal weights" not in leaderboard.render_html(rows)
     assert leaderboard.render_markdown(rows).startswith("| # | id |")
@@ -334,6 +342,9 @@ def test_without_the_view_no_score_is_shown_rather_than_scores_of_several_rounds
     assert rank(read_rows(run), 5) == []
 
 
+ENDED = "the run ended before the starting point had finished the full cases"
+
+
 def test_before_the_starting_point_has_finished(world, tmp_path):
     class Dies(Driver):
         def _evaluate_and_record(self, *a, **kw):
@@ -341,18 +352,24 @@ def test_before_the_starting_point_has_finished(world, tmp_path):
 
     with pytest.raises(Killed):
         Dies(build_config(raw_config(), base_dir=tmp_path), run_dir=tmp_path / "run").run()
-    document = build_status(tmp_path / "run")
-    assert document["errors"] == [] and document["candidates"] == []
-    assert document["progress"]["tradeoff"] == {
+    ended = build_status(tmp_path / "run")
+    assert ended["errors"] == [] and ended["candidates"] == []
+    assert ended["progress"]["tradeoff"] == {"available": False, "why": ENDED, **NOTHING}
+    events = tmp_path / "run" / "events.jsonl"
+    lines = [line for line in events.read_text(encoding="utf-8").splitlines() if '"run_crashed"' not in line]
+    events.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert build_status(tmp_path / "run")["progress"]["tradeoff"] == {
         "available": False, "why": "the starting point has not finished the full cases yet", **NOTHING}
 
 
-def test_a_starting_point_that_failed_has_no_scale(world, tmp_path, capsys):
-    world.broken = frozenset({"full"})
+@pytest.mark.parametrize("stage", ["screen", "full"])
+def test_a_starting_point_that_failed_has_no_scale(stage, world, tmp_path, capsys):
+    world.broken = frozenset({stage})
     Driver(build_config(raw_config(), base_dir=tmp_path), run_dir=tmp_path / "run").run()
     document = build_status(tmp_path / "run")
     assert document["errors"] == []
     no_score(document)
+    assert document["progress"]["tradeoff"]["why"] == ENDED
     for command in ("status", "leaderboard"):
         assert main([command, "--run-dir", str(tmp_path / "run")]) == 0
 
@@ -441,6 +458,67 @@ def test_nothing_says_by_how_much_the_best_at_equal_weights_improved(films):
     assert [g["improved"] for g in progress["generations"]] == [n > 0 and flags[n] for n in range(6)]
 
 
+def test_nothing_says_where_the_first_at_equal_weights_wins_and_loses(tmp_path):
+    """Per case, on the first measure alone, it would say by how much one combination improved."""
+    run = a_tradeoff_run(tmp_path / "run", [{"kpi": "cost", "direction": "minimize"}, {"kpi": "speed", "direction": "maximize"}],
+                         {"a": (1, {"cost": 9.0, "speed": 6.0})}, starts={"cost": 10.0, "speed": 5.0})
+    with (run / "events.jsonl").open("a", encoding="utf-8") as events:
+        for name, cost in (("s", 10.0), ("a", 9.0)):
+            for case in ("north", "south"):
+                events.write(json.dumps({"type": "eval_finished", "candidate_id": name, "stage": "full", "instance": case,
+                                         "seed": 0, "ok": True, "kpis": {"cost": cost, "speed": 5.0}}) + "\n")
+    document = build_status(run)
+    assert document["errors"] == [] and document["best"]["id"] == "a"
+    assert document["instances"] == {"available": False, "rows": [], "why": "the goal is a trade-off: see progress.tradeoff"}
+    assert document["objective"]["tradeoff"] is True
+
+
+DRAWS = r"""
+globalThis.Node = class {};
+const node = () => Object.assign(new Node(), { style: { setProperty() {} }, kids: [], setAttribute() {}, addEventListener() {}, removeEventListener() {},
+  append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; }, replaceWith() {}, focus() {},
+  classList: { add() {}, remove() {}, toggle() {} }, dataset: {}, clientWidth: 900, querySelectorAll: () => [],
+  querySelector: () => null, getBoundingClientRect: () => ({}) });
+const text = (n) => n == null ? "" : typeof n === "object" ? (n.kids || []).map(text).join(" ") + " " + (n.textContent || "") : String(n);
+globalThis.document = { ...node(), createElement: node, createElementNS: node, createTextNode: (t) => String(t), getElementById: node,
+  documentElement: node(), body: node() };
+globalThis.window = globalThis; globalThis.location = { search: "", hash: "", pathname: "/" };
+globalThis.history = { replaceState() {} }; globalThis.addEventListener = () => {}; globalThis.matchMedia = () => ({ addEventListener() {} });
+globalThis.setInterval = globalThis.setTimeout = globalThis.queueMicrotask = globalThis.requestAnimationFrame = () => 0;
+globalThis.fetch = () => new Promise(() => {}); globalThis.EventSource = class {}; globalThis.ResizeObserver = class { observe() {} };
+const [script, doc] = JSON.parse(require("fs").readFileSync(0, "utf8"));
+const draw = new Function(script + ";return (doc) => { ui.doc = doc; const both = (f) => [true, false].map((t) => { ui.chartTable = t; return f(doc); });"
+  + "return [renderBest(doc), both(renderProgress), renderCandidates(doc), drawProgress(doc, 900)]; };")();
+process.stdout.write(draw(doc).flat(9).map(text).join(" "));
+"""
+
+
+def drawn(page, document):
+    """What the page writes of `document`: its best, its progress as a chart and as a table, and its list, onto nodes that only
+    keep their text."""
+    script = page[page.index("<script>") + len("<script>"): page.rindex("</script>")]
+    done = subprocess.run(["node", "-e", DRAWS], input=json.dumps([script, document]), capture_output=True, text=True,
+                          encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr[-1500:]
+    return done.stdout
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the page's script")
+def test_the_dashboard_hands_out_no_best_of_a_trade_off(films):
+    page = PAGE.read_text(encoding="utf-8")
+    assert "const traded = (doc) => !!doc.objective?.tradeoff;" in page
+    assert page.count(leaderboard.RANKED) == 1 and "First at equal weights" in page
+    assert "const copy = tr ? null :" in page
+    assert page.count("improvement(base, ") == 4 and page.count("(tr ? \"\" : ") == 2, "the detail and the point of a chart too"
+    document = build_status(films / "done")
+    assert document["objective"]["tradeoff"] is True
+    for doc, is_one in ((document, False), ({**document, "objective": {**document["objective"], "tradeoff": None}}, True)):
+        said = drawn(page, doc)
+        for words in ("Best configuration", "Copy parameters as JSON", "Copy code", "vs baseline", "current best", "best is"):
+            assert (words in said) is is_one, words
+        assert ("First at equal weights" in said) is not is_one and (leaderboard.RANKED in said) is not is_one
+
+
 def test_the_screening_s_pairs_are_both_under_the_view(films):
     run = films / "done"
     book, rows = BalanceBook._read(run / "work" / BALANCE_FILE), {r["id"]: r for r in the_rows(run)}
@@ -460,6 +538,8 @@ def test_the_archive_s_cells_are_under_the_view_while_the_search_runs(films):
     assert written["balance_round"] == 1
     assert [c["fitness"] for c in shown_cells] == [seen[c["elite"]] for c in written["cells"]]
     assert [c["fitness"] for c in shown_cells] != [c["fitness"] for c in written["cells"]]
+    cells = leaderboard.viewed_archive(written, read_rows(run))["cells"]
+    assert [c["score"] for c in cells] == [c["fitness"] for c in cells] == [c["fitness"] for c in shown_cells]
 
 
 def test_a_list_by_score_says_what_it_is_ranked_at(films, home, capsys):
@@ -483,7 +563,12 @@ def test_the_run_ends_with_the_board_under_the_view(world, tmp_path, capsys):
 
 def test_the_app_names_no_best_of_a_trade_off(films, home, capsys):
     run = placed(films, home, "done")
-    root = run.parents[1]
+    root, best_id = run.parents[1], json.loads((run / "job.json").read_text(encoding="utf-8"))["search"]["best_id"]
+    rows = the_rows(run)  # the one the search ended on differs in a setting the study tunes
+    for row in rows:
+        row["params"] = {**(row["params"] or {}), "threshold": 7.5 if row["id"] == best_id else 3.0}
+    (run / "runs.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    assert best_id not in (rows[0]["id"], None)
     tries._cache.clear()
     results = jobs.results(root, "r1", build_status)
     assert (results["best_id"], results["is_seed"], results["improvement_pct"], results["learned_pct"]) == (
@@ -494,7 +579,9 @@ def test_the_app_names_no_best_of_a_trade_off(films, home, capsys):
     assert [d["name"] for d in results["downloads"]] == ["report"]
     document = build_verdict(root, "r1")
     assert document["learned_from"]["pct"] is None and not [row for row in document["changed"] if row["changed"]]
-    assert best_so_far(run, a_goal(root))["pct"] is None
+    assert best_so_far(run, a_goal(root)) == {"id": None, "pct": None}
+    answer = jobs.status(root, "r1", build_status)["best"]
+    assert (answer["id"], answer["pct"], answer["says"]) == (None, None, None)
     digest = tries.digest(run)
     assert digest["combinations"] and digest["best"] == [] and not [c for c in digest["combinations"] if c["best"]]
     with pytest.raises(HarnessError, match="no combination has been chosen yet"):
@@ -653,6 +740,23 @@ def test_the_book_of_other_measures_is_not_the_run_s(tmp_path):
     (run / "events.jsonl").write_text(json.dumps(event) + "\n", encoding="utf-8")
     document = build_status(run)
     assert document["errors"] == [] and document["progress"]["tradeoff"]["available"] is False
+
+
+@pytest.mark.parametrize("gains, said", [
+    ({"cost": 2.04, "speed": 4.0}, "2 combinations on the curve; cost up to 2.0 % better, speed up to 4.0 % better than the "
+                                   "starting point"),
+    ({"cost": 0.0, "speed": 4.0}, "2 combinations on the curve; speed up to 4.0 % better than the starting point; no gain on "
+                                  "cost yet"),
+    ({"cost": -10.0, "speed": 0.0004}, "2 combinations on the curve; speed up to 0.0004 % better than the starting point; no "
+                                       "gain on cost yet"),
+    ({"cost": -10.0, "speed": 0.0}, "2 combinations on the curve; no gain on any measure yet"),
+    ({}, "2 combinations on the curve; no gain on any measure yet"),
+])
+def test_the_text_says_up_to_only_of_a_gain(gains, said):
+    measures = [{"kpi": k, "says": k, "unit": "%"} for k in ("cost", "speed")]
+    best = {k: {"id": "a", "gain": v, "gain_pct": v} for k, v in gains.items()}
+    document = {"progress": {"tradeoff": {"available": True, "measures": measures, "curve": 2, "best": best}}}
+    assert f"trade-off    : {said}" in render_text(document).splitlines()
 
 
 # -- the curve, round by round ------------------------------------------------------------

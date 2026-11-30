@@ -330,6 +330,32 @@ def test_data_changes_in_the_status_items_are_not_settings(tmp_path):
     assert "stop_weight" not in got["settings"] and got["notes"] == []
 
 
+def test_a_study_that_trades_measures_is_listed_and_adds_up_nothing(tmp_path):
+    """Its "best" is the first at equal weights, which nobody chose: no lean, no strength, and no study
+    that came after a winner."""
+    home, docs = Home(tmp_path / "my home"), {}
+    finished(home, docs, "One", decision="use", best={"neighbours": 4}, importance={"neighbours": (0.6, 20, 0.01)},
+             finished_at="2026-10-01")
+    alone = memory.learned(home, "demo-tour", document_of=docs.get)["settings"]
+    root = finished(home, docs, "Traded", decision="keep", best={"neighbours": 40}, importance={"neighbours": (0.9, 20, 0.001)},
+                    finished_at="2026-10-08")
+    slug = home.create_study("demo-tour", "tune", "Next")
+    study, weight = load_study(home.study_root(slug)), {}
+    for traded in (False, True):
+        if traded:
+            path = root / "study.yaml"
+            raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+            raw["goal"] = {"measures": [{"kpi": "tour_length", "direction": "lower"}, {"kpi": "longest_leg", "direction": "lower"}]}
+            for target in (path, root / "runs" / "r1" / "study.yaml"):
+                target.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+        weight[traded] = memory.priors_for(home, study, slug=slug, document_of=docs.get)["neighbours"]["studies_since"]
+    assert weight == {False: 1, True: 0}
+    got = memory.learned(home, "demo-tour", document_of=docs.get)
+    assert got["settings"] == alone and alone["neighbours"]["leaned"] == 4
+    (listed,) = [s for s in got["studies"] if s["name"] == "Traded"]
+    assert listed["kind"] == "settings" and listed["not_run"] is False, "its search did run"
+
+
 def test_a_study_whose_search_did_not_run_is_listed_and_adds_up_nothing(tmp_path):
     """Persona p5 fix round 1, I2: a run that stopped before its first round "found" the starting point; it
     stays in the studies with its line, and is no study that tuned, ranked or leaned anywhere."""

@@ -496,7 +496,7 @@ function renderHeader(doc) {
 function renderNav(doc) {
   const failures = (doc.failures || []).length, unfinished = (doc.candidates || []).filter((c) => !c.rejected && !c.competes && !c.veto).length;
   const link = (id, label, count, bad) => h("a", { href: "#" + id }, label, count != null ? h("span", { class: "count" + (bad && count ? " bad" : "") }, count) : null);
-  $("nav").replaceChildren(link("health", "Health"), link("progress", "Progress"), link("best", "Best configuration"), link("parameters", "Parameters"),
+  $("nav").replaceChildren(link("health", "Health"), link("progress", "Progress"), link("best", traded(doc) ? "First at equal weights" : "Best configuration"), link("parameters", "Parameters"),
     link("instances", "Per instance"), link("failures", "What went wrong", failures, true), link("candidates", "Candidates", (doc.candidates || []).length), link("archive", "Archive"), link("log", "Console"));
   void unfinished;
 }
@@ -540,13 +540,13 @@ function renderHealth(doc) {
   ];
   const gens = (doc.progress || {}).generations || [];
   const ribbon = gens.length > 1 ? h("div", { class: "ribbon-wrap" }, h("div", { class: "sub" }, h("h3", null, "Generations"),
-    h("div", { class: "ribbon" + (gens.length > 40 ? " dense" : "") + (["running", "stalled"].includes(he.state) ? "" : " halted"), role: "img", "aria-label": `${gens.filter((g) => g.state === "done").length} of ${gens.length} generations finished, ${gens.filter((g) => g.improved).length} improved the best` },
+    h("div", { class: "ribbon" + (gens.length > 40 ? " dense" : "") + (["running", "stalled"].includes(he.state) ? "" : " halted"), role: "img", "aria-label": `${gens.filter((g) => g.state === "done").length} of ${gens.length} generations finished, ${gens.filter((g) => g.improved).length} ${traded(doc) ? "added to the trade-off" : "improved the best"}` },
       gens.map((g) => { const node = h("div", { class: "gen " + g.state + (g.improved ? " improved" : "") + (g.failed ? " hasfail" : "") }, g.generation, g.failed ? h("span", { class: "x" }, g.failed) : null);
-        node.addEventListener("pointermove", (e) => showTip(e, h("b", null, (g.generation === 0 ? "generation 0 — the baseline" : "generation " + g.generation) + (g.improved ? " · new best" : "")),
+        node.addEventListener("pointermove", (e) => showTip(e, h("b", null, (g.generation === 0 ? "generation 0 — the baseline" : "generation " + g.generation) + (g.improved ? (traded(doc) ? " · added to the trade-off" : " · new best") : "")),
           h("div", null, g.state === "planned" ? "not started" : g.state === "current" ? (["running", "stalled"].includes(he.state) ? "in progress" : "unfinished: the run stopped here") : (isNum(g.duration_s) ? dur(g.duration_s) : "") + (g.children ? " · " + g.children + " children" : "")),
-          g.state !== "planned" && isNum(g.best_objective) ? h("div", { class: "m" }, "best so far " + num(g.best_objective)) : null, g.failed ? h("div", { class: "m" }, g.failed + " failed evaluation(s)") : null));
+          g.state !== "planned" && isNum(g.best_objective) ? h("div", { class: "m" }, (traded(doc) ? FIRST + " " : "best so far ") + num(g.best_objective)) : null, g.failed ? h("div", { class: "m" }, g.failed + " failed evaluation(s)") : null));
         node.addEventListener("pointerleave", hideTip); return node; })),
-    h("div", { class: "legend" }, h("span", null, h("i", { style: { width: "12px", height: "10px", background: "var(--accent)", borderRadius: "3px" } }), "moved the best"),
+    h("div", { class: "legend" }, h("span", null, h("i", { style: { width: "12px", height: "10px", background: "var(--accent)", borderRadius: "3px" } }), traded(doc) ? "added to the trade-off" : "moved the best"),
       h("span", null, h("i", { style: { width: "12px", height: "10px", background: "var(--neutral)", borderRadius: "3px" } }), "finished, no improvement"),
       ["running", "stalled"].includes(he.state) ? h("span", null, h("i", { style: { width: "12px", height: "10px", boxShadow: "inset 0 0 0 1.5px var(--accent)", borderRadius: "3px" } }), "in progress")
         : gens.some((g) => g.state === "current") ? h("span", null, h("i", { style: { width: "12px", height: "10px", boxShadow: "inset 0 0 0 1.5px var(--critical)", borderRadius: "3px" } }), "where the run stopped") : null,
@@ -598,7 +598,7 @@ function drawProgress(doc, width) {
   const pts = cands.filter((c) => c.competes && isNum(c.objective));
   if (!pts.length) return h("div", { class: "empty" }, "No fully evaluated candidate yet. The first point appears when the seed has been through the final stage.");
   const out = cands.filter((c) => !c.rejected && !c.competes);           // failed, not promoted, skipped, kept out by the hold-out
-  const base = pr.baseline?.objective, series = (pr.series || []).filter((p) => isNum(p.best_objective));
+  const tr = traded(doc), base = pr.baseline?.objective, series = (pr.series || []).filter((p) => isNum(p.best_objective));
   const W = Math.max(300, width), narrow = W < 560, H = Math.round(Math.min(380, Math.max(250, W * 0.42)));
   const m = { l: narrow ? 50 : 62, r: narrow ? 14 : 96, t: 22, b: out.length ? 62 : 38 };
   const lastGen = Math.max((doc.health?.generation?.last_planned) || 0, ...cands.map((c) => c.generation || 0), 1);
@@ -667,7 +667,7 @@ function drawProgress(doc, width) {
       g.append(s("circle", { cx: x, cy: y, r: c.is_best ? 5.5 : 3.5, fill: colour, stroke: "var(--surface)", "stroke-width": 2 }));
     }
     const tipFor = (e) => showTip(e, h("b", null, c.id), h("div", null, num(c.objective) + (isNum(c.sd) ? " ± " + num(c.sd) + "  (n=" + c.n + ")" : "  (n=" + (c.n || 1) + ")")),
-      h("div", { class: "m" }, pct(improvement(base, c.objective, dir)) + " vs baseline · gen " + c.generation + " · " + c.operator + (off ? " · off the scale" : "")));
+      h("div", { class: "m" }, (tr ? "" : pct(improvement(base, c.objective, dir)) + " vs baseline · ") + "gen " + c.generation + " · " + c.operator + (off ? " · off the scale" : "")));
     g.addEventListener("pointermove", tipFor); g.addEventListener("pointerleave", hideTip);
     g.addEventListener("focus", () => { const r = g.getBoundingClientRect(); tipFor({ clientX: r.right, clientY: r.top }); }); g.addEventListener("blur", hideTip);
     g.addEventListener("click", () => openCandidate(c.id)); g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openCandidate(c.id); } });
@@ -701,6 +701,10 @@ function drawProgress(doc, width) {
    or simply was not promoted to the next stage. Only the first is a problem.
    A candidate kept out by the hold-out finished; it is shown apart (`c.veto`). */
 function isFailure(c) { return !!c.reason; }
+/* A run that trades measures has no best and no one improvement: what stands first in its lists is
+   first at equal weights, an order, and a gain on the first measure alone says nothing of it. */
+const traded = (doc) => !!doc.objective?.tradeoff;
+const FIRST = "first at equal weights", RANKED = "ranked at equal weights; the trade-off is in `progress.tradeoff`";
 function improvement(base, value, dir) { if (!isNum(base) || !isNum(value) || base === 0) return null; return 100 * (dir === "minimize" ? base - value : value - base) / Math.abs(base); }
 /* Does the cheap stage predict the expensive one? One line per pair of stages, and the points behind it. */
 function screeningNote(sc) {
@@ -744,29 +748,29 @@ function renderProgress(doc) {
   const pr = doc.progress || {}, imp = pr.improvement || {}, ob = doc.objective || {};
   const v = imp.pct, sign = !isNum(v) || v === 0 ? "" : v > 0 ? "up" : "down";
   const lv = pr.levels && pr.levels.available ? pr.levels : null, decided = lv && lv.deciding ? lv.levels[lv.deciding - 1] : null;
-  const tr = pr.tradeoff && pr.tradeoff.available ? pr.tradeoff : null;   // a trade-off has no one improvement
+  const tr = traded(doc) ? pr.tradeoff || {} : null, best = tr ? FIRST : "best";
   const meas = (mm) => mm ? [num(mm.objective), isNum(mm.sd) ? h("span", { class: "pm" }, " ± " + num(mm.sd)) : null, h("span", { class: "pm" }, "  n=" + (mm.n || 1))] : "–";
   const hero = h("div", { class: "hero" },
     h("div", { class: "k" }, lv ? "Goals in order of importance" : tr ? "Combinations on the trade-off" : "Improvement over the baseline"),
     lv ? h("div", { class: "big words " + (decided ? (decided.state === "better" ? "up" : "down") : "") }, decided ? (decided.state === "better" ? "▲ better" : "▼ worse") + " on level " + decided.level : "= equal")
-       : h("div", { class: "big " + sign }, tr ? tr.curve : isNum(v) ? pct(v) : "–"),
+       : h("div", { class: "big " + sign }, tr ? (tr.available ? tr.curve : "–") : isNum(v) ? pct(v) : "–"),
     lv || tr ? null : h("span", { class: "badge", "data-v": imp.verdict || "unknown" }, { clear: "✓ clear of the noise", worse: "✗ behind the baseline", "within noise": "≈ within the noise", unknown: "? noise unknown", none: "no improvement yet" }[imp.verdict] || "? noise unknown"),
-    h("div", { class: "why" }, lv ? lv.verdict + (lv.warning ? ". " + lv.warning : "") : imp.why || ""),
+    h("div", { class: "why" }, lv ? lv.verdict + (lv.warning ? ". " + lv.warning : "") : tr ? tr.why || "" : imp.why || ""),
     h("dl", { class: "pair" },
       h("dt", null, "objective"), h("dd", null, (ob.name || "?") + " · " + (ob.direction === "minimize" ? "lower is better" : "higher is better")),
       h("dt", null, "baseline"), h("dd", null, meas(pr.baseline)),
-      h("dt", null, "best"), h("dd", null, meas(pr.best)),
-      h("dt", null, "best is"), h("dd", null, pr.best ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openCandidate(pr.best.id); } }, pr.best.id) : "–", pr.best ? " · generation " + pr.best.generation : "")));
+      h("dt", null, best), h("dd", null, meas(pr.best)),
+      h("dt", null, tr ? "it is" : "best is"), h("dd", null, pr.best ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openCandidate(pr.best.id); } }, pr.best.id) : "–", pr.best ? " · generation " + pr.best.generation : "")));
   const holder = h("div", { class: "chart", id: "progress-chart" });
   const body = ui.chartTable ? h("div", { class: "scroll" }, h("table", null,
-      h("thead", null, h("tr", null, ["generation", "after", "best so far", "± sem", "candidate", "vs baseline"].map((t, i) => h("th", { class: i && i !== 4 ? "num" : "" }, t)))),
+      h("thead", null, h("tr", null, ["generation", "after", tr ? FIRST : "best so far", "± sem", "candidate", ...(tr ? [] : ["vs baseline"])].map((t, i) => h("th", { class: i && i !== 4 ? "num" : "" }, t)))),
       h("tbody", null, (pr.series || []).map((p) => h("tr", null, h("td", null, p.generation), h("td", { class: "num" }, dur(p.elapsed_s)), h("td", { class: "num" }, num(p.best_objective)),
-        h("td", { class: "num" }, isNum(p.sem) ? num(p.sem) : "–"), h("td", { class: "id" }, p.best_id || "–"), h("td", { class: "num" }, pct(p.improvement_pct)))))))
+        h("td", { class: "num" }, isNum(p.sem) ? num(p.sem) : "–"), h("td", { class: "id" }, p.best_id || "–"), tr ? null : h("td", { class: "num" }, pct(p.improvement_pct)))))))
     : holder;
   const legend = h("div", { class: "legend" },
-    h("span", null, h("i", { style: { width: "18px", height: "2px", background: "var(--accent)" } }), "best so far", (pr.series || []).some((p) => p.sem) ? " (band: ± 1 standard error)" : ""),
+    h("span", null, h("i", { style: { width: "18px", height: "2px", background: "var(--accent)" } }), tr ? FIRST : "best so far", (pr.series || []).some((p) => p.sem) ? " (band: ± 1 standard error)" : ""),
     h("span", null, h("i", { style: { width: "9px", height: "9px", borderRadius: "50%", background: "var(--ink-3)" } }), "fully evaluated candidate" + (pr.spread?.available === false ? "" : ", ± 1 sd across " + (pr.spread?.across || "seeds"))),
-    h("span", null, h("i", { style: { width: "11px", height: "11px", borderRadius: "50%", background: "var(--accent)" } }), "current best"),
+    h("span", null, h("i", { style: { width: "11px", height: "11px", borderRadius: "50%", background: "var(--accent)" } }), tr ? FIRST : "current best"),
     h("span", null, h("i", { style: { width: "18px", height: "1px", background: "var(--ink-3)" } }), "baseline (the seed)"),
     h("span", null, "✕ failed · ○ not promoted · ! kept out by the hold-out: counted per generation, never plotted"));
   queueMicrotask(() => { const c = $("progress-chart"); if (c) c.replaceChildren(drawProgress(doc, c.clientWidth)); });
@@ -800,18 +804,19 @@ function paramTable(params, label = "best") {
       h("td", null, isNum(p.default_position) ? h("div", { class: "track", title: rangeText(p) }, h("i", { class: "def", style: { left: left(p.default_position) } }), isNum(p.value_position) ? h("i", { class: "val" + (p.changed ? "" : " same"), style: { left: left(p.value_position) } }) : null) : ""))))));
 }
 function renderBest(doc) {
-  const b = doc.best;
-  if (!b) return [cardHead("best", "Best configuration", "What is the best right now, and how does it differ from the default?"), h("div", { class: "empty" }, "Nothing has been fully evaluated yet.")];
+  const b = doc.best, tr = traded(doc), title = tr ? "First at equal weights" : "Best configuration";
+  const what = tr ? RANKED : "What is the best right now, and how does it differ from the default?";
+  if (!b) return [cardHead("best", title, what), h("div", { class: "empty" }, "Nothing has been fully evaluated yet.")];
   const changed = (b.parameters || []).filter((p) => p.changed).length;
-  const body = ui.bestTab === "parameters" ? paramTable(b.parameters) : ui.bestTab === "diff" ? diffView(b.diff_vs_seed) : h("pre", { class: "code" }, b.block);
+  const body = ui.bestTab === "parameters" ? paramTable(b.parameters, tr ? "this candidate" : "best") : ui.bestTab === "diff" ? diffView(b.diff_vs_seed) : h("pre", { class: "code" }, b.block);
   const asJson = (b.parameters || []).length ? JSON.stringify(Object.fromEntries(b.parameters.map((q) => [q.name, q.value])), null, 2) : null;
-  const copy = h("div", { style: { display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" } },
+  const copy = tr ? null : h("div", { style: { display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" } },
     asJson ? copyButton(asJson, "Copy parameters as JSON") : null, copyButton(b.block, "Copy code"));
-  return [cardHead("best", "Best configuration", "What is the best right now, and how does it differ from the default?",
+  return [cardHead("best", title, what,
       seg([["parameters", "Parameters"], ["diff", "Diff"], ["code", "Code"]], ui.bestTab, (val) => { ui.bestTab = val; ui.signatures.best = null; render(); })),
     h("div", { class: "note", style: { marginBottom: "12px" } },
       h("a", { href: "#", class: "id", onclick: (e) => { e.preventDefault(); openCandidate(b.id); } }, b.id),
-      b.is_seed ? " — still the seed: nothing has beaten the default yet." : ` — generation ${b.generation}, by ${b.operator}` + ((b.parameters || []).length ? ` · ${changed} of ${b.parameters.length} parameters differ from the default` : "") + (b.lineage?.length ? " · descends from " + b.lineage.join(" ← ") : "")),
+      b.is_seed ? (tr ? " — the seed" : " — still the seed: nothing has beaten the default yet.") : ` — generation ${b.generation}, by ${b.operator}` + ((b.parameters || []).length ? ` · ${changed} of ${b.parameters.length} parameters differ from the default` : "") + (b.lineage?.length ? " · descends from " + b.lineage.join(" ← ") : "")),
     body, copy];
 }
 
@@ -936,15 +941,15 @@ function renderFailures(doc) {
 
 /* -------------------------------------------------------------- candidates */
 function status(c) {
-  if (c.is_best) return ["star", "best"]; if (c.is_seed) return ["ok", "baseline"];
+  if (c.is_best) return ["star", traded(ui.doc) ? FIRST : "best"]; if (c.is_seed) return ["ok", "baseline"];
   if (c.rejected) return ["dim", c.novelty ? c.novelty.replace("_", "-") : "rejected"];
   if (!c.competes) return c.veto ? ["dim", "kept out by the hold-out"] : isFailure(c) ? ["bad", "failed"] : c.gated ? ["dim", "broke a gate"] : c.raced_out ? ["dim", "raced out"] : ["dim", "not promoted"];
   return ["ok", "ranked"];
 }
 function renderCandidates(doc) {
-  const all = doc.candidates || [], base = doc.progress?.baseline?.objective, dir = doc.objective?.direction;
+  const all = doc.candidates || [], tr = traded(doc), base = doc.progress?.baseline?.objective, dir = doc.objective?.direction;
   const filters = { all: () => true, ranked: (c) => c.competes && !c.rejected, unfinished: (c) => !c.competes && !c.rejected && !c.veto, kept: (c) => !!c.veto && !c.rejected, rejected: (c) => c.rejected };
-  const rows = all.filter(filters[ui.filter]).map((c) => ({ ...c, delta: c.competes ? improvement(base, c.objective, dir) : null }));
+  const rows = all.filter(filters[ui.filter]).map((c) => ({ ...c, delta: tr ? null : c.competes ? improvement(base, c.objective, dir) : null }));
   const { key, dir: d } = ui.sort;
   rows.sort((a, b) => { const x = a[key], y = b[key]; if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x > y ? 1 : x < y ? -1 : 0) * d; });
   const th = (k, label, cls) => h("th", { class: cls || "", "aria-sort": ui.sort.key === k ? (ui.sort.dir > 0 ? "ascending" : "descending") : "none" },
@@ -954,12 +959,12 @@ function renderCandidates(doc) {
       seg([["all", `All ${count("all")}`], ["ranked", `Ranked ${count("ranked")}`], ["unfinished", `Unfinished ${count("unfinished")}`], ["kept", `Kept out by the hold-out ${count("kept")}`], ["rejected", `Rejected ${count("rejected")}`]], ui.filter, (val) => { ui.filter = val; ui.signatures.candidates = null; render(); })),
     h("div", { class: "scroll", style: { maxHeight: "460px", overflowY: "auto" } }, h("table", null,
       h("thead", null, h("tr", null, th("id", "candidate"), th("generation", "gen", "num"), th("operator", "operator"), th("objective", doc.objective?.name || "objective", "num"),
-        h("th", { class: "num" }, "± sd (n)"), th("delta", "vs baseline", "num"), th("deepest_stage", "stage"), th("evaluation_s", "eval time", "num"), h("th", null, "status"))),
+        h("th", { class: "num" }, "± sd (n)"), tr ? null : th("delta", "vs baseline", "num"), th("deepest_stage", "stage"), th("evaluation_s", "eval time", "num"), h("th", null, "status"))),
       h("tbody", null, rows.map((c) => { const [cls, word] = status(c);
         return h("tr", { class: "click" + (c.is_best ? " best" : ""), tabindex: 0, onclick: () => openCandidate(c.id), onkeydown: (e) => { if (e.key === "Enter") openCandidate(c.id); } },
           h("td", { class: "id" }, c.id), h("td", { class: "num" }, c.generation), h("td", null, c.operator), h("td", { class: "num" }, c.competes || c.is_seed ? num(c.objective) : h("span", { class: "note", title: "from an earlier stage: not comparable" }, isNum(c.objective) ? "(" + num(c.objective) + ")" : "–")),
           h("td", { class: "num" }, isNum(c.sd) ? "± " + num(c.sd) + " (" + c.n + ")" : c.n ? "(" + c.n + ")" : "–"),
-          h("td", { class: "num " + ((c.delta || 0) > 0 ? "up-t" : (c.delta || 0) < 0 ? "down-t" : "") }, pct(c.delta)), h("td", null, c.deepest_stage || "–"), h("td", { class: "num" }, dur(c.evaluation_s)),
+          tr ? null : h("td", { class: "num " + ((c.delta || 0) > 0 ? "up-t" : (c.delta || 0) < 0 ? "down-t" : "") }, pct(c.delta)), h("td", null, c.deepest_stage || "–"), h("td", { class: "num" }, dur(c.evaluation_s)),
           h("td", null, h("span", { class: "chip " + cls, title: c.reason || c.gated || "" }, word))); }))))];
 }
 
@@ -1033,11 +1038,11 @@ async function openCandidate(id) {
   openDrawer(id, [h("span", { class: "chip " + cls }, word)], [h("div", { class: "note" }, "loading…")]);
   const d = await loadCandidate(id);
   if (!d) { $("drawer-body").replaceChildren(h("div", { class: "empty" }, "This candidate's details could not be loaded.")); return; }
-  const base = ui.doc.progress?.baseline?.objective, ob = ui.doc.objective || {};
+  const base = ui.doc.progress?.baseline?.objective, ob = ui.doc.objective || {}, tr = traded(ui.doc);
   $("drawer-body").replaceChildren(
     h("dl", { class: "kv" }, h("dt", null, "generation"), h("dd", null, d.generation + " · " + d.operator + (d.model && d.model !== "none" ? " · " + d.model : "")),
       h("dt", null, "parent"), h("dd", null, d.parent_id ? h("a", { href: "#", onclick: (e) => { e.preventDefault(); openCandidate(d.parent_id); } }, d.parent_id) : "– (the seed)"),
-      h("dt", null, ob.name || "objective"), h("dd", null, num((d.kpis || {})[ob.name]), d.competes ? "  ·  " + pct(improvement(base, (d.kpis || {})[ob.name], ob.direction)) + " vs baseline" : h("span", { class: "note" }, "  · not ranked: " + (d.reject_reason || (d.last_failure || "").split("\n")[0] || (d.veto ? "kept out by the hold-out: " + d.veto : "") || (d.gated ? "broke a gate: " + d.gated : "") || "did not reach the final stage"))),
+      h("dt", null, ob.name || "objective"), h("dd", null, num((d.kpis || {})[ob.name]), d.competes ? (tr ? "" : "  ·  " + pct(improvement(base, (d.kpis || {})[ob.name], ob.direction)) + " vs baseline") : h("span", { class: "note" }, "  · not ranked: " + (d.reject_reason || (d.last_failure || "").split("\n")[0] || (d.veto ? "kept out by the hold-out: " + d.veto : "") || (d.gated ? "broke a gate: " + d.gated : "") || "did not reach the final stage"))),
       h("dt", null, "stages"), h("dd", null, (d.stages_reached || []).join(" → ") || "none"),
       isNum(d.private_score) ? [h("dt", null, "hold-out"), h("dd", null, `public ${num(d.public_score)} · private ${num(d.private_score)}`)] : null),
     d.parameters?.length ? h("div", null, h("h3", null, "Parameters against the default"), paramTable(d.parameters, "this candidate")) : null,

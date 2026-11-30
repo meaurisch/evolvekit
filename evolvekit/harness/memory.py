@@ -71,6 +71,13 @@ class Finished:
     """The search stopped before its first round (`verdict.not_run`): listed with its line, and adding up no
     setting -- its "best" is the starting point, which it never searched from (persona p5, I2)."""
 
+    @property
+    def adds_up(self) -> bool:
+        """Whether its search says something of a setting: it tuned settings, it ran, and it had one measure
+        or goals in order. The "best" of a study that trades measures is the first at equal weights, which
+        nobody chose: it is listed, and adds up no setting."""
+        return self.kind in ("settings", "both") and not self.not_run and not self.study.measures
+
 
 def _moment(value: Any, fallback: datetime) -> datetime:
     try:
@@ -235,7 +242,7 @@ def learned(home: Any, harness_id: str, *, document_of: Callable[[Path], dict] |
         return out
     seen: dict[str, dict[str, Any]] = {}
     for f in finished:
-        if f.kind not in ("settings", "both") or f.not_run:
+        if not f.adds_up:
             continue  # a search that did not run tuned nothing: no count, importance, winner or lean
         gone, changed = [], []
         for item in _items(f.run_dir, document_of):
@@ -440,7 +447,7 @@ def _from_the_defaults(f: Finished) -> bool:
     by hand and no setting given by the study itself (fixed, or from an input settings file)."""
     from evolvekit.harness.compile import _given_settings
 
-    if f.kind not in ("settings", "both") or f.not_run or f.study.warm is not None:
+    if not f.adds_up or f.study.warm is not None:
         return False
     if any(choice.mode == "tune" and choice.start is not None for choice in f.study.settings.values()):
         return False
@@ -545,10 +552,11 @@ def _studies_since(finished: list[Finished], winner: Finished, name: str, slug: 
     """The finished studies after `winner` that tuned `name`: settings studies (or settings and
     data) whose search ran and that had it among their tuned settings; never the winner's own, nor
     the new study's (`slug`), which the `1 +` of the weight counts once. A code study, a bake-off,
-    a per-group study or a search that did not run learned nothing about the setting."""
+    a per-group study, a study that trades measures or a search that did not run learned nothing
+    about the setting."""
     return sum(1 for f in finished
                if f.finished_at > winner.finished_at and f.slug not in (winner.slug, slug)
-               and f.kind in ("settings", "both") and not f.not_run and name in f.study.tuned_settings())
+               and f.adds_up and name in f.study.tuned_settings())
 
 
 def priors_for(home: Any, study: Study, *, slug: str | None = None,

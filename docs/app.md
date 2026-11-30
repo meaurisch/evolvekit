@@ -748,7 +748,8 @@ else `null` with `importance_n` 0 — `leaned` the median of the
 settings studies' search-best values — the lower middle for a whole number,
 the most common value of a choice, `null` on a tie or with none; a study
 whose search did not run is listed in `studies` with `not_run: true` and
-counts in none of these), `POST /api/shutdown` (what
+counts in none of these, nor does a study that trades measures, of which no
+one combination is the result), `POST /api/shutdown` (what
 `evolvekit app stop` sends: it answers `{"stopping": true}` and the app ends
 cleanly), `/api/settings`,
 `/api/harnesses`, `POST /api/detect?study=` (looks for installed copies of the
@@ -809,8 +810,9 @@ curve of a study that trades measures, with the best gain on each of them and
 how both grew round by round: `available`, `why`, `measures`, `curve`, `ids`,
 `best`, `series`; `available: false` with a `why` for any other run. There the
 document's scores are all under one fixed balance, the view, so nothing says
-by how much one combination improved: `improvement.pct` is `null`, `status`'s
-`best.pct` and the results' `learned_pct` and `best_id` are `null`, the
+by how much one combination improved: `improvement.pct` is `null`, `instances`
+is not available, `status`'s `best.id` and `best.pct` and the results'
+`learned_pct` and `best_id` are `null`, the
 results' `changed` change nothing, the tries' `best` is empty and no settings
 are downloaded, since no combination has been chosen. `run_started` of such a
 run has its `measures`, with their words. While `work/balance.json` is held

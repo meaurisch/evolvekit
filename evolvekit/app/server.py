@@ -395,8 +395,9 @@ class AppServer:
 
     def status_document(self, run_dir: Path) -> Any:
         """`build_status`, rebuilt only when a file of the run changed: a page
-        that polls a run that waits, or one that ended, costs no more than
-        three `stat` calls."""
+        that polls a run that waits, or one that ended, costs no more than a
+        `stat` call per file of `STATUS_FILES`. A document that could not read
+        the run's view (`HELD_OPEN`) is not kept."""
         from evolvekit.evaluate.balance import HELD_OPEN
         from evolvekit.status import build_status
 
@@ -407,7 +408,7 @@ class AppServer:
                 return cached[1]
         document = build_status(run_dir)
         if HELD_OPEN in (document.get("errors") or []):
-            return document  # not kept: the view can be read again before any file changes
+            return document  # the view can be read again before any file changes
         with self.lock:
             self._status_cache[key] = (stamp, document)
         return document

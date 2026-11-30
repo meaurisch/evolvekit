@@ -87,6 +87,8 @@ OVERDUE_GRACE_S = 60.0
 """An evaluation still in flight this long after its own timeout is stuck."""
 
 LOG_TAIL = 40
+TRADED = "the goal is a trade-off: see progress.tradeoff"
+"""Why nothing says by how much the best of a run that trades measures improved."""
 SEED_OPERATOR = "human-seed"
 
 
@@ -632,6 +634,8 @@ class _Run:
             # With `normalize: baseline` every value of the objective is a mean
             # of per-instance percentages: the baseline is 100 by definition.
             "unit": "% of the baseline, per instance" if normalised else None,
+            # Of a trade-off the objective is its first measure.
+            **({"tradeoff": True} if self._traded else {}),
         }
 
     @property
@@ -1229,7 +1233,7 @@ class _Run:
         seeds both candidates were run on -- the same seeds, so most of what
         the instance and the seed contribute cancels out."""
         if self._traded:
-            return {"verdict": "none", "why": "the goal is a trade-off: see progress.tradeoff"}
+            return {"verdict": "none", "why": TRADED}
         if not baseline or not best or baseline.get("id") == best.get("id"):
             return {"verdict": "none", "why": "the best candidate is the baseline"}
         samples = self._objective_samples()
@@ -1395,14 +1399,16 @@ class _Run:
             return nothing("the run trades no measures (evaluate.score.measures)")
         if self.held:
             return nothing(HELD_OPEN)
+        unfinished = ("the run ended before the starting point had finished the full cases" if self._session_ended else
+                      "the starting point has not finished the full cases yet")
         if not any(row.get("stage_measures") for row in self.rows):
-            return nothing("the starting point has not finished the full cases yet")
+            return nothing(unfinished)
         book = self.book
         if book is None:
             return nothing("the run's balances (work/balance.json) are not on record, so its scores have no one scale and "
                            "are not shown")
         if book.view is None or book.start is None:
-            return nothing("the starting point has not finished the full cases yet")
+            return nothing(unfinished)
         book = book.of(described_measures(self.described.get("measures") or []), self._final_stage)
         if book is None:
             return nothing("the run's balances (work/balance.json) are of other measures than the run's")
@@ -1970,6 +1976,8 @@ class _Run:
                 "With either, the breakdown appears here"
             ),
         }
+        if self._traded:  # of the first at equal weights, on the first measure alone
+            return {"available": False, "rows": [], "why": TRADED}
         if not self.seed or not self.best_row:
             if self._session_ended:
                 return {
@@ -2432,15 +2440,20 @@ def _tradeoff_words(tradeoff: Mapping[str, Any]) -> str:
     """"11 combinations on the curve; deliveries per hour up to 4.1 % better, cost up to 2.0 % better than the starting point"."""
     count, best = tradeoff.get("curve") or 0, tradeoff.get("best") or {}
     size = f"{count} combination{'' if count == 1 else 's'} on the curve"
-    if not any(end.get("gain") for end in best.values()):
-        return f"{size}; no gain on any measure yet"
-    parts = []
+    parts, without = [], []
     for m in tradeoff.get("measures") or []:
         end = best.get(m["kpi"]) or {}
-        pct = _number(end.get("gain_pct"))
-        gain = f"{pct:.1f} %" if pct is not None else f"{_fmt(end.get('gain'), 3)} {m.get('unit') or ''}".rstrip()
-        parts.append(f"{m['says']} up to {gain} better")
-    return f"{size}; {', '.join(parts)} than the starting point"
+        gain, pct = _number(end.get("gain")), _number(end.get("gain_pct"))
+        if gain is None or not gain > 0:
+            without.append(str(m["says"]))
+        else:
+            said = f"{_fmt(gain, 3)} {m.get('unit') or ''}".rstrip() if pct is None else (
+                f"{pct:.1f} %" if pct >= 0.05 else f"{pct:.1g} %")
+            parts.append(f"{m['says']} up to {said} better")
+    if not parts:
+        return f"{size}; no gain on any measure yet"
+    return (f"{size}; {', '.join(parts)} than the starting point"
+            + (f"; no gain on {' or '.join(without)} yet" if without else ""))
 
 
 def _round_of(entry: Mapping[str, Any]) -> int:

@@ -165,7 +165,12 @@ In the status document of such a run, `progress.baseline` and `best` (the
 first at equal weights, which a list is headed with), `series[].best_fitness`
 and `improvement.score_abs` are scores under the view;
 `improvement.pct`, `objective_abs` and `series[].improvement_pct` are `null`
-and `improvement.verdict` is `none` (the goal is a trade-off); the two scores
+and `improvement.verdict` is `none` (the goal is a trade-off); `instances` is
+`available: false` with that reason, since per case it would say the same of
+one combination on one measure; `objective` is the first measure and has
+`tradeoff: true`, a key no other run has (the dashboard then calls what stands
+first *First at equal weights*, offers no copy of it and shows no gain on the
+first measure alone); the two scores
 of a `screening` pair are both under the view; `generations[].improved` is
 the round's `curve_changed`. And
 
@@ -177,8 +182,8 @@ progress.tradeoff: {available, why,
 ```
 
 * `available` is `false`, with a `why` and nothing else, in any other run,
-  before the starting point has finished, and while the balances are not on
-  record or cannot be read;
+  before the starting point has finished the full cases (or when the run ended
+  before it had), and while the balances are not on record or cannot be read;
 * `measures`: `compared` is `log` (as a percentage; `unit` is then `%`) or
   `absolute` (as a difference; `unit` is empty, the measure's own), fixed per
   measure by the starting point;
@@ -3181,7 +3186,8 @@ every time): it says which settings are worth tuning, not which value wins.
 Beside it, *The searches leaned to* gives each setting's median of the
 studies' search-best values (for a choice, the value most of them had; none on
 a tie), marked *(search, not checked)*: something to try, never a winner. Only studies that tune
-settings count; code studies, bake-offs and per-kind studies are listed with
+settings count; code studies, bake-offs, per-kind studies and studies that
+trade measures (of which no one combination is the result) are listed with
 their verdicts. A setting the application no longer has, or whose type,
 range, scale or choices changed since, is left out of that study's figures
 with a note.
