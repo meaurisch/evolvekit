@@ -1013,10 +1013,12 @@ def withhold_results(data: dict[str, Any], own: dict[str, Any], study: Any, harn
 
 
 def _repeated(run_dir: Path) -> int:
-    """How many of the search's combinations repeated one already tried, so were not measured."""
+    """How many of the search's combinations repeated one already tried (its parent or another), so were not measured:
+    those of a finished round, which `combinations.reasons` counts as having the values of another."""
     from evolvekit.app import jobs
 
-    return sum(1 for r in jobs._rows(run_dir) if r.get("rejected") and str(r.get("reject_reason") or "").startswith("duplicate"))
+    return sum(1 for r in jobs._rows(run_dir)
+               if r.get("rejected") and str(r.get("reject_reason") or "").startswith(("duplicate", "no-op")))
 
 
 AI_BUDGET_STOPS = ("the AI budget was used up", "budget.max_usd reached")

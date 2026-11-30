@@ -1075,7 +1075,11 @@ A row has `id`, `n` (the number people see), `round` and:
 Excel opens it with a double-click; a switch is `on` or `off`, and text that
 begins with `=`, `+`, `-` or `@` gets a leading `'` so that no spreadsheet runs it.
 `combinations.reasons(document, failures)` counts the rows of `core`'s document
-and the failed runs (`failed_runs`) per reason.
+and the failed runs (`failed_runs`) per reason. The words of `twin` say what its
+rows share with another: *The same values as another combination.*, or, where
+both kinds occur or a round was cut off, each with its count (*10 had the values
+of another combination, 3 more in the round that was cut off, 2 gave the same
+result on every run.*; the first is the count of `how_it_ran`).
 
 **`tries`** (`evolvekit/app/tries.py`) is every combination that ran, digested for the
 chart, Settings, Cases and Code. Beside the wall hours (`*_h`, `restarts`) the

@@ -20,7 +20,8 @@ demo harness with more settings, in HOME's own `harnesses/`): 12 cases to learn 
     gone         its process died in round 6, five hours ago
     queued       waits for another study
     check        its final check is running
-    use, keep    finished: 14 of 14 rounds, the best of round 9 flat since, the time ran out in a round 15
+    use, keep    finished: 14 of 14 rounds, the best of round 9 flat since, the time ran out in a round 15; `keep` has
+                 an earlier run of the same study, finished, that says use
     worse        finished: the search settled in round 11
     single       finished with one held-back case
     failed       ended with a long message of its own in round 5
@@ -911,6 +912,8 @@ class Library:
     def _keep(self) -> None:
         tape = self.tape("main")
         study, plan = self._main_study("keep", "Collection rounds", plan={"auto": False, "rounds": 14, "workers": WORKERS})
+        self.finished("keep", study, plan, tape, (6.1, 4.2, 3.3, 5.0, -0.6), hours_ago=64, cut_s=plan.search_s,
+                      reason=self.out_of_time(plan))
         self.finished("keep", study, plan, tape, (3.0, 2.2, 1.6, -1.9, 1.1), hours_ago=20, cut_s=plan.search_s,
                       reason=self.out_of_time(plan))
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -99,6 +100,25 @@ def test_a_finished_study_has_its_best_in_round_nine_and_every_figure_of_the_ans
     assert {r["kind"] for r in reasons} == {"time", "error", "rule", "twin", "stopped", "retried"}
     assert len({r["words"] for r in reasons if r["kind"] == "error"}) == 2
     assert len(table["settings"]) == 6 and {s["type"] for s in table["settings"]} == {"int", "float", "choice", "bool"}
+
+
+def test_the_repeats_of_how_it_ran_are_found_again_in_what_went_wrong(study_documents):
+    """10 combinations repeated one already tried, and 13 were the same as another: the 3 more are of the round that the
+    planned time cut off, which `how_it_ran` does not count."""
+    given = study_documents["use"]
+    repeated = int(re.search(r"; (\d+) of the combinations tried repeated one already tried", given["results"]["how_it_ran"])[1])
+    twin = next(r for r in given["status"]["runs"]["reasons"] if r["kind"] == "twin")
+    assert twin["words"] == f"{repeated} had the values of another combination, 3 more in the round that was cut off."
+    assert (repeated, twin["combinations"]) == (10, 13)
+
+
+def test_the_study_to_keep_has_an_earlier_run_that_says_use(study_documents):
+    given = study_documents["keep"]
+    runs, earlier = given["runs"]["runs"], given["study"]["state"]["earlier"]
+    assert [r["decision"] for r in runs] == ["use", "keep"] and given["runs"]["latest"] == given["status"]["run"] == runs[1]["id"]
+    assert given["verdict"]["decision"] == "keep"
+    assert earlier["says"].startswith(f"An earlier run ({runs[0]['id']}) says use: Probably better")
+    assert all(len(d["runs"]["runs"]) == 1 for state, d in study_documents.items() if state != "keep")
 
 
 def test_a_study_of_one_held_back_case_and_one_that_settled_say_so(study_documents):
