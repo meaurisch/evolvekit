@@ -57,7 +57,7 @@
     if (!c) return ["", ""];
     var head = "Combination " + c.n + " · round " + c.round;
     var pct = EK.changeOf(c);
-    if (c.excluded) return [head + " · excluded", c.excluded, pct == null ? lookWords(c) : searchChange(pct)];
+    if (c.excluded) return [head + " · left out", c.excluded, pct == null ? lookWords(c) : searchChange(pct)];
     if (p.cs) {
       var per = (c.cases[S.st.tries.full_stage] || {})[p.cs];
       if (per == null) { var stages = Object.keys(c.cases); for (var i = stages.length - 1; i >= 0; i--) if (c.cases[stages[i]][p.cs] != null) { per = c.cases[stages[i]][p.cs]; break; } }
@@ -116,7 +116,7 @@
     var shown = S.st.showAllSettings ? params : params.slice(0, 6);
     var cols = phone ? 1 : W > 1100 ? 3 : 2, pw = Math.floor((W - (cols - 1) * 16) / cols) - 28;
     var panels = shown.map(function (p) {
-      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, chosen: S.st.chosen, label: labelOf(p.name) });
+      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, chosen: S.st.chosen, label: labelOf(p.name), direction: (S.goalOf() || {}).direction });
       plotPoints.push({ el: "setting", setting: p.name, points: sp.points });
       return html`<div class="setting-panel"><h3>${labelOf(p.name)}</h3><span class="type-small ink-2">${sp.good || "Today: " + EK.valueText(p, p.default)}</span>${EK.raw(sp.svg)}</div>`;
     });
@@ -154,8 +154,8 @@
   // ------------------------------------------------------------------ the chosen combination
   /** The chip beside the tabs: the chosen combination, or how to choose one where there are dots; nothing on a reserved tab. */
   function chipHtml() {
-    var c = chosenCombo(), view = S.st.view;
-    if (RESERVED[view] || (!c && (view === "run" || view === "code"))) return "";
+    var c = chosenCombo();
+    if (RESERVED[S.st.view] || (!c && !S.plotPoints.some(function (g) { return g.points.length; }))) return "";
     return html`${EK.chosenChip(c, chipFigure(c))}${c ? EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n }) : ""}`;
   }
   /** The chip's figure: the combination's one figure (`EK.changeOf`), which for the best is the strip's and the verdict's. */
@@ -259,7 +259,7 @@
       var per = c.cases[(S.st.tries || {}).full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
       var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
       var parent = d.parent_id && combo(d.parent_id);
-      var body = html`<p class="type-body strong">${!known ? row.why || "No result of it is kept." : c.base && !c.failed ? "What every combination is compared with." : c.excluded ? "Excluded: " + c.excluded : c.failed || chipFigure(c).pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct, chipFigure(c).direction)) + " on the cases it learned from"
+      var body = html`<p class="type-body strong">${!known ? row.why || "No result of it is kept." : c.base && !c.failed ? "What every combination is compared with." : c.excluded ? "Left out: " + c.excluded : c.failed || chipFigure(c).pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct, chipFigure(c).direction)) + " on the cases it learned from"
           + (chipFigure(c).after ? "; the final check’s verdict is the answer" : ", not checked")}</p>
         <p class="type-small ink-2">${known ? lookWords(c) + (parent ? " · " : "") : ""}${parent ? "comes from combination " + (parent.base ? (c.diff_stat ? "0, today’s code" : "0, today’s settings") : parent.n) : ""}</p>
         <div class="sub-section"><h3 class="type-heading">What it changed</h3>

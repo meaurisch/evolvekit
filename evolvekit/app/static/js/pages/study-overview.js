@@ -60,7 +60,7 @@
     if (s.group) eta = eta.at_s != null && eta.at_s <= lastEnd ? { words: eta.words, spread_s: eta.spread_s } : {};
     var mean = checkedMean(), range = EK.shownRange(f), checked = d && S.combo(r.best_id), near = d && r.near, family = !!S.st.chosen && d === "use";
     var facts = d ? searchFacts(mean) : [], best = S.st.status.best || {};
-    var o = { W: chartWidth(beside, facts.length), H: phone ? 226 : 300, phone: phone, live: live, decided: !!d, use: d === "use", segments: s.timeline, now_s: time.now_s, eta: eta,
+    var o = { W: chartWidth(beside, facts.length), H: phone ? 226 : 300, phone: phone, live: live, decided: !!d, use: d === "use", segments: s.timeline, now_s: time.now_s, last_s: live ? S.silentAt() : null, eta: eta,
       steps: best.steps, started: time.started, ended: time.ended, chosen: S.st.chosen, family: family,
       bestWords: live && best.pct > 0 ? EK.change(best.pct, goal.direction).replace(/ (lower|higher)$/, "") + (phone ? "" : " · not checked yet") : "",
       checked: checked && !checked.base ? { id: checked.id, n: checked.n } : null, found: d && r.found ? "best found, round " + r.found.round : "",

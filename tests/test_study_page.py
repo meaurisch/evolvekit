@@ -249,7 +249,7 @@ def test_a_searching_strip_says_now_left_ends_and_best_so_far(study_documents):
     assert reads["Ends"].startswith(f"{d['eta']['words']} give or take 3 h 41 min")
     assert reads["Best so far"] == "2.5 % lower tour length, on cases it learned from Not checked yet"
     assert "best so far · " + d["best"]["found"]["words"] in strip, "on the timeline, where there is room right of now"
-    assert d["pace"]["line"] in _words(strip[strip.index('class="tl'):]), "the facts under the timeline"
+    assert d["pace"]["line"] not in _words(strip), "behind the (i) of Ends: the timeline has its own count of the rounds to come"
     assert "pulse" in strip and "aria-live" not in strip
 
 
@@ -402,7 +402,7 @@ def test_a_strip_without_the_new_keys_has_no_undefined_on_it(study_documents):
                     assert wrong not in got[part], (state, part, wrong)
     reads = _reads(_strips({"r": old["running"]})["r"]["strip"])
     assert reads["Now"].startswith("After round 5 Round 6: 4 combinations on 12 cases"), reads
-    assert reads["Ends"] == "about " + old["running"]["status"]["time"]["finish_at"]
+    assert reads["Ends"].startswith("about " + old["running"]["status"]["time"]["finish_at"])
 
 
 def test_nothing_on_a_live_strip_says_use_or_better(study_documents):
@@ -429,7 +429,7 @@ def test_the_note_of_the_end_opens_where_it_is(study_documents):
     d = study_documents["running"]
     shut, opened = (html.unescape(_strips({"r": d}, open_notes=n)["r"]["strip"]) for n in ("", "eta"))
     words = d["status"]["eta"]["basis_words"]
-    assert words not in shut and words in opened and 'data-act="note" data-arg="eta"' in shut
+    assert words not in shut and f'{words} {d["status"]["pace"]["line"]}' in opened and 'data-act="note" data-arg="eta"' in shut
     assert 'aria-expanded="false"' in shut and 'aria-expanded="true"' in opened
 
 
@@ -1734,7 +1734,12 @@ def test_what_went_wrong_says_nothing_only_when_nothing_did(run_tabs):
     failed = _changed(documents["failed"], runs={"reasons": [], "failed": 0}, failures=[], gated_line="")
     before = copy.deepcopy(documents["use"])
     before["status"].pop("runs")
-    page = _runs({"clean": clean, "gated": gated, "failed": failed, "before": before})
+    none = {"runs": {"total": 10, "failed": 0, "reasons": []}, "failures": [], "gated_line": ""}
+    page = _runs({"clean": clean, "gated": gated, "failed": failed, "before": before, "check": _changed(documents["check"], **none),
+                  "silent": _changed(documents["silent"], **none), "quiet": _changed(documents["quiet"], **none)})
+    assert "wrong" not in page["check"]["slots"], "the final check's failed runs are not in the documents yet"
+    assert "wrong" not in page["silent"]["slots"], "its strip says No sign of life"
+    assert _words(page["quiet"]["slots"]["wrong"]).endswith("Nothing went wrong so far")
     assert _words(page["clean"]["slots"]["wrong"]) == "What went wrong Nothing went wrong"
     assert "2 combinations broke a rule" in page["gated"]["slots"]["wrong"] and "Nothing" not in page["gated"]["slots"]["wrong"], "no reason says it: the line does"
     assert "wrong" not in page["failed"]["slots"], "its strip says what went wrong: the card does not say that nothing did"
@@ -1742,6 +1747,57 @@ def test_what_went_wrong_says_nothing_only_when_nothing_did(run_tabs):
         assert f["message"] in _words(page["before"]["slots"]["wrong"]) and f["todo"] in _words(page["before"]["slots"]["wrong"])
     assert 'data-act="details"' in page["before"]["slots"]["wrong"], "a document without reasons: its failures, and the combinations with failed runs"
     assert "wrong" not in got["queued"]["slots"] and "wrong" not in got["bakeoff"]["slots"]
+
+
+def test_the_set_up_says_what_decides_in_every_state(run_tabs):
+    """The rule's own sentence from the status route, before the final check too; what it is of behind its (i)."""
+    documents, got = run_tabs
+    opened = _runs(documents, notes=("decides",))
+    for state, d in documents.items():
+        rule, setup = d["status"]["rule"], got[state]["slots"]["setup"]
+        said = _words(setup)
+        assert (f"Decides {rule} i" in said) if rule else "Decides" not in said, state
+        assert "which the search never saw." not in setup, state
+        if rule:
+            assert re.search(r"The final check runs the best combination and today’s (settings|code|data) on the held-back cases, which the search never saw\.",
+                             _words(opened[state]["slots"]["setup"])), state
+    assert documents["running"]["status"]["rule"] == "Use when the chance of a gain is at least 95 %."
+    assert documents["use"]["status"]["rule"] == documents["use"]["results"]["final"]["rule"]
+    assert "Decides" not in _runs({"x": _changed(documents["use"], rule=None)})["x"]["slots"]["setup"], "a document from before"
+
+
+def test_about_so_many_stands_only_beside_rounds_that_are_planned(run_tabs):
+    """A timeline that goes on beyond the planned rounds: no *of 14* and no *of about 168*, and a start says no number."""
+    documents = run_tabs[0]
+    d = _with(documents["running"], planned={"combinations": 168})
+    beyond = _changed(d, rounds={"planned": 5})
+    got = {k: _words(v["slots"]["ran"]) for k, v in _runs({"in": d, "beyond": beyond}).items()}
+    assert "of about 168" in got["in"] and "of 14" in got["in"]
+    assert "about 168" not in got["beyond"] and "Combinations" in got["beyond"]
+    starting = {"phase": "starting", "life": {"note": "ok"}}
+    heads = _strips({"in": _changed(documents["running"], **starting, rounds={"done": 0, "current": None}),
+                     "beyond": _changed(documents["running"], **starting, rounds={"done": 0, "current": None, "planned": 5})})
+    assert "Then 14 rounds and the final check" in _words(heads["in"]["strip"])
+    assert "Then the search and the final check" in _words(heads["beyond"]["strip"]) and "5 rounds" not in _words(heads["beyond"]["strip"])
+
+
+def test_the_chart_and_the_run_of_a_silent_run_end_where_the_strip_does(study_documents):
+    d = study_documents["silent"]
+    ok = _changed(d, life={"note": "ok"})
+    got = _overviews({"silent": d, "ok": ok})
+    chart = {k: v["slots"]["chart"] for k, v in got.items()}
+    end = {k: float(re.findall(r"H([\d.]+)", re.search(r'class="bc-best" d="([^"]+)"', c)[1])[-1]) for k, c in chart.items()}
+    assert end["silent"] < end["ok"] and "bc-ring" in chart["ok"] and "bc-ring" not in chart["silent"]
+    ran = {k: float(re.search(r'class="rtl-seg is-running"[^>]*calc\(([\d.]+)%', v["run"])[1]) for k, v in got.items()}
+    assert ran["silent"] < ran["ok"]
+    assert len(re.findall(r'class="bc-number"', chart["silent"])) < len(re.findall(r'class="bc-number"', chart["ok"]))
+
+
+def test_the_chip_says_click_a_dot_only_beside_dots(drawn):
+    for state in ("queued", "bakeoff"):
+        for size in ("wide", "phone"):
+            assert not any("Click a dot" in v for v in drawn[state][size]["views"].values()), (state, size)
+    assert "Click a dot" in drawn["running"]["wide"]["views"]["overview"]
 
 
 def test_a_kind_of_cases_cards_name_the_kind(kinds):

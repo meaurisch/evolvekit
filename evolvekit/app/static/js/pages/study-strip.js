@@ -79,7 +79,7 @@
       var again = (s.rounds || {}).done, what = again ? "Getting ready" : "Measuring " + keep.replace(/^Keep /, "");
       Object.assign(x, { word: "Starting", life: lifeWords() || s.now, head: what, sub: s.now || "Getting ready.",
         reads: [{ label: "Now", value: what, sub: again ? "Goes on after round " + again : S.isBakeoff() ? "Then " + branchCount() + " against it on the held-back cases, with no search"
-          : (s.rounds || {}).planned ? "Then " + EK.plural(s.rounds.planned, "round") + " and the final check" : "Then the search and the final check" },
+          : plannedRounds() ? "Then " + EK.plural(plannedRounds(), "round") + " and the final check" : "Then the search and the final check" },
           endsRead() || takesRead()], acts: [stop] });
     } else if ((s.phase === "search" || s.phase === "check") && groupOver()) {
       // A run per kind of case, live on another kind: the kind shown is over, or has not begun.
@@ -239,15 +239,9 @@
   function rangeSoFar(ch) { return EK.shownRange(ch) || (ch && ch.mean != null ? [ch.mean, null, null] : null); }
   /** What stands over that range: where it was measured, and which range it is ("90 % range"). */
   function soFarWords(where, ch) { return [where, (rangeSoFar(ch) || [])[3]].filter(Boolean).join(" · "); }
-  /** Facts said under a live run's strip, as the status document gives them: the AI's spend of its cap
-      while it searches or checks, and while it searches and is heard of, how many planned rounds its pace buys. They
-      claim nothing about the result: that is the verdict's alone. */
-  function liveFacts(s) {
-    var out = [];
-    if ((s.phase === "search" || s.phase === "check") && s.spent && s.spent.line) out.push(s.spent.line);
-    if (s.phase === "search" && (s.life || {}).note !== "silent" && s.pace && s.pace.line) out.push(s.pace.line);
-    return out;
-  }
+  /** Facts said under a live run's strip, as the status document gives them: the AI's spend of its cap while it
+      searches or checks. They claim nothing about the result: that is the verdict's alone. */
+  function liveFacts(s) { return (s.phase === "search" || s.phase === "check") && s.spent && s.spent.line ? [s.spent.line] : []; }
   /** When the shown run ran in its campaign's windows, on the window clock (`history_by_run`, persona
       p4, H3): "Ran in its windows: Sat 00:04 – Sun 09:27"; nothing for a run with no session kept. */
   function runFacts() {
@@ -312,13 +306,14 @@
     if (!t.left) return t.used ? { label: "Used", value: t.used } : null;
     return { label: "Left", value: t.left, sub: [t.used ? t.used + " used" : "", check ? "check included" : ""].filter(Boolean).join(" · ") };
   }
-  /** Ends: the day and time, and how sure: give or take, or *about* before there is a range; what it is based on in its note. */
+  /** Ends: the day and time, and how sure: give or take, or *about* before there is a range; in its note what it is based
+      on and, when the pace buys fewer rounds than planned, how many. */
   function endsRead() {
     var s = S.st.status, eta = s.eta || {}, words = eta.words || (s.time || {}).finish_at;
     if (!words) return null;
-    var give = eta.spread_s != null ? "give or take " + EK.duration(eta.spread_s) : "";
+    var give = eta.spread_s != null ? "give or take " + EK.duration(eta.spread_s) : "", based = [eta.basis_words, (s.pace || {}).line].filter(Boolean).join(" ");
     return { label: "Ends", pre: give ? "" : "about", value: words, sub: give, at: "hero",
-      info: eta.basis_words ? { id: "eta", label: "How the end is estimated", text: eta.basis_words, open: !!(S.st.openNotes || {}).eta } : null };
+      info: based ? { id: "eta", label: "How the end is estimated", text: based, open: !!(S.st.openNotes || {}).eta } : null };
   }
   /** Takes: the study's hours, before it has an end. */
   function takesRead(from) {
@@ -408,11 +403,12 @@
       : html`<div class="strip-main">${words}${does}</div>${alone ? "" : html`<div class="strip-side">${measured}${ran}</div>`}`}</section>`;
   }
   function openNote(id, label, text) { return EK.infoNote(id, label, text, !!(S.st.openNotes || {})[id]); }
+  /** What the final check runs, and on which cases: what the chance in the rule is of. */
+  function checkWords() { return "The final check runs the best combination and today’s " + S.whatOf() + " on the held-back cases, which the search never saw."; }
   /** The rule in one line; behind its (i) the rule's own sentence, what the final check runs, and the range's caption. */
   function ruleLine(x, dim) {
     var f = S.finalOf();
-    var note = [f.rule || "Use when the chance of a gain is at least 95 %.", "The final check runs the best combination and today’s " + S.whatOf() + " on the held-back cases, which the search never saw.",
-      x.told ? x.told + "." : ""].filter(Boolean).join(" ");
+    var note = [f.rule || "Use when the chance of a gain is at least 95 %.", checkWords(), x.told ? x.told + "." : ""].filter(Boolean).join(" ");
     return html`<p class="type-small strip-rule${dim}"><span>${f.posterior === false ? "The rule: use it at a 90 % chance or better, worst within 1 %." : "The rule: use it at a 95 % chance or better."}</span> ${openNote("rule", "Why this rule", note)}</p>`;
   }
   /** The final check's range as a band through today, under the name of the range it is; the sentence under it. */
@@ -480,5 +476,5 @@
     return [EK.change(f.mean, measureOf().direction), f.chance_words].filter(Boolean).join(" · ");
   }
 
-  Object.assign(S, { openNote: openNote, runFacts: runFacts, plannedRounds: plannedRounds, cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip, said: said });
+  Object.assign(S, { openNote: openNote, checkWords: checkWords, runFacts: runFacts, plannedRounds: plannedRounds, cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip, said: said });
 })();

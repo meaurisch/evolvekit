@@ -442,18 +442,24 @@ SETUP_PAGE = (STATIC / "js" / "pages" / "setup.js").read_text(encoding="utf-8")
 def test_the_strip_says_the_ai_spend_and_the_pace_while_a_run_searches():
     """Persona round 2, D3 and D1: the AI's spend against its cap was shown nowhere, and the plan's 11
     rounds became 2 with no word until the end. While a run searches the strip says the status
-    document's `spent.line` and `pace.line` as they are (facts: no gain claimed); Details and the
-    finished verdict's facts carry the spend."""
+    document's `spent.line` under the timeline, and its `pace.line` behind the (i) of *Ends*, as they are (facts: no gain
+    claimed; the timeline has another count of rounds, so the two are not side by side). The run carries the spend."""
     out = _node(_page_function(STUDY_PAGE, "liveFacts"), """
       var spent = {usd: 0.42, cap_usd: 1, line: "AI: $0.42 of $1.00"};
-      var pace = {rounds: 2, planned: 11, line: "At this pace about 2 of the 11 planned rounds will run."};
+      var pace = {rounds: 2, planned: 11, line: "At this pace the time buys about 2 of the 11 planned rounds."};
       process.stdout.write(JSON.stringify({
         search: liveFacts({phase: "search", spent: spent, pace: pace}),
         check: liveFacts({phase: "check", spent: spent, pace: null}),
         noai: liveFacts({phase: "search", spent: null, pace: null}),
         done: liveFacts({phase: "done", spent: spent, pace: pace})}));""")
-    assert out == {"search": ["AI: $0.42 of $1.00", "At this pace about 2 of the 11 planned rounds will run."],
-                   "check": ["AI: $0.42 of $1.00"], "noai": [], "done": []}, out
+    assert out == {"search": ["AI: $0.42 of $1.00"], "check": ["AI: $0.42 of $1.00"], "noai": [], "done": []}, out
+    ends = _study("""
+      function note(o) { study({status: Object.assign({eta: {words: "Tue 13:50", basis_words: "From the plan."}, pace: {line: "At this pace 2 of 11."}}, o)});
+        return S.strip().reads.filter(function (r) { return r && r.label === "Ends"; }).map(function (r) { return r.info && r.info.text; }); }
+      process.stdout.write(JSON.stringify({both: note(), none: note({pace: null}), before: note({eta: {words: "Tue 13:50"}}), neither: note({eta: {words: "Tue 13:50"}, pace: null}),
+        silent: note({life: {note: "silent"}}), check: note({phase: "check", pace: null})}));""")
+    assert ends == {"both": ["From the plan. At this pace 2 of 11."], "none": ["From the plan."], "before": ["At this pace 2 of 11."], "neither": [None],
+                    "silent": [None], "check": ["From the plan."]}, ends
     strip = _page_function(STUDY_PAGE, "statusStrip")
     assert "liveFacts(S.st.status)" in strip and "strip-facts" in strip
     spent = _page_function(STUDY_PAGE, "spentNow")
@@ -1013,7 +1019,8 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
     reload. Each runs poll brings the campaign (its line, when its runs ran); the notice and the
     strip are drawn again when it changed, even with the runs the same."""
     out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "watchRuns", "stripNow", "drawSaid", "drawStrip",
-                                                          "drawHead", "drawNotices", "placeOf", "redraw")), """
+                                                          "drawHead", "drawNotices", "placeOf", "redraw", "whenFree")), """
+      var held = null;
       var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}};
       document.getElementById = function (id) { return els[id] || null; };
       function isLive() { return false; }
@@ -1339,10 +1346,34 @@ def test_a_run_whose_results_have_not_arrived_claims_nothing_and_is_asked_again(
         assert seen["decision"] is None and seen["hand"] is False and seen["kinds"] is None, (key, seen)
         assert "No answer yet" in seen["strip"] and "no final check" not in seen["strip"] and "Keep" not in seen["strip"], (key, seen)
     assert out["read"]["decision"] == "keep" and out["read"]["hand"] is True
-    assert "unread()" in _page_function(STUDY_PAGE, "companion").split("strip()")[0], "Pepper waits for the answer"
+    companion = _page_function(STUDY_PAGE, "companion")
+    assert "unread()" in companion.split("strip()")[0], "Pepper waits for the answer"
+    assert companion.index("document.title = ") < companion.index("unread()"), "the window's title does not: it says that the run ended"
     render, update = _page_function(STUDY_PAGE, "render"), _page_function(STUDY_PAGE, "update")
     assert "if (isLive() || S.st.owed) load()" in render
     assert "unread()" in update and "S.st.over" in update, "drawn whole once, then by parts until they arrive"
+
+
+def test_pepper_says_not_checked_yet_and_the_title_that_the_run_ended():
+    """Her sentence has the strip's tag, live and stopped by you; the window's title is the run's while its results are owed."""
+    out = _node(_page_function(STUDY_PAGE, "companion"), """
+      var live = true, owed = false, kind = "running", x = {}, said = [];
+      function unread() { return owed; } function isLive() { return live; } function finalOf() { return {}; } function heldCount() { return 1; } function notify() {}
+      EK.pepperPhase = function () { return "egg"; }; EK.companion = {show: function (o) { said.push(o.say); }};
+      S.cardState = function () { return {kind: kind}; }; S.strip = function () { return x; };
+      S.st = {slug: "t", run: "r1", status: {phase: "search"}, doc: {study: {name: "Tours"}}};
+      x = {head: "Best so far: 1.9 % lower cost, on cases it learned from", tag: "Not checked yet", sub: "Round 2."};
+      companion();
+      x = {head: "No answer yet", tag: "", sub: "adding runs."}; companion();
+      var titles = [document.title];
+      live = false; owed = true; S.st.status.phase = "done"; kind = "finished"; companion(); titles.push(document.title);
+      S.st.status.phase = "stopped"; kind = "stopped"; companion(); titles.push(document.title);
+      process.stdout.write(JSON.stringify({said: said, titles: titles}));""")
+    assert out["said"] == ["Best so far: 1.9 % lower cost, on cases it learned from. Not checked yet. Round 2.", "No answer yet. adding runs."]
+    assert out["titles"] == ["Running: Tours · evolvekit", "Done: Tours · evolvekit", "Tours · evolvekit"]
+    stopped = _study("""study({status: {phase: "stopped", can_resume: true, best: {pct: 3.8, says: "3.8 % lower tour length"}}});
+      process.stdout.write(JSON.stringify(S.strip().tag));""")
+    assert stopped == "Not checked yet"
 
 
 def test_while_the_results_are_owed_the_page_is_not_drawn_whole_again():
@@ -1873,7 +1904,7 @@ STOP_AND_CONTINUE = """
 def _stopped_and_continued(**cases):
     """What each `case` (the arguments of `go`) said and asked for."""
     chain = "".join(f".then(function () {{ return go({args}); }}).then(function (r) {{ out[{json.dumps(name)}] = r; }})" for name, args in cases.items())
-    return _node(_page_function(STUDY_PAGE, "goes"), _page_function(STUDY_PAGE, "whenStopped"), _page_function(STUDY_PAGE, "stopAndContinue"), STOP_AND_CONTINUE,
+    return _node(_page_function(STUDY_PAGE, "goes"), _page_function(STUDY_PAGE, "whenStopped"), _page_function(STUDY_PAGE, "stopAndContinue"), _page_function(STUDY_PAGE, "whenFree"), "var held = null;", STOP_AND_CONTINUE,
                  f"var out = {{}}; Promise.resolve(){chain}.then(function () {{ process.stdout.write(JSON.stringify(out)); }});")
 
 
@@ -2145,7 +2176,78 @@ def test_the_chart_marks_what_was_left_out_and_what_is_far_below():
     assert "bc-family" in family["svg"] and "Its family" in family["legend"]
     chip = _study("""process.stdout.write(JSON.stringify([{}, {after: ""}].map(function (o) {
       return String(EK.chosenChip({id: "c1", n: 1, pct: 10, excluded: "Safety limit exceeded"}, o)); })));""")
-    assert all("excluded" in c and "Safety limit exceeded" in c for c in chip)
+    assert all("left out: Safety limit exceeded" in re.sub(r"<[^>]*>", "", c) and "excluded" not in c for c in chip)
+
+
+def test_what_is_left_out_is_called_left_out():
+    """The hover card, the chip and the drawer say the chart's word."""
+    out = _study("""
+      study({tries: {available: true, cases: ["a"], quick_cases: 1, full_stage: "full", base: "s", combinations: [{id: "c1", n: 7, round: 2, full: true, pct: 1, excluded: "Broke a rule", cases: {}}]}});
+      process.stdout.write(JSON.stringify(S.cardLines({id: "c1"})));""")
+    assert out[:2] == ["Combination 7 · round 2 · left out", "Broke a rule"]
+    assert '"Left out: " + c.excluded' in _page_function(STUDY_PAGE, "comboDrawer")
+    assert "xcluded:" not in SOURCE and "· excluded" not in SOURCE
+
+
+def test_a_settings_panel_says_the_goals_direction_and_not_checked():
+    out = _study("""
+      var t = {combinations: [], parameters: []}, p = {name: "a", type: "int", low: 1, high: 9, default: 1};
+      function aria(direction) { return /aria-label="([^"]*)"/.exec(EK.settingsPanel(t, p, {W: 300, label: "Moves", direction: direction}).svg)[1]; }
+      process.stdout.write(JSON.stringify([aria("lower"), aria("higher"), aria()]));""")
+    assert out[0] == "Moves: each dot is a try, across the value it used, up by how much lower, not checked; dashed is today’s value"
+    assert "up by how much higher, not checked" in out[1] and "better" not in " ".join(out)
+    assert "direction: " in _page_function(STUDY_PAGE, "viewBody").split("EK.settingsPanel(")[1][:160]
+
+
+def test_click_a_dot_stands_only_where_there_is_one():
+    out = _study("""
+      var base = {id: "s", base: true, n: 1, end_s: 1, change_pct: 0, full: true, cases: {}}, c = {id: "c2", n: 2, round: 1, end_s: 5, change_pct: 2, full: true, cases: {}};
+      function said(o, list, view) {
+        study(Object.assign({tries: list && {available: true, base: "s", cases: ["a"], quick_cases: 1, combinations: list, rounds: [], running: [], parameters: []}}, o));
+        S.st.view = view || "overview";
+        S.viewHtml(S.st.view);
+        return String(S.chipHtml()).indexOf("Click a dot") >= 0;
+      }
+      process.stdout.write(JSON.stringify({dots: said({}, [base, c]), base: said({}, [base]), queued: said({status: {phase: "queued"}}, null),
+        bakeoff: said({code: true, status: {phase: "done", bakeoff_refs: ["x"]}}, [base, c]), run: said({}, [base, c], "run")}));""")
+    assert out == {"dots": True, "base": False, "queued": False, "bakeoff": False, "run": False}
+
+
+def test_the_chart_of_a_silent_run_ends_at_its_last_report():
+    """As the strip: the best line and the running round end there, nothing runs on, and no round has a number after it."""
+    seg = ("segments: [{round: 1, start_s: 100, end_s: 400, state: 'done'}, {round: 2, start_s: 400, end_s: 800, state: 'running'}, "
+           "{round: 3, start_s: 800, end_s: 1000, state: 'planned'}, {check: true, start_s: 1000, end_s: 1200, state: 'planned'}], "
+           "steps: [{s: 100, pct: 0}, {s: 400, pct: 1}]")
+    plain, silent = (_chart("{live: true, now_s: 700, %s%s}" % (seg, more)) for more in ("", ", last_s: 500"))
+    x = {s: silent["at"]["c2"][0] + (s - 300) * (silent["at"]["c3"][0] - silent["at"]["c2"][0]) / 300 for s in (400, 500, 700)}
+
+    def best(got):
+        return float(re.findall(r"H([\d.]+)", re.search(r'class="bc-best" d="([^"]+)"', got["svg"])[1])[-1])
+
+    def bands(got):
+        return [(float(a), float(a) + float(w)) for a, w in re.findall(r'class="bc-round[^"]*" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"', got["svg"])]
+
+    def numbers(got):
+        return re.findall(r'class="bc-number"[^>]*>(\d+)<', got["svg"])
+
+    assert best(plain) == pytest.approx(x[700], abs=0.3) and best(silent) == pytest.approx(x[500], abs=0.3)
+    assert bands(plain)[-1][1] > x[700] and bands(silent)[-1] == pytest.approx((x[400], x[500]), abs=0.3)
+    assert numbers(plain) == ["1", "2", "3"] and numbers(silent) == ["1"]
+    assert "bc-ring" in plain["svg"] and "bc-ring" not in silent["svg"] and "Running" in plain["legend"] and "Running" not in silent["legend"]
+    assert "rings are" in plain["svg"] and "rings are" not in silent["svg"] and "the time to come" not in silent["svg"], "nothing it does not draw"
+    assert "bc-now" in silent["svg"] and ">final check<" in plain["svg"] and ">final check<" not in silent["svg"]
+    check = _chart("{live: true, now_s: 1100, last_s: 1050, segments: [{round: 1, start_s: 100, end_s: 1000, state: 'done'}, {check: true, start_s: 1000, end_s: 1200, state: 'running'}]}")
+    width = float(re.search(r'class="bc-check" x="[\d.]+" y="[\d.]+" width="([\d.]+)"', check["svg"])[1])
+    assert width == pytest.approx(50 * (check["at"]["c3"][0] - check["at"]["c2"][0]) / 300, abs=0.5)
+    assert "last_s: " in _page_function(STUDY_PAGE, "chartCard") and "last_s: " in _page_function(STUDY_PAGE, "howItRan")
+
+
+def test_how_it_ran_of_a_silent_run_ends_at_its_last_report():
+    out = _node("""
+      var o = {segments: [{round: 1, start_s: 0, end_s: 400, state: "done"}, {round: 2, start_s: 400, end_s: 800, state: "running"}], now_s: 1000};
+      process.stdout.write(JSON.stringify([String(EK.ranTimeline(o)), String(EK.ranTimeline(Object.assign({last_s: 500}, o))), String(EK.ranTimeline(Object.assign({last_s: 300}, o)))]));""")
+    assert "left:40.00%;width:calc(40.00% - 2px)" in out[0] and "left:40.00%;width:calc(10.00% - 2px)" in out[1]
+    assert "is-running" not in out[2] and "round 2" not in out[2], "what had not begun by then"
 
 
 def test_a_chart_without_seconds_is_drawn_to_the_digests_hours():
@@ -2445,3 +2547,85 @@ def test_the_figures_tables_wrap_on_a_phone():
     css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
     assert "overflow-wrap: anywhere" in _css(".is-figures td:first-child") and "overflow-wrap: normal" in _css(".is-figures")
     assert ".changed-table.is-figures td, .changed-table.is-figures th { padding-right: 6px; }" in css
+
+
+# ---------------------------------------------------------------------------
+# a press is never redrawn away
+# ---------------------------------------------------------------------------
+
+PRESS = """
+  var now = 0, timers = [], poll = null, at = {}, els = {}, round = 1;
+  setTimeout = function (f, ms) { var t = {at: now + (ms || 0), f: f}; timers.push(t); return t; };
+  clearTimeout = function (t) { timers = timers.filter(function (x) { return x !== t; }); };
+  function pass(ms) { now += ms; var due = timers.filter(function (t) { return t.at <= now; }); timers = timers.filter(function (t) { return t.at > now; }); due.forEach(function (t) { t.f(); }); }
+  function listens(where) { return function (type, f) { (at[where + type] = at[where + type] || []).push(f); }; }
+  function El(id) { this.id = id; this.innerHTML = ""; this.textContent = ""; this.slots = {}; this.addEventListener = listens(id); }
+  El.prototype = {contains: function () { return true; }, getAttribute: function () { return null; }, setAttribute: function () {}, querySelector: function () { return null; },
+    querySelectorAll: function (sel) {
+      var me = this, found = sel === "[data-slot]" && /data-slot="now">([^<]*)</.exec(this.innerHTML);
+      if (!found) return [];
+      if (!me.slots.now) { me.slots.now = new El("now"); me.slots.now.innerHTML = found[1]; me.slots.now.getAttribute = function () { return "now"; }; }
+      return [me.slots.now];
+    }};
+  document.addEventListener = listens("document"); window.addEventListener = listens("window");
+  document.createElement = function () { return new El("made"); };
+  document.querySelector = function () { return null; }; document.querySelectorAll = function () { return []; };
+  document.getElementById = function (id) { return id === "hover-card" ? null : els[id] || (els[id] = new El(id)); };
+  var main = document.getElementById("main"), target = Object.assign(new El("target"), {closest: function () { return target; }});
+  EK.isCurrent = function () { return true; }; EK.every = function (ms, f) { poll = f; };
+  EK.companion = {show: function () {}}; EK.toast = function () {};
+  EK.get = function (path) {
+    return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {done: round, planned: 4}, time: {}, best: {}, life: {words: "beat " + round},
+        goal: {kpi: "a", direction: "lower"}, notes: ["note " + round]}
+      : /runs$/.test(path) ? {runs: [{id: "r1", line: "line " + round}], poll_s: 5} : /tries/.test(path) ? null
+      : /results/.test(path) ? {goal: {kpi: "a", direction: "lower", says: "goal " + round}} : /harness/.test(path) ? {settings: []}
+      : {study: {name: "T", goal: {levels: [{kpi: "a"}]}, vary: {settings: {}}, cases: {training: [], test: []}, budget: {hours: 1}}, runs: [{id: "r1"}], state: {}});
+  };
+  S.viewHtml = function () { return '<div data-slot="now">slot ' + round + "</div>"; }; S.drawPlots = function () {};
+  function settle() { return new Promise(function (done) { var n = 0; (function wait() { n += 1; if (n > 60) done(); else Promise.resolve().then(wait); })(); }); }
+  function fire(where, type, ev) { (at[where + type] || []).forEach(function (f) { f(Object.assign({target: target, preventDefault: function () {}}, ev)); }); }
+  /** The round that the header, the notices, the strip and the tab's slot are of. */
+  function seen() {
+    return [[els["study-head"], /goal (.)/], [els["study-notices"], /note (.)/], [els["strip-slot"], /beat (.)/], [els["view-panel"].slots.now, /slot (.)/]]
+      .map(function (x) { var m = x[0] && x[1].exec(x[0].innerHTML); return m ? Number(m[1]) : null; });
+  }
+  function beat(n) { round = n; poll(); return settle(); }
+  function open() { return EK.pages.study.render(main, "t", {run: "r1"}, 1).then(settle).then(function () { return beat(2); }); }
+"""
+
+
+def test_a_press_that_begins_before_a_poll_is_not_redrawn_away():
+    """A control that is replaced between its mousedown and its mouseup gets no click (the first reader's presses on (i),
+    *Which* and *What to do about it*): until the pointer is up nothing is redrawn, and right after it, once the click has
+    been given, everything is; after 2 s in any case."""
+    out = _study(PRESS, """
+      var said = {};
+      open().then(function () { said.free = seen(); fire("main", "pointerdown"); return beat(3); })
+        .then(function () { said.down = seen(); fire("document", "pointerup"); said.up = seen(); pass(0); said.after = seen(); return beat(4); })
+        .then(function () { said.next = seen(); fire("main", "pointerdown"); pass(1900); return beat(5); })
+        .then(function () { said.long = seen(); pass(150); said.longer = seen(); fire("main", "pointerdown"); return beat(6); })
+        .then(function () { fire("document", "pointercancel"); pass(0); said.cancelled = seen(); return beat(7); })
+        .then(function () { said.last = seen(); process.stdout.write(JSON.stringify(said)); });""")
+    assert out["free"] == [2] * 4 and out["down"] == [2] * 4, out
+    assert out["up"] == [2] * 4, "not in the pointerup itself: its click comes after it"
+    assert out["after"] == [3] * 4 and out["next"] == [4] * 4, out
+    assert out["long"] == [4] * 4 and out["longer"] == [5] * 4, "at most 2 s"
+    assert out["cancelled"] == [6] * 4 and out["last"] == [7] * 4, out
+
+
+def test_a_key_that_is_held_on_a_control_is_not_redrawn_away():
+    out = _study(PRESS, """
+      var said = {};
+      open().then(function () { fire("main", "keydown", {key: " "}); fire("main", "keydown", {key: " ", repeat: true}); return beat(3); })
+        .then(function () { said.down = seen(); fire("document", "keyup", {key: " "}); pass(0); said.up = seen(); fire("main", "keydown", {key: "Enter"}); return beat(4); })
+        .then(function () { said.enter = seen(); fire("document", "keyup", {key: "Enter"}); pass(0); said.after = seen(); fire("main", "keydown", {key: "Tab"}); return beat(5); })
+        .then(function () { said.tab = seen(); fire("main", "keydown", {key: "Enter"}); fire("document", "keyup", {key: "Tab"}); return beat(6); })
+        .then(function () { pass(0); said.other = seen(); process.stdout.write(JSON.stringify(said)); });""")
+    assert out == {"down": [2] * 4, "up": [3] * 4, "enter": [3] * 4, "after": [4] * 4, "tab": [5] * 4, "other": [5] * 4}, out
+
+
+def test_what_draws_by_itself_waits_for_the_press():
+    """Every redraw that no press asked for goes through `whenFree`: the polls', the runs', a new width's, and what comes back from the app."""
+    for name in ("render", "watchRuns", "onResize", "stopAndContinue"):
+        assert "whenFree(" in _page_function(STUDY_PAGE, name), name
+    assert "update(main)" not in re.sub(r"whenFree\(function \(\) \{[^}]*\}\)", "", _page_function(STUDY_PAGE, "render"))

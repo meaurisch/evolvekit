@@ -610,11 +610,12 @@
   };
 
   /** RanTimeline: how a run ran, to scale: its rounds, then the final check, with when it started and ended. What is planned
-      and never ran is left out; of a live run it is what ran up to now.
-      o: {segments, started, ended, now_s (a live run's *now*, where its axis ends), check (how long the final check took, in
+      and never ran is left out; of a live run it is what ran up to now, of a silent one up to its last report (`last_s`).
+      o: {segments, started, ended, now_s (a live run's *now*, where its axis ends), last_s, check (how long the final check took, in
       words), width (px: with it the search is named, and of two labels that would overlap the right one stays)}. */
   EK.ranTimeline = function (o) {
-    var live = o.now_s != null, ran = (o.segments || []).filter(function (s) { return s.state !== "planned" && !(live && s.start_s > o.now_s); });
+    var live = o.now_s != null, until = live && o.last_s != null ? Math.min(o.last_s, o.now_s) : o.now_s;
+    var ran = (o.segments || []).filter(function (s) { return s.state !== "planned" && !(live && s.start_s > until); });
     if (!ran.length) return "";
     var axis = live ? o.now_s : ran[ran.length - 1].end_s, width = o.width || 0;
     var ends = [o.check ? "check " + o.check : "", live ? "now" : o.ended].filter(Boolean).join(" · ");
@@ -626,7 +627,7 @@
     if (width && begins > right) begins = 0;
     if (search && (search.right + CHAR > right || begins > search.left)) search = null;
     return html`<div class="rtl" role="img" aria-label="${aria}">${ran.map(function (s) {
-      var end = live ? Math.min(s.end_s, o.now_s) : s.end_s;
+      var end = live ? Math.min(s.end_s, until) : s.end_s;
       return html`<span class="rtl-seg is-${s.state}${s.check ? " is-check" : ""}" style="left:${share(s.start_s, axis)}%;width:calc(${share(end - s.start_s, axis)}% - 2px)"></span>`;
     })}${begins ? html`<span class="tl-label" style="left:0">${o.started}</span>` : ""}${search ? html`<span class="tl-label" style="${search.style}">search</span>` : ""}${
       ends ? html`<span class="tl-label" style="right:0">${ends}</span>` : ""}</div>`;
@@ -839,7 +840,7 @@
     var pct = o.pct !== undefined ? o.pct : c.pct;
     var said = c.failed || pct == null ? "did not finish" : EK.change(pct, o.direction);
     // After the final check's decision (o.after): its word on the checked one, no figure on any.
-    var text = c.excluded ? html` · excluded: ${c.excluded}` : o.after != null ? html`${o.after ? " · " + o.after : ""}`
+    var text = c.excluded ? html` · left out: ${c.excluded}` : o.after != null ? html`${o.after ? " · " + o.after : ""}`
       : html` · ${said}<span class="wide-only"> on the cases it learned from, not checked</span>`;
     return html`<div class="chip"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.5"/></svg>
       <span class="chip-text"><span class="wide-only">Combination </span><span class="phone-only">No. </span>${c.n}${text}</span>

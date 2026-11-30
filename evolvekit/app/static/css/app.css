@@ -744,6 +744,7 @@ body.drawer-dims main { opacity: .5; }
 .kv > * { margin: 0; padding: 8px 0; border-top: 1px solid var(--line-rule); font: 400 15px/22px var(--sans); min-width: 0; }
 .kv > :nth-child(-n+2) { border-top: 0; padding-top: 0; }
 .kv dt { color: var(--ink-2); font-size: 14px; }
+.kv .info-note { display: block; }
 .link.in-line { min-height: 22px; font-size: inherit; line-height: inherit; position: relative; }
 .link.in-line::after, .wrong-link .link::after, .fold.is-small .fold-btn::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }
 .chg.is-set { grid-template-columns: 200px minmax(0, 1fr); font: var(--type-small); }

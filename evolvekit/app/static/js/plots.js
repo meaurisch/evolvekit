@@ -58,17 +58,19 @@
   /** BestChart: every combination by when its last run finished (the timeline's active seconds) and by its one figure
       (`EK.changeOf`: the change against the starting point on the cases it learned from), with the best so far as a line.
       d is the digest (GET …/tries). o: {W, H, phone, segments (the status document's `timeline`), now_s, eta, steps
-      (`best.steps`; the digest's `best_line` without them), live, started, ended (the labels at the axis' ends), bestWords
+      (`best.steps`; the digest's `best_line` without them), live, last_s, started, ended (the labels at the axis' ends), bestWords
       (at the end of the line), chosen, family, checked ({id, n}: the combination the final check checked), use (the
       verdict says use: the accent), found (the label under the checked one), near ({floor, words}: the band of the close
       ones), check ({mean, range: [low, high], words}: what the final check found), decided (it has)}.
-      Live it has a *now* edge, the time to come hatched, the check's place and the end's band. */
+      Live it has a *now* edge, the time to come hatched, the check's place and the end's band. A run that is silent
+      (`last_s`: its last report) is frozen there, as on the timeline: the line and what runs end there, no rings, the time
+      from there to now hatched, no number and no name on what has not run. */
   EK.bestChart = function (d, o) {
     var W = o.W, H = o.H, phone = !!o.phone, live = !!o.live, eta = o.eta || {}, l = phone ? 40 : 48, r = phone ? 8 : 16, top = phone ? 20 : 22, base = H - 30;
     var combos = (d.combinations || []).filter(function (c) { return !c.base; }), byId = {};
     (d.combinations || []).forEach(function (c) { byId[c.id] = c; });
     // A run whose events do not say the seconds is drawn to the digest's hours, without a timeline.
-    var sec = !combos.length || combos.some(function (c) { return c.end_s != null; });
+    var sec = !combos.length || combos.some(function (c) { return c.end_s != null; }), silent = live && sec && o.last_s != null;
     var segments = sec ? (o.segments || []).filter(function (s) { return live || s.state !== "planned"; }) : [];
     var rounds = segments.filter(function (s) { return !s.check; }), check = segments.filter(function (s) { return s.check; })[0];
     var now = live ? (sec ? o.now_s : d.now_h) : null, steps = sec ? o.steps || (d.best_line || []).map(function (p) { return { s: p.s, pct: p.change_pct }; }) : [];
@@ -127,8 +129,9 @@
     var last = -1;
     starts.forEach(function (s) {
       if (!(s.round > 0) || s.start_s == null || s.end_s == null) return;
-      var x0 = X(s.start_s), x1 = X(s.end_s), mid = (x0 + x1) / 2, half = String(s.round).length * 3.2;
+      var x0 = X(s.start_s), x1 = X(silent && s.state === "running" ? Math.max(s.start_s, Math.min(s.end_s, o.last_s)) : s.end_s), mid = (x0 + x1) / 2, half = String(s.round).length * 3.2;
       if (s.state !== "planned") out.push(rect("bc-round" + (s.round % 2 ? " is-odd" : ""), x0, x1));
+      if (silent && s.state !== "done") return;
       if (x1 - x0 >= 5 && mid - half > last + 4) { out.push(label(mid, top - 5, s.round, "bc-number", "middle")); last = mid + half; }
     });
     var step = stepOf(hi - lo, phone ? 5 : 6), digits = step < 0.1 ? 2 : step < 1 ? 1 : 0;
@@ -138,6 +141,7 @@
         label(l - 6, Y(v) + 4, g ? (g > 0 ? "+" : "−") + Math.abs(v).toFixed(digits) + " %" : "today", "bc-axis" + (g ? "" : " is-today"), "end"));
     }
     var ranTo = check && check.state !== "planned" ? check.start_s : live ? now : end;
+    if (silent) ranTo = Math.min(ranTo, o.last_s);
     if (o.near && marked && EK.changeOf(marked) != null) {
       var from = steps.filter(function (p) { return p.pct >= o.near.floor; })[0], x0 = X(from ? from.s : 0);
       [EK.changeOf(marked), o.near.floor].forEach(function (p) {
@@ -146,8 +150,8 @@
       });
     }
     // Its place and, when it has a figure, its column; a check without one (stopped, held back, read on another goal) has none.
-    if (check && (live || chk)) {
-      var cx0 = X(check.start_s), cx1 = Math.max(X(check.end_s), cx0 + 10);
+    if (check && (live || chk) && !(silent && check.state === "planned")) {
+      var cx0 = X(check.start_s), cx1 = Math.max(X(silent ? Math.min(check.end_s, o.last_s) : check.end_s), cx0 + 10);
       out.push(rect("bc-check", cx0, cx1));
       if (live && check.state === "planned" && !phone && cx1 - cx0 >= 14) {
         boxes.push([(cx0 + cx1) / 2 - 9, (top + base) / 2 - 44, (cx0 + cx1) / 2 + 9, (top + base) / 2 + 44]);
@@ -155,9 +159,9 @@
       }
     }
     var ahead = live ? (check && check.state === "planned" ? check.start_s : Math.max(check ? check.end_s : 0, sec && eta.at_s || 0)) : null;
-    if (live && ahead > now) {
+    if (silent ? now > o.last_s : live && ahead > now) {
       out.push('<defs><pattern id="bc-lines" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="bc-stripe" x1="0" y1="0" x2="0" y2="8"/></pattern></defs>' +
-        rect("bc-hatch", X(now), X(ahead)).replace("/>", ' fill="url(#bc-lines)"/>'));
+        rect("bc-hatch", X(silent ? o.last_s : now), X(silent ? now : ahead)).replace("/>", ' fill="url(#bc-lines)"/>'));
     }
     ((sec ? d.restarts_s : d.restarts) || []).forEach(function (t) {
       out.push('<line class="bc-restart" x1="' + f(X(t)) + '" y1="' + (base - 16) + '" x2="' + f(X(t)) + '" y2="' + base + '"/>' + (phone ? "" : label(X(t) + 4, base - 6, "restarted", "bc-small")));
@@ -240,7 +244,7 @@
       boxes.push([nx - 2, top, nx + 2, base]);
       // The combinations that run now, as rings that fill: in the time to come, from the foot up.
       var R = phone ? 5.5 : 7, stack = phone ? 15 : 20, circ = 2 * Math.PI * R;
-      (d.running || []).slice(0, Math.max(0, Math.floor((base - top - 40) / stack))).forEach(function (it, i) {
+      (o.last_s != null ? [] : d.running || []).slice(0, Math.max(0, Math.floor((base - top - 40) / stack))).forEach(function (it, i) {
         var rx = Math.min(W - r - R, nx + (phone ? 13 : 18)), ry = base - 14 - i * stack, part = Math.min(1, it.done / Math.max(1, it.need));
         boxes.push([rx - R, ry - R, rx + R, ry + R]);
         out.push('<circle class="bc-ring" cx="' + f(rx) + '" cy="' + f(ry) + '" r="' + R + '"/>' +
@@ -274,7 +278,7 @@
     under(l, o.started, "bc-small", "start");
 
     var aria = "Every combination by when it finished and by its change against the starting point on the cases it learned from" + (o.decided ? "" : " (not checked)") +
-      "; the line is the best so far, on full looks only" + (live ? "; hatched is the time to come; rings are combinations still running" : "") +
+      "; the line is the best so far, on full looks only" + (silent ? "; hatched is the time since the last report" : live ? "; hatched is the time to come; rings are combinations still running" : "") +
       (chk && chk.words ? "; final check on held-back cases: " + chk.words.replace(/^check /, "") : "") + ". Use the arrow keys to go from one to the next, Enter to follow one.";
     return { svg: '<svg class="plot best-chart" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="tries">' + out.join("") + "</svg>", points: points };
   };
@@ -288,7 +292,7 @@
     if (any(function (c) { return !c.full && !c.failed && !c.excluded; })) it.push(["quick", "Quick look" + (o.phone ? "" : cases(quick))]);
     if ((o.steps || d.best_line || []).length) it.push(["line", "Best so far"]);
     if (any(function (c) { return c.failed || c.excluded || EK.changeOf(c) == null; })) it.push(["cross", o.phone ? "Did not count" : "Did not finish, or left out"]);
-    if (o.live && (d.running || []).length) it.push(["ring", "Running"]);
+    if (o.live && o.last_s == null && (d.running || []).length) it.push(["ring", "Running"]);
     if (o.family) it.push(["fam", "Its family"]);
     if (o.live && !o.phone) it.push(["now", "Now"]);
     if (o.check && (o.segments || []).some(function (s) { return s.check; })) it.push(["mark", "Final check, held-back cases"]);
@@ -463,7 +467,7 @@
       points.push({ id: q[2].id, x: q[0], y: q[1], setting: p.name });
     });
     var label = o.label || p.name;
-    var aria = label + ": each dot is a try, across the value it used, up by how much better; dashed is today’s value";
+    var aria = label + ": each dot is a try, across the value it used, up by how much " + (o.direction === "higher" ? "higher" : "lower") + ", not checked; dashed is today’s value";
     var good = g0 != null ? "Good: " + valueText(p, g0) + " to " + valueText(p, g1) : "";
     return { svg: '<svg class="plot" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="setting" data-setting="' + esc(p.name) + '">' + out.join("") + "</svg>", points: points, good: good };
   };

@@ -39,6 +39,9 @@
     function named(x, name) { return x ? [name, x.version].filter(Boolean).join(" ") : ""; }
     row("Starting point", c.compared_with);
     row("Goal", goalWords());
+    // The rule that decides, before there is an answer too.
+    var rule = S.st.status.rule;
+    if (rule) row("Decides", html`${rule} ${S.openNote("decides", "What decides", S.checkWords())}`);
     // Of a run that kept no copy of its study the rules and the runs per case are today's study's, unless it has yet to begin.
     var own = !!cases || ["queued", "starting"].indexOf(S.st.status.phase) >= 0;
     if (own) row((r.rules || []).length === 1 ? "Rule" : "Rules", (r.rules || []).join(" · "));
@@ -98,22 +101,22 @@
   }
   function howItRan() {
     var s = S.st.status, r = S.resultsNow(), f = S.finalOf(), t = s.time || {}, rounds = s.rounds || {}, best = s.best || {}, out = [], check = r.check || {};
-    function line(text, cls) { if (text) out.push(html`<p class="type-small${cls || " ink-2"}">${text}</p>`); }
+    function line(text, strong) { if (text) out.push(html`<p class="type-small${strong ? "" : " ink-2"}">${text}</p>`); }
     if (asPlanned(r)) out.push(html`<p class="as-planned">${EK.icon("good", 28)}As planned</p>`);
     // How much of the plan ran, when less did, and of a search that settled where the time it saved went: the verdict's own sentences.
-    line(r.how_it_ran, " ");
-    line(r.saved_line, " ");
+    line(r.how_it_ran, true);
+    line(r.saved_line, true);
+    var planned = S.plannedRounds();
     if (rounds.planned || rounds.done) {
-      var planned = S.plannedRounds();
       out.push(EK.planRow({ label: "Rounds", ticks: true, done: rounds.done || 0, planned: planned, now: rounds.current,
         words: EK.int(rounds.done || 0) + (planned && !(rounds.done > planned) ? " of " + EK.int(planned) : "") }));
     }
-    var tried = (s.ran || {}).combinations != null ? s.ran.combinations : (r.context || {}).tried, about = (r.planned || {}).combinations;
+    var tried = (s.ran || {}).combinations != null ? s.ran.combinations : (r.context || {}).tried, about = planned ? (r.planned || {}).combinations : null;
     if (tried && !S.isBakeoff()) {
       out.push(EK.planRow({ label: "Combinations", done: tried, planned: about, words: EK.int(tried) + (about ? " of about " + EK.int(about) : ""),
         note: (S.whatOf() === "code" ? "today’s code" : S.whatOf() === "data" ? "the data as it is" : "today’s settings") + " among them" }));
     }
-    out.push(EK.ranTimeline({ segments: s.timeline, started: t.started, ended: t.ended, now_s: S.isLive() && !t.ended ? t.now_s : null,
+    out.push(EK.ranTimeline({ segments: s.timeline, started: t.started, ended: t.ended, now_s: S.isLive() && !t.ended ? t.now_s : null, last_s: S.silentAt(),
       check: check.elapsed_s != null ? EK.duration(check.elapsed_s) : "", width: cardWidth() }));
     line(check.line && "Final check: " + check.line);
     line(f.read_twice);
@@ -147,7 +150,8 @@
     // What broke a rule is a reason's row: the line says it where no reason does.
     if (s.gated_line && !reasons.some(function (x) { return x.kind === "rule"; })) out.push(html`<p class="type-small ink-2">${s.gated_line}</p>`);
     var checkStopped = S.finalOf().state === "stopped" || (s.timeline || []).some(function (x) { return x.check && x.state === "cut"; });
-    if (!out.length && runs.total && runs.failed === 0 && s.phase !== "failed" && !checkStopped) out.push(html`<p class="type-small">Nothing went wrong${S.isLive() ? " so far" : ""}</p>`);
+    // While the check runs its failed runs are in no document, and of a run that is not heard of nothing is known.
+    if (!out.length && runs.total && runs.failed === 0 && s.phase !== "failed" && s.phase !== "check" && (s.life || {}).note !== "silent" && !checkStopped) out.push(html`<p class="type-small">Nothing went wrong${S.isLive() ? " so far" : ""}</p>`);
     return EK.card({ id: "wrong", place: "went-wrong", title: ofKind("What went wrong") }, out.length ? html`${out}` : "");
   }
   function combinationButton(c) { return EK.button("No. " + c.n, { kind: "secondary", size: "s", act: "details", arg: c.id, label: "Show combination " + c.n }); }

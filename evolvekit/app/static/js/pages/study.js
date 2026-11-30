@@ -31,7 +31,8 @@
       return Promise.resolve().then(function () {
         if (!EK.isCurrent(gen)) return;
         EK.hoverEscape = S.hoverEscape;
-        EK.onStudyChanged = function () { load().then(function () { if (EK.isCurrent(gen)) update(main); }); };
+        EK.onStudyChanged = function () { load().then(function () { if (EK.isCurrent(gen)) whenFree(function () { update(main); }); }); };
+        watchPresses(main);
         draw(main);
         if (S.st.openRuns) runsDrawer();
         // A live run's progress every 2.5 s; live or not, the study's runs as often as the runs route
@@ -40,7 +41,7 @@
         S.st.runsAt = Date.now() + runsDelay(null, isLive());
         EK.every(2500, function () {
           if (!S.st.status) return;
-          if (isLive() || S.st.owed) load().then(function () { if (EK.isCurrent(gen)) update(main); }).catch(function () { /* the next poll tries again */ });
+          if (isLive() || S.st.owed) load().then(function () { if (EK.isCurrent(gen)) whenFree(function () { update(main); }); }).catch(function () { /* the next poll tries again */ });
           if (Date.now() + 1250 >= S.st.runsAt) watchRuns();  // the beat nearest the time the route asked for
         });
         window.addEventListener("resize", onResize);
@@ -51,9 +52,11 @@
   function onResize() {
     if (!S.st || !EK.isCurrent(S.st.gen)) { window.removeEventListener("resize", onResize); return; }
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { S.st.lastPlot = ""; drawStrip(); drawView(); }, 150);
+    resizeTimer = setTimeout(function () { whenFree(function () { S.st.lastPlot = ""; drawStrip(); drawView(); }); }, 150);
   }
   function isLive() { return goes(S.st.status.phase); }
+  /** Where on the timeline a silent run last reported: what is drawn of it ends there; null of any other run. */
+  function silentAt() { var life = S.st.status.life || {}; return isLive() && life.note === "silent" ? life.last_s : null; }
   /** Whether a run in this phase goes, or waits for its turn. */
   function goes(phase) {
     return phase === "queued" || phase === "starting" || phase === "search" || phase === "check";
@@ -123,12 +126,14 @@
         S.st.doc.campaign = d.campaign || null;
         S.st.doc.state = Object.assign({}, S.st.doc.state, { campaign: d.campaign || null });
       }
-      if (to) { follow(to); return; }
-      if (campIs !== campWas) drawStrip();
-      if (runsKey(old) === runsKey(fresh) && said === says && campIs === campWas) return;
-      drawHead();
-      drawNotices();
-      if (EK.drawerKind() === "runs") EK.refreshDrawer({ body: runsBody() });
+      if (!to && runsKey(old) === runsKey(fresh) && said === says && campIs === campWas) return;
+      whenFree(function () {
+        if (to) { follow(to); return; }
+        if (campIs !== campWas) drawStrip();
+        drawHead();
+        drawNotices();
+        if (EK.drawerKind() === "runs") EK.refreshDrawer({ body: runsBody() });
+      });
     }).catch(function () { /* the next poll tries again */ });
   }
   /** How long until the runs route is asked again, in ms: its own `poll_s` (5 while a run of the study
@@ -216,6 +221,7 @@
 
   // ------------------------------------------------------------------ Pepper and the page title
   function companion() {
+    document.title = (isLive() ? "Running: " : S.st.status.phase === "done" ? "Done: " : "") + S.st.doc.study.name + " · evolvekit";
     if (unread()) return;  // nothing to announce before the answer is read
     var cs = S.cardState(), phase = EK.pepperPhase(cs), x = S.strip();
     var finished = cs.kind === "finished";
@@ -224,11 +230,9 @@
     try { seen = !!localStorage.getItem(seenKey); if (finished && !seen) localStorage.setItem(seenKey, "1"); } catch (e) { seen = true; }
     if (((S.st.phase && S.st.phase !== phase) || !seen) && finished) announce = phase === "butterfly" ? "I’m out! " + x.head.replace(/\.$/, "") + ", checked on " + EK.plural(finalOf().n || heldCount(), "case") + "." : "I’m out. " + x.head.replace(/\.$/, "") + ".";
     if (S.st.phase && S.st.phase !== phase && !finished && phase === "cocoon") announce = "Halfway. I’m in my cocoon now.";
-    EK.companion.show({ phase: phase, slug: S.st.slug, say: x.head.replace(/\.$/, "") + ". " + (x.sub || ""), announce: announce, finished: finished });
+    EK.companion.show({ phase: phase, slug: S.st.slug, say: [x.head.replace(/\.$/, ""), x.tag, x.sub].filter(Boolean).join(". "), announce: announce, finished: finished });
     if (S.st.phase && S.st.phase !== phase && finished) notify(x.head);
     S.st.phase = phase;
-    var name = S.st.doc.study.name;
-    document.title = (isLive() ? "Running: " : finished ? "Done: " : "") + name + " · evolvekit";
   }
   function notify(text) {
     try {
@@ -370,6 +374,39 @@
     companion();
   }
 
+  // ------------------------------------------------------------------ a press is never redrawn away
+  // A control that is replaced between its press and its release gets no click. So while a pointer is down on the page, or
+  // Enter or Space on one of its controls, what would be drawn by itself waits, 2 s at most; what a press asks for does not.
+  var HOLD_MS = 2000, held = null, waiting = [];
+  function press() { clearTimeout(held); held = setTimeout(free, HOLD_MS); }
+  /** The pointer or the key is up: its click comes first, then what has waited. */
+  function release() {
+    if (held == null) return;
+    clearTimeout(held);
+    held = setTimeout(free, 0);
+  }
+  function free() {
+    var draws = waiting;
+    held = null;
+    waiting = [];
+    draws.forEach(function (w) { if (S.st === w.st && EK.isCurrent(w.st.gen)) w.draw(); });
+  }
+  /** Draw now, or, while a press is held, right after it. */
+  function whenFree(draw) {
+    if (held == null) draw();
+    else waiting.push({ st: S.st, draw: draw });
+  }
+  function watchPresses(main) {
+    if (main._presses) return;
+    main._presses = true;
+    function pressing(ev) { return ev.key === "Enter" || ev.key === " "; }
+    main.addEventListener("pointerdown", press, true);
+    main.addEventListener("keydown", function (ev) { if (pressing(ev) && !ev.repeat) press(); }, true);
+    document.addEventListener("pointerup", release, true);
+    document.addEventListener("pointercancel", release, true);
+    document.addEventListener("keyup", function (ev) { if (pressing(ev)) release(); }, true);
+  }
+
   // ------------------------------------------------------------------ redrawing: what changed, and nothing else
   /** What has the focus in `el` (a plot, a button, a link, the title): the answer gives it back to the same one of the
       same part, drawn again. */
@@ -483,7 +520,7 @@
         S.st.group = el.getAttribute("data-arg");
         S.st.chosen = null; S.st.chosenSet = false; S.st.paramOrder = null; S.st.lastPlot = "";
         keepAddress();
-        load(true).then(function () { if (EK.isCurrent(S.st.gen)) drawAgain(main); }).catch(EK.fail);
+        load(true).then(function () { if (EK.isCurrent(S.st.gen)) whenFree(function () { drawAgain(main); }); }).catch(EK.fail);
       },
       note: function (el) {
         var id = el.getAttribute("data-arg");
@@ -623,7 +660,7 @@
     }).catch(EK.fail).then(function () {
       if (!st.carrying) return;
       st.carrying = false;
-      if (S.st === st) drawStrip();
+      if (S.st === st) whenFree(drawStrip);
     });
   }
 
@@ -698,7 +735,7 @@
     watchRuns();
   }
 
-  Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
+  Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
     heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
     slot: slot, drawView: drawView, continueHours: continueHours, continueActs: continueActs });
