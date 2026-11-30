@@ -1179,6 +1179,19 @@ def test_the_files_of_a_keep_are_not_taken_for_the_settings_to_keep(drawn):
         assert "/download/settings_json" not in card.split(label)[0] and "/download/study" in rest, state
 
 
+def test_the_files_of_a_run_per_kind_of_case_are_not_called_found(study_documents):
+    """The kind shown keeps, another says use: the run's own two files hold the answer, so the words stand before the
+    kind's own files only."""
+    d = _kinds(study_documents["per-group"], "use", "The line of the run.")
+    d["results"]["final"] = {**d["results"]["final"], "state": "not-confirmed", "decision": "keep"}
+    d["results"]["changed"] = study_documents["keep"]["results"]["changed"]
+    d["results"]["downloads"] = [{"name": n, "label": n} for n in ("settings_by_group", "rule", "settings_json", "report")]
+    card = re.search(r'aria-labelledby="ov-files".*?</section>', _drawn({"kinds": d})["kinds"]["wide"]["views"]["run"], re.S)[0]
+    found, rest = re.search(r"Found, not recommended:(.*?)</div>(.*)", card, re.S).groups()
+    assert "/download/settings_json" in found and "settings_by_group" not in found and "/download/rule" not in found
+    assert all(f"/download/{n}" in rest for n in ("settings_by_group", "rule", "report", "study"))
+
+
 def test_the_hardest_case_is_said_with_its_whole_name(drawn, study_documents):
     words = _words(drawn["use"]["wide"]["views"]["cases"])
     said = re.search(r"Hardest case: (.+?), ahead of today", words)
