@@ -73,7 +73,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Iterator
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +82,7 @@ if str(ROOT) not in sys.path:
 
 import yaml  # noqa: E402
 
-from evolvekit.app import detach, jobs  # noqa: E402
+from evolvekit.app import detach  # noqa: E402
 from evolvekit.candidate import Candidate  # noqa: E402
 from evolvekit.config import load_config  # noqa: E402
 from evolvekit.evaluate import cache as eval_cache, fanout, stages as eval_stages  # noqa: E402
@@ -93,7 +93,7 @@ from evolvekit.harness.compile import CONFIG, GROUP_UP, UP, write_run  # noqa: E
 from evolvekit.harness.library import copy_harness, create_study  # noqa: E402
 from evolvekit.harness.manifest import load_harness  # noqa: E402
 from evolvekit.harness.plan import Measured, Plan, converged, make_plan, replan, round_records  # noqa: E402
-from evolvekit.harness.study import Study, load_study, save_study  # noqa: E402
+from evolvekit.harness.study import Study, save_study  # noqa: E402
 from evolvekit.ledger import Ledger, _atomic_write, read_jsonl  # noqa: E402
 from evolvekit.lock import RunLock, pid_alive  # noqa: E402
 from evolvekit.search.driver import Driver  # noqa: E402
