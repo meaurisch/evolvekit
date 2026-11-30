@@ -58,15 +58,15 @@
     // Of a run per kind of case the end is the whole run's: the axis ends with the kind's own last segment, and says the end only where they are one.
     var eta = s.eta || {}, lastEnd = ((s.timeline || []).slice(-1)[0] || {}).end_s;
     if (s.group) eta = eta.at_s != null && eta.at_s <= lastEnd ? { words: eta.words, spread_s: eta.spread_s } : {};
-    var mean = checkedMean(), range = EK.shownRange(f), checked = d && S.combo(r.best_id), near = d && r.near, family = !!S.st.chosen && d === "use";
+    var mean = checkedMean(), range = EK.shownRange(f), checked = d && S.combo(r.best_id), near = d && r.near, use = d === "use", family = use && !!checked && !checked.base;
     var facts = d ? searchFacts(mean) : [], best = S.st.status.best || {};
-    var o = { W: chartWidth(beside, facts.length), H: phone ? 226 : 300, phone: phone, live: live, decided: !!d, use: d === "use", segments: s.timeline, now_s: time.now_s, last_s: live ? S.silentAt() : null, eta: eta,
-      steps: best.steps, started: time.started, ended: time.ended, chosen: S.st.chosen, family: family,
+    var o = { W: chartWidth(beside, facts.length), H: phone ? 226 : 300, phone: phone, live: live, decided: !!d, use: use, segments: s.timeline, now_s: time.now_s, last_s: live ? S.silentAt() : null, eta: eta,
+      steps: best.steps, started: time.started, ended: time.ended, picks: S.picks(), family: family,
       bestWords: live && best.pct > 0 ? EK.change(best.pct, goal.direction).replace(/ (lower|higher)$/, "") + (phone ? "" : " · not checked yet") : "",
       checked: checked && !checked.base ? { id: checked.id, n: checked.n } : null, found: d && r.found ? "best found, round " + r.found.round : "",
       near: near ? { floor: near.floor_pct, words: "within " + near.within_pct.toFixed(1) + " % of the best" } : null,
       check: mean != null ? { mean: mean, range: range && range[1] != null ? [range[1], range[2]] : null, words: "check " + EK.change(mean, goal.direction) } : null };
-    var p = EK.bestChart(t, o), say = sayLine(family);
+    var p = EK.bestChart(t, o), say = sayLine(o.checked, family, !!o.check);
     S.plotPoints.push({ el: "tries", points: p.points });
     // A quick look higher than the line is no mistake: the question stands under the chart, on a phone beside its heading.
     var hollow = t.combinations.some(function (c) { return !c.base && !c.full && !c.failed && !c.excluded; });
@@ -84,7 +84,7 @@
     }
     if (r.found) fact("Best found", "Round " + r.found.round, "of " + r.found.of, String(r.found.line || "").replace(/^[^.]*\.\s*/, ""));
     if (r.near) {
-      fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} % ${S.openNote("near", "What close to it means",
+      fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} % ${r.near.count ? toTable("See them", "full") : ""} ${S.openNote("near", "What close to it means",
         r.near.line + (r.near.within_pct > 0.1 ? " " + r.near.within_pct.toFixed(1) + " % is what one run of a combination varies." : ""))}`);
     }
     if (mean != null && r.learned_pct != null) {
@@ -93,11 +93,12 @@
     }
     return out;
   }
-  /** One sentence over the chart: what is marked on it. */
-  function sayLine(family) {
-    if (family) return "The chosen combination and its family, back to the starting point.";
-    if (!S.st.chosen || (S.combo(S.st.chosen) || {}).base) return "";  // the starting point has no dot
-    return answer() && S.st.chosen === results().best_id ? "The checked combination is marked." : "The selected combination is marked.";
+  /** What is marked on the chart, over it: the combination the final check checked (where the legend does not say it, `told`),
+      and what is picked. */
+  function sayLine(checked, family, told) {
+    var picked = S.picks().length;
+    return [!checked || (told && !family) ? "" : family ? "The checked combination and its family, back to the starting point." : "The checked combination is marked.",
+      picked ? (picked > 1 ? "The picked combinations are ringed." : "The picked combination is ringed.") : ""].filter(Boolean).join(" ");
   }
 
   // ------------------------------------------------------------------ while it runs
@@ -112,10 +113,13 @@
       : html`<p class="type-small ink-2">${s.writing ? "Writing changes" : "Nothing running"}</p>`;
     return EK.card({ id: "now", title: "Right now", sub: workers && shown.length ? EK.int(workers) + " at a time" : "" }, body);
   }
-  /** The search's failed runs by reason; *Which* goes to them on The run. */
+  /** A link to the combinations of a state, sorted by the goal. */
+  function toTable(words, state) { return EK.link(words, { href: S.linkTo({ view: "combinations", state: state }), attrs: { "data-act": "combinations", "data-arg": state } }); }
+  /** The search's failed runs by reason; *Which* goes to their combinations, and where none failed (each worked on its retry,
+      or was left out) to The run. */
   function failedCard() {
-    var runs = S.st.status.runs;
-    return EK.card({ id: "failed", title: "Runs that failed", side: runs && runs.failed ? EK.link("Which", { act: "view", arg: "run", arg2: "went-wrong" }) : "" }, EK.failBar(runs));
+    var runs = S.st.status.runs, rows = ((S.st.combos || {}).counts || {}).failed;
+    return EK.card({ id: "failed", title: "Runs that failed", side: !runs || !runs.failed ? "" : rows ? toTable("Which", "failed") : EK.link("Which", { act: "view", arg: "run", arg2: "went-wrong" }) }, EK.failBar(runs));
   }
   /** What the AI spent so far, of its cap; a run without AI has none. */
   function aiCard() {

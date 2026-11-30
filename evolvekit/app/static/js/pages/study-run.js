@@ -140,7 +140,7 @@
     if (lost) out.push(html`<pre class="strip-error">${s.error}</pre>`);
     var rows = reasons.concat(failures.map(function (f, i) { return { key: "failure-" + i, words: f.message, todo: f.todo, runs: f.count }; }));
     var most = Math.max.apply(null, rows.map(function (x) { return x.runs || 0; }).concat(1));
-    if (rows.length) out.push(html`<ul class="wrongs">${rows.map(function (x) { return EK.reasonRow(x, { most: most, open: isOpen("todo-" + x.key) }); })}</ul>`);
+    if (rows.length) out.push(html`<ul class="wrongs">${rows.map(function (x) { return EK.reasonRow(x, { most: most, open: isOpen("todo-" + x.key), href: x.state && (x.ids || []).length ? S.linkTo({ view: "combinations", state: x.state, why: x.key }) : null }); })}</ul>`);
     var held = ((S.resultsNow().by_case || {}).held || []).filter(function (x) { return x.failed; });
     if (held.length) out.push(html`<p class="type-small">Runs of the final check failed<br><span class="ink-2">${held.map(function (x) { return x.case + ": " + EK.plural(x.failed, "run"); }).join(" · ")}</span></p>`);
     var tries = (S.st.tries || {}).combinations || [], base = tries.filter(function (c) { return c.base && c.failed_runs; })[0];
@@ -155,24 +155,6 @@
     return EK.card({ id: "wrong", place: "went-wrong", title: ofKind("What went wrong") }, out.length ? html`${out}` : "");
   }
   function combinationButton(c) { return EK.button("No. " + c.n, { kind: "secondary", size: "s", act: "details", arg: c.id, label: "Show combination " + c.n }); }
-  /** A reason's combinations, each with the sentence of its own why, and one press from its drawer. */
-  function reasonDrawer(key) {
-    var reason = ((S.st.status.runs || {}).reasons || []).filter(function (x) { return x.key === key; })[0];
-    if (!reason) return Promise.resolve();
-    var st = S.st, group = st.group;
-    return EK.get(EK.studyPath(S.st.slug, "/combinations" + S.runQ())).catch(function () { return {}; }).then(function (d) {
-      if (!EK.isCurrent(st.gen) || S.st !== st || st.group !== group) return;  // the page, or the kind of case, was left
-      var rows = {};
-      (d.rows || []).forEach(function (row) { rows[row.id] = row; });
-      function rowOf(id) { return rows[id] || (reason.ids || []).filter(function (i) { return i.id === id; })[0]; }
-      EK.openDrawer({ title: reason.label, sub: EK.plural(reason.combinations, "combination"), wide: true,
-        body: html`<p class="type-body">${reason.words}</p>${reason.todo ? html`<p class="type-small ink-2">${reason.todo}</p>` : ""}
-          <ul class="reason-list">${(reason.ids || []).map(function (i) {
-            return html`<li>${combinationButton(i)} <span class="type-small">${[(rows[i.id] || {}).round != null ? "round " + rows[i.id].round : "", (rows[i.id] || {}).why].filter(Boolean).join(" · ")}</span></li>`;
-          })}</ul>`,
-        acts: { details: function (el) { var id = el.getAttribute("data-arg"); return S.comboDrawer(id, rowOf(id)); } } });
-    });
-  }
 
   // ------------------------------------------------------------------ what it cost
   function whatItCost() {
@@ -227,5 +209,5 @@
       <div class="link-row">${dl}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div>`);
   }
 
-  Object.assign(S, { theRun: theRun, spentNow: spentNow, reasonDrawer: reasonDrawer, caseDrawer: caseDrawer });
+  Object.assign(S, { theRun: theRun, spentNow: spentNow, caseDrawer: caseDrawer });
 })();

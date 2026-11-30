@@ -326,3 +326,370 @@
     ops: ops, filterOf: filterOf, filterWords: filterWords, clamp: clamp, page: page, address: address, fromAddress: fromAddress, reconcile: reconcile,
     rowOfNumber: rowOfNumber, nextSort: nextSort, sortWords: sortWords, changes: changes, differ: differ, goalOf: goalOf } });
 })();
+
+/* The table on the page: the tab Combinations (`EK.study.combinationsHtml`, whole; `drawCombinations`, what changed),
+   what is picked, and what is pressed there (`combinationActs`). The controls (chips, filters, popovers, Find a number,
+   Columns, the switch) are drawn once, with the tab; a poll changes the counts in the chips, the conditions in force,
+   the head, the cells that are others, and the line under the table, each by itself, so that nothing that is typed,
+   open, pressed or scrolled is lost. What the reader chose is `EK.study.st.table`, in no document. */
+(function () {
+  "use strict";
+  var EK = window.EK, html = EK.html;
+  var S = EK.study, T = S.table, PAGE = 25, NONE = { rows: [], measures: [], settings: [], counts: {}, start: {} };
+
+  // ------------------------------------------------------------------ what the reader chose
+  /** The table's state from an address: what the pure part reads, and `page`, `hidden` and `shown` (columns), `onlyChanged`
+      (settings columns), `onlyChanges` (cells), `pop` (the popover that is open) and `draft` (its filter). */
+  function newTable(query) {
+    return Object.assign({ chip: "all", why: null, filters: [], sort: null, open: null, page: 1, hidden: [], shown: [], onlyChanged: false, onlyChanges: false, pop: null, draft: {}, left: 0 },
+      T.fromAddress(query));
+  }
+  function own() { return S.st.table || (S.st.table = newTable({})); }
+  function rowsDoc() { return S.st.combos || NONE; }
+  /** The row of a combination, by its id; undefined where the table has none. */
+  function rowOf(id) { return rowsDoc().rows.filter(function (r) { return r.id === id; })[0]; }
+  /** Bring what an address asked for to the document that came: what is not there is dropped. */
+  function reconcileTable() {
+    var t = own(), got = T.reconcile(t, rowsDoc());
+    S.st.lost = got.lost;
+    S.st.toOpen = got.state.open;
+    Object.assign(t, { chip: "all", why: null, sort: null, open: null }, got.state);
+  }
+  /** The table's own keys of the page's address. */
+  function tableKeys() { return T.address(own(), S.st.combos); }
+
+  // ------------------------------------------------------------------ what is picked
+  function picks() { return S.st.picks || []; }
+  /** Pick a combination; of three the one picked first goes, and is the answer (else null). The starting point cannot be picked. */
+  function pick(id) {
+    if ((S.combo(id) || {}).base || picks().indexOf(id) >= 0) return null;
+    var list = picks().concat([id]), gone = list.length > 2 ? list.shift() : null;
+    S.st.picks = list;
+    return gone;
+  }
+  function unpick(id) { S.st.picks = picks().filter(function (p) { return p !== id; }); }
+  /** A combination's number: the table's, or the tries'. */
+  function numberOf(id) { return (rowOf(id) || S.combo(id) || {}).n; }
+  function rowHref(row) { return S.linkTo({ view: "combinations", n: row.n }); }
+  /** The picked bar; empty on a tab that shows no combination. */
+  function pickedHtml() {
+    if (["overview", "combinations", "settings", "code", "cases"].indexOf(S.st.view) < 0) return "";
+    return EK.pickedBar(picks().map(function (id) { return { id: id, n: numberOf(id) }; }).filter(function (p) { return p.n != null; }), rowHref);
+  }
+
+  // ------------------------------------------------------------------ the parts
+  /** The percent at either end of the goal's bars: room about the furthest gain (a change the other way may be much
+      further: it is drawn to the end), in steps, so that it seldom moves. */
+  function barScale(rows) {
+    var all = rows.map(function (r) { return r.change_pct; }).filter(function (v) { return v != null && isFinite(v); });
+    var most = Math.max.apply(null, [0].concat(all));
+    if (!(most > 0)) most = Math.max.apply(null, [0].concat(all.map(Math.abs)));
+    return [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80, 100].filter(function (v) { return v >= most * 1.05; })[0] || most || 1;
+  }
+  /** The reasons under the chip: `[{key, label, count}]`, `count` the rows it leaves; the one that is on stays, with none. */
+  function reasons() {
+    var t = own();
+    if (t.chip !== "failed" && t.chip !== "out") return [];
+    var list = ((S.st.status.runs || {}).reasons || []), names = {};
+    list.forEach(function (r) { names[r.label] = (names[r.label] || 0) + 1; });
+    return list.map(function (r) {
+      return { key: r.key, words: names[r.label] > 1 && r.words ? r.words.replace(/\.$/, "") : r.label, title: r.words || null, on: t.why === r.key,
+        count: rowsDoc().rows.filter(function (x) { return x.reason === r.key && x.state === t.chip; }).length };
+    }).filter(function (r) { return r.count || r.on; });
+  }
+  function reasonWords(key) { return ((((S.st.status.runs || {}).reasons || []).filter(function (r) { return r.key === key; })[0]) || { label: key }).label; }
+  /** The chips of the states, with the document's counts; *Running* while something can be. */
+  function chips() {
+    var t = own(), counts = rowsDoc().counts || {};
+    return T.CHIPS.map(function (key) {
+      return { key: key, words: key === "all" ? "All" : EK.stateWord(key), state: key === "all" ? null : key, count: counts[key] || 0, on: t.chip === key,
+        hidden: key === "running" && !rowsDoc().live && !counts.running && t.chip !== key };
+    });
+  }
+  /** The columns that can be off: every measure but the goal, every setting, and who proposed. */
+  function choosable(cols) { return cols.filter(function (c) { return (c.group === "measure" && !c.goal) || c.group === "setting" || c.group === "by"; }); }
+  function offKeys(cols) { var t = own(); return choosable(cols).filter(function (c) { return c.off ? t.shown.indexOf(c.key) < 0 : t.hidden.indexOf(c.key) >= 0; }).map(function (c) { return c.key; }); }
+  function columnsWords(cols) { var all = choosable(cols).length; return "Columns · " + (all - offKeys(cols).length) + " of " + all; }
+  function columnOf(key) { return allColumns().filter(function (c) { return c.key === key; })[0]; }
+  function allColumns() { return T.columns(rowsDoc(), { code: S.isCode() }); }
+  /** The conditions in force, in words: the chip, the reason, the filters. */
+  function inForce() {
+    var t = own();
+    return [t.chip !== "all" ? EK.stateWord(t.chip) : "", t.why ? reasonWords(t.why) : ""].concat(filterWords().map(function (f) { return f.words; })).filter(Boolean);
+  }
+  function filterWords() {
+    return own().filters.map(function (f) {
+      var col = columnOf(f.column);
+      return { words: col ? T.filterWords(col, f) : f.column, title: col && col.goal ? "Combinations without a percent are left out." : null };
+    });
+  }
+  /** What the tab says in place of its table: nothing while it has rows. */
+  function noRows() {
+    var s = S.st.status, d = S.st.combos;
+    if (!d) return S.st.rowsOwed ? "The combinations could not be read. Asking again." : "No combinations to show.";
+    if (d.rows.length) return "";
+    return s.phase === "queued" ? "Waiting for its turn." : s.phase === "starting" || s.phase === "search" ? "The first combinations land here soon." : "No combination was tried.";
+  }
+  /** Every part of the tab that a poll may change. */
+  function parts() {
+    var t = own(), d = rowsDoc(), list = T.rows(d, t), pg = T.page(list, t.page, PAGE), all = allColumns(), sort = t.sort && columnOf(t.sort.key) ? t.sort : T.defaultSort(d), goal = T.goalOf(d) || {};
+    var table = EK.comboTable({ cols: T.shownColumns(all, t, pg.rows), rows: pg.rows, sort: sort, picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live, href: rowHref });
+    var why = reasons(), none = noRows(), words = T.sortWords(d, sort).replace(/, best first$/, "");
+    var foot = pg.of ? html`<span>${pg.from === pg.to ? EK.int(pg.from) : EK.int(pg.from) + " to " + EK.int(pg.to)} of ${EK.int(pg.of)} · sorted by ${words}</span>${pg.pages > 1 ? html`<span class="actions">${turn("Previous", pg.page - 1, pg.page > 1)}${turn("Next", pg.page + 1, pg.page < pg.pages)}</span>` : ""}` : "";
+    return { none: none, table: table, columns: columnsWords(all),
+      slots: { "combo-reasons": String(why.length ? EK.chips(why, { label: "Show by reason", act: "reason-chip", cls: "is-reasons" }) : ""), "combo-filters": String(EK.filterRow(filterWords())),
+        "combo-picked": String(pickedHtml()), "combo-foot": String(foot),
+        "combo-empty": String(none ? html`<div class="plot-empty"><p class="type-body">${none}</p></div>` : pg.of ? "" : html`<div class="combo-nothing"><p class="type-body">Nothing matches: ${inForce().join(" · ")}.</p>${EK.button("Clear", { kind: "secondary", size: "s", act: "table-clear" })}</div>`) } };
+  }
+  function turn(word, to, can) { return EK.button(word, { kind: "secondary", size: "s", act: "page", arg: word, cls: "pill-btn", label: word + " page", attrs: { "data-to": to, "aria-disabled": can ? null : "true" } }); }
+
+  // ------------------------------------------------------------------ the tab
+  function tools(p) {
+    var csv = EK.withToken(EK.studyPath(S.st.slug, "/download/combinations" + S.runQ()));
+    return html`<div class="combo-tools"><div id="combo-chips">${EK.chips(chips(), { label: "Show by state", act: "chip" })}</div>
+      <div class="combo-controls"><form class="combo-find" data-submit="find-number"><input type="text" class="input" id="find-number" inputmode="numeric" placeholder="Find a number" aria-label="Find a combination by its number" autocomplete="off"><span class="field-msg is-error" id="find-error" role="alert"></span></form>
+      ${EK.button("+ Filter", { kind: "secondary", size: "s", act: "pop", arg: "filter", cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-filter" })}
+      ${EK.button(p.columns, { kind: "secondary", size: "s", act: "pop", arg: "columns", cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-columns" })}
+      ${S.isCode() ? "" : html`<button type="button" class="combo-switch" role="switch" id="only-changes" aria-checked="${own().onlyChanges ? "true" : "false"}" data-act="only-changes"><i aria-hidden="true"></i><span>Only changes</span></button>`}
+      ${EK.link("Save as .csv", { href: csv, download: true, cls: "pill-btn combo-csv", attrs: { title: "Every combination, whatever the filter shows" } })}<div id="combo-pop"></div></div></div>`;
+  }
+  /** The tab, whole. */
+  function combinationsHtml(p) {
+    p = p || parts();
+    function slotOf(name) { return html`<div data-slot="${name}">${EK.raw(p.slots[name])}</div>`; }
+    return html`<div class="combos${p.none ? " is-none" : ""}" id="combos">${tools(p)}${slotOf("combo-reasons")}${slotOf("combo-filters")}${slotOf("combo-picked")}
+      <div class="combo-box" id="combo-box"><div class="combo-scroll" id="combo-scroll" tabindex="0" role="region" aria-label="Combinations">${p.table.markup}</div><p class="combo-more" id="combo-more" hidden></p></div>
+      ${slotOf("combo-empty")}${slotOf("combo-foot")}</div>`;
+  }
+  var drawn = null;
+  /** Put the tab on the page, or bring it up to the run: the parts that are others, and nothing else. */
+  function drawCombinations(panel) {
+    var p = parts(), box = document.getElementById("combos");
+    S.st.slots = null;
+    if (!box) {
+      S.hoverEscape();
+      own().pop = null;
+      panel.innerHTML = String(combinationsHtml(p));
+      var scroll = document.getElementById("combo-scroll");
+      scroll.scrollLeft = own().left;
+      scroll.addEventListener("scroll", function () { own().left = scroll.scrollLeft; moreRight(); });
+    } else {
+      box.classList.toggle("is-none", !!p.none);
+      syncChips(document.getElementById("combo-chips"), chips());
+      syncText(EK.$("#pop-columns span"), p.columns);
+      var only = document.getElementById("only-changes");
+      if (only) only.setAttribute("aria-checked", own().onlyChanges ? "true" : "false");
+      Object.keys(p.slots).forEach(function (name) {
+        if (p.slots[name] !== drawn.slots[name]) S.redraw(EK.$('[data-slot="' + name + '"]', box), p.slots[name]);
+      });
+      if (p.table.head !== drawn.table.head) S.redraw(document.getElementById("combo-head"), p.table.head);
+      patchRows(document.getElementById("combo-rows"), drawn.table.rows, p.table.rows);
+    }
+    drawn = p;
+    moreRight();
+  }
+  function syncText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
+  /** Bring the chips to their counts, and to the one that is on, in place: they are never drawn again. */
+  function syncChips(el, list) {
+    EK.$$(".seg-chip", el).forEach(function (b) {
+      var c = list.filter(function (x) { return x.key === b.getAttribute("data-arg"); })[0], count = b.querySelector("b");
+      b.setAttribute("aria-pressed", c.on ? "true" : "false");
+      b.hidden = c.hidden;
+      syncText(count, EK.int(c.count));
+    });
+  }
+  /** Bring the rows on the page from `was` to `next`: the cells that changed, the rows that came and went, their order. What
+      has the focus keeps it; when its row went, the table has it. */
+  function patchRows(body, was, next) {
+    var had = document.activeElement, inside = had && body.contains(had), place = inside ? S.placeOf(body) : null, tr = {};
+    EK.$$("tr", body).forEach(function (el) { tr[el.getAttribute("data-arg")] = el; });
+    var change = T.changes(was, next);
+    function made(markup) { var t = document.createElement("tbody"); t.innerHTML = markup; return t.firstChild; }
+    change.gone.forEach(function (id) { if (tr[id]) tr[id].remove(); });
+    change.rows.forEach(function (c, i) {
+      var r = next[i], el = c.fresh ? made(EK.comboRow(r)) : tr[c.id];
+      if (c.cls) el.className = r.cls;
+      if (c.cells.length) {
+        var fresh = made("<tr>" + r.cells.join("") + "</tr>"), cells = EK.$$("td, th", fresh);
+        c.cells.forEach(function (k) { el.replaceChild(cells[k], el.children[k]); });
+      }
+      if (body.children[i] !== el) body.insertBefore(el, body.children[i] || null);
+    });
+    if (!inside || document.activeElement === had) return;
+    if (had.isConnected) had.focus({ preventScroll: true });
+    else if (!place()) document.getElementById("combo-scroll").focus({ preventScroll: true });
+  }
+  /** The line under the table: how many settings' columns are past its right edge. */
+  function moreRight() {
+    var box = document.getElementById("combo-scroll"), line = document.getElementById("combo-more"), n = 0;
+    if (!box || !line) return;
+    var edge = box.scrollLeft + box.clientWidth + 1;
+    EK.$$("tr:last-child th.c-setting", document.getElementById("combo-head")).forEach(function (th) { if (th.offsetLeft + th.offsetWidth > edge) n += 1; });
+    syncText(line, moreWords(n));
+    line.hidden = !n;
+    document.getElementById("combo-box").classList.toggle("has-more", n > 0);
+  }
+  function moreWords(n) { return n ? EK.plural(n, "more setting") + " →" : ""; }
+  /** Say something once, in the page's live region. */
+  function sayTable(text) { var el = document.getElementById("table-said"); if (el) el.textContent = text; }
+
+  // ------------------------------------------------------------------ the popovers
+  function openPop(which) {
+    var t = own(), host = document.getElementById("combo-pop"), was = t.pop;
+    if (was === "filter") own().draft.value = typed();
+    t.pop = was === which ? null : which;
+    ["filter", "columns"].forEach(function (k) { var b = document.getElementById("pop-" + k); if (b) b.setAttribute("aria-expanded", t.pop === k ? "true" : "false"); });
+    host.innerHTML = t.pop === "filter" ? String(filterPanel()) : t.pop === "columns" ? String(columnsPanel()) : "";
+    var first = t.pop && EK.$("input", host), opener = document.getElementById("pop-" + (t.pop || was));
+    if (first) first.focus(); else if (opener) opener.focus();
+  }
+  /** Close the popover that is open; whether there was one. */
+  function closePop() {
+    if (S.st.view !== "combinations" || !own().pop || !document.getElementById("combo-pop")) return false;
+    openPop(own().pop);
+    return true;
+  }
+  /** The filter being made: the columns there are to choose from, its own of those whose name has what was typed, its
+      condition, its value, and what is wrong with it. */
+  function draft() {
+    var d = own().draft, find = String(d.find || "").toLowerCase(), cols = allColumns().filter(function (c) { return T.ops(c).length; });
+    var found = cols.filter(function (c) { return c.label.toLowerCase().indexOf(find) >= 0; });
+    var col = found.filter(function (c) { return c.key === d.column; })[0] || found[0], offered = col ? T.ops(col) : [];
+    var op = offered.some(function (x) { return x.op === d.op; }) ? d.op : (offered[0] || {}).op;
+    return { cols: cols, column: col ? col.key : null, col: col, ops: offered, op: op, value: d.value, error: d.error, find: d.find };
+  }
+  function filterPanel() { var d = draft(); return EK.filterPanel(Object.assign(d, { condition: EK.filterCondition(d) })); }
+  function columnsPanel() { var all = allColumns(); return EK.columnsPanel({ cols: choosable(all), off: offKeys(all), settings: !S.isCode(), onlyChanged: own().onlyChanged }); }
+  /** The value as it stands in the popover. */
+  function typed() {
+    var many = EK.$$('[name="filter-value"]'), one = document.getElementById("filter-value");
+    return many.length ? many.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }) : one ? one.value : "";
+  }
+  function drawCondition() { document.getElementById("filter-condition").innerHTML = String(EK.filterCondition(draft())); }
+
+  // ------------------------------------------------------------------ what is pressed
+  /** Bring the tab to a new choice: from the first page, and into the address. */
+  function choose(change) {
+    Object.assign(own(), { page: 1 }, change);
+    S.drawView();
+    S.keepAddress();
+  }
+  function clearAll() { return { chip: "all", why: null, filters: [] }; }
+  /** Redraw after `el` was pressed, with what now stands in its place where it was on the screen: a bar that comes above the
+      table moves nothing under the pointer. */
+  function inPlace(el, selector) {
+    var y = el.getBoundingClientRect().top;
+    S.drawView();
+    var now = EK.$(selector);
+    if (now) window.scrollBy(0, now.getBoundingClientRect().top - y);
+  }
+  function arg(el) { return el.getAttribute("data-arg"); }
+  function combinationActs() {
+    return {
+      chip: function (el) { choose({ chip: arg(el), why: null }); },
+      "reason-chip": function (el) { choose({ why: own().why === arg(el) ? null : arg(el) }); },
+      "table-clear": function () { choose(clearAll()); document.getElementById("combo-scroll").focus({ preventScroll: true }); },
+      sort: function (el) {
+        var d = rowsDoc();
+        choose({ sort: T.nextSort(d, own().sort, arg(el)) });
+        sayTable("Sorted by " + T.sortWords(d, own().sort));
+      },
+      page: function (el) { own().page = Number(el.getAttribute("data-to")); S.drawView(); },
+      "only-changes": function () { own().onlyChanges = !own().onlyChanges; S.drawView(); },
+      /** A row, its number, a picked number: the combination's drawer. A tick box and text that is being selected are not it. */
+      row: function (el, ev) {
+        if (ev && ev.target && ev.target.closest && ev.target.closest(".c-pick")) return;
+        if (el.tagName === "TR") {
+          if (window.getSelection && String(window.getSelection())) return;
+          var link = el.querySelector("a");
+          if (link) link.focus({ preventScroll: true });  // what has the focus again when the drawer closes
+        }
+        S.comboDrawer(arg(el));
+      },
+      tick: function (el) {
+        var id = arg(el), gone = null;
+        if (el.checked) gone = pick(id); else unpick(id);
+        if (gone) EK.toast("done", "Two at most: " + numberOf(gone) + " is not picked any more");
+        inPlace(el, '#combo-rows input[data-arg="' + id + '"]');
+      },
+      pick: function (el) { fromCard(); pick(arg(el)); S.drawView(); },
+      unpick: function (el) { fromCard(); unpick(arg(el)); S.drawView(); },
+      "unpick-all": function () {
+        S.st.picks = [];
+        S.drawView();
+        var to = document.getElementById("combo-scroll") || EK.$(".tab.is-on");
+        if (to) to.focus({ preventScroll: true });
+      },
+      "find-number": function () {
+        var input = document.getElementById("find-number"), text = input.value.trim(), row = /^\d+$/.test(text) ? T.rowOfNumber(rowsDoc(), Number(text)) : null;
+        var said = !text ? "" : row ? "" : /^\d+$/.test(text) ? notHere(text) : "Type a number.";
+        syncText(document.getElementById("find-error"), said);
+        if (said) input.setAttribute("aria-invalid", "true"); else input.removeAttribute("aria-invalid");
+        if (row) S.comboDrawer(row.id);
+      },
+      pop: function (el) { openPop(arg(el)); },
+      /** Cancel, or Done: a filter that was not added is let go (Escape keeps what was typed). */
+      "pop-close": function () { var filter = own().pop === "filter"; closePop(); if (filter) own().draft = {}; },
+      "filter-find": function (el) {
+        var d = own().draft, was = draft().column;
+        d.find = el.value;
+        document.getElementById("filter-column").innerHTML = String(EK.join(EK.filterColumns(draft())));
+        if (draft().column === was) return;
+        Object.assign(d, { column: draft().column, value: "", error: "" });
+        drawCondition();
+      },
+      "filter-column": function (el) { Object.assign(own().draft, { column: el.value, value: "", error: "" }); drawCondition(); },
+      "filter-op": function (el) {
+        Object.assign(own().draft, { value: typed(), op: el.value, error: "" });
+        drawCondition();
+        var again = document.getElementById("filter-op");
+        if (again) again.focus();
+      },
+      "filter-add": function () {
+        var d = draft(), made = d.col ? T.filterOf(d.col, d.op, typed()) : { error: "Choose a setting or measure." };
+        if (made.error) { Object.assign(own().draft, { value: typed(), error: made.error }); drawCondition(); var v = document.getElementById("filter-value"); if (v) v.focus(); return; }
+        openPop("filter");
+        own().draft = {};
+        choose({ filters: own().filters.concat([made.filter]) });
+      },
+      "filter-remove": function (el) {
+        var at = Number(arg(el));
+        choose({ filters: own().filters.filter(function (f, i) { return i !== at; }) });
+        document.getElementById("pop-filter").focus();
+      },
+      "filters-clear": function () { choose({ filters: [] }); document.getElementById("pop-filter").focus(); },
+      "column-find": function (el) {
+        var find = el.value.toLowerCase();
+        EK.$$("#combo-pop [data-name]").forEach(function (label) { label.hidden = label.getAttribute("data-name").indexOf(find) < 0; });
+        EK.$$("#combo-pop [data-part]").forEach(function (part) { part.hidden = !EK.$$("[data-name]", part).some(function (label) { return !label.hidden; }); });
+      },
+      column: function (el) {
+        var t = own(), key = arg(el), col = columnOf(key), list = col && col.off ? "shown" : "hidden", in_ = col && col.off ? el.checked : !el.checked;
+        t[list] = t[list].filter(function (k) { return k !== key; }).concat(in_ ? [key] : []);
+        S.drawView();
+      },
+      "columns-changed": function (el) { own().onlyChanged = el.checked; S.drawView(); },
+      "columns-all": function () {
+        Object.assign(own(), { hidden: [], shown: choosable(allColumns()).filter(function (c) { return c.off; }).map(function (c) { return c.key; }), onlyChanged: false });
+        EK.$$("#combo-pop input.ck").forEach(function (b) { b.checked = b.id !== "column-changed"; });
+        S.drawView();
+      },
+      /** A link to the table with a chip on (`data-arg`), and a reason (`data-arg2`). */
+      combinations: function (el) {
+        Object.assign(own(), clearAll(), { chip: arg(el) || "all", why: el.getAttribute("data-arg2") || null, sort: null, page: 1 });
+        S.showView("combinations", null, el);
+      }
+    };
+  }
+  function notHere(n) { return "No combination " + n + " in this run"; }
+  /** A press on the card of a plot: the card goes, and the plot has the focus. */
+  function fromCard() {
+    var h = S.st.hover;
+    if (!h) return;
+    h.svg.focus({ preventScroll: true });
+    S.hoverEscape();
+  }
+
+  Object.assign(S, { newTable: newTable, rowOf: rowOf, reconcileTable: reconcileTable, tableKeys: tableKeys, picks: picks, pick: pick, unpick: unpick, pickedHtml: pickedHtml,
+    combinationsHtml: combinationsHtml, drawCombinations: drawCombinations, combinationActs: combinationActs, closePop: closePop, notHere: notHere, barScale: barScale });
+})();

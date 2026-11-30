@@ -5,11 +5,14 @@ change, rows without settings); the ones on the made-up studies' documents are `
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
+
+from test_app_page import STUDY_PAGE, _page_function, _study
 
 STATIC = Path(__file__).resolve().parents[1] / "evolvekit" / "app" / "static"
 NODE_GLOBALS = ("var window = {}, document = {addEventListener: function () {}}, navigator = {}, "
@@ -401,3 +404,262 @@ def test_a_code_study_of_the_made_up_ones_has_the_change_column(study_documents)
     doc = study_documents["code"]["combinations"]
     keys = _run("console.log(JSON.stringify(T.columns(DOC).map(function (c) { return c.key; })));", data=doc)
     assert "change" in keys and not [k for k in keys if k.startswith("s:")]
+
+
+# ---------------------------------------------------------------------------------------------- the table on the page
+
+PAGE = """
+  function open(doc, o) {
+    study(Object.assign({combos: doc, status: {phase: doc.live ? "search" : "done", runs: {reasons: [
+      {key: "time", label: "Out of time", words: "Ran out of time.", state: "failed", ids: [{id: "g000-c0004", n: 4}]},
+      {key: "rule", label: "Broke a rule", words: "Broke a rule.", state: "failed", ids: []}, {key: "twin", label: "Same as another", state: "out", ids: []}]}}}, o));
+    S.st.view = "combinations";
+    S.st.table = S.newTable({});
+  }
+  function tab() { return String(S.viewHtml("combinations")); }
+"""
+
+
+def _tab(doc: dict, *parts: str):
+    """The tab under node, over `doc` (by hand): `tab()` is its markup, `S.st.table` its state, `S.combinationActs()` what is pressed."""
+    return _study(PAGE, f"var DOC = {json.dumps(doc)}; open(DOC);", *parts)
+
+
+def _cells(markup: str, n: int) -> dict[str, str]:
+    """A row's cells by the head's columns, as markup."""
+    keys = re.findall(r'data-act="sort" data-arg="([^"]+)"', markup[:markup.index("</thead>")])
+    row = re.search(rf'<tr data-act="row" data-arg="g000-c{n:04d}".*?</tr>', markup, re.S)[0]
+    cells = re.findall(r"<t[dh].*?</t[dh]>", row, re.S)
+    return dict(zip(["pick", *keys], cells))
+
+
+def _plain(markup: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", markup)).strip()
+
+
+def test_it_is_a_real_table_with_header_cells_and_its_sort_said():
+    out = _tab(document(), "process.stdout.write(JSON.stringify(tab()));")
+    head = out[out.index("<thead"):out.index("</thead>")]
+    assert len(re.findall(r'<th scope="col"', head)) == 11 and 'scope="colgroup"' in head, "pick, No., State, Why, 2 measures, 4 settings, round"
+    assert head.count("aria-sort") == 1 and re.search(r'aria-sort="descending"[^>]*><button[^>]*data-arg="m:cost"', head)
+    assert len(re.findall(r'class="[^"]*is-frozen c-(?:pick|n|state)', head)) == 3, "the first three columns stay"
+    assert 'class="combo-scroll" id="combo-scroll" tabindex="0" role="region"' in out, "scrolled with the keyboard too"
+    assert _plain(_cells(out, 2)["n"]) == "2" and '<th scope="row"' in _cells(out, 2)["n"] and 'href="#/study/t?run=r1&amp;view=combinations&amp;n=2"' in _cells(out, 2)["n"]
+    assert "today 100 km" in _plain(head) and "today fast" in _plain(head) and "today off" in _plain(head)
+    assert 'title="Every combination, whatever the filter shows"' in out and "/api/studies/t/download/combinations?run=r1" in out
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert re.search(r"\.combo-table \.is-frozen \{[^}]*position: sticky", css) and re.search(r"\.combo-table \.c-state \{[^}]*box-shadow", css)
+    for part in (".seg-chip:focus-visible", ".combo-scroll:focus-visible"):
+        assert part in css
+
+
+def test_a_cell_says_its_value_in_the_one_formatter_tinted_where_it_differs():
+    doc = document()
+    doc["rows"][0]["settings"]["size"] = 12345.678
+    out = _tab(doc, "process.stdout.write(JSON.stringify(tab()));")
+    one, words, none = _cells(out, 1), _cells(out, 12), _cells(out, 11)
+    assert 'is-changed"><span>12,345.7</span>' in one["s:size"] and _plain(one["s:mode"]) == "fast" and "is-same" in one["s:mode"] and _plain(one["s:keep"]) == "on"
+    assert _plain(words["s:mode"]) == "slower (x2)", "a data change's own words"
+    assert _plain(none["s:size"]) == "" == _plain(none["s:keep"]) and "·" not in none["s:size"], "values that were not kept are blank"
+    assert _plain(one["s:cost"]) == "", "nor is a missing one a dot"
+    only = _tab(doc, "S.st.table.onlyChanges = true; process.stdout.write(JSON.stringify(tab()));")
+    assert _plain(_cells(only, 1)["s:mode"]) == "·" and _plain(_cells(only, 1)["s:size"]) == "12,345.7" and _plain(_cells(only, 11)["s:size"]) == ""
+
+
+def test_the_goals_cell_is_a_bar_from_today_and_the_percent_or_the_value_alone():
+    out = _tab(document(), "process.stdout.write(JSON.stringify(tab()));")
+    assert "9.5 % lower" in _cells(out, 2)["m:cost"] and "is-good" in _cells(out, 2)["m:cost"] and "is-hollow" not in _cells(out, 2)["m:cost"]
+    assert "3.0 % higher" in _cells(out, 7)["m:cost"] and "is-bad" in _cells(out, 7)["m:cost"], "the colour follows the goal's direction, the word is beside it"
+    quick = _cells(out, 3)["m:cost"]
+    assert "is-hollow" in quick and 'title="today 101 km on these 3 cases"' in quick
+    assert _plain(_cells(out, 9)["m:cost"]) == "90 km" and "goal-bar" not in _cells(out, 9)["m:cost"], "no percent, but a value"
+    assert _plain(_cells(out, 6)["m:cost"]) == "" and "better" not in _plain(out)
+
+
+def test_names_of_any_length_and_kind_are_escaped():
+    doc = document()
+    name = '<b>"a"</b>/' + "long/" * 40
+    doc["settings"][0].update(label=name, help=name)
+    doc["rows"][0].update(why=name, id="x\"><i>")
+    doc["rows"][0]["settings"]["mode"] = name
+    out = _tab(doc, "S.st.table.filters = [{column: 's:mode', op: 'is', value: " + json.dumps(name) + "}]; process.stdout.write(JSON.stringify(tab()));")
+    assert "<b>" not in out.replace("<b>1", "").replace("<b>", "", out.count("<b>") - out.count('<b>"')) and '<b>"a"' not in out and 'x"><i>' not in out
+    assert out.count("&lt;b&gt;&quot;a&quot;") >= 4
+
+
+def test_a_code_study_shows_the_lines_of_a_change_and_a_table_without_settings_stands():
+    code = code_document()
+    code["rows"][3]["diff_stat"] = None
+    out = _study(PAGE, f"var DOC = {json.dumps(code)}; open(DOC, {{code: true}}); process.stdout.write(JSON.stringify(tab()));")
+    assert _plain(_cells(out, 2)["change"]) == "+2 −1" and _plain(_cells(out, 4)["change"]) == ""
+    assert "only-changes" not in out and "Settings ·" not in _plain(out)
+    none = {**document(), "settings": []}
+    assert "Columns · 1 of 2" in _plain(_tab(none, "process.stdout.write(JSON.stringify(tab()));")), "the other measure, and who proposed"
+    one = {**document(), "rows": document()["rows"][:1]}
+    assert "1 of 1 · sorted by cost" in _plain(_tab(one, "process.stdout.write(JSON.stringify(tab()));"))
+
+
+def test_no_document_and_no_rows_say_a_sentence_and_the_controls_wait():
+    empty = {**document(), "rows": [], "counts": {}}
+    out = _tab(empty, """
+      var done = tab();
+      S.st.status.phase = "search"; var live = tab();
+      S.st.combos = null; var none = tab(); S.st.rowsOwed = true;
+      process.stdout.write(JSON.stringify([done, live, none, tab()]));""")
+    for markup, said in zip(out, ("No combination was tried.", "The first combinations land here soon.", "No combinations to show.", "The combinations could not be read. Asking again.")):
+        assert said in _plain(markup) and 'class="combos is-none"' in markup and 'id="find-number"' in markup
+
+
+def test_the_columns_that_are_on_are_counted_and_kept():
+    out = _tab(document(), """
+      S.drawView = function () {};
+      function box(key, on) { S.combinationActs().column({checked: on, getAttribute: function () { return key; }}); }
+      function words() { return /Columns · [0-9]+ of [0-9]+/.exec(tab())[0]; }
+      function has(key) { return tab().indexOf('data-act="sort" data-arg="' + key + '"') > 0; }
+      var seen = [words(), has("by")];
+      box("s:size", false); box("m:time", false); box("by", true);
+      seen.push(words(), has("s:size"), has("m:time"), has("by"), has("m:cost"));
+      box("s:size", true); seen.push(words(), has("s:size"));
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out == ["Columns · 5 of 6", False, "Columns · 4 of 6", False, False, True, True, "Columns · 5 of 6", True]
+
+
+def test_only_settings_changed_on_this_page_leaves_those_columns():
+    out = _tab(document(), "S.st.table.onlyChanged = true; process.stdout.write(JSON.stringify(tab()));")
+    assert [k for k in re.findall(r'data-act="sort" data-arg="(s:[^"]+)"', out)] == ["s:size"] and "Columns · 5 of 6" in _plain(out), "the button counts the ticked ones"
+
+
+def test_picks_are_two_at_most_never_the_starting_point_and_survive_the_filter():
+    out = _tab(document(), """
+      S.st.tries = {combinations: [{id: "s", base: true, n: 0}]};
+      var gone = [S.pick("s"), S.pick("g000-c0001"), S.pick("g000-c0001"), S.pick("g000-c0002"), S.pick("g000-c0004")];
+      var both = S.picks().slice(), bar = String(S.pickedHtml());
+      S.st.table.chip = "full";
+      var filtered = String(S.pickedHtml()), rows = tab();
+      S.unpick("g000-c0004"); var one = String(S.pickedHtml());
+      S.st.view = "run"; var run = String(S.pickedHtml());
+      process.stdout.write(JSON.stringify({gone: gone, both: both, bar: bar, same: filtered === bar, ticked: (rows.match(/is-picked/g) || []).length, one: one, run: run}));""")
+    assert out["gone"] == [None, None, None, None, "g000-c0001"] and out["both"] == ["g000-c0002", "g000-c0004"], "the older one goes"
+    assert _plain(out["bar"]) == "2 picked: 2 and 4 Clear" and out["same"] and out["ticked"] == 1, "one of them is not in the filter, and is picked all the same"
+    assert _plain(out["one"]) == "1 picked: 2 Clear" and out["run"] == ""
+    assert "Compare the two" not in STUDY_PAGE, "side by side comes with its own step"
+
+
+def test_a_number_that_is_not_in_the_run_says_so():
+    out = _tab(document(), """
+      var els = {"find-number": {value: "", attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; }, removeAttribute: function (k) { delete this.attrs[k]; }}, "find-error": {textContent: ""}}, opened = [];
+      document.getElementById = function (id) { return els[id] || null; };
+      S.comboDrawer = function (id) { opened.push(id); };
+      function find(text) { els["find-number"].value = text; S.combinationActs()["find-number"](); return [els["find-error"].textContent, els["find-number"].attrs["aria-invalid"] || ""]; }
+      process.stdout.write(JSON.stringify([find("900"), find("4"), find("ten"), find(" 0 "), find(""), opened]));""")
+    assert out[:5] == [["No combination 900 in this run", "true"], ["", ""], ["Type a number.", "true"], ["", ""], ["", ""]]
+    assert out[5] == ["g000-c0004", "g000-c0000"], "whatever the page or the filter, the starting point too"
+
+
+def test_the_links_of_the_page_keep_its_other_keys():
+    out = _tab(document(), """
+      S.st.group = "long haul";
+      S.st.table.sort = {key: "s:size", dir: "asc"}; S.st.table.chip = "failed"; S.st.table.why = "time";
+      process.stdout.write(JSON.stringify([S.linkTo({view: "combinations", n: 4, why: ""}), S.tableKeys()]));""")
+    assert out == ["#/study/t?run=r1&view=combinations&n=4&group=long%20haul", {"state": "failed", "why": "time", "sort": "s:size:asc"}]
+    assert "replaceState" in _page_function(STUDY_PAGE, "keepAddress") and "pushState" not in STUDY_PAGE
+    assert "S.tableKeys()" in STUDY_PAGE[STUDY_PAGE.index("  function address() {"):][:120]
+
+
+def test_what_the_address_asked_for_is_reconciled_once_with_the_document_that_comes():
+    out = _study(PAGE, f"var DOC = {json.dumps(document())};", """
+      study(); S.st.combos = null;
+      S.st.table = S.newTable({state: "full", why: "rule", sort: "s:gone:asc", n: "900"});
+      EK.get = function (path) { return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}} : /combinations/.test(path) ? DOC : null); };
+      S.load().then(function () {
+        var first = [S.st.table.chip, S.st.table.why, S.st.table.sort, S.st.lost, S.tableKeys()];
+        S.st.table.why = "gone since"; S.st.lost = null;
+        return S.load().then(function () { process.stdout.write(JSON.stringify([first, S.st.table.why, S.st.lost])); });
+      });""")
+    assert out[0] == ["failed", "rule", None, 900, {"state": "failed", "why": "rule"}] and out[1:] == ["gone since", None], "a poll takes no filter away"
+
+
+DOM = """
+  // Elements that write down what is put in them: enough of a page to see which of its parts a poll replaces.
+  var writes = [], byId = {};
+  function El(id) { this.id = id; this.kids = []; this.attrs = {}; this.classList = {toggle: function () {}}; this.hidden = false; this.scrollLeft = 120; this.clientWidth = 900; this.style = {}; }
+  Object.defineProperty(El.prototype, "innerHTML", {get: function () { return this._html || ""; }, set: function (v) { writes.push(this.id); this._html = v; }});
+  Object.defineProperty(El.prototype, "textContent", {get: function () { return this._text || ""; }, set: function (v) { writes.push(this.id + " text"); this._text = v; }});
+  El.prototype.setAttribute = function (k, v) { this.attrs[k] = v; };
+  El.prototype.getAttribute = function (k) { return this.attrs[k] == null ? null : this.attrs[k]; };
+  El.prototype.addEventListener = El.prototype.replaceChild = El.prototype.remove = El.prototype.focus = function () {};
+  El.prototype.contains = function () { return false; };
+  El.prototype.querySelector = function () { return el(this.id + " part"); };
+  function el(id) { return byId[id] || (byId[id] = new El(id)); }
+  var there = false;
+  document.getElementById = function (id) { return id === "hover-card" || id === "drawer" || (id === "combos" && !there) ? null : el(id); };
+  EK.$ = function (sel) { return el(sel); };
+  EK.$$ = function (sel) { return sel === ".seg-chip" ? T.CHIPS.map(function (c) { var b = el("chip " + c); b.attrs["data-arg"] = c; return b; }) : []; };
+  var T = S.table;
+"""
+
+
+def test_the_table_keeps_sort_filter_page_ticks_and_focus_through_a_poll():
+    """A poll with the same rows writes nothing; one with a new row and other counts writes the counts, the rows and the line
+    under them, and never the controls (chips, popover, Find a number, columns, switch), whatever was typed or opened; the
+    moment a run ends is a poll like any other."""
+    doc = document()
+    doc["live"] = True
+    out = _tab(doc, DOM, """
+      var t = S.st.table, rowWrites = [];
+      Object.assign(t, {chip: "full", filters: [{column: "s:size", op: "above", value: 5}], sort: {key: "s:size", dir: "desc"}, page: 1, onlyChanges: true, pop: "filter"});
+      t.draft = {column: "s:mode", op: "is", value: "half"};
+      S.st.picks = ["g000-c0002"];
+      function rowTr(id) { var tr = el("tr " + id); tr.attrs["data-arg"] = id; tr.children = []; tr.remove = function () { rowWrites.push("gone " + id); }; return tr; }
+      var body = el("combo-rows"), had = null;
+      body.children = []; body.insertBefore = function (x) { rowWrites.push("row"); };
+      document.createElement = function () { var x = new El("made"); x.firstChild = x; x.children = []; Object.defineProperty(x, "innerHTML", {set: function (v) { rowWrites.push(/data-arg="([^"]*)"/.test(v) && /^<tr data-act/.test(v) ? "new " + /data-arg="([^"]*)"/.exec(v)[1] : "cells"); }}); return x; };
+      var panel = el("panel");
+      S.drawCombinations(panel);
+      var first = writes.slice(); there = true; t.pop = "filter";
+      S.drawCombinations(panel); writes = [];
+      var kept = JSON.stringify([t, S.st.picks]);
+      S.drawCombinations(panel);
+      var same = writes.slice(); writes = [];
+      S.st.combos = JSON.parse(JSON.stringify(DOC));
+      S.st.combos.rows.push(Object.assign({}, DOC.rows[0], {id: "g000-c0013", n: 13}));
+      S.st.combos.counts.all = 13; S.st.combos.counts.full = 8;
+      EK.$$ = function (sel) { return sel === ".seg-chip" ? T.CHIPS.map(function (c) { return el("chip " + c); }) : sel === "tr" ? [1, 2, 7, 8, 9].map(function (n) { return rowTr("g000-c000" + n); }) : []; };
+      rowWrites = [];
+      S.drawCombinations(panel);
+      var more = writes.slice(), rows = rowWrites.slice(); writes = []; rowWrites = [];
+      S.st.combos = JSON.parse(JSON.stringify(S.st.combos));
+      S.st.combos.live = false; S.st.status.phase = "done"; S.st.combos.rows[1].checked = "keep";
+      S.drawCombinations(panel);
+      process.stdout.write(JSON.stringify({first: first, same: same, more: more, rows: rows, ended: writes, cells: rowWrites, kept: JSON.stringify([t, S.st.picks]) === kept, left: el("combo-scroll").scrollLeft}));""")
+    assert out["first"][0] == "panel" and out["first"].count("panel") == 1
+    assert out["same"] == [], out["same"]
+    controls = {"panel", "combo-pop", "combo-chips", "find-number", "find-error", "pop-columns", "filter-condition", "combo-scroll", '[data-slot="combo-filters"]', '[data-slot="combo-reasons"]', "combo-head"}
+    assert not controls & set(out["more"]) and not controls & set(out["ended"]), (out["more"], out["ended"])
+    assert set(out["more"]) == {"chip all part text", "chip full part text", '[data-slot="combo-foot"]'}, "the counts' words, and the line under the table"
+    assert [r for r in out["rows"] if r.startswith("new")] == ["new g000-c0013"] and not any(r.startswith("gone") for r in out["rows"])
+    assert out["ended"] == [] and out["cells"].count("cells") == 1 and not any(c.startswith("new") for c in out["cells"]), "the verdict's word in its one cell"
+    assert out["kept"] is True and out["left"] == 0, "what the reader chose is untouched"
+    draw = _page_function(STUDY_PAGE, "drawView")
+    assert "S.drawCombinations(panel)" in draw and "drawSlots" in draw[draw.index("S.drawCombinations"):]
+    patch = _page_function(STUDY_PAGE, "patchRows")
+    assert "had.focus({ preventScroll: true })" in patch and "place()" in patch, "the focus is given back"
+
+
+def test_escape_closes_the_popover_first_and_keeps_what_was_typed():
+    out = _tab(document(), DOM, """
+      there = true;
+      var t = S.st.table;
+      t.pop = "filter"; el("filter-value").value = "12";
+      document.activeElement = {};
+      var closed = S.closePop(), again = S.closePop();
+      process.stdout.write(JSON.stringify([closed, again, t.pop, t.draft.value, el("combo-pop").innerHTML, el("pop-filter").attrs["aria-expanded"]]));""")
+    assert out == [True, False, None, "12", "", "false"]
+    assert "EK.hoverEscape = escape;" in STUDY_PAGE and STUDY_PAGE.index("S.closePop()") < STUDY_PAGE.index("return S.hoverEscape();")
+
+
+def test_the_bars_reach_to_the_furthest_gain_and_a_change_far_the_other_way_does_not_shrink_them():
+    out = _tab(document(), """
+      function scale(list) { return S.barScale(list.map(function (v) { return {change_pct: v}; })); }
+      process.stdout.write(JSON.stringify([scale([3.8, 1, -70]), scale([3.9, 1, -70]), scale([-2, -1]), scale([]), scale([null, 250])]));""")
+    assert out == [4, 5, 3, 0.5, 250]

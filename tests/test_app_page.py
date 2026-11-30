@@ -76,11 +76,12 @@ SOURCE = "\n".join(p.read_text(encoding="utf-8") for p in SCRIPTS)
 COMPONENTS = [
     "appBar", "button", "notice", "toast", "undoBar", "studyCard", "dropZone", "kindChoice", "caseStrip", "summaryRow",
     "planBar", "tuneDrawer", "settingRow", "infoTip", "goalPicker", "serviceChoice", "numberUnit", "statusStrip",
-    "runTimeline", "intervalStrip", "verdictMark", "bestChart", "chartLegend", "casesView", "settingsPanel", "hoverCard", "chosenChip",
+    "runTimeline", "intervalStrip", "verdictMark", "bestChart", "chartLegend", "casesView", "settingsPanel", "hoverCard",
     "companion", "assistantDrawer", "proposalCard", "chatBubble", "compareView", "casePair", "runList", "lockedPage",
     "viewTabs", "textInput", "pepper", "mark", "compactStrip", "reservedPlace", "readouts", "meter", "infoNote", "liveTimeline",
     "ranTimeline", "rangeBand", "whyKeep", "trackRow", "caseBars", "measureBars", "failBar",
     "card", "fold", "todayRow", "planRow", "reasonRow",
+    "stateMark", "goalBar", "comboTable", "chips", "filterRow", "filterPanel", "filterCondition", "columnsPanel", "pickedBar",
 ]
 
 
@@ -173,7 +174,6 @@ def test_every_route_the_old_page_used_is_still_reachable():
 
     unused = {
         "/api/harnesses/{}",  # read by tests and tools, never by the page (as before the redesign)
-        "/api/studies/{}/combinations",  # the Combinations table calls it; the page gets that table in pull request 3c
     }
     for method, pattern, _ in api.ROUTES:
         literal = re.sub(r"\(\?P<\w+>\[\^/\]\+\)", "{}", pattern.pattern)
@@ -192,7 +192,7 @@ def test_every_route_the_old_page_used_is_still_reachable():
 # ---------------------------------------------------------------------------
 
 STUDY_PAGE = "".join(p.read_text(encoding="utf-8") for p in sorted((STATIC / "js" / "pages").glob("study*.js")))
-"""The Study page is one page in five files (`study.js` and `study-*.js`)."""
+"""The Study page is one page in six files (`study.js` and `study-*.js`)."""
 
 
 def _strip_branches(source: str) -> str:
@@ -229,10 +229,10 @@ def test_the_home_card_speaks_the_verdicts_words():
 
 def test_no_figure_on_the_study_page_says_better():
     """The same number, one way: one decimal, "lower"/"higher" by the measure's
-    direction, in the chip and the held-back table; "better" only inside the line."""
+    direction, in the combinations' table and the held-back table; "better" only inside the line."""
     parts = (STATIC / "js" / "parts.js").read_text(encoding="utf-8")
-    chip = parts[parts.index("EK.chosenChip = function"):parts.index("EK.hoverCard = function")]
-    assert "EK.better" not in chip and "on the cases it learned from, not checked" in chip
+    table = parts[parts.index("EK.goalBar = function"):parts.index("EK.chips = function")]
+    assert "EK.better" not in table and "EK.change(pct, o.direction)" in table and "on the cases it learned from" in table
     assert "EK.change(x.change_pct" in STUDY_PAGE, "the held-back table: one decimal, the measure's direction"
     assert "mean of the paired runs" in STUDY_PAGE, "the table's column says what its figure is"
     drawer = _page_function(STUDY_PAGE, "comboDrawer")
@@ -482,36 +482,29 @@ def test_while_the_ai_writes_a_rounds_changes_the_strip_says_so():
     assert out == {"writing": "Writing changes: 7 of 12", "runs": "Searching"}, out
 
 
-def test_the_tab_counts_follow_the_plot_and_the_chip_ends_with_the_verdict():
+def test_the_tab_counts_follow_the_documents_and_the_figure_ends_with_the_verdict():
     """Persona round 2, D5: the Tries (now Overview, without a count) and Code tabs said "0" while dots and a best so far were on the plot;
-    after the verdict the chip still read "7.4 % lower on the cases it learned from, not checked". The
-    counts are redrawn with the plot; once the final check has decided, the chip says the decision on the
-    checked combination and no figure on any."""
-    out = _node(_page_function(STUDY_PAGE, "tabCounts"), _page_function(STUDY_PAGE, "chipAfter"), """
+    after the verdict a combination still read "7.4 % lower on the cases it learned from, not checked". The
+    counts are redrawn with the plot; once the final check has decided, the checked combination says the decision and no other is called not checked."""
+    out = _node(_page_function(STUDY_PAGE, "tabCounts"), _page_function(STUDY_PAGE, "afterCheck"), """
       var t = {available: true, cases: ["a", "b"], parameters: [], combinations: [
         {id: "seed", base: true}, {id: "c1", diff_stat: {added: 1}}, {id: "c2", diff_stat: {added: 2}}, {id: "c3"}]};
       var c = {id: "c1", n: 17, pct: 7.4};
       process.stdout.write(JSON.stringify({
-        counts: tabCounts(t), none: tabCounts({available: false}), empty: tabCounts({available: true, cases: [], combinations: [{id: "s", base: true}]}),
-        live: chipAfter(null, "c1", c), checked: chipAfter("keep", "c1", c), use: chipAfter("use", "c1", c), other: chipAfter("keep", "c9", c),
-        stopped: chipAfter("stopped", "c1", c), skipped: chipAfter("skipped", "c1", c), missing: chipAfter("missing", "c1", c),
-        failed: chipAfter(null, "c1", c, true), liveSearch: chipAfter(null, "c1", c, false),
-        chipLive: String(EK.chosenChip(c, {pct: 7.4, direction: "lower"})),
-        chipDone: String(EK.chosenChip(c, {after: chipAfter("keep", "c1", c)})),
-        chipOther: String(EK.chosenChip(c, {after: chipAfter("keep", "c9", c)}))}));""")
-    assert out["counts"] == {"cases": 2, "settings": 0, "code": 2}, out["counts"]
-    assert out["none"] is None and out["empty"] == {"cases": 0, "settings": 0, "code": 0}
+        counts: tabCounts(t, {counts: {all: 9}}), none: tabCounts({available: false}), rows: tabCounts(null, {counts: {all: 9}}),
+        empty: tabCounts({available: true, cases: [], combinations: [{id: "s", base: true}]}, null),
+        live: afterCheck(null, "c1", c), checked: afterCheck("keep", "c1", c), use: afterCheck("use", "c1", c), other: afterCheck("keep", "c9", c),
+        stopped: afterCheck("stopped", "c1", c), skipped: afterCheck("skipped", "c1", c), missing: afterCheck("missing", "c1", c),
+        failed: afterCheck(null, "c1", c, true), liveSearch: afterCheck(null, "c1", c, false)}));""")
+    assert out["counts"] == {"cases": 2, "settings": 0, "code": 2, "combinations": 9}, out["counts"]
+    assert out["none"] is None and out["rows"] == {"combinations": 9} and out["empty"] == {"cases": 0, "settings": 0, "code": 0}
     assert out["live"] is None and out["liveSearch"] is None, "no decision: the figure, labelled as not checked"
     assert out["stopped"] == out["skipped"] == out["missing"] == out["failed"] == "", "no check, no figure either"
     assert out["checked"] == "final check: keep" and out["use"] == "final check: use it" and out["other"] == ""
-    assert "7.4 % lower" in out["chipLive"] and "not checked" in out["chipLive"]
-    for done in (out["chipDone"], out["chipOther"]):
-        assert "not checked" not in done and "%" not in done and "17" in done, done
-    assert "final check: keep" in out["chipDone"]
     draw_view = _page_function(STUDY_PAGE, "drawView")
     assert "syncTabs()" in draw_view, "the counts are redrawn with the plot"
     assert "tabCounts(" in _page_function(STUDY_PAGE, "syncTabs") and "tabCounts(" in _page_function(STUDY_PAGE, "tabsHtml")
-    assert "chipAfter(" in _page_function(STUDY_PAGE, "chipFigure")
+    assert "afterCheck(" in _page_function(STUDY_PAGE, "figureOf")
 
 
 def test_compare_branches_shows_each_branchs_held_back_cases():
@@ -567,26 +560,18 @@ def test_a_code_studys_header_counts_no_settings():
     assert "isCode()" in head and 'EK.plural(tuned, "setting")' in head, head
 
 
-def test_the_charts_caption_only_calls_the_completed_final_check_candidate_checked():
-    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("isLive", "unread", "resultsNow", "finalOf", "goes", "results", "answer", "shownOver", "sayLine")), """
-      S.st = {status: {phase: "done"}, chosen: "c1", results: {best_id: "c1", final: {state: "skipped"}}};
-      S.isLive = isLive; S.unread = unread; S.resultsNow = resultsNow; S.finalOf = finalOf; S.isBakeoff = function () { return false; }; S.combo = function (id) { return {id: id}; };
-      var skipped = sayLine(false);
-      S.st.results.final = {state: "unclear", decision: "keep"};
-      var checked = sayLine(false);
-      S.st.chosen = "c2";
-      var other = sayLine(false);
-      S.st.results.final = {state: "stopped"};
-      var stopped = sayLine(false);
-      S.st.results.final = {state: "missing"};
-      var missing = sayLine(false);
-      S.st.results.final = {};
-      process.stdout.write(JSON.stringify({skipped: skipped, checked: checked, other: other,
-        stopped: stopped, missing: missing, noCheck: sayLine(false), family: sayLine(true)}));""")
-    assert out["checked"] == "The checked combination is marked."
-    for key in ("skipped", "other", "stopped", "missing", "noCheck"):
-        assert out[key] == "The selected combination is marked.", out
-    assert "starting point" in out["family"] and "today" not in out["family"]
+def test_the_charts_caption_says_what_is_marked_and_what_is_picked():
+    """The checked combination is marked by its own rule, its family on *use*; what is picked is ringed, and nothing is picked by itself."""
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("sayLine", "picks")), """
+      S.st = {picks: []}; S.picks = picks;
+      var out = {none: sayLine(null, false), checked: sayLine({id: "c1"}, false), family: sayLine({id: "c1"}, true, true), told: sayLine({id: "c1"}, false, true)};
+      S.st.picks = ["c2"]; out.one = sayLine(null, false);
+      S.st.picks = ["c2", "c3"]; out.two = sayLine({id: "c1"}, false);
+      process.stdout.write(JSON.stringify(out));""")
+    assert out == {"none": "", "told": "", "checked": "The checked combination is marked.", "family": "The checked combination and its family, back to the starting point.",
+                   "one": "The picked combination is ringed.", "two": "The checked combination is marked. The picked combinations are ringed."}
+    chart = _page_function(STUDY_PAGE, "chartCard")
+    assert "checked = d && S.combo(r.best_id)" in chart and "d = answer()" in chart, "checked only with a final check's answer"
 
 
 def test_the_cases_view_never_says_better_over_search_figures():
@@ -1238,19 +1223,19 @@ def _study(*parts: str):
       document.getElementById = function () { return null; };
       function study(o) {
         o = o || {};
-        S.st = {slug: "t", run: "r1", group: "", view: "overview", chosen: null, h: {settings: []},
+        S.st = {slug: "t", run: "r1", group: "", view: "overview", picks: [], h: {settings: []},
           doc: {study: {name: "Tours", goal: {levels: o.levels || [{kpi: "length", direction: "lower"}]}, vary: o.code ? {code: {}} : {settings: {a: "tune"}},
                         cases: {training: ["a.json", "b.json"], test: ["c.json"]}, budget: {hours: 1}},
                 runs: [{id: "r1", started_at: "2026-11-08T17:19:00"}], state: {}},
           status: Object.assign({phase: "search", rounds: {done: 2, planned: 4}, time: {}, best: {}, spent: null,
                                  goal: {kpi: "length", says: "tour length", label: "Tour length", direction: "lower"}}, o.status),
-          tries: o.tries || null, results: o.results || null};
+          tries: o.tries || null, results: o.results || null, combos: o.combos || null};
       }
       """, *parts)
 
 
 def test_the_study_page_opens_on_overview_and_reads_old_addresses():
-    """`?view=` as it was written down before (`tries`), as 3c will write it (`combinations`), as a code study's and a
+    """`?view=` as it was written down before (`tries`), as the table's links write it (`combinations`), as a code study's and a
     settings study's links say it, and anything else: the tab it opens."""
     out = _study("""
       study();
@@ -1258,11 +1243,14 @@ def test_the_study_page_opens_on_overview_and_reads_old_addresses():
       [undefined, "", "tries", "combinations", "nonsense", "overview", "settings", "code", "cases", "run", "tradeoff", "ai"]
         .forEach(function (v) { plain[String(v)] = S.viewOf(v); });
       study({code: true, levels: [{kpi: "a"}, {kpi: "b"}], status: {spent: {line: "AI: $0.50"}}});
-      process.stdout.write(JSON.stringify({plain: plain, code: ["settings", "code", "tradeoff", "ai"].map(S.viewOf)}));""")
-    assert out["plain"] == {"undefined": "overview", "": "overview", "tries": "overview", "combinations": "overview",
+      var code = ["settings", "code", "tradeoff", "ai", "combinations"].map(S.viewOf);
+      study({code: true, status: {bakeoff_refs: ["x"]}});
+      process.stdout.write(JSON.stringify({plain: plain, code: code, bakeoff: S.viewOf("combinations")}));""")
+    assert out["bakeoff"] == "overview", "a bake-off has no search"
+    assert out["plain"] == {"undefined": "overview", "": "overview", "tries": "overview", "combinations": "combinations",
                             "nonsense": "overview", "overview": "overview", "settings": "settings", "code": "settings",
                             "cases": "cases", "run": "run", "tradeoff": "overview", "ai": "overview"}
-    assert out["code"] == ["code", "code", "tradeoff", "ai"]
+    assert out["code"] == ["code", "code", "tradeoff", "ai", "combinations"]
     assert "viewOf(query.view)" in _page_function(STUDY_PAGE, "render")
 
 
@@ -1275,9 +1263,9 @@ def test_the_tabs_of_a_study_with_one_goal_and_no_ai_show_no_reserved_tab():
         all: keys({levels: both, status: ai, code: true}),
         words: (String(EK.viewTabs("run", {cases: 2}, ["overview", "combinations", "settings", "code", "cases", "run", "tradeoff", "ai"]))
           .match(/<button[^>]*>[^<]*/g) || []).map(function (b) { return b.split(">")[1]; })}));""")
-    assert out["plain"] == "overview settings cases run"
-    assert out["goals"] == "overview settings cases run tradeoff" and out["ai"] == "overview settings cases run ai"
-    assert out["all"] == "overview code cases run tradeoff ai"
+    assert out["plain"] == "overview combinations settings cases run"
+    assert out["goals"] == "overview combinations settings cases run tradeoff" and out["ai"] == "overview combinations settings cases run ai"
+    assert out["all"] == "overview combinations code cases run tradeoff ai"
     assert out["words"] == ["Overview", "Combinations", "Settings", "Code", "Cases", "The run", "Trade-off", "AI"]
 
 
@@ -1285,10 +1273,11 @@ def test_a_reserved_tab_says_one_sentence_and_nothing_else():
     out = _study("""
       study({levels: [{kpi: "a"}, {kpi: "b"}], status: {spent: {line: "AI: $0.00 of $1.50"}}});
       function words(view) { S.st.view = view; return String(S.viewHtml(view)).replace(/<[^>]*>/g, "").trim(); }
-      process.stdout.write(JSON.stringify({tradeoff: words("tradeoff"), ai: words("ai"), chip: String(S.chipHtml())}));""")
+      S.st.picks = ["c1"];
+      process.stdout.write(JSON.stringify({tradeoff: words("tradeoff"), ai: words("ai"), bar: String(S.pickedHtml())}));""")
     assert out["tradeoff"] == "Designed next: the trade-off between your goals."
     assert out["ai"] == "Designed next: what the AI proposed, and what came of it."
-    assert out["chip"] == "", "no hint to click a dot where there is none"
+    assert out["bar"] == "", "nor what is picked"
 
 
 def test_results_are_fetched_again_when_the_phase_or_the_round_changes():
@@ -1350,8 +1339,8 @@ def test_a_run_whose_results_have_not_arrived_claims_nothing_and_is_asked_again(
     assert "unread()" in companion.split("strip()")[0], "Pepper waits for the answer"
     assert companion.index("document.title = ") < companion.index("unread()"), "the window's title does not: it says that the run ended"
     render, update = _page_function(STUDY_PAGE, "render"), _page_function(STUDY_PAGE, "update")
-    assert "if (isLive() || S.st.owed) load()" in render
-    assert "unread()" in update and "S.st.over" in update, "drawn whole once, then by parts until they arrive"
+    assert "if (isLive() || S.st.owed || S.st.rowsOwed) load()" in render
+    assert "unread()" in update and "S.st.over" in update, "the study's runs are asked for when it ended and when they arrive"
 
 
 def test_pepper_says_not_checked_yet_and_the_title_that_the_run_ended():
@@ -1376,20 +1365,25 @@ def test_pepper_says_not_checked_yet_and_the_title_that_the_run_ended():
     assert stopped == "Not checked yet"
 
 
-def test_while_the_results_are_owed_the_page_is_not_drawn_whole_again():
+def test_a_run_that_ends_is_drawn_by_parts_as_any_poll():
+    """Decision 14: what is typed, open, picked, focused and scrolled in a part that did not change survives the moment the
+    verdict lands: the page is drawn once, and every poll after it part by part."""
     out = _node(_page_function(STUDY_PAGE, "update"), _page_function(STUDY_PAGE, "unread"), """
       var did = [], live = true;
       document.getElementById = function () { return {}; };
       function isLive() { return live; }
-      function drawAgain() { did.push("whole"); S.st.over = !live; }
-      function watchRuns() {} function drawHead() {} function drawNotices() {} function companion() {}
-      function drawStrip() { did.push("parts"); } function drawView() {}
+      function draw() { did.push("whole"); } function openAsked() {}
+      function watchRuns() { did.push("runs"); } function drawHead() { did.push("head"); } function drawNotices() {} function companion() {}
+      function drawStrip() { did.push("strip"); } function drawGroups() { did.push("groups"); } function drawView() { did.push("view"); }
       S.st = {over: false, owed: false};
-      update();
-      live = false; S.st.owed = true; update(); update();
+      update(); did.push("|");
+      live = false; S.st.owed = true; update(); did.push("|"); update(); did.push("|");
       S.st.owed = false; update();
-      process.stdout.write(JSON.stringify(did));""")
-    assert out == ["parts", "whole", "parts", "whole"]
+      process.stdout.write(JSON.stringify(did.join(" ")));""")
+    parts = "head strip groups view"
+    assert out == f"{parts} | {parts} runs | {parts} | {parts} runs", "the study's runs when it ended, and when its results came"
+    assert "drawAgain" not in STUDY_PAGE and len(re.findall(r"(?<!function )\bdraw\(main\)", STUDY_PAGE)) == 1, "the page is drawn whole once"
+
 
 def test_load_takes_the_results_after_the_status_that_wants_them():
     """A round that ended: the new status and the results of that round are put on the page together."""
@@ -1403,7 +1397,26 @@ def test_load_takes_the_results_after_the_status_that_wants_them():
         round = 3; asked = [];
         return S.load().then(function () { process.stdout.write(JSON.stringify({still: still, moved: asked, n: S.st.results.n, done: S.st.status.rounds.done})); });
       });""")
-    assert out == {"still": ["status", "tries"], "moved": ["status", "tries", "results"], "n": 3, "done": 3}
+    assert out == {"still": ["status", "tries", "combinations"], "moved": ["status", "tries", "combinations", "results"], "n": 3, "done": 3}
+
+
+def test_the_combinations_come_with_every_poll_and_once_more_when_the_run_ends():
+    """Decision 11. Those asked for beside the status that says it ended may be from before the end; ones that could not be
+    read are kept and asked for again, but never another kind of case's; a bake-off has none."""
+    out = _study("""
+      study({status: {rounds: {done: 2, planned: 4}}});
+      var phase = "search", group = null, n = 0, fails = false, said = [];
+      EK.get = function (path) {
+        if (/combinations/.test(path)) { n += 1; return fails ? Promise.reject(new Error("no")) : Promise.resolve({n: n, rows: [], measures: [], settings: [], counts: {all: 0}}); }
+        return Promise.resolve(/status/.test(path) ? {run: "r1", phase: phase, rounds: {done: 2, planned: 4}, group: group} : null);
+      };
+      function note() { said.push([n, S.st.combos && S.st.combos.n, !!S.st.rowsOwed]); }
+      S.load().then(note).then(function () { phase = "done"; return S.load(); }).then(note)
+        .then(function () { fails = true; return S.load(); }).then(note)
+        .then(function () { group = {name: "b"}; return S.load(); }).then(note)
+        .then(function () { study({status: {phase: "check", bakeoff_refs: ["x"]}}); return S.load(); }).then(note)
+        .then(function () { process.stdout.write(JSON.stringify(said)); });""")
+    assert out == [[1, 1, False], [3, 3, False], [4, 3, True], [5, None, True], [5, None, False]], out
 
 
 def test_an_answer_that_comes_after_a_later_one_is_dropped():
@@ -1411,9 +1424,9 @@ def test_an_answer_that_comes_after_a_later_one_is_dropped():
       study();
       var waiting = [];
       EK.get = function (path) { return new Promise(function (answer) { waiting.push([path, answer]); }); };
-      function answer(from, phase) { waiting.slice(from, from + 2).forEach(function (w) { w[1](/status/.test(w[0]) ? {run: "r1", phase: phase, rounds: {done: 2, planned: 4}} : null); }); }
+      function answer(from, phase) { waiting.slice(from, from + 3).forEach(function (w) { w[1](/status/.test(w[0]) ? {run: "r1", phase: phase, rounds: {done: 2, planned: 4}} : null); }); }
       var slow = S.load(), fast = S.load();
-      answer(2, "search");
+      answer(3, "search");
       fast.then(function () {
         S.st.status.newer = true;
         answer(0, "search");
@@ -1510,23 +1523,22 @@ def test_the_header_says_when_the_run_started_and_ended_and_the_goal():
 
 
 def test_every_place_says_a_combinations_one_figure():
-    """Ruling 18: the hover card, the chip, the drawer and the Settings panels show `change_pct`, the strip's figure (the
+    """Ruling 18: the hover card, the drawer and the Settings panels show `change_pct`, the strip's figure (the
     change of the plain averages), where the mean of the cases' changes (`pct`) could differ by tenths."""
     out = _study("""
       var c = {id: "c1", n: 7, round: 2, full: true, pct: 3.6, change_pct: 3.8, cases: {full: {"a.json": 1.2}}, params: {a: 2}};
       var base = {id: "s", base: true, n: 0, pct: 0, change_pct: 0, cases: {}, params: {a: 1}};
       study({tries: {available: true, cases: ["a.json"], full_stage: "full", base: "s", parameters: [{name: "a", type: "int", low: 1, high: 9, default: 1}], combinations: [base, c]}});
-      S.st.chosen = "c1";
-      var card = S.cardLines({id: "c1"}), cas = S.cardLines({id: "c1", cs: "a.json"}), chip = String(S.chipHtml());
+      var card = S.cardLines({id: "c1"}), cas = S.cardLines({id: "c1", cs: "a.json"});
       var top = EK.settingsPanel(S.st.tries, S.st.tries.parameters[0], {W: 300}).points[0].y;
       c.pct = -2;
       var moved = EK.settingsPanel(S.st.tries, S.st.tries.parameters[0], {W: 300}).points[0].y;
-      process.stdout.write(JSON.stringify({card: card[1], cas: cas[1], chip: chip, same: top === moved,
+      process.stdout.write(JSON.stringify({card: card[1], cas: cas[1], same: top === moved,
         none: EK.changeOf({pct: 3, change_pct: null}), before: EK.changeOf({pct: 3})}));""")
-    assert out["card"] == "3.8 % lower (not checked)" and "3.8 % lower" in out["chip"]
+    assert out["card"] == "3.8 % lower (not checked)"
     assert out["cas"] == "a: 1.2 % lower (not checked)", "a case's own figure stays"
     assert out["same"] is True and out["none"] is None and out["before"] == 3
-    assert "chipFigure(c).pct" in _page_function(STUDY_PAGE, "comboDrawer")
+    assert "figureOf(c).pct" in _page_function(STUDY_PAGE, "comboDrawer")
 
 
 def test_the_overview_holds_what_was_under_the_views_and_the_run_the_details():
@@ -1731,34 +1743,13 @@ def test_the_spoken_line_of_the_strip_is_outside_what_a_poll_redraws():
     assert "aria-live" not in STUDY_PAGE, "no part that is redrawn is a live region"
 
 
-def test_the_spoken_line_stays_when_a_run_that_ended_is_drawn_whole():
-    """The poll on which a run ends draws the whole page again: the line is the same element, and its words change."""
-    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("draw", "drawAgain", "drawSaid", "placeOf")), """
-      var els = {}, mounts = [], main = {id: "main", contains: function () { return false; }}, y = null;
-      function Line() { this.changed = 0; this._text = ""; }
-      Object.defineProperty(Line.prototype, "textContent", {get: function () { return this._text; }, set: function (v) { this.changed += 1; this._text = v; }});
-      document.getElementById = function (id) { return els[id] || null; };
-      EK.$$ = function () { return []; };
-      EK.mount = function (el, markup, acts) {
-        mounts.push([el.id, !!acts]);
-        if (el !== main) { els.slot = {}; return; }
-        els["strip-said"] = new Line();
-        els["strip-said"]._text = /id="strip-said"[^>]*>([^<]*)</.exec(String(markup))[1];
-        els["study-page"] = {id: "study-page"};
-      };
-      window.scrollY = 40; window.scrollTo = function (x, to) { y = to; };
-      function header() { return "head"; } function notices() { return ""; } function stripNow() { return "strip"; } function groupChips() { return ""; }
-      function tabsHtml() { return ""; } function viewKeys() { return []; } function isLive() { return false; } function drawView() {} function companion() {}
-      function acts() { return {}; }
-      S.st = {status: {phase: "check"}, view: "overview"}; S.chipHtml = function () { return ""; };
-      S.said = function () { return "Final check. No answer yet"; };
-      draw(main);
-      var line = els["strip-said"], first = [line.textContent, line.changed];
-      S.said = function () { return "Use it. Probably lower"; };
-      drawAgain(main);
-      process.stdout.write(JSON.stringify({first: first, same: els["strip-said"] === line, then: [line.textContent, line.changed], mounts: mounts, y: y}));""")
-    assert out == {"first": ["Final check. No answer yet", 0], "same": True, "then": ["Use it. Probably lower", 1],
-                   "mounts": [["main", True], ["study-page", False], ["study-page", False]], "y": 40}, out
+def test_the_spoken_lines_are_outside_what_is_redrawn_when_a_run_ends():
+    """They are mounted once, beside the page: the strip's changes its words, the table's says a sort."""
+    draw = _page_function(STUDY_PAGE, "draw")
+    mounted = draw[draw.index("EK.mount(main"):draw.index("S.st.mounted = true")]
+    assert 'id="strip-said" role="status"' in mounted and 'id="table-said" role="status"' in mounted and "strip-slot" not in mounted
+    assert "drawSaid()" in _page_function(STUDY_PAGE, "drawStrip") and "drawStrip()" in _page_function(STUDY_PAGE, "update")
+    assert 'getElementById("table-said")' in _page_function(STUDY_PAGE, "sayTable")
 
 
 def test_stop_is_not_asked_twice():
@@ -1950,7 +1941,8 @@ def test_stop_and_continue_asks_to_continue_only_after_it_stopped():
 def test_keep_waiting_folds_until_the_state_changes():
     """`waiting` is the note it was pressed in; a status with another note ends it."""
     out = _node(_page_function(STUDY_PAGE, "acts"), _page_function(STUDY_PAGE, "load"), """
-      function runsDrawer() {} function branchesDrawer() {} function runQ() { return ""; } function wantsResults() { return false; }
+      function runsDrawer() {} function branchesDrawer() {} function runQ() { return ""; } function wantsResults() { return false; } function goes() { return true; }
+      S.reconcileTable = function () {};
       var drawn = 0, note = "silent"; function drawStrip() { drawn += 1; }
       EK.get = function (p) { return Promise.resolve(/status/.test(p) ? {run: "r1", phase: "search", life: {note: note}} : null); };
       S.st = {slug: "t", run: "r1", status: {phase: "search", life: {note: "silent"}}, waiting: null};
@@ -2172,15 +2164,13 @@ def test_the_chart_marks_what_was_left_out_and_what_is_far_below():
     live = _chart("{live: true, now_s: 700}")
     assert "bc-tip" in live["svg"] and "bc-mark" not in live["svg"], "the line's end is no checked combination's mark"
     assert "bc-ring" in live["svg"] and "Running" in live["legend"] and "bc-ring" not in got["svg"], "rings only while it runs"
-    family = _chart('{chosen: "c3", family: true}')
+    family = _chart('{checked: {id: "c3", n: 3}, family: true}')
     assert "bc-family" in family["svg"] and "Its family" in family["legend"]
-    chip = _study("""process.stdout.write(JSON.stringify([{}, {after: ""}].map(function (o) {
-      return String(EK.chosenChip({id: "c1", n: 1, pct: 10, excluded: "Safety limit exceeded"}, o)); })));""")
-    assert all("left out: Safety limit exceeded" in re.sub(r"<[^>]*>", "", c) and "excluded" not in c for c in chip)
+    assert "bc-family" not in _chart('{picks: ["c3"], checked: {id: "c3", n: 3}}')["svg"], "the family follows the checked one, and only where it is asked for"
 
 
 def test_what_is_left_out_is_called_left_out():
-    """The hover card, the chip and the drawer say the chart's word."""
+    """The hover card and the drawer say the chart's word."""
     out = _study("""
       study({tries: {available: true, cases: ["a"], quick_cases: 1, full_stage: "full", base: "s", combinations: [{id: "c1", n: 7, round: 2, full: true, pct: 1, excluded: "Broke a rule", cases: {}}]}});
       process.stdout.write(JSON.stringify(S.cardLines({id: "c1"})));""")
@@ -2199,18 +2189,41 @@ def test_a_settings_panel_says_the_goals_direction_and_not_checked():
     assert "direction: " in _page_function(STUDY_PAGE, "viewBody").split("EK.settingsPanel(")[1][:160]
 
 
-def test_click_a_dot_stands_only_where_there_is_one():
+def test_both_picks_are_ringed_and_the_checked_one_marked_in_every_plot():
+    """Decision 9: the checked combination by its own mark (the accent on *use* alone), the picks by a ring, and a pick that is the checked one by both."""
+    got = _chart('{picks: ["c2", "c3"]}')
+    assert got["svg"].count('class="pick-ring"') == 2
     out = _study("""
-      var base = {id: "s", base: true, n: 1, end_s: 1, change_pct: 0, full: true, cases: {}}, c = {id: "c2", n: 2, round: 1, end_s: 5, change_pct: 2, full: true, cases: {}};
-      function said(o, list, view) {
-        study(Object.assign({tries: list && {available: true, base: "s", cases: ["a"], quick_cases: 1, combinations: list, rounds: [], running: [], parameters: []}}, o));
-        S.st.view = view || "overview";
-        S.viewHtml(S.st.view);
-        return String(S.chipHtml()).indexOf("Click a dot") >= 0;
-      }
-      process.stdout.write(JSON.stringify({dots: said({}, [base, c]), base: said({}, [base]), queued: said({status: {phase: "queued"}}, null),
-        bakeoff: said({code: true, status: {phase: "done", bakeoff_refs: ["x"]}}, [base, c]), run: said({}, [base, c], "run")}));""")
-    assert out == {"dots": True, "base": False, "queued": False, "bakeoff": False, "run": False}
+      function c(n, v) { return {id: "c" + n, n: n, round: 1, full: true, change_pct: v, cases: {full: {"a.json": v, "b.json": v}}, params: {a: n}}; }
+      var t = {available: true, base: "s", cases: ["a.json", "b.json"], full_stage: "full", quick_cases: 1, parameters: [], combinations: [{id: "s", base: true, n: 0, cases: {}, params: {a: 1}}, c(2, 1), c(3, 2), c(4, 3)]};
+      var p = {name: "a", type: "int", low: 1, high: 9, default: 1};
+      function both(o) { return [EK.settingsPanel(t, p, Object.assign({W: 300}, o)).svg, EK.casesView(t, Object.assign({W: 800}, o)).svg]; }
+      process.stdout.write(JSON.stringify({two: both({picks: ["c2", "c3"]}), use: both({picks: [], checked: "c4", use: true}), keep: both({picks: ["c4"], checked: "c4"}), none: both({})}));""")
+    for i, rings in ((0, 1), (1, 2)):
+        assert out["two"][i].count('class="pick-ring"') == 2 * rings and "bc-mark" not in out["two"][i]
+        assert out["use"][i].count("bc-mark is-use") == rings and "pick-ring" not in out["use"][i]
+        assert out["keep"][i].count("bc-mark") == rings and "is-use" not in out["keep"][i] and out["keep"][i].count('class="pick-ring"') == rings
+        assert "pick-" not in out["none"][i] and "bc-mark" not in out["none"][i]
+    assert out["two"][1].count('class="pick-line') == 2 and "is-second" in out["two"][1], "the two are told apart"
+    views = _page_function(STUDY_PAGE, "viewBody")
+    assert views.count("picks: marks.picks, checked: marks.checked, use: marks.use") == 2
+
+
+def test_a_click_on_a_dot_pins_its_card_with_the_mouse_too():
+    """Decision 9: *Pick it* / *Unpick* and *Details* on the card, which stays while the pointer passes over other dots; a click elsewhere lets it go."""
+    draw = _page_function(STUDY_PAGE, "drawPlots")
+    assert "show(i, true)" in draw and '"Pick it"' in draw and '"Unpick"' in draw and 'act: "details"' in draw and "Follow" not in draw
+    assert draw.count("!pinnedHere()") == 2, "the pointer that moves and the one that leaves"
+    assert "S.st.hover.pinned" in _page_function(STUDY_PAGE, "watchPresses")
+    out = _study("""
+      study({status: {phase: "done"}, tries: {available: true, cases: ["a"], quick_cases: 1, full_stage: "full", base: "s", combinations: [{id: "c1", n: 7, round: 2, full: true, change_pct: 3.8, cases: {}}, {id: "c2", n: 8, round: 2, full: true, change_pct: 1, cases: {}}]},
+        combos: {rows: [{id: "c1", n: 7, checked: "keep"}, {id: "c2", n: 8, checked: null}], measures: [], settings: [], counts: {}}});
+      var checked = S.cardLines({id: "c1"}), other = S.cardLines({id: "c2"});
+      S.st.owed = true;
+      process.stdout.write(JSON.stringify([checked, other, S.cardLines({id: "c1"})]));""")
+    assert out[0][:2] == ["Combination 7 · round 2 · final check: keep", "3.8 % lower on the cases it learned from"]
+    assert out[1][:2] == ["Combination 8 · round 2", "1.0 % lower (not checked)"], "no other carries a judgement"
+    assert out[2][0] == "Combination 7 · round 2", "nothing before the answer is read"
 
 
 def test_the_chart_of_a_silent_run_ends_at_its_last_report():
@@ -2386,7 +2399,8 @@ def test_one_combinations_drawer_lists_the_settings_as_today_too():
 
 def test_which_goes_to_what_went_wrong_on_the_run():
     view = STUDY_PAGE[STUDY_PAGE.index("      view: function (el) {"):STUDY_PAGE.index("      tabkey: function")]
-    assert 'el.getAttribute("data-arg2")' in view and "scrollIntoView" in view and "focus(" in view
+    shown = _page_function(STUDY_PAGE, "showView")
+    assert 'el.getAttribute("data-arg2")' in view and "scrollIntoView" in shown and "focus(" in shown
     assert 'arg2: "went-wrong"' in _page_function(STUDY_PAGE, "failedCard") and 'place: "went-wrong"' in _page_function(STUDY_PAGE, "whatWentWrong")
 
 

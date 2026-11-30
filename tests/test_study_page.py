@@ -19,10 +19,9 @@ LIVE = ("running", "quiet", "silent", "queued", "check", "ai-running", "per-grou
 DRAW = """
   /** A study's documents on the page, as `render` and `load` put them there. */
   function open(d, view) {
-    S.st = {slug: "t", run: d.status.run, group: "", view: view || "overview", chosen: null, doc: d.study, h: d.harness, status: d.status,
-            tries: d.tries, results: d.results, owed: !!d.owed};
+    S.st = {slug: "t", run: d.status.run, group: "", view: view || "overview", picks: [], doc: d.study, h: d.harness, status: d.status,
+            tries: d.tries, results: d.results, combos: d.combinations, owed: !!d.owed};
     if (d.tries && d.tries.cases) EK.caseNames(d.tries.cases);
-    if (d.results && d.results.best_id && d.status.phase !== "search") S.st.chosen = d.results.best_id;
   }
 """
 
@@ -41,7 +40,7 @@ def _drawn(documents: dict[str, Any]) -> dict[str, Any]:
           phone(w[1]);
           open(docs[state]);
           var views = {};
-          S.viewKeys().forEach(function (k) { S.st.view = k; views[k] = String(S.viewHtml(k)) + String(S.chipHtml()); });
+          S.viewKeys().forEach(function (k) { S.st.view = k; views[k] = String(S.viewHtml(k)); });
           out[state][w[0]] = {head: String(S.header()), strip: String(S.statusStrip()), compact: String(S.compactStrip()),
                               tabs: String(S.tabsHtml()), keys: S.viewKeys(), views: views};
         });
@@ -99,10 +98,10 @@ def test_documents_without_the_new_keys_draw(study_documents):
 
 def test_the_tabs_of_every_study(drawn):
     keys = {state: " ".join(sizes["wide"]["keys"]) for state, sizes in drawn.items()}
-    assert keys["levels"] == "overview settings cases run tradeoff" and keys["ai-running"] == "overview settings cases run ai"
-    assert keys["code"] == "overview code cases run ai" and keys["bakeoff"] == "overview code cases run"
+    assert keys["levels"] == "overview combinations settings cases run tradeoff" and keys["ai-running"] == "overview combinations settings cases run ai"
+    assert keys["code"] == "overview combinations code cases run ai" and keys["bakeoff"] == "overview code cases run"
     for state in set(keys) - {"levels", "ai-running", "code", "bakeoff"}:
-        assert keys[state] == "overview settings cases run", state
+        assert keys[state] == "overview combinations settings cases run", state
 
 
 def test_the_compact_strip_says_the_whole_strips_headline(drawn, study_documents):
@@ -1313,7 +1312,12 @@ def test_the_failed_runs_and_the_ai_say_the_documents_figures(study_documents, o
     got = _overviews({**{k: study_documents[k] for k in ("running", "ai-running")}, "counted": counted, "stopped": stopped})
     failed, runs = got["running"]["slots"]["failed"], study_documents["running"]["status"]["runs"]
     assert f"{runs['failed']} of {runs['total']} runs" in _words(failed)
-    assert 'data-act="view" data-arg="run" data-arg2="went-wrong"' in failed and 'id="went-wrong"' in got["running"]["run"]
+    run = study_documents["running"]["status"]["run"]
+    assert f'href="#/study/t?run={run}&amp;view=combinations&amp;state=failed" class="link" data-act="combinations" data-arg="failed">Which<' in failed
+    none = copy.deepcopy(study_documents["running"])
+    none["combinations"]["counts"]["failed"] = 0
+    none = _overviews({"x": none})["x"]
+    assert 'data-act="view" data-arg="run" data-arg2="went-wrong"' in none["slots"]["failed"] and 'id="went-wrong"' in none["run"], "no combination failed: The run says what did"
     ai, spent = got["ai-running"]["slots"]["ai"], study_documents["ai-running"]["status"]["spent"]
     assert f"${spent['usd']:.2f} of $1.50 {spent['tokens']:,} tokens · {spent['requests']} requests" in _words(ai) and 'data-arg="ai"' in ai and "meter" in ai
     said = _words(got["counted"]["slots"]["ai"])
@@ -1663,52 +1667,34 @@ def test_the_settings_files_are_reachable_after_use_and_after_keep(run_tabs):
 
 
 def test_the_failed_combinations_open_from_their_reason(run_tabs):
-    """*3 combinations* opens the list of them, each with the document's own sentence and its own drawer, one that was
-    never measured among them; the list is there without the sentences when they cannot be read."""
+    """*3 combinations* goes to them in the table, with their state's chip and their reason's on (a link that can be copied too);
+    a reason that names none is no link. One that was never measured opens, with its own sentence."""
     documents, got = run_tabs
-    wrong = got["use"]["slots"]["wrong"]
+    wrong, run = got["use"]["slots"]["wrong"], documents["use"]["status"]["run"]
     assert 'id="went-wrong" tabindex="-1"' in wrong
-    for x in documents["use"]["status"]["runs"]["reasons"]:
-        link = f'data-act="reason" data-arg="{x["key"]}"'
-        assert (link in wrong) == bool(x["combinations"]), x["key"]
-        assert not x["combinations"] or f"{x['combinations']} combination" in _words(wrong)
+    links = re.findall(r'<a href="([^"]*)" class="link" data-act="combinations" data-arg="([^"]*)" data-arg2="([^"]*)">([^<]*)</a>', wrong)
+    reasons = [x for x in documents["use"]["status"]["runs"]["reasons"] if x["ids"]]
+    assert [(html.unescape(h), s, k, w) for h, s, k, w in links] == [
+        (f"#/study/t?run={run}&view=combinations&state={x['state']}&why={x['key']}", x["state"], x["key"], f"{x['combinations']} combination{'s' if x['combinations'] > 1 else ''}")
+        for x in reasons]
+    assert any(not x["ids"] for x in documents["use"]["status"]["runs"]["reasons"]), "the retried runs' is among them, without a link"
     out = _study(DRAW, f"var d = {json.dumps(documents['use'])}; open(d, 'run');", """
-      var drawers = [], asked = [], fails = false, last;
-      EK.openDrawer = function (o) { drawers.push({title: o.title, body: String(o.body), acts: Object.keys(o.acts || {})}); last = o; };
+      var shown = [], drawers = [], asked = [];
+      S.showView = function (name) { shown.push([name, S.st.table.chip, S.st.table.why, S.st.table.filters.length, S.st.table.page]); };
+      S.openIs = function (n) { drawers.push(n); };
+      S.st.table = S.newTable({}); S.st.table.filters = [{column: "x", op: "is", value: 1}]; S.st.table.page = 3;
+      S.combinationActs().combinations({getAttribute: function (k) { return k === "data-arg" ? "out" : "twin"; }});
+      var twin = d.status.runs.reasons.filter(function (r) { return r.key === "twin"; })[0].ids[0].id;
+      EK.openDrawer = function (o) { drawers.push([o.title, String(o.body)]); };
       EK.fail = function (e) { throw e; };
-      EK.isCurrent = function () { return true; };
-      EK.get = function (path) {
-        asked.push(path);
-        if (/combinations/.test(path)) return fails ? Promise.reject(new Error("no")) : Promise.resolve(d.combinations);
-        return Promise.resolve({parent_id: "g009-c0098", parameters: [], evaluations: [], by_case: [], diff: null});
-      };
-      function button(id) { return {getAttribute: function () { return id; }}; }
-      var first = d.status.runs.reasons.filter(function (r) { return r.key === "twin"; })[0].ids[0].id;
-      S.reasonDrawer("twin").then(function () { return last.acts.details(button(first)); })
-        .then(function () { return S.reasonDrawer("time"); }).then(function () { fails = true; return S.reasonDrawer("rule"); })
-        .then(function () { return S.reasonDrawer("no such"); }).then(function () { process.stdout.write(JSON.stringify({drawers: drawers, asked: asked})); });""")
-    left = _study(DRAW, f"var d = {json.dumps(documents['use'])}; open(d, 'run');", """
-      var drawers = 0, plain;
-      EK.openDrawer = function (o) { drawers += 1; plain = String(o.body); };
-      EK.isCurrent = function () { return false; };
-      EK.get = function () { return Promise.resolve(d.combinations); };
-      S.reasonDrawer("twin").then(function () {
-        EK.get = function () { return Promise.resolve({parameters: [], evaluations: []}); };
-        return S.comboDrawer("never", {id: "never", n: 999});
-      }).then(function () { process.stdout.write(JSON.stringify([drawers, plain])); });""")
-    assert left[0] == 1 and "No result of it is kept." in left[1] and "not measured" not in left[1], "a page that was left opens no list; without its sentence, a neutral one"
-    reasons = {x["key"]: x for x in documents["use"]["status"]["runs"]["reasons"]}
-    rows = {x["id"]: x for x in documents["use"]["combinations"]["rows"]}
-    twin, one, time, rule = out["drawers"]
-    for drawer, key in ((twin, "twin"), (time, "time"), (rule, "rule")):
-        assert drawer["title"] == reasons[key]["label"] and "details" in drawer["acts"]
-        for i in reasons[key]["ids"]:
-            assert f'data-arg="{i["id"]}"' in drawer["body"] and re.search(rf"No\. {i['n']}\b", _words(drawer["body"])), (key, i)
-            assert key == "rule" or rows[i["id"]]["why"] in _words(drawer["body"]), (key, i)
-    first = reasons["twin"]["ids"][0]
-    assert one["title"] == f"Combination {first['n']} · round {rows[first['id']]['round']}" and rows[first["id"]]["why"] in _words(one["body"])
-    assert "comes from combination" in _words(one["body"]) and "Case by case" not in one["body"] and "Nothing: these are" not in one["body"], "it says nothing of what it does not have"
-    assert any(p.endswith(f"/tries/{first['id']}?run={documents['use']['status']['run']}") for p in out["asked"])
+      EK.get = function (path) { asked.push(path); return Promise.resolve({parent_id: "g009-c0098", parameters: [], evaluations: [], by_case: [], diff: null}); };
+      S.comboDrawer(twin).then(function () { process.stdout.write(JSON.stringify({shown: shown, drawers: drawers, asked: asked, id: twin})); });""")
+    assert out["shown"] == [["combinations", "out", "twin", 0, 1]], "the chip, the reason, and nothing else in force"
+    row = next(r for r in documents["use"]["combinations"]["rows"] if r["id"] == out["id"])
+    title, body = out["drawers"][0]
+    assert title == f"Combination {row['n']} · round {row['round']}" and row["why"] in _words(body) and out["drawers"][1] == row["n"]
+    assert "comes from combination" in _words(body) and "Case by case" not in body and "Nothing: these are" not in body, "it says nothing of what it does not have"
+    assert out["asked"] == [f"/api/studies/t/tries/{out['id']}?run={run}"]
 
 
 def test_the_run_tab_of_a_live_run_counts_as_it_goes(run_tabs):
@@ -1799,13 +1785,6 @@ def test_the_chart_and_the_run_of_a_silent_run_end_where_the_strip_does(study_do
     assert len(re.findall(r'class="bc-number"', chart["silent"])) < len(re.findall(r'class="bc-number"', chart["ok"]))
 
 
-def test_the_chip_says_click_a_dot_only_beside_dots(drawn):
-    for state in ("queued", "bakeoff"):
-        for size in ("wide", "phone"):
-            assert not any("Click a dot" in v for v in drawn[state][size]["views"].values()), (state, size)
-    assert "Click a dot" in drawn["running"]["wide"]["views"]["overview"]
-
-
 def test_a_kind_of_cases_cards_name_the_kind(kinds):
     """The run's own times are not a kind's: every card with a kind's figures names it."""
     got = _runs(kinds)
@@ -1838,3 +1817,124 @@ def test_words_of_any_length_stay_whole_on_the_run(study_documents):
     d["results"]["context"].update(compared_with=long, application={"name": "x" * 200, "version": None}, harness=None)
     page = _runs({"u": d}, phone=True)["u"]["markup"]
     assert _words(page).count(long) == 3 and "x" * 200 in page and "undefined" not in page
+
+
+# ---------------------------------------------------------------------------
+# Combinations (what the table does with documents written by hand: `test_app_table.py`)
+# ---------------------------------------------------------------------------
+
+def _tables(documents: dict[str, Any], script: str = "") -> dict[str, str]:
+    """`{state: markup}`: the tab of every state, whole; `script` runs on the open page first (`S.st.table` is the table's state)."""
+    return _study(DRAW, f"var docs = {json.dumps(documents)};", """
+      var out = {};
+      Object.keys(docs).forEach(function (state) {
+        open(docs[state], "combinations");
+        S.st.table = S.newTable({});
+        """ + script + """
+        out[state] = String(S.viewHtml("combinations"));
+      });
+      process.stdout.write(JSON.stringify(out));""")
+
+
+def _rows_of(markup: str) -> list[str]:
+    body = markup[markup.index('<tbody id="combo-rows">'):markup.index("</tbody>")]
+    return re.findall(r"<tr .*?</tr>", body, re.S)
+
+
+def test_the_table_of_every_study_says_its_own_counts_and_rows(study_documents):
+    for state, markup in _tables(study_documents).items():
+        if state == "bakeoff":
+            continue
+        doc = study_documents[state]["combinations"]
+        shown = {k: int(n.replace(",", "")) for k, n in re.findall(r'class="seg-chip" data-act="chip" data-arg="(\w+)"[^>]*>.*?<b>([\d,]*)</b>', markup)}
+        assert shown == doc["counts"], state
+        hidden = re.search(r'data-arg="running"[^>]*>', markup)[0]
+        assert (" hidden" in hidden) == (not doc["live"]), (state, "Running only while it runs")
+        rows = _rows_of(markup)
+        assert len(rows) == min(25, doc["counts"]["all"]), state
+        for row in rows:
+            one = next(r for r in doc["rows"] if f'data-arg="{r["id"]}"' in row)
+            said = _words(row)
+            assert said.startswith(f"{one['n']} "), (state, said)
+            assert html.escape(one["why"], quote=False) in row.replace("&#39;", "'") if one["why"] else "c-why" in row, (state, said)
+        if doc["counts"]["all"]:
+            assert f"1 to {len(rows)} of {doc['counts']['all']} · sorted by tour length" in _words(markup)
+
+
+def test_only_the_checked_row_carries_a_decision_and_best_so_far_only_while_live(study_documents):
+    """Over every decision, on every row of the run (all pages): no other row has a judgement, and before the check decided none has."""
+    word = {"use": "Final check: use it", "keep": "Final check: keep", "worse": "Final check: worse", "single": "Final check: one case"}
+    big = {k: copy.deepcopy(v) for k, v in study_documents.items() if v["combinations"]["rows"]}
+    seen = set()
+    all_rows = _study(DRAW, f"var docs = {json.dumps(big)};", """
+      var out = {};
+      Object.keys(docs).forEach(function (state) {
+        open(docs[state], "combinations");
+        var d = docs[state].combinations;
+        out[state] = EK.comboTable({cols: S.table.columns(d), rows: d.rows, sort: {}, picks: [], direction: "lower", scale: 5, live: d.live, href: function () { return "#"; }}).rows
+          .map(function (r) { return r.cells[2]; });
+      });
+      process.stdout.write(JSON.stringify(out));""")
+    for state, cells in all_rows.items():
+        doc = big[state]["combinations"]
+        for row, cell in zip(doc["rows"], cells):
+            said = _words(cell)
+            if row["checked"]:
+                seen.add(row["checked"])
+                assert said == word[row["checked"]] and ("is-use" in cell) == (row["checked"] == "use"), (state, said)
+            elif doc["live"] and row["best"]:
+                seen.add("best")
+                assert said == "Best so far", state
+            else:
+                assert said == {"running": "Running", "full": "Full look", "quick": "Quick look only", "failed": "Failed", "out": "Left out"}[row["state"]], (state, said)
+        judged = [c for c in cells if "Final check" in c or "Best so far" in c]
+        assert len(judged) == sum(1 for r in doc["rows"] if r["checked"] or (doc["live"] and r["best"])) <= 1, state
+    assert seen == {"use", "keep", "worse", "single", "best"}
+
+
+def test_a_row_on_fewer_cases_is_hollow_and_says_todays_value_on_those(study_documents):
+    markup = _tables({"use": study_documents["use"]}, 'S.st.table.chip = "quick";')["use"]
+    doc = study_documents["use"]["combinations"]
+    for tr in _rows_of(markup):
+        row = next(r for r in doc["rows"] if f'data-arg="{r["id"]}"' in tr)
+        assert tr.count("is-few") == len(row["measures"]) and "is-hollow" in tr
+        there = "this case" if row["on"] == 1 else f"these {row['on']} cases"
+        assert len(re.findall(rf'title="today [^"]* on {there}"', tr)) == len(row["today"])
+    full = _rows_of(_tables({"use": study_documents["use"]}, 'S.st.table.chip = "full";')["use"])
+    assert len(full) == 25 and not any("is-few" in tr or "is-hollow" in tr for tr in full)
+
+
+def test_the_reasons_are_the_second_chips_of_failed_and_left_out(study_documents):
+    d = study_documents["use"]
+    out = _tables({"use": d}, 'S.st.table.chip = "failed"; S.st.table.why = "time";')["use"]
+    second = re.search(r'<div class="seg-chips is-reasons".*?</div>', out, re.S)[0]
+    said = re.findall(r'data-arg="([^"]*)" aria-pressed="(\w+)"[^>]*><span>([^<]*)</span> <b>(\d+)</b>', second)
+    failed = [x for x in d["status"]["runs"]["reasons"] if x["state"] == "failed"]
+    assert [(k, int(n)) for k, _, _, n in said] == [(x["key"], x["combinations"]) for x in failed]
+    assert len({words for _, _, words, _ in said}) == len(said), "two reasons of one name are told apart by their words"
+    assert [k for k, on, _, _ in said if on == "true"] == ["time"]
+    assert len(_rows_of(out)) == next(x["combinations"] for x in failed if x["key"] == "time")
+    assert "is-reasons" not in _tables({"use": d})["use"] and "is-reasons" not in _tables({"use": d}, 'S.st.table.chip = "full";')["use"]
+    retried = [x for x in d["status"]["runs"]["reasons"] if not x["ids"]]
+    assert retried and not any(x["key"] in second for x in retried), "a reason without combinations is no chip"
+
+
+def test_see_them_goes_to_the_full_looks_sorted_by_the_goal(overviews):
+    documents, got, _ = overviews
+    chart = got["use"]["slots"]["chart"]
+    run = documents["use"]["status"]["run"]
+    assert documents["use"]["results"]["near"]["count"] and f'href="#/study/t?run={run}&amp;view=combinations&amp;state=full" class="link" data-act="combinations" data-arg="full">See them<' in chart
+
+
+def test_a_study_without_combinations_yet_says_so_and_a_filter_that_leaves_none_says_which(study_documents):
+    assert "Waiting for its turn." in _words(_tables({"queued": study_documents["queued"]})["queued"])
+    out = _tables({"use": study_documents["use"]}, """S.st.table.chip = "failed"; S.st.table.why = "time"; S.st.table.filters = [{column: "m:tour_length", op: "above", value: 90}];""")["use"]
+    said = _words(out)
+    assert "Nothing matches: Failed · Out of time · Tour length at least 90 % lower." in said and 'data-act="table-clear"' in out and "sorted by" not in said
+    assert 'title="Combinations without a percent are left out."' in out
+
+
+def test_the_table_of_a_kind_of_case_is_its_own(kinds):
+    for name, markup in _tables(kinds).items():
+        doc = kinds[name]["combinations"]
+        assert len(_rows_of(markup)) == min(25, doc["counts"]["all"]), name
