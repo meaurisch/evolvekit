@@ -1,0 +1,4421 @@
+{
+ "one measure": {
+  "row_keys": [
+   [
+    "behaviour_signatures",
+    "behaviour_twin_id",
+    "behaviour_values",
+    "block",
+    "block_hash",
+    "cell",
+    "commit",
+    "competes",
+    "complexity",
+    "created_at",
+    "feedback",
+    "gated",
+    "generalization_gap",
+    "generation",
+    "holdout_margin",
+    "id",
+    "inspiration_ids",
+    "kpi_cv",
+    "kpis",
+    "last_failure",
+    "model",
+    "near_twin_id",
+    "novelty",
+    "operator",
+    "params",
+    "parent_id",
+    "penalty_total",
+    "private_score",
+    "provider",
+    "public_score",
+    "raced_out",
+    "ranking_score",
+    "reject_reason",
+    "rejected",
+    "replicates",
+    "role",
+    "score",
+    "similarity",
+    "stage_scores",
+    "stages_reached",
+    "tokens_in",
+    "tokens_out",
+    "twin_id",
+    "usd",
+    "veto"
+   ]
+  ],
+  "rows": [
+   {
+    "id": "g000-c0001",
+    "generation": 0,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "human-seed",
+    "model": "human",
+    "provider": "human",
+    "parent_id": null,
+    "inspiration_ids": [],
+    "role": "human",
+    "score": -11.22,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.22,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.002924220556778494,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.9,
+     "full": -11.22
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -11.22,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -11.22,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "67bbd7e2bfeb7048",
+     "full": "14dcd77573c5e046"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.9,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -10.9
+     },
+     "full": {
+      "kpis": {
+       "cost": 11.22,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -11.22
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "7a3ea5cfdddf"
+   },
+   {
+    "id": "g001-c0002",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.89471,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -11.0036799841,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.0036799841,
+     "late": 7.649340325
+    },
+    "kpi_cv": {
+     "cost": 0.0030303966819472776,
+     "late": 0.0009632872857401406
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -11.0036799841
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -11.0036799841,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -11.0036799841,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "7a31038fb7b7e99b"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 11.00368,
+       "late": 7.64934032
+      },
+      "vectors": {},
+      "score": -11.0036799841
+     }
+    },
+    "params": {
+     "x": 0.89471,
+     "y": 0.2,
+     "n": 4,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "0826e2055b67"
+   },
+   {
+    "id": "g001-c0003",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 2,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -11.0,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.0,
+     "late": 7.3445
+    },
+    "kpi_cv": {
+     "cost": 0.002982704967914064,
+     "late": 0.0008664934346353284
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -11.0
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -11.0,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -11.0,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "6afcbce558725063"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 11.0,
+       "late": 7.3445
+      },
+      "vectors": {},
+      "score": -11.0
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 2,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "039717e873f6"
+   },
+   {
+    "id": "g001-c0004",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.448900761779,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.448900761779,
+     "late": 6.341261339421999
+    },
+    "kpi_cv": {
+     "cost": 0.003630583401938674,
+     "late": 8.257453613352065e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.445698041201,
+     "full": -10.448900761779
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.448900761779,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.448900761779,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "8a79d62d42379d0f",
+     "full": "0766c8bfc293200c"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.445698,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": -10.445698041201
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4489008,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": -10.448900761779
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "e530d7238b84"
+   },
+   {
+    "id": "g001-c0005",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.72,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.72,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.0030606114409565954,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.4,
+     "full": -10.72
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.72,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.72,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "ea1a695d56199f17",
+     "full": "a1962687dfc0b738"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -10.4
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.72,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -10.72
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "5ca0046f3cfa"
+   },
+   {
+    "id": "g002-c0006",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.445698041201,
+    "rejected": true,
+    "reject_reason": "behavioural duplicate of g001-c0004 at stage screen",
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.445698041201,
+     "late": 6.341261339421999
+    },
+    "kpi_cv": {
+     "cost": 0.0036316965629859944,
+     "late": 8.257453613352065e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.445698041201
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -10.445698041201,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.445698041201,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": "behavioural",
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": "g001-c0004",
+    "behaviour_signatures": {
+     "screen": "8a79d62d42379d0f"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.445698,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": -10.445698041201
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "c86676992d1a"
+   },
+   {
+    "id": "g002-c0007",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.637952,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.467414274882,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.467414274882,
+     "late": 6.427278846922
+    },
+    "kpi_cv": {
+     "cost": 0.0036674395071509287,
+     "late": 0.00012866815786760692
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.464211554303999,
+     "full": -10.467414274882
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.467414274882,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.467414274882,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "e16e5dc3495d7142",
+     "full": "b82744224ebe8d63"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4642116,
+       "late": 6.42727885
+      },
+      "vectors": {},
+      "score": -10.464211554303999
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4674143,
+       "late": 6.42727885
+      },
+      "vectors": {},
+      "score": -10.467414274882
+     }
+    },
+    "params": {
+     "x": 0.637952,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "443a8fff1c94"
+   },
+   {
+    "id": "g002-c0008",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_cross",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.4,
+    "rejected": true,
+    "reject_reason": "behavioural duplicate of g001-c0005 at stage screen",
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.4,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.003154784100678337,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.4
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -10.4,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.4,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": "behavioural",
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": "g001-c0005",
+    "behaviour_signatures": {
+     "screen": "ea1a695d56199f17"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -10.4
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "2eefddb17686"
+   },
+   {
+    "id": "g002-c0009",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 17,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.598900761779001,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.598900761779001,
+     "late": 6.371261339422
+    },
+    "kpi_cv": {
+     "cost": 0.003579201893371799,
+     "late": 8.218572205856222e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.595698041201,
+     "full": -10.598900761779001
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.598900761779001,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.598900761779001,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "f29affacf0238c51",
+     "full": "870296707d88b513"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.595698,
+       "late": 6.37126134
+      },
+      "vectors": {},
+      "score": -10.595698041201
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.5989008,
+       "late": 6.37126134
+      },
+      "vectors": {},
+      "score": -10.598900761779001
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 17,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "982fe03922db"
+   },
+   {
+    "id": "g003-c0010",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 9,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.198900761779,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.198900761779,
+     "late": 6.291261339422
+    },
+    "kpi_cv": {
+     "cost": 0.003719577880038326,
+     "late": 8.323079989112434e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.195698041201,
+     "full": -10.198900761779
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.198900761779,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.198900761779,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "1fe286cd4de62035",
+     "full": "71c90c36a65b6b37"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.195698,
+       "late": 6.29126134
+      },
+      "vectors": {},
+      "score": -10.195698041201
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.1989008,
+       "late": 6.29126134
+      },
+      "vectors": {},
+      "score": -10.198900761779
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 9,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "7bdf8bc85e77"
+   },
+   {
+    "id": "g003-c0011",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 5,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0005",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.67,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.67,
+     "late": 7.3745
+    },
+    "kpi_cv": {
+     "cost": 0.003074953575169138,
+     "late": 0.0008629684765989787
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.35,
+     "full": -10.67
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.67,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.67,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "4f64311ba40c7d7f",
+     "full": "a1144b3f241e79ac"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.35,
+       "late": 7.3745
+      },
+      "vectors": {},
+      "score": -10.35
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.67,
+       "late": 7.3745
+      },
+      "vectors": {},
+      "score": -10.67
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 5,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "5b90007dd309"
+   },
+   {
+    "id": "g003-c0012",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.115594,\n        \"y\": 0.496618,\n        \"n\": 15,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.934005572836,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.934005572836,
+     "late": 5.000665444152
+    },
+    "kpi_cv": {
+     "cost": 0.0027353159509025953,
+     "late": 0.0008081664046628965
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.934005572836
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -10.934005572836,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.934005572836,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "0d77a8419768c61d"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.9340056,
+       "late": 5.00066544
+      },
+      "vectors": {},
+      "score": -10.934005572836
+     }
+    },
+    "params": {
+     "x": 0.115594,
+     "y": 0.496618,
+     "n": 15,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "10fd89688e5c"
+   },
+   {
+    "id": "g003-c0013",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.637952,\n        \"y\": 0.598982,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g002-c0007",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.464211554303999,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.464211554303999,
+     "late": 6.336589402352001
+    },
+    "kpi_cv": {
+     "cost": 0.003735810069546443,
+     "late": 6.523055901164506e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.464211554303999
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -10.464211554303999,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.464211554303999,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "0b836d5bc7a5cf4a"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4642116,
+       "late": 6.3365894
+      },
+      "vectors": {},
+      "score": -10.464211554303999
+     }
+    },
+    "params": {
+     "x": 0.637952,
+     "y": 0.598982,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "7d998ca916be"
+   },
+   {
+    "id": "g004-c0014",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.911811,\n        \"y\": 0.15792,\n        \"n\": 7,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g003-c0010",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.374312699721001,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.374312699721001,
+     "late": 7.761209729700001
+    },
+    "kpi_cv": {
+     "cost": 0.0031189549337881663,
+     "late": 0.0010302803112036828
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.374312699721001
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -10.374312699721001,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.374312699721001,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "1558c1d9168866ae"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.3743127,
+       "late": 7.76120973
+      },
+      "vectors": {},
+      "score": -10.374312699721001
+     }
+    },
+    "params": {
+     "x": 0.911811,
+     "y": 0.15792,
+     "n": 7,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "fa113966b611"
+   },
+   {
+    "id": "g004-c0015",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 7,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g003-c0010",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.098900761779001,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.098900761779001,
+     "late": 6.271261339422001
+    },
+    "kpi_cv": {
+     "cost": 0.003756409392375943,
+     "late": 8.34962354881642e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.095698041201,
+     "full": -10.098900761779001
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.098900761779001,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.098900761779001,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "396f67cb0c40982d",
+     "full": "25e4e89dc233ae8f"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.095698,
+       "late": 6.27126134
+      },
+      "vectors": {},
+      "score": -10.095698041201
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.0989008,
+       "late": 6.27126134
+      },
+      "vectors": {},
+      "score": -10.098900761779001
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 7,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "2c18942192f3"
+   },
+   {
+    "id": "g004-c0016",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.291142,\n        \"y\": 0.991672,\n        \"n\": 9,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_tpe",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.406892375332,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.406892375332,
+     "late": 3.991345313832
+    },
+    "kpi_cv": {
+     "cost": 0.0035025279712227564,
+     "late": 0.0018615885414924437
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.100078464164,
+     "full": -10.406892375332
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -10.406892375332,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.406892375332,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     1,
+     3
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "8e239ecd2310815a",
+     "full": "de39b66ff1dcc74c"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.1000785,
+       "late": 3.99134531
+      },
+      "vectors": {},
+      "score": -10.100078464164
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4068924,
+       "late": 3.99134531
+      },
+      "vectors": {},
+      "score": -10.406892375332
+     }
+    },
+    "params": {
+     "x": 0.291142,
+     "y": 0.991672,
+     "n": 9,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "97a0f18e3b09"
+   },
+   {
+    "id": "g004-c0017",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.284697,\n        \"y\": 0.359447,\n        \"n\": 19,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_tpe",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -10.600234181809,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.600234181809,
+     "late": 5.785126083382002
+    },
+    "kpi_cv": {
+     "cost": 0.0029413217379068916,
+     "late": 0.00013704860827194528
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -10.600234181809
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -10.600234181809,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -10.600234181809,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "13dd758ec12ddc47"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.6002342,
+       "late": 5.78512608
+      },
+      "vectors": {},
+      "score": -10.600234181809
+     }
+    },
+    "params": {
+     "x": 0.284697,
+     "y": 0.359447,
+     "n": 19,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "9ea0074c6cc8"
+   }
+  ],
+  "rounds": [
+   {
+    "type": "generation_finished",
+    "generation": 0,
+    "children": 1,
+    "rejected": 0,
+    "best_id": "g000-c0001",
+    "best_fitness": -11.22,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 1e-06,
+    "round_best": -11.22,
+    "adopted": false,
+    "noise_sd": 0.0,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 1,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g001-c0004",
+    "best_fitness": -10.448900761779,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 0.0012033458702845222,
+    "round_best": -10.448900761779,
+    "adopted": false,
+    "noise_sd": 0.0020926199190123428,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 2,
+    "children": 4,
+    "rejected": 2,
+    "best_id": "g001-c0004",
+    "best_fitness": -10.448900761779,
+    "spent_usd": 0.0,
+    "flat_generations": 1,
+    "stop_epsilon": 0.0010988000578952737,
+    "round_best": -10.448900761779,
+    "adopted": false,
+    "noise_sd": 0.0020478955195589034,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 3,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g003-c0010",
+    "best_fitness": -10.198900761779,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 0.0010395050303940285,
+    "round_best": -10.198900761779,
+    "adopted": false,
+    "noise_sd": 0.0019834301991145825,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 4,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g004-c0015",
+    "best_fitness": -10.098900761779001,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 0.0009275844275963553,
+    "round_best": -10.098900761779001,
+    "adopted": false,
+    "noise_sd": 0.0017908466193284644,
+    "tpe_ratio": 3.97076968426304,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   }
+  ]
+ },
+ "weights": {
+  "row_keys": [
+   [
+    "behaviour_signatures",
+    "behaviour_twin_id",
+    "behaviour_values",
+    "block",
+    "block_hash",
+    "cell",
+    "commit",
+    "competes",
+    "complexity",
+    "created_at",
+    "feedback",
+    "gated",
+    "generalization_gap",
+    "generation",
+    "holdout_margin",
+    "id",
+    "inspiration_ids",
+    "kpi_cv",
+    "kpis",
+    "last_failure",
+    "model",
+    "near_twin_id",
+    "novelty",
+    "operator",
+    "params",
+    "parent_id",
+    "penalty_total",
+    "private_score",
+    "provider",
+    "public_score",
+    "raced_out",
+    "ranking_score",
+    "reject_reason",
+    "rejected",
+    "replicates",
+    "role",
+    "score",
+    "similarity",
+    "stage_scores",
+    "stages_reached",
+    "tokens_in",
+    "tokens_out",
+    "twin_id",
+    "usd",
+    "veto"
+   ]
+  ],
+  "rows": [
+   {
+    "id": "g000-c0001",
+    "generation": 0,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "human-seed",
+    "model": "human",
+    "provider": "human",
+    "parent_id": null,
+    "inspiration_ids": [],
+    "role": "human",
+    "score": -13.061125,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.22,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.002924220556778494,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.741125,
+     "full": -13.061125
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -13.061125,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -13.061125,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "67bbd7e2bfeb7048",
+     "full": "14dcd77573c5e046"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.9,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -12.741125
+     },
+     "full": {
+      "kpis": {
+       "cost": 11.22,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -13.061125
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "7a3ea5cfdddf"
+   },
+   {
+    "id": "g001-c0002",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.89471,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.916015065349999,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.0036799841,
+     "late": 7.649340325
+    },
+    "kpi_cv": {
+     "cost": 0.0030303966819472776,
+     "late": 0.0009632872857401406
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.916015065349999
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.916015065349999,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.916015065349999,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "7a31038fb7b7e99b"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 11.00368,
+       "late": 7.64934032
+      },
+      "vectors": {},
+      "score": -12.916015065349999
+     }
+    },
+    "params": {
+     "x": 0.89471,
+     "y": 0.2,
+     "n": 4,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "0826e2055b67"
+   },
+   {
+    "id": "g001-c0003",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 2,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.836125,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.0,
+     "late": 7.3445
+    },
+    "kpi_cv": {
+     "cost": 0.002982704967914064,
+     "late": 0.0008664934346353284
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.836125
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.836125,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.836125,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "6afcbce558725063"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 11.0,
+       "late": 7.3445
+      },
+      "vectors": {},
+      "score": -12.836125
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 2,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "039717e873f6"
+   },
+   {
+    "id": "g001-c0004",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.0342160966345,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.448900761779,
+     "late": 6.341261339421999
+    },
+    "kpi_cv": {
+     "cost": 0.003630583401938674,
+     "late": 8.257453613352065e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.0310133760565,
+     "full": -12.0342160966345
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -12.0342160966345,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.0342160966345,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "8a79d62d42379d0f",
+     "full": "0766c8bfc293200c"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.445698,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": -12.0310133760565
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4489008,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": -12.0342160966345
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "e530d7238b84"
+   },
+   {
+    "id": "g001-c0005",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.561125,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.72,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.0030606114409565954,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.241125,
+     "full": -12.561125
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -12.561125,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.561125,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "ea1a695d56199f17",
+     "full": "a1962687dfc0b738"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -12.241125
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.72,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -12.561125
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "5ca0046f3cfa"
+   },
+   {
+    "id": "g002-c0006",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.0310133760565,
+    "rejected": true,
+    "reject_reason": "behavioural duplicate of g001-c0004 at stage screen",
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.445698041201,
+     "late": 6.341261339421999
+    },
+    "kpi_cv": {
+     "cost": 0.0036316965629859944,
+     "late": 8.257453613352065e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.0310133760565
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.0310133760565,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.0310133760565,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": "behavioural",
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": "g001-c0004",
+    "behaviour_signatures": {
+     "screen": "8a79d62d42379d0f"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.445698,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": -12.0310133760565
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "c86676992d1a"
+   },
+   {
+    "id": "g002-c0007",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.637952,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.0742339866125,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.467414274882,
+     "late": 6.427278846922
+    },
+    "kpi_cv": {
+     "cost": 0.0036674395071509287,
+     "late": 0.00012866815786760692
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.071031266034499,
+     "full": -12.0742339866125
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -12.0742339866125,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.0742339866125,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "e16e5dc3495d7142",
+     "full": "b82744224ebe8d63"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4642116,
+       "late": 6.42727885
+      },
+      "vectors": {},
+      "score": -12.071031266034499
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4674143,
+       "late": 6.42727885
+      },
+      "vectors": {},
+      "score": -12.0742339866125
+     }
+    },
+    "params": {
+     "x": 0.637952,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "443a8fff1c94"
+   },
+   {
+    "id": "g002-c0008",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_cross",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.241125,
+    "rejected": true,
+    "reject_reason": "behavioural duplicate of g001-c0005 at stage screen",
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.4,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.003154784100678337,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.241125
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.241125,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.241125,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": "behavioural",
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": "g001-c0005",
+    "behaviour_signatures": {
+     "screen": "ea1a695d56199f17"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": -12.241125
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "2eefddb17686"
+   },
+   {
+    "id": "g002-c0009",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 17,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.1917160966345,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.598900761779001,
+     "late": 6.371261339422
+    },
+    "kpi_cv": {
+     "cost": 0.003579201893371799,
+     "late": 8.218572205856222e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.1885133760565,
+     "full": -12.1917160966345
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -12.1917160966345,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.1917160966345,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "f29affacf0238c51",
+     "full": "870296707d88b513"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.595698,
+       "late": 6.37126134
+      },
+      "vectors": {},
+      "score": -12.1885133760565
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.5989008,
+       "late": 6.37126134
+      },
+      "vectors": {},
+      "score": -12.1917160966345
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 17,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "982fe03922db"
+   },
+   {
+    "id": "g003-c0010",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 9,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -11.771716096634501,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.198900761779,
+     "late": 6.291261339422
+    },
+    "kpi_cv": {
+     "cost": 0.003719577880038326,
+     "late": 8.323079989112434e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -11.7685133760565,
+     "full": -11.771716096634501
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -11.771716096634501,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -11.771716096634501,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "1fe286cd4de62035",
+     "full": "71c90c36a65b6b37"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.195698,
+       "late": 6.29126134
+      },
+      "vectors": {},
+      "score": -11.7685133760565
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.1989008,
+       "late": 6.29126134
+      },
+      "vectors": {},
+      "score": -11.771716096634501
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 9,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "7bdf8bc85e77"
+   },
+   {
+    "id": "g003-c0011",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 5,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0005",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.193624999999999,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.35,
+     "late": 7.3745
+    },
+    "kpi_cv": {
+     "cost": 0.003170024603580165,
+     "late": 0.0008629684765989787
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.193624999999999
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.193624999999999,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.193624999999999,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "4f64311ba40c7d7f"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.35,
+       "late": 7.3745
+      },
+      "vectors": {},
+      "score": -12.193624999999999
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 5,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "5b90007dd309"
+   },
+   {
+    "id": "g003-c0012",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.115594,\n        \"y\": 0.496618,\n        \"n\": 15,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.184171933874,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.934005572836,
+     "late": 5.000665444152
+    },
+    "kpi_cv": {
+     "cost": 0.0027353159509025953,
+     "late": 0.0008081664046628965
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.184171933874
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.184171933874,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.184171933874,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "0d77a8419768c61d"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.9340056,
+       "late": 5.00066544
+      },
+      "vectors": {},
+      "score": -12.184171933874
+     }
+    },
+    "params": {
+     "x": 0.115594,
+     "y": 0.496618,
+     "n": 15,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "10fd89688e5c"
+   },
+   {
+    "id": "g003-c0013",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.637952,\n        \"y\": 0.598982,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g002-c0007",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.04836097754,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.464213626951999,
+     "late": 6.336589402352001
+    },
+    "kpi_cv": {
+     "cost": 0.003735809329594111,
+     "late": 6.523055901164506e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.048358904891998,
+     "full": -12.04836097754
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -12.04836097754,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.04836097754,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "0b836d5bc7a5cf4a",
+     "full": "6eeec0c1d662baf5"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4642116,
+       "late": 6.3365894
+      },
+      "vectors": {},
+      "score": -12.048358904891998
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4642136,
+       "late": 6.3365894
+      },
+      "vectors": {},
+      "score": -12.04836097754
+     }
+    },
+    "params": {
+     "x": 0.637952,
+     "y": 0.598982,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "7d998ca916be"
+   },
+   {
+    "id": "g004-c0014",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.911811,\n        \"y\": 0.15792,\n        \"n\": 7,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g003-c0010",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.314615132146,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.374312699721001,
+     "late": 7.761209729700001
+    },
+    "kpi_cv": {
+     "cost": 0.0031189549337881663,
+     "late": 0.0010302803112036828
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.314615132146
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.314615132146,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.314615132146,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "1558c1d9168866ae"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.3743127,
+       "late": 7.76120973
+      },
+      "vectors": {},
+      "score": -12.314615132146
+     }
+    },
+    "params": {
+     "x": 0.911811,
+     "y": 0.15792,
+     "n": 7,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "fa113966b611"
+   },
+   {
+    "id": "g004-c0015",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 7,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g003-c0010",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -11.666716096634502,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.098900761779001,
+     "late": 6.271261339422001
+    },
+    "kpi_cv": {
+     "cost": 0.003756409392375943,
+     "late": 8.34962354881642e-05
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -11.6635133760565,
+     "full": -11.666716096634502
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -11.666716096634502,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -11.666716096634502,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "396f67cb0c40982d",
+     "full": "25e4e89dc233ae8f"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.095698,
+       "late": 6.27126134
+      },
+      "vectors": {},
+      "score": -11.6635133760565
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.0989008,
+       "late": 6.27126134
+      },
+      "vectors": {},
+      "score": -11.666716096634502
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 7,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "2c18942192f3"
+   },
+   {
+    "id": "g004-c0016",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.291142,\n        \"y\": 0.991672,\n        \"n\": 9,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_tpe",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -11.40472870379,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.406892375332,
+     "late": 3.991345313832
+    },
+    "kpi_cv": {
+     "cost": 0.0035025279712227564,
+     "late": 0.0018615885414924437
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -11.097914792622,
+     "full": -11.40472870379
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": -11.40472870379,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -11.40472870379,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     1,
+     3
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "8e239ecd2310815a",
+     "full": "de39b66ff1dcc74c"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.1000785,
+       "late": 3.99134531
+      },
+      "vectors": {},
+      "score": -11.097914792622
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4068924,
+       "late": 3.99134531
+      },
+      "vectors": {},
+      "score": -11.40472870379
+     }
+    },
+    "params": {
+     "x": 0.291142,
+     "y": 0.991672,
+     "n": 9,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "97a0f18e3b09"
+   },
+   {
+    "id": "g004-c0017",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.284697,\n        \"y\": 0.359447,\n        \"n\": 19,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_tpe",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -12.046515702654501,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.600234181809,
+     "late": 5.785126083382002
+    },
+    "kpi_cv": {
+     "cost": 0.0029413217379068916,
+     "late": 0.00013704860827194528
+    },
+    "penalty_total": 0,
+    "stage_scores": {
+     "screen": -12.046515702654501
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -12.046515702654501,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -12.046515702654501,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "13dd758ec12ddc47"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.6002342,
+       "late": 5.78512608
+      },
+      "vectors": {},
+      "score": -12.046515702654501
+     }
+    },
+    "params": {
+     "x": 0.284697,
+     "y": 0.359447,
+     "n": 19,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "9ea0074c6cc8"
+   }
+  ],
+  "rounds": [
+   {
+    "type": "generation_finished",
+    "generation": 0,
+    "children": 1,
+    "rejected": 0,
+    "best_id": "g000-c0001",
+    "best_fitness": -13.061125,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 1e-06,
+    "round_best": -13.061125,
+    "adopted": false,
+    "noise_sd": 0.0,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 1,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g001-c0004",
+    "best_fitness": -12.0342160966345,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 0.0008605763406840844,
+    "round_best": -12.0342160966345,
+    "adopted": false,
+    "noise_sd": 0.0014965432938415844,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 2,
+    "children": 4,
+    "rejected": 2,
+    "best_id": "g001-c0004",
+    "best_fitness": -12.0342160966345,
+    "spent_usd": 0.0,
+    "flat_generations": 1,
+    "stop_epsilon": 0.0008025886997583865,
+    "round_best": -12.0342160966345,
+    "adopted": false,
+    "noise_sd": 0.0014958297376067833,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 3,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g003-c0010",
+    "best_fitness": -11.771716096634501,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 0.0007385804459824599,
+    "round_best": -11.771716096634501,
+    "adopted": false,
+    "noise_sd": 0.001409250285668981,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 4,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g004-c0016",
+    "best_fitness": -11.40472870379,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 0.0007232861106256898,
+    "round_best": -11.40472870379,
+    "adopted": false,
+    "noise_sd": 0.0013964168085246322,
+    "tpe_ratio": 3.97076968426304,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   }
+  ]
+ },
+ "levels": {
+  "row_keys": [
+   [
+    "behaviour_signatures",
+    "behaviour_twin_id",
+    "behaviour_values",
+    "block",
+    "block_hash",
+    "cell",
+    "commit",
+    "competes",
+    "complexity",
+    "created_at",
+    "feedback",
+    "gated",
+    "generalization_gap",
+    "generation",
+    "holdout_margin",
+    "id",
+    "inspiration_ids",
+    "kpi_cv",
+    "kpis",
+    "last_failure",
+    "model",
+    "near_twin_id",
+    "novelty",
+    "operator",
+    "params",
+    "parent_id",
+    "penalty_total",
+    "private_score",
+    "provider",
+    "public_score",
+    "raced_out",
+    "ranking_score",
+    "reject_reason",
+    "rejected",
+    "replicates",
+    "role",
+    "score",
+    "similarity",
+    "stage_scores",
+    "stages_reached",
+    "tokens_in",
+    "tokens_out",
+    "twin_id",
+    "usd",
+    "veto"
+   ]
+  ],
+  "rows": [
+   {
+    "id": "g000-c0001",
+    "generation": 0,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "human-seed",
+    "model": "human",
+    "provider": "human",
+    "parent_id": null,
+    "inspiration_ids": [],
+    "role": "human",
+    "score": 0.0,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.22,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.002924220556778494,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 0.0,
+     "full": 0.0
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 0.0,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 0.0,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "67bbd7e2bfeb7048",
+     "full": "14dcd77573c5e046"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.9,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": 0.0
+     },
+     "full": {
+      "kpis": {
+       "cost": 11.22,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": 0.0
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "7a3ea5cfdddf"
+   },
+   {
+    "id": "g001-c0002",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.89471,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": -0.1842882566321026,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.0036799841,
+     "late": 7.649340325
+    },
+    "kpi_cv": {
+     "cost": 0.0030303966819472776,
+     "late": 0.0009632872857401406
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": -0.1842882566321026
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": -0.1842882566321026,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": -0.1842882566321026,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "7a31038fb7b7e99b"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 11.00368,
+       "late": 7.64934032
+      },
+      "vectors": {},
+      "score": -0.1842882566321026
+     }
+    },
+    "params": {
+     "x": 0.89471,
+     "y": 0.2,
+     "n": 4,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "0826e2055b67"
+   },
+   {
+    "id": "g001-c0003",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 2,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 0.01357531716610173,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 11.0,
+     "late": 7.3445
+    },
+    "kpi_cv": {
+     "cost": 0.002982704967914064,
+     "late": 0.0008664934346353284
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 0.01357531716610173
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": 0.01357531716610173,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 0.01357531716610173,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "6afcbce558725063"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 11.0,
+       "late": 7.3445
+      },
+      "vectors": {},
+      "score": 0.01357531716610173
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 2,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "039717e873f6"
+   },
+   {
+    "id": "g001-c0004",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 3.4415216541966056,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.448900761779,
+     "late": 6.341261339421999
+    },
+    "kpi_cv": {
+     "cost": 0.003630583401938674,
+     "late": 8.257453613352065e-05
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 2.4415216541966056,
+     "full": 3.4415216541966056
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 3.4415216541966056,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 3.4415216541966056,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "8a79d62d42379d0f",
+     "full": "0766c8bfc293200c"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.445698,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": 2.4415216541966056
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4489008,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": 3.4415216541966056
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "e530d7238b84"
+   },
+   {
+    "id": "g001-c0005",
+    "generation": 1,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 2.0,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.72,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.0030606114409565954,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 2.0,
+     "full": 2.0
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 2.0,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 2.0,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "ea1a695d56199f17",
+     "full": "a1962687dfc0b738"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": 2.0
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.72,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": 2.0
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "5ca0046f3cfa"
+   },
+   {
+    "id": "g002-c0006",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 2.4415216541966056,
+    "rejected": true,
+    "reject_reason": "behavioural duplicate of g001-c0004 at stage screen",
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.445698041201,
+     "late": 6.341261339421999
+    },
+    "kpi_cv": {
+     "cost": 0.0036316965629859944,
+     "late": 8.257453613352065e-05
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 2.4415216541966056
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": 2.4415216541966056,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 2.4415216541966056,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": "behavioural",
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": "g001-c0004",
+    "behaviour_signatures": {
+     "screen": "8a79d62d42379d0f"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.445698,
+       "late": 6.34126134
+      },
+      "vectors": {},
+      "score": 2.4415216541966056
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "c86676992d1a"
+   },
+   {
+    "id": "g002-c0007",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.637952,\n        \"y\": 0.559983,\n        \"n\": 14,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 3.4272531102741004,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.467414274882,
+     "late": 6.427278846922
+    },
+    "kpi_cv": {
+     "cost": 0.0036674395071509287,
+     "late": 0.00012866815786760692
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 2.4272531102741004,
+     "full": 3.4272531102741004
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 3.4272531102741004,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 3.4272531102741004,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "e16e5dc3495d7142",
+     "full": "b82744224ebe8d63"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4642116,
+       "late": 6.42727885
+      },
+      "vectors": {},
+      "score": 2.4272531102741004
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4674143,
+       "late": 6.42727885
+      },
+      "vectors": {},
+      "score": 3.4272531102741004
+     }
+    },
+    "params": {
+     "x": 0.637952,
+     "y": 0.559983,
+     "n": 14,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "443a8fff1c94"
+   },
+   {
+    "id": "g002-c0008",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 4,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_cross",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g000-c0001",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 2.0,
+    "rejected": true,
+    "reject_reason": "behavioural duplicate of g001-c0005 at stage screen",
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.4,
+     "late": 7.3645000000000005
+    },
+    "kpi_cv": {
+     "cost": 0.003154784100678337,
+     "late": 0.0008641402716653091
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 2.0
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": 2.0,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 2.0,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": "behavioural",
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": "g001-c0005",
+    "behaviour_signatures": {
+     "screen": "ea1a695d56199f17"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.4,
+       "late": 7.3645
+      },
+      "vectors": {},
+      "score": 2.0
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 4,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "2eefddb17686"
+   },
+   {
+    "id": "g002-c0009",
+    "generation": 2,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 17,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 3.436871209691545,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.598900761779001,
+     "late": 6.371261339422
+    },
+    "kpi_cv": {
+     "cost": 0.003579201893371799,
+     "late": 8.218572205856222e-05
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 1.436871209691545,
+     "full": 3.436871209691545
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 3.436871209691545,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 3.436871209691545,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "f29affacf0238c51",
+     "full": "870296707d88b513"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.595698,
+       "late": 6.37126134
+      },
+      "vectors": {},
+      "score": 1.436871209691545
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.5989008,
+       "late": 6.37126134
+      },
+      "vectors": {},
+      "score": 3.436871209691545
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 17,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "982fe03922db"
+   },
+   {
+    "id": "g003-c0010",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 9,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 5.448564800980551,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.198900761779,
+     "late": 6.291261339422
+    },
+    "kpi_cv": {
+     "cost": 0.003719577880038326,
+     "late": 8.323079989112434e-05
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 3.448564800980552,
+     "full": 5.448564800980551
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 5.448564800980551,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 5.448564800980551,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "1fe286cd4de62035",
+     "full": "71c90c36a65b6b37"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.195698,
+       "late": 6.29126134
+      },
+      "vectors": {},
+      "score": 3.448564800980552
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.1989008,
+       "late": 6.29126134
+      },
+      "vectors": {},
+      "score": 5.448564800980551
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 9,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "7bdf8bc85e77"
+   },
+   {
+    "id": "g003-c0011",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.8,\n        \"y\": 0.2,\n        \"n\": 5,\n        \"mode\": \"c\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0005",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 1.9932110900632694,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.67,
+     "late": 7.3745
+    },
+    "kpi_cv": {
+     "cost": 0.003074953575169138,
+     "late": 0.0008629684765989787
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 2.9932110900632694,
+     "full": 1.9932110900632694
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 1.9932110900632694,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 1.9932110900632694,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     3,
+     0
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "4f64311ba40c7d7f",
+     "full": "a1144b3f241e79ac"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.35,
+       "late": 7.3745
+      },
+      "vectors": {},
+      "score": 2.9932110900632694
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.67,
+       "late": 7.3745
+      },
+      "vectors": {},
+      "score": 1.9932110900632694
+     }
+    },
+    "params": {
+     "x": 0.8,
+     "y": 0.2,
+     "n": 5,
+     "mode": "c"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "5b90007dd309"
+   },
+   {
+    "id": "g003-c0012",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.115594,\n        \"y\": 0.496618,\n        \"n\": 15,\n        \"mode\": \"a\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 0.49837324258176835,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.934005572836,
+     "late": 5.000665444152
+    },
+    "kpi_cv": {
+     "cost": 0.0027353159509025953,
+     "late": 0.0008081664046628965
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 0.49837324258176835
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": 0.49837324258176835,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 0.49837324258176835,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "0d77a8419768c61d"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.9340056,
+       "late": 5.00066544
+      },
+      "vectors": {},
+      "score": 0.49837324258176835
+     }
+    },
+    "params": {
+     "x": 0.115594,
+     "y": 0.496618,
+     "n": 15,
+     "mode": "a"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "10fd89688e5c"
+   },
+   {
+    "id": "g003-c0013",
+    "generation": 3,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.598982,\n        \"n\": 17,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g002-c0009",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 1.4499628437324816,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.595698041201,
+     "late": 6.280571894852001
+    },
+    "kpi_cv": {
+     "cost": 0.0036437198567602787,
+     "late": 1.7511120810852098e-05
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 1.4499628437324816
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": 1.4499628437324816,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 1.4499628437324816,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "2828cc09be8328e9"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.595698,
+       "late": 6.28057189
+      },
+      "vectors": {},
+      "score": 1.4499628437324816
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.598982,
+     "n": 17,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "c5e699dc7424"
+   },
+   {
+    "id": "g004-c0014",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.911811,\n        \"y\": 0.15792,\n        \"n\": 7,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_lhs",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g003-c0010",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 1.7540065322102465,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.374312699721001,
+     "late": 7.761209729700001
+    },
+    "kpi_cv": {
+     "cost": 0.0031189549337881663,
+     "late": 0.0010302803112036828
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 1.7540065322102465
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": 1.7540065322102465,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 1.7540065322102465,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "1558c1d9168866ae"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.3743127,
+       "late": 7.76120973
+      },
+      "vectors": {},
+      "score": 1.7540065322102465
+     }
+    },
+    "params": {
+     "x": 0.911811,
+     "y": 0.15792,
+     "n": 7,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "fa113966b611"
+   },
+   {
+    "id": "g004-c0015",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.609351,\n        \"y\": 0.559983,\n        \"n\": 7,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_local",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g003-c0010",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 5.451151142048465,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.098900761779001,
+     "late": 6.271261339422001
+    },
+    "kpi_cv": {
+     "cost": 0.003756409392375943,
+     "late": 8.34962354881642e-05
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 4.451151142048465,
+     "full": 5.451151142048465
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 5.451151142048465,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 5.451151142048465,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     2,
+     2
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "396f67cb0c40982d",
+     "full": "25e4e89dc233ae8f"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.095698,
+       "late": 6.27126134
+      },
+      "vectors": {},
+      "score": 4.451151142048465
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.0989008,
+       "late": 6.27126134
+      },
+      "vectors": {},
+      "score": 5.451151142048465
+     }
+    },
+    "params": {
+     "x": 0.609351,
+     "y": 0.559983,
+     "n": 7,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "2c18942192f3"
+   },
+   {
+    "id": "g004-c0016",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.291142,\n        \"y\": 0.991672,\n        \"n\": 9,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_tpe",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 4.499894909157007,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.406892375332,
+     "late": 3.991345313832
+    },
+    "kpi_cv": {
+     "cost": 0.0035025279712227564,
+     "late": 0.0018615885414924437
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 4.499894909157007,
+     "full": 4.499894909157007
+    },
+    "stages_reached": [
+     "static",
+     "screen",
+     "full"
+    ],
+    "public_score": 4.499894909157007,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 4.499894909157007,
+    "last_failure": null,
+    "feedback": {},
+    "cell": [
+     1,
+     3
+    ],
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "8e239ecd2310815a",
+     "full": "de39b66ff1dcc74c"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.1000785,
+       "late": 3.99134531
+      },
+      "vectors": {},
+      "score": 4.499894909157007
+     },
+     "full": {
+      "kpis": {
+       "cost": 10.4068924,
+       "late": 3.99134531
+      },
+      "vectors": {},
+      "score": 4.499894909157007
+     }
+    },
+    "params": {
+     "x": 0.291142,
+     "y": 0.991672,
+     "n": 9,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 2,
+    "competes": true,
+    "complexity": 15,
+    "block_hash": "97a0f18e3b09"
+   },
+   {
+    "id": "g004-c0017",
+    "generation": 4,
+    "block": "def configure():\n    \"\"\"The solver\"s parameters. Change the values, keep the keys.\"\"\"\n    return {\n        \"x\": 0.0291998,\n        \"y\": 0.851289,\n        \"n\": 12,\n        \"mode\": \"b\",\n    }\n",
+    "operator": "param_tpe",
+    "model": "none",
+    "provider": "none",
+    "parent_id": "g001-c0004",
+    "inspiration_ids": [],
+    "role": "none",
+    "score": 3.4999451277505615,
+    "rejected": false,
+    "reject_reason": null,
+    "kpis": {
+     "complexity": 17.0,
+     "static_problems": 0.0,
+     "cost": 10.32333274832004,
+     "late": 3.7520478079580006
+    },
+    "kpi_cv": {
+     "cost": 0.0028079446179772915,
+     "late": 0.002323950324515966
+    },
+    "penalty_total": 0.0,
+    "stage_scores": {
+     "screen": 3.4999451277505615
+    },
+    "stages_reached": [
+     "static",
+     "screen"
+    ],
+    "public_score": 3.4999451277505615,
+    "private_score": null,
+    "generalization_gap": null,
+    "ranking_score": 3.4999451277505615,
+    "last_failure": null,
+    "feedback": {},
+    "cell": null,
+    "novelty": null,
+    "twin_id": null,
+    "near_twin_id": null,
+    "similarity": null,
+    "behaviour_twin_id": null,
+    "behaviour_signatures": {
+     "screen": "bd901086bd10372d"
+    },
+    "behaviour_values": {
+     "screen": {
+      "kpis": {
+       "cost": 10.3233327,
+       "late": 3.75204781
+      },
+      "vectors": {},
+      "score": 3.4999451277505615
+     }
+    },
+    "params": {
+     "x": 0.0291998,
+     "y": 0.851289,
+     "n": 12,
+     "mode": "b"
+    },
+    "raced_out": null,
+    "gated": null,
+    "veto": null,
+    "holdout_margin": null,
+    "replicates": 0,
+    "competes": false,
+    "complexity": 15,
+    "block_hash": "9a7e2330beef"
+   }
+  ],
+  "rounds": [
+   {
+    "type": "generation_finished",
+    "generation": 0,
+    "children": 1,
+    "rejected": 0,
+    "best_id": "g000-c0001",
+    "best_fitness": 0.0,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 1e-06,
+    "round_best": 0.0,
+    "adopted": false,
+    "noise_sd": 0.0,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 1,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g001-c0004",
+    "best_fitness": 3.4415216541966056,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 1e-06,
+    "round_best": 3.4415216541966056,
+    "adopted": false,
+    "noise_sd": 0.0,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 2,
+    "children": 4,
+    "rejected": 2,
+    "best_id": "g001-c0004",
+    "best_fitness": 3.4415216541966056,
+    "spent_usd": 0.0,
+    "flat_generations": 1,
+    "stop_epsilon": 1e-06,
+    "round_best": 3.4415216541966056,
+    "adopted": false,
+    "noise_sd": 0.0,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 3,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g003-c0010",
+    "best_fitness": 5.448564800980551,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 1e-06,
+    "round_best": 5.448564800980551,
+    "adopted": false,
+    "noise_sd": 0.0,
+    "tpe_ratio": null,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   },
+   {
+    "type": "generation_finished",
+    "generation": 4,
+    "children": 4,
+    "rejected": 0,
+    "best_id": "g004-c0015",
+    "best_fitness": 5.451151142048465,
+    "spent_usd": 0.0,
+    "flat_generations": 0,
+    "stop_epsilon": 1e-06,
+    "round_best": 5.451151142048465,
+    "adopted": false,
+    "noise_sd": 0.0,
+    "tpe_ratio": 3.9705668397379874,
+    "big_steps": 0,
+    "breadth_at_ceiling": null
+   }
+  ]
+ }
+}
