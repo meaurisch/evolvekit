@@ -13,10 +13,11 @@
      chip     "all", "running", "full", "quick", "failed" or "out": the rows of that `state`.
      why      the `key` of a reason of `runs.reasons`: the rows whose `reason` it is.
      filters  `[{column, op, value}]`, joined by and; `column` is the key of a measure's or a setting's column, `op` is
-              "above" (the value is at least `value`), "below" (at most), "is" or "one_of" (`value` a list). Made by
+              "above", "below" (neither has the value itself), "is" or "one_of" (`value` a list). Made by
               `filterOf`, so a filter that exists has a value its column can have.
-              On the goal's column the value is the percent in the goal's own words, so "above 3" is
-              "at least 3 % lower" on a goal that is better lower; a row without a percent is left out.
+              On the goal's column the value is the percent in the goal's own words, so "above" of 3 is
+              "at least 3 % lower" on a goal that is better lower ("below": at most), the 3 % itself among them; a row
+              without a percent is left out.
      sort     `{key, dir}`, `dir` "asc" or "desc"; absent: the goal, best first.
      open     a combination's number to open its drawer (the address's `n=`).
    Nothing here counts or judges the study: the percent, the measures and the sentences are the document's. */
@@ -128,8 +129,9 @@
   function matches(col, filter, row) {
     var v = col.goal ? row.change_pct : cell(col, row);
     if (!present(v)) return false;
-    if (filter.op === "above") return typeof v === "number" && v >= Number(filter.value);
-    if (filter.op === "below") return typeof v === "number" && v <= Number(filter.value);
+    var wanted = Number(filter.value), off = col.goal ? 1e-9 : 0;  // the edge of the goal's is inside, whatever its last bit, as `near` counts
+    if (filter.op === "above") return typeof v === "number" && (col.goal ? v >= wanted - off : v > wanted);
+    if (filter.op === "below") return typeof v === "number" && (col.goal ? v <= wanted + off : v < wanted);
     if (filter.op === "one_of") {
       return (filter.value || []).some(function (w) { return same(v, w); });
     }
@@ -145,9 +147,9 @@
     else if (col.goal) list = ["above", "below"];
     else if (numeric(col)) list = ["above", "below", "is"];
     else list = col.type === "bool" || !(col.choices || []).length ? ["is"] : ["is", "one_of"];
-    return list.map(function (op) { return { op: op, words: OPS[op] }; });
+    return list.map(function (op) { return { op: op, words: (col.goal ? GOAL_OPS : OPS)[op] }; });
   }
-  var OPS = { above: "at least", below: "at most", is: "equal to", one_of: "one of" };
+  var OPS = { above: "above", below: "below", is: "equal to", one_of: "one of" }, GOAL_OPS = { above: "at least", below: "at most" };
   /** A filter of what was typed or chosen: `{filter}`, or `{error}`, the sentence that says what is missing. `raw` is a
       text, and of "one_of" a list of them; a choice's value is the choice itself. */
   function filterOf(col, op, raw) {
@@ -171,21 +173,24 @@
   function filterWords(col, f) {
     if (col.goal) {
       var back = f.value < 0, least = (f.op === "above") !== back;
-      return col.label + " " + OPS[least ? "above" : "below"] + " " + EK.value(Math.abs(f.value)) + " % " + (back ? away(col.direction) : col.direction === "higher" ? "higher" : "lower");
+      return col.label + " " + GOAL_OPS[least ? "above" : "below"] + " " + EK.value(Math.abs(f.value)) + " % " + (back ? away(col.direction) : col.direction === "higher" ? "higher" : "lower");
     }
     if (f.op === "one_of") return col.label + " one of " + f.value.map(EK.value).join(", ");
     return col.label + " " + (f.op === "is" && !numeric(col) ? "is" : OPS[f.op]) + " " + EK.value(f.value) + (col.unit ? " " + col.unit : "");
   }
 
   // ------------------------------------------------------------------ rows
-  /** The default sort: the goal, best first. */
+  /** The default sort: the goal, best first (full looks before the others: `GOAL_ORDER`). */
   function defaultSort(doc) {
     var goal = goalOf(doc);
     return { key: goal ? "m:" + goal.name : "n", dir: goal ? "desc" : "asc" };
   }
 
+  /** By the goal full looks come first, whichever way it goes, then quick looks and what runs, then what failed or was left out:
+      a figure on a few cases never stands above one on all of them. */
+  var GOAL_ORDER = { full: 0, quick: 1, running: 1, failed: 2, out: 2 };
   /** The rows of `doc` (`opts`: as `columns`') that the chip, the reason and the filters leave, in the order of `state.sort`. Missing values
-      come last whichever way it goes; on the goal, failed and left-out rows come last too; ties go by number. */
+      come last whichever way it goes; on the goal, each group of `GOAL_ORDER` in the goal's order; ties go by number. */
   function rows(doc, state, opts) {
     var s = state || {}, cols = columns(doc, opts), byKey = {};
     cols.forEach(function (c) { byKey[c.key] = c; });
@@ -197,10 +202,9 @@
       return tests.every(function (f) { return matches(byKey[f.column], f, r); });
     });
     var sort = s.sort && byKey[s.sort.key] ? s.sort : defaultSort(doc), col = byKey[sort.key] || byKey.n, sign = sort.dir === "asc" ? 1 : -1;
-    var lastly = col.goal;
-    var keyed = kept.map(function (r) { return { r: r, k: sortValue(col, r), bad: lastly && (r.state === "failed" || r.state === "out") }; });
+    var keyed = kept.map(function (r) { return { r: r, k: sortValue(col, r), group: col.goal ? GOAL_ORDER[r.state] : 0 }; });
     keyed.sort(function (a, b) {
-      if (a.bad !== b.bad) return a.bad ? 1 : -1;
+      if (a.group !== b.group) return a.group - b.group;
       if ((a.k == null) !== (b.k == null)) return a.k == null ? 1 : -1;
       if (a.k && b.k) {
         if (a.k.tier !== b.k.tier) return (a.k.tier - b.k.tier) * (col.goal ? 1 : sign);
@@ -299,10 +303,10 @@
     if (numeric(col) || col.key === "n" || col.key === "round") return up ? "smallest first" : "largest first";
     return up ? "A to Z" : "Z to A";
   }
-  /** A sort in words: "tour length, best first". */
+  /** A sort in words: "tour length, best first, full looks first"; `opts.chip` (the rows are of one state): nothing is first. */
   function sortWords(doc, sort, opts) {
     var now = sort || defaultSort(doc), col = columns(doc, opts).filter(function (c) { return c.key === now.key; })[0];
-    return col ? nameOf(col) + ", " + wayWords(col, now.dir) : "";
+    return col ? nameOf(col) + ", " + wayWords(col, now.dir) + (col.goal && !(opts && opts.chip) ? ", full looks first" : "") : "";
   }
 
   // ------------------------------------------------------------------ what a poll changed
@@ -357,7 +361,7 @@
   }
   function own() { return S.st.table || (S.st.table = newTable({})); }
   function rowsDoc() { return S.st.combos || NONE; }
-  function study() { return { code: S.isCode() }; }
+  function study() { var t = own(); return { code: S.isCode(), chip: t.chip !== "all" ? t.chip : null }; }
   /** The row of a combination, by its id; undefined where the table has none. */
   function rowOf(id) { return rowsDoc().rows.filter(function (r) { return r.id === id; })[0]; }
   /** Bring what an address asked for to the document that came: what is not there is dropped. */
@@ -421,6 +425,14 @@
         hidden: key === "running" && !rowsDoc().live && !counts.running && t.chip !== key };
     });
   }
+  var NOTE = "combo-all";
+  function noteOpen() { return !!(S.st.openNotes || {})[NOTE]; }
+  /** What the chip All counts, and what the strip's *tried* does; every number is a key. */
+  function allWords() {
+    var out = (rowsDoc().counts || {}).out, ran = S.st.status.ran;
+    return html`Every combination the search drew${S.isLive() ? " so far" : ""}${out ? ", the " + (out === 1 ? "one" : EK.int(out)) + " left out among them" : ""}.${ran && ran.combinations != null
+      ? html` <em>${EK.int(ran.combinations)} tried</em> counts the ones that were run, ${S.todays()} among them.` : ""}`;
+  }
   /** The columns that can be off: every measure but the goal, every setting, and who proposed. */
   function choosable(cols) { return cols.filter(function (c) { return (c.group === "measure" && !c.goal) || c.group === "setting" || c.group === "by"; }); }
   function offKeys(cols) { var t = own(); return choosable(cols).filter(function (c) { return c.off ? t.shown.indexOf(c.key) < 0 : t.hidden.indexOf(c.key) >= 0; }).map(function (c) { return c.key; }); }
@@ -455,10 +467,11 @@
   /** Every part of the tab that a poll may change. */
   function parts() {
     var t = own(), d = rowsDoc(), phone = EK.isPhone(), list = T.rows(d, t, study()), all = allColumns(), sort = sorted(), goal = T.goalOf(d) || {}, none = noRows();
-    var words = T.sortWords(d, sort, study()).replace(/, best first$/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live && S.isLive(), waits: S.unread(), href: rowHref };
+    var words = T.sortWords(d, sort, study()).replace(/, best first(?=,|$)/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live && S.isLive(), waits: S.unread(), href: rowHref };
     var of = phone ? cards(list, all, words, drawn) : table(list, all, sort, words, drawn), why = reasons();
     return { phone: phone, none: none, table: of.table, columns: columnsWords(all), sort: sortButton(),
-      slots: { "combo-reasons": String(why.length ? EK.chips(why, { label: "Show by reason", act: "reason-chip", cls: "is-reasons" }) : ""), "combo-filters": String(EK.filterRow(filterWords())),
+      slots: { "combo-all": String(EK.infoButton(NOTE, "What All counts", noteOpen())), "combo-all-note": noteOpen() ? String(EK.infoText(NOTE, allWords())) : "",
+        "combo-reasons": String(why.length ? EK.chips(why, { label: "Show by reason", act: "reason-chip", cls: "is-reasons" }) : ""), "combo-filters": String(EK.filterRow(filterWords())),
         "combo-picked": String(pickedHtml()), "combo-foot": String(of.foot),
         "combo-empty": String(none ? html`<div class="plot-empty"><p class="type-body">${none}</p></div>` : list.length ? "" : html`<div class="combo-nothing"><p class="type-body">Nothing matches: ${inForce().join(" · ")}.</p>${EK.button("Clear", { kind: "secondary", size: "s", act: "table-clear" })}</div>`) } };
   }
@@ -490,13 +503,13 @@
     var controls = p.phone ? html`<div class="combo-controls">${opens("sort", html`<span class="sort-words">${p.sort.words}</span><span class="sort-way" aria-hidden="true">${p.sort.way}</span>`, { label: p.sort.label, cls: "pill-btn combo-sort" })}${opens("filter", "Filter")}${only}</div>
         <div class="combo-controls">${find}${csv}</div><div id="combo-pop"></div>`
       : html`<div class="combo-controls">${find}${opens("filter", "+ Filter")}${opens("columns", p.columns)}${only}${csv}<div id="combo-pop"></div></div>`;
-    return html`<div class="combo-tools"><div id="combo-chips">${EK.chips(chips(), { label: "Show by state", act: "chip" })}</div>${controls}</div>`;
+    return html`<div class="combo-tools"><div id="combo-chips">${EK.chips(chips(), { label: "Show by state", act: "chip", then: { all: html`<span data-slot="combo-all">${EK.raw(p.slots["combo-all"])}</span>` } })}</div>${controls}</div>`;
   }
   /** The tab, whole. */
   function combinationsHtml(p) {
     p = p || parts();
     function slotOf(name) { return html`<div data-slot="${name}">${EK.raw(p.slots[name])}</div>`; }
-    return html`<div class="combos${p.phone ? " is-cards" : ""}${p.none ? " is-none" : ""}" id="combos">${tools(p)}${slotOf("combo-reasons")}${slotOf("combo-filters")}${slotOf("combo-picked")}
+    return html`<div class="combos${p.phone ? " is-cards" : ""}${p.none ? " is-none" : ""}" id="combos">${tools(p)}${slotOf("combo-all-note")}${slotOf("combo-reasons")}${slotOf("combo-filters")}${slotOf("combo-picked")}
       ${p.phone ? p.table.markup : html`<div class="combo-box" id="combo-box"><div class="combo-scroll" id="combo-scroll" tabindex="0" role="region" aria-label="Combinations">${p.table.markup}</div><p class="combo-more" id="combo-more" hidden></p></div>`}
       ${slotOf("combo-empty")}${slotOf("combo-foot")}</div>`;
   }
@@ -673,6 +686,11 @@
     var many = EK.$$('[name="filter-value"]'), one = document.getElementById("filter-value");
     return many.length ? many.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }) : one ? one.value : "";
   }
+  /** Where what is typed next belongs: the value of the column that was picked, or, where it has a list of them, the condition. */
+  function toValue() {
+    var col = draft().col, to = (col && (col.choices || []).length && document.getElementById("filter-op")) || document.getElementById("filter-value");
+    if (to) to.focus();
+  }
   function drawCondition() { document.getElementById("filter-condition").innerHTML = String(EK.filterCondition(draft())); }
 
   // ------------------------------------------------------------------ what is pressed
@@ -760,7 +778,14 @@
         Object.assign(d, { column: draft().column, value: "", error: "" });
         drawCondition();
       },
-      "filter-column": function (el) { Object.assign(own().draft, { column: el.value, value: "", error: "" }); drawCondition(); },
+      /** An arrow key in the list of columns stays there; a picker, and anything else that chose for it, goes on to the value. */
+      "filter-column": function (el) {
+        Object.assign(own().draft, { column: el.value, value: "", error: "" });
+        drawCondition();
+        if (EK.isPhone() || document.activeElement !== el) toValue();
+      },
+      /** A press on one of them, also on the one that is chosen. */
+      "filter-take": function (el, ev) { if (!EK.isPhone() && ev.target.tagName === "OPTION") toValue(); },
       "filter-op": function (el) {
         Object.assign(own().draft, { value: typed(), op: el.value, error: "" });
         drawCondition();
@@ -796,9 +821,11 @@
         EK.$$("#combo-pop input.ck").forEach(function (b) { b.checked = b.id !== "column-changed"; });
         S.drawView();
       },
-      /** A link to the table with a chip on (`data-arg`), and a reason (`data-arg2`). */
+      /** A link to the table with a chip on (`data-arg`), and a reason (`data-arg2`) or the goal at least so much (`data-floor`). */
       combinations: function (el) {
-        Object.assign(own(), clearAll(), { chip: arg(el) || "all", why: el.getAttribute("data-arg2") || null, sort: null, page: 1 });
+        var floor = el.getAttribute("data-floor"), goal = T.goalOf(rowsDoc());
+        Object.assign(own(), clearAll(), { chip: arg(el) || "all", why: el.getAttribute("data-arg2") || null, sort: null, page: 1,
+          filters: floor != null && goal ? [{ column: "m:" + goal.name, op: "above", value: Number(floor) }] : [] });
         S.showView("combinations", null, el);
       }
     };

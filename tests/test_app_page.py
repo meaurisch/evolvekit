@@ -2428,7 +2428,7 @@ def test_right_now_shows_at_most_six_runs():
 
 
 def test_one_combinations_drawer_lists_the_settings_as_today_too():
-    """Ruling 21: *All settings of 87*: what changed, and under it what is as today."""
+    """Ruling 21: *All settings of combination 87*: what changed, and under it what is as today."""
     out = _study("""
       study({combos: {rows: [{id: "c2", n: 2, round: 1, state: "full", why: "", change_pct: 2, measures: {}, settings: {x: 2, y: "far"}, differs: ["x"]}], measures: [], counts: {}, start: {},
         settings: [{name: "x", label: "Moves", type: "int", today: 1, today_text: "1"}, {name: "y", label: "Start", type: "choice", today: "far"}]}});

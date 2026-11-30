@@ -120,12 +120,14 @@ def _keys(state: dict, doc: dict | None = None) -> list[int]:
     return _run(f"console.log(JSON.stringify(T.rows(DOC, {json.dumps(state)}).map(function (r) {{ return r.n; }})));", data=doc or document())
 
 
-def test_the_default_sort_is_the_goal_best_first_ties_by_number_and_failed_and_out_last():
-    # 2 and 8 tie on 9.5; 9 has only a value (90); 6 is running and has none; 5 (out) has a percent, 4 and 10 (failed) none
+def test_the_default_sort_is_the_goal_full_looks_first_ties_by_number_and_failed_and_out_last():
+    # 2 and 8 tie on 9.5; 9 has only a value (90); 3 is a quick look; 6 is running and has none; 5 (out) has a percent, 4 and 10 (failed) none
     order = _keys({})
-    assert order[:7] == [2, 8, 12, 3, 1, 11, 7]
-    assert order[7:9] == [9, 6], "a value with no percent follows the percents, then a row with nothing"
+    assert order[:7] == [2, 8, 12, 1, 11, 7, 9], "the full looks; a value with no percent follows the percents"
+    assert order[7:9] == [3, 6], "a quick look on few cases never stands above the one that was checked; then what runs"
     assert order[9:] == [5, 4, 10], "failed and left out last, still by the goal among themselves"
+    assert _keys({"sort": {"key": "m:cost", "dir": "asc"}}) == [7, 11, 1, 12, 2, 8, 9, 3, 6, 5, 4, 10], "whichever way"
+    assert _keys({"sort": {"key": "m:time", "dir": "asc"}}) == list(range(1, 13)), "another column sorts plainly"
 
 
 @pytest.mark.parametrize("direction", ["asc", "desc"])
@@ -162,8 +164,9 @@ def test_a_number_a_choice_and_an_on_off_setting_sort():
 
 def test_a_number_a_choice_and_an_on_off_setting_filter():
     assert _keys({"filters": [{"column": "s:size", "op": "above", "value": 101}]}) == []
-    assert sorted(_keys({"filters": [{"column": "s:size", "op": "above", "value": 90}]})) == [9, 10]
-    assert sorted(_keys({"filters": [{"column": "s:size", "op": "below", "value": 20}]})) == [1, 2, 12], "at most"
+    assert sorted(_keys({"filters": [{"column": "s:size", "op": "above", "value": 90}]})) == [10], "above, not at least"
+    assert sorted(_keys({"filters": [{"column": "s:size", "op": "below", "value": 20}]})) == [1, 12], "below, not at most"
+    assert sorted(_keys({"filters": [{"column": "m:cost", "op": "above", "value": 9.5}]})) == [2, 8], "the goal's: at least"
     assert sorted(_keys({"filters": [{"column": "s:mode", "op": "is", "value": "slow"}]})) == [12]
     assert sorted(_keys({"filters": [{"column": "s:mode", "op": "one_of", "value": ["slow", 3]}]})) == [9, 12]
     assert sorted(_keys({"filters": [{"column": "s:keep", "op": "is", "value": "on"}]})) == [1, 3, 5, 7, 9]
@@ -268,6 +271,8 @@ def test_the_conditions_a_column_offers():
     assert out["s:size"] == out["s:cost"] == out["m:time"] == ["above", "below", "is"] and out["m:cost"] == ["above", "below"], "a percent is never just so"
     assert out["s:mode"] == ["is", "one_of"] and out["s:keep"] == ["is"], "no above or below on a choice or a switch"
     assert out["pick"] == out["why"] == out["round"] == out["n"] == []
+    words = _run("var o = {}; T.columns(DOC).forEach(function (c) { o[c.key] = T.ops(c).map(function (x) { return x.words; }); }); console.log(JSON.stringify(o));", data=document())
+    assert words["s:size"] == ["above", "below", "equal to"] and words["s:mode"] == ["equal to", "one of"] and words["m:cost"] == ["at least", "at most"]
 
 
 def test_a_filter_exists_only_once_its_value_is_one():
@@ -292,9 +297,9 @@ def test_a_filter_exists_only_once_its_value_is_one():
 def test_a_filter_in_words():
     out = _run("""var by = {}; T.columns(DOC).forEach(function (c) { by[c.key] = c; });
       function w(key, op, v) { return T.filterWords(by[key], {column: key, op: op, value: v}); }
-      console.log(JSON.stringify([w("m:cost", "above", 3), w("m:cost", "below", 3), w("m:cost", "above", -2), w("m:time", "below", 1200), w("s:size", "is", 5),
+      console.log(JSON.stringify([w("m:cost", "above", 3), w("m:cost", "below", 3), w("m:cost", "above", -2), w("m:time", "below", 1200), w("s:size", "above", 90), w("s:size", "is", 5),
         w("s:keep", "is", false), w("s:mode", "one_of", ["fast", 3])]));""", data=document())
-    assert out == ["Cost at least 3 % lower", "Cost at most 3 % lower", "Cost at most 2 % higher", "Time at most 1,200 s", "Size equal to 5",
+    assert out == ["Cost at least 3 % lower", "Cost at most 3 % lower", "Cost at most 2 % higher", "Time below 1,200 s", "Size above 90", "Size equal to 5",
                    "Keep is off", "Mode one of fast, 3"]
 
 
@@ -315,7 +320,7 @@ def test_a_head_sorts_its_best_side_first_and_a_second_click_reverses():
           var at = k.lastIndexOf(":"); return T.sortWords(DOC, {key: k.slice(0, at), dir: k.slice(at + 1)}); })]));""", data=document())
     assert out[0] == {"key": "m:cost", "dir": "asc"}, "it opens sorted by the goal, best first: a click on it is the second"
     assert out[1] == {"key": "m:cost", "dir": "desc"} and out[2] == {"key": "m:time", "dir": "asc"} and out[3]["dir"] == "asc" and out[4]["dir"] == "desc"
-    assert out[5] == ["cost, best first", "cost, best last", "time, smallest first", "size, largest first", "mode, A to Z", "keep, off first", "state, running first",
+    assert out[5] == ["cost, best first, full looks first", "cost, best last, full looks first", "time, smallest first", "size, largest first", "mode, A to Z", "keep, off first", "state, running first",
                       "number, smallest first", "why it stopped, Z to A"]
 
 
@@ -403,8 +408,11 @@ def test_the_chips_and_the_default_sort_hold_on_every_made_up_study(study_docume
         assert len(pct) == doc["counts"]["all"], state
         last = [i for i, (s, p) in enumerate(pct) if s in ("failed", "out")]
         assert last == list(range(len(pct) - len(last), len(pct))), (state, "failed and out come last")
-        seen = [p for s, p in pct if s not in ("failed", "out") and p is not None]
-        assert seen == sorted(seen, reverse=True), state
+        groups = [{"full": 0, "quick": 1, "running": 1}.get(s, 2) for s, _ in pct]
+        assert groups == sorted(groups), (state, "full looks first")
+        for group in (0, 1):
+            seen = [p for s, p in pct if {"full": 0, "quick": 1, "running": 1}.get(s, 2) == group and p is not None]
+            assert seen == sorted(seen, reverse=True), state
         assert keys[:4] == ["pick", "n", "state", "why"] and keys.count("round") == 1, state
         if doc["rows"]:
             checked += 1
@@ -512,7 +520,8 @@ def test_a_code_study_shows_the_lines_of_a_change_and_a_table_without_settings_s
     none = {**document(), "settings": []}
     assert "Columns · 1 of 2" in _plain(_tab(none, "process.stdout.write(JSON.stringify(tab()));")), "the other measure, and who proposed"
     one = {**document(), "rows": document()["rows"][:1]}
-    assert "1 of 1 · sorted by cost" in _plain(_tab(one, "process.stdout.write(JSON.stringify(tab()));"))
+    assert "1 of 1 · sorted by cost, full looks first" in _plain(_tab(one, "process.stdout.write(JSON.stringify(tab()));"))
+    assert "1 of 1 · sorted by cost<" in _tab(one, "S.st.table.chip = 'full'; process.stdout.write(JSON.stringify(tab()));"), "of one state nothing is first"
 
 
 def test_no_document_and_no_rows_say_a_sentence_and_the_controls_wait():
@@ -756,13 +765,13 @@ DRAWN = "process.stdout.write(JSON.stringify(tab()));"
 def test_a_phone_has_a_card_per_combination_in_place_of_the_table():
     out = _cards(document(), DRAWN)
     assert "<table" not in out and "combo-scroll" not in out and "pop-columns" not in out, "cards, no squeezed table, no columns chooser"
-    assert _order(out) == [2, 8, 12, 3, 1, 11, 7, 9, 6, 5, 4, 10], "the goal, best first, as the table"
+    assert _order(out) == [2, 8, 12, 1, 11, 7, 9, 3, 6, 5, 4, 10], "the goal, full looks first, as the table"
     chips = re.findall(r'class="seg-chip" data-act="chip" data-arg="(\w+)"[^>]*>(.*?)</button>', out, re.S)
     assert [_plain(body) for _, body in chips] == ["All 12", "Running 1", "Full 7", "Quick 1", "Failed 2", "Left out 1"]
     tools = out[:out.index('data-slot="combo-reasons"')]
     said = [tools.index(x) for x in ('id="pop-sort"', 'id="pop-filter"', 'id="only-changes"', 'id="find-number"', "combo-csv")]
     assert said == sorted(said), "Sort and Filter and the switch, then Find a number and the file"
-    assert 'aria-label="Sort: cost, best first"' in tools and "Sort: Cost ↓" in _plain(tools) and "+ Filter" not in tools
+    assert 'aria-label="Sort: cost, best first, full looks first"' in tools and "Sort: Cost ↓" in _plain(tools) and "+ Filter" not in tools
 
 
 def test_a_card_says_its_number_state_goal_round_measures_changes_and_reason():
@@ -2026,3 +2035,96 @@ def test_a_drawer_over_an_open_sheet_closes_it():
       S.st = null; phone(true); EK.openDrawer({title: "x"}); seen.push("no study");
       process.stdout.write(JSON.stringify(seen));""")
     assert out == [None, "", "12", "filter", "no study"]
+
+
+def test_beside_the_chip_all_an_i_says_what_is_counted():
+    """*180* of the table beside *159 combinations tried* of the strip: each count is the document's, and nothing is worked out."""
+    out = _tab(document(), DOM, """
+      S.st.openNotes = {};
+      function said() { var m = tab(); return [/<span data-slot="combo-all">(.*?)<[/]span><[/]button>/.test(m), (/<div data-slot="combo-all-note">(.*?)<[/]div>/.exec(m) || [])[1]]; }
+      var shut = said();
+      S.st.openNotes["combo-all"] = true; var bare = said()[1];
+      S.st.status.ran = {combinations: 1159, line: "x"}; DOC.counts.out = 22; var both = said()[1], chips = /<div class="seg-chips".*?<[/]div>/.exec(tab().replace(/\\n/g, " "))[0];
+      S.st.doc.study.vary = {code: {}}; var code = said()[1]; S.st.doc.study.vary = {settings: {a: "tune"}};
+      DOC.counts.out = 0; S.st.status.ran = null; S.st.status.phase = "search"; var live = said()[1];
+      S.st.status.phase = "done"; S.st.openNotes = {};
+      // A press draws its two places and nothing else of the controls.
+      var panel = el("panel"); el("combo-rows").children = []; el("combo-rows").insertBefore = function () {};
+      S.drawCombinations(panel); there = true; S.drawCombinations(panel); writes = [];
+      S.st.openNotes["combo-all"] = true; S.drawCombinations(panel);
+      process.stdout.write(JSON.stringify({shut: shut, bare: bare, both: both, chips: chips, code: code, live: live, writes: writes}));""")
+    assert out["shut"] == [True, ""]
+    assert _plain(out["bare"]) == "Every combination the search drew, the one left out among them."
+    assert _plain(out["both"]) == "Every combination the search drew, the 22 left out among them. 1,159 tried counts the ones that were run, today’s settings among them."
+    assert _plain(out["code"]).endswith("the ones that were run, today’s code among them.") and _plain(out["live"]) == "Every combination the search drew so far."
+    assert re.search(r'data-arg="all".*?</button><span data-slot="combo-all"><button type="button" class="note-btn" aria-label="What All counts" aria-expanded="true" aria-controls="note-combo-all" '
+                     r'data-act="note" data-arg="combo-all">', out["chips"]), out["chips"]
+    assert "info-note" not in out["chips"] and 'id="note-combo-all"' in out["both"], "the chips are in a box of their own, the words under it"
+    assert set(out["writes"]) == {'[data-slot="combo-all"]', '[data-slot="combo-all-note"]'}
+    assert re.search(r"\n\.seg-chips \.note-btn \{[^}]*margin: 0", CSS) and ".is-cards .seg-chips .note-btn { width: 44px; height: 44px; }" in CSS
+
+
+def test_see_them_leaves_the_full_looks_from_the_floor_of_the_near_ones():
+    """*See them*: the chip Full look and the goal at least `near.floor_pct`, the key itself. A row on the edge is among them,
+    whatever its last bit: the count has it too."""
+    doc = document()
+    doc["rows"][0]["change_pct"] = 9.5 - 1.1 - 1e-13
+    out = _tab(doc, """
+      function press(attrs) { S.combinationActs().combinations({getAttribute: function (k) { return k in attrs ? attrs[k] : null; }}); return [S.st.table.chip, S.st.table.filters.slice(), S.table.rows(DOC, S.st.table).map(function (r) { return r.n; })]; }
+      S.showView = function () {};
+      var floor = 9.5 - 1.1, seen = [press({"data-arg": "full", "data-floor": String(floor)})];
+      seen.push(S.st.table.filters[0].value === floor, S.table.filterWords(S.table.columns(DOC).filter(function (c) { return c.goal; })[0], {column: "m:cost", op: "above", value: 2.5}));
+      seen.push(press({"data-arg": "failed"}));
+      S.st.combos = null; seen.push(press({"data-arg": "full", "data-floor": "1"}));
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out[0][:2] == ["full", [{"column": "m:cost", "op": "above", "value": 8.4}]] and out[0][2] == [2, 8, 1]
+    assert out[1:3] == [True, "Cost at least 2.5 % lower"]
+    assert out[3][:2] == ["failed", []] and out[4][1] == [], "no goal to filter on"
+
+
+def test_after_a_column_is_picked_the_focus_is_in_its_value_or_its_condition():
+    """What is typed next lands there, not in the search box the popover opened on; an arrow key in the list stays in the list."""
+    out = _tab(document(), DOM, """
+      there = true;
+      var log = [], acts = S.combinationActs(), select = el("filter-column");
+      El.prototype.focus = function () { log.push(this.id); document.activeElement = this; };
+      function pick(key) { select.value = key; acts["filter-column"](select); return log.splice(0); }
+      acts.pop({getAttribute: function () { return "filter"; }});
+      var seen = {opens: log.splice(0)};
+      document.activeElement = el("filter-find"); seen.number = pick("s:size");
+      document.activeElement = el("filter-find"); seen.list = pick("s:mode");
+      document.activeElement = el("filter-find"); seen.onoff = pick("s:keep");
+      document.activeElement = select; seen.arrow = pick("s:size");
+      acts["filter-take"](select, {target: {tagName: "OPTION"}}); seen.press = log.splice(0);
+      acts["filter-take"](select, {target: {tagName: "SELECT"}}); seen.bar = log.splice(0);
+      phone(true); document.activeElement = select; seen.phone = [pick("m:time"), pick("s:mode")];
+      acts["filter-take"](select, {target: {tagName: "SELECT"}}); seen.opened = log.splice(0);
+      process.stdout.write(JSON.stringify(seen));""")
+    assert out == {"opens": ["input"], "number": ["filter-value"], "list": ["filter-op"], "onoff": ["filter-value"], "arrow": [], "press": ["filter-value"], "bar": [],
+                   "phone": [["filter-value"], ["filter-op"]], "opened": []}
+    parts = (STATIC / "js" / "parts.js").read_text(encoding="utf-8")
+    assert 'id="filter-column" data-act="filter-take"' in parts
+    poll = _page_function(STUDY_PAGE, "patch")
+    assert "combo-pop" not in poll and "drawCondition" not in poll and "PANELS" not in poll, "a poll rebuilds nothing of the popover"
+
+
+def test_a_twins_drawer_names_the_one_it_equals():
+    """W1: which settings were used is one press away: the one whose values it has, or today's."""
+    doc = document()
+    doc["rows"][4].update(settings={}, differs=[], why="The same values as combination 2.", same_as={"id": "g000-c0002", "n": 2})
+    doc["rows"][9].update(state="out", settings={}, differs=[], why="The same values as the starting point.", same_as={"id": "g000-c0000", "n": 0})
+    doc["rows"][3].update(settings={}, differs=[], same_as={"id": "g000-c0099", "n": 99})
+    doc["start"]["settings"] = {"size": 40, "mode": "fast", "keep": False, "cost": 1.5}
+    code = code_document()
+    code["rows"][4].update(diff_stat=None, same_as={"id": "g000-c0002", "n": 2})
+    code["rows"][9].update(diff_stat=None, same_as={"id": "g000-c0000", "n": 0})
+    out = _drawer(doc, f"var CODE = {json.dumps(code)};", """
+      var seen = [show(5), show(10), show(4), show(11), show(2)];
+      DOC = CODE; S.st.combos = DOC; S.st.doc.study.vary = {code: {}}; seen.push(show(5), show(10));
+      process.stdout.write(JSON.stringify(seen));""")
+    two = re.search(r"The same as <a [^>]*>combination 2</a>\.", out[0])
+    assert two and 'data-act="row" data-arg="g000-c0002"' in two[0] and "view=combinations&amp;n=2" in two[0] and "kept no values" not in out[0]
+    assert "The same as today’s settings." in out[1] and "Size 40, mode fast, keep off, cost limit 1.5" in _plain(out[1]) and "kept no values" not in out[1]
+    assert "The same as combination 99." in _plain(out[2]) and "g000-c0099" not in out[2], "one that is not in the run is no link"
+    assert "The run kept no values of it." in out[3] and "The same as" not in out[4]
+    assert "The same as combination 2." in _plain(out[5]).replace(" .", ".") and "The same as today’s code." in out[6] and "kept no change" not in out[5] + out[6]

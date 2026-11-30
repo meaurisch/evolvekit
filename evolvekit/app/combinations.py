@@ -18,7 +18,7 @@ own files (`GET .../combinations`, `docs/app.md` "For developers"):
 * `counts` -- `{all, running, full, quick, failed, out}`; every row has exactly
   one state, so they add up to `all`;
 * `rows` -- one per combination, the starting point left out:
-  `{id, n, round, state, why, why_kind, reason, came_from, came_from_start, by,
+  `{id, n, round, state, why, why_kind, reason, same_as, came_from, came_from_start, by,
   finished_s, best, checked, change_pct, measures, on, today, settings, texts,
   differs, cases}`.
 
@@ -45,7 +45,9 @@ A row's `state` is the first that holds:
 engine recorded and never invented; `why_kind` is `time`, `error`, `rule`,
 `twin`, `quick`, `stopped` or `None`, the kinds `reasons` counts. `reason` is
 the `key` of its reason (`reason_key`): the rows of a reason are its `ids`. A
-`full`, a `running` and a `quick` row have none.
+`full`, a `running` and a `quick` row have none. `same_as` is the `{id, n}` of the combination, or of the starting
+point, whose values (in a code study: whose change) a repeat has; `None` on every other row, and where the run does
+not say which. A twin by its results alone has none: its values are its own.
 
 `change_pct` is the one figure of a combination everywhere (`tries.change_of`),
 positive when better; `measures` are the averages on the same cases, a missing
@@ -511,6 +513,7 @@ class _Run:
         out = {
             "id": cid, "n": tries.number_of(cid), "round": tries.round_of(row), "state": state, "why": why, "why_kind": kind,
             "reason": reason_key(kind, state, (error or {}).get("message", "")) if kind not in (None, "quick") else None,
+            "same_as": self.same_as(row) if kind == "twin" else None,
             "came_from": {"id": parent, "n": tries.number_of(parent)} if parent and parent not in self.starts else None,
             "came_from_start": bool(parent) and parent in self.starts, "by": _drawn_by(row.get("operator")),
             "finished_s": None if running or ended is None else round(ended, 3), "best": cid == best,
@@ -528,6 +531,13 @@ class _Run:
         if error:
             out[ERROR] = error
         return out
+
+    def same_as(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        """`{id, n}` of what a repeat repeats: the starting point by the id the document gives it."""
+        twin = str(row.get("twin_id") or "") if row.get("novelty") in ("no_op", "duplicate") else ""
+        cid = self.start_id if twin and twin in self.starts else twin
+        number = tries.number_of(cid) if cid else None
+        return {"id": cid, "n": number} if number is not None else None
 
     def _diff_stat(self, row: dict[str, Any]) -> dict[str, int] | None:
         from evolvekit import tree  # only a code study reads a diff

@@ -1010,6 +1010,9 @@ body.drawer-dims main { opacity: .5; }
 .seg-chip:focus-visible { outline-offset: -3px; }
 .seg-chip[aria-pressed="true"]:focus-visible { outline-color: var(--surface-page); }
 .seg-chip b { font: 500 12px/16px var(--mono); }
+.seg-chips [data-slot] { display: inline-flex; align-items: center; }
+.seg-chips .note-btn { width: 36px; height: 38px; margin: 0; }
+.seg-chips .note-btn:hover { background: var(--surface-panel); }
 .seg-chips.is-reasons .seg-chip { min-height: 34px; }
 .seg-chips.is-reasons .seg-chip span { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 .state { display: inline-flex; align-items: center; gap: 7px; font: 600 13px/18px var(--sans); white-space: nowrap; }
@@ -1176,6 +1179,8 @@ td.is-changed span { display: inline-block; max-width: 100%; padding: 0 6px; fon
   .is-cards .seg-chips { display: flex; gap: 6px; border: 0; border-radius: 0; overflow: visible; }
   .is-cards .seg-chip { max-width: 100%; border: 1.5px solid var(--line-edge); border-radius: 22px; gap: 6px; padding: 0 12px; }
   .is-cards .seg-chip[aria-pressed="true"] { border-color: var(--ink-1); }
+  .is-cards .seg-chips .note-btn { width: 44px; height: 44px; }
+  .is-cards .seg-chips .note-btn:hover { background: transparent; }
   .is-cards .seg-chip:focus-visible { outline-offset: 2px; outline-color: var(--focus); }
   .is-cards .is-reasons .seg-chip span { max-width: none; white-space: normal; text-align: left; overflow-wrap: anywhere; }
   .seg-chip, .seg-chips.is-reasons .seg-chip, .pill-btn.btn, .combo-csv.link, .combo-find .input, .combo-switch, .filter-on button, .filter-row .link, .combo-pop label, .combo-pop .input, .combo-pop select[size], .filter-line .nu-box { min-height: 44px; }

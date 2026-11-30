@@ -699,7 +699,7 @@ class _Now:
             rounds = f"All {done} rounds"
         else:
             rounds = f"{done} of {planned} round{'s' if planned != 1 else ''}" if planned else f"{done} round{'s' if done != 1 else ''}"
-        return {"line": f"{rounds} · {count} combination{'s' if count != 1 else ''} · {used}",
+        return {"line": f"{rounds} · {count} combination{'s' if count != 1 else ''} tried · {used}",
                 "rounds_done": done, "rounds_planned": planned, "combinations": count, "used_s": self.now_s, "used": used}
 
     def _current(self) -> int | None:

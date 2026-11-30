@@ -1051,7 +1051,7 @@ def test_how_it_ran_is_the_finished_timeline_and_one_line(answers):
             status, words = documents[state]["status"], _words(strips[state]["strip"])
             assert words.count("How it ran") == 1 and words.count(status["ran"]["line"]) == 1, state
             assert 'class="rtl"' in strips[state]["strip"] and f"{status['time']['started']} to {status['time']['ended']}." in strips[state]["strip"], state
-    assert "11 of 14 rounds · 125 combinations · 13 h 36 min" in _words(wide["worse"]["strip"])
+    assert "11 of 14 rounds · 125 combinations tried · 13 h 36 min" in _words(wide["worse"]["strip"])
     assert documents["keep"]["status"]["ran"]["line"] + " · no final check" in _words(wide["skipped"]["strip"])
     said, ran = _words(wide["not-run"]["strip"]), documents["not-run"]["status"]["ran"]
     assert "No round ran · no final check" in said and ran["line"] not in said
@@ -1209,7 +1209,7 @@ def test_what_changes_draws_each_changed_setting_on_its_range(overviews):
         for c in changed:
             assert c["label"] in _words(card) and c["help"] not in _words(card), "its help is behind the (i)"
             assert f"{c['old_text']} → {c['new_text']}" in _words(card)
-        assert f"All settings of {[x['n'] for x in tries['combinations'] if x['id'] == results['best_id']][0]}" in card
+        assert f"All settings of combination {[x['n'] for x in tries['combinations'] if x['id'] == results['best_id']][0]}" in card
         assert ("As today: " + ", ".join(results["unchanged"]) in _words(card)) == bool(results["unchanged"])
     opened = _overviews({"use": documents["use"]}, notes=("set-neighbours",))["use"]["slots"]["changes"]
     assert documents["use"]["results"]["changed"][0]["help"] in _words(opened)
@@ -1294,7 +1294,7 @@ def test_a_live_chart_is_not_checked_and_has_the_time_to_come(study_documents):
     for part in ("Best so far, over time", "not checked yet", "bc-tip", "bc-now", "bc-hatch", "bc-check", "bc-end", "ends " + study_documents["running"]["status"]["eta"]["words"], "bc-ring"):
         assert part in run, part
     said = _words(re.sub(r'<span class="chart-why">.*?</span>', "", run, flags=re.S)).lower()
-    assert "better" not in said and got["running"]["points"] == [["tries", 68]]
+    assert "better" not in said and got["running"]["points"] == [["tries", 64]], "the four that are still tried are rings"
     assert "bc-end" not in got["silent"]["slots"]["chart"] and "bc-now" in got["silent"]["slots"]["chart"]
     for state in ("gone", "stopped"):
         chart = got[state]["slots"]["chart"]
@@ -1724,7 +1724,7 @@ def test_the_failed_combinations_open_from_their_reason(run_tabs):
       S.showView = function (name) { shown.push([name, S.st.table.chip, S.st.table.why, S.st.table.filters.length, S.st.table.page]); };
       S.openIs = function (n) { drawers.push(n); };
       S.st.table = S.newTable({}); S.st.table.filters = [{column: "x", op: "is", value: 1}]; S.st.table.page = 3;
-      S.combinationActs().combinations({getAttribute: function (k) { return k === "data-arg" ? "out" : "twin"; }});
+      S.combinationActs().combinations({getAttribute: function (k) { return {"data-arg": "out", "data-arg2": "twin"}[k] || null; }});
       var twin = d.status.runs.reasons.filter(function (r) { return r.key === "twin"; })[0].ids[0].id;
       EK.openDrawer = function (o) { drawers.push([o.title, String(o.body)]); };
       EK.fail = function (e) { throw e; };
@@ -1982,7 +1982,7 @@ def test_the_table_of_every_study_says_its_own_counts_and_rows(study_documents):
             assert said.startswith(f"{one['n']} "), (state, said)
             assert html.escape(one["why"], quote=False) in row.replace("&#39;", "'") if one["why"] else "c-why" in row, (state, said)
         if doc["counts"]["all"]:
-            assert f"1 to {len(rows)} of {doc['counts']['all']} · sorted by tour length" in _words(markup)
+            assert f"1 to {len(rows)} of {doc['counts']['all']} · sorted by tour length, full looks first" in _words(markup)
 
 
 def test_only_the_checked_row_carries_a_decision_and_best_so_far_only_while_live(study_documents):
@@ -2043,11 +2043,24 @@ def test_the_reasons_are_the_second_chips_of_failed_and_left_out(study_documents
     assert retried and not any(x["key"] in second for x in retried), "a reason without combinations is no chip"
 
 
-def test_see_them_goes_to_the_full_looks_sorted_by_the_goal(overviews):
+def test_see_them_goes_to_the_near_ones_and_the_best_sorted_by_the_goal(overviews):
     documents, got, _ = overviews
     chart = got["use"]["slots"]["chart"]
-    run = documents["use"]["status"]["run"]
-    assert documents["use"]["results"]["near"]["count"] and f'href="#/study/t?run={run}&amp;view=combinations&amp;state=full" class="link" data-act="combinations" data-arg="full">See them<' in chart
+    run, near = documents["use"]["status"]["run"], documents["use"]["results"]["near"]
+    link = re.search(rf'href="#/study/t\?run={run}&amp;view=combinations&amp;state=full" class="link" data-act="combinations" data-arg="full" data-floor="([^"]*)">See them<', chart)
+    assert near["count"] and float(link[1]) == near["floor_pct"], "the key itself"
+    seen = 0
+    for state in ("use", "keep", "worse", "single", "code"):
+        near = documents[state]["results"].get("near")
+        if not near:
+            continue
+        seen += 1
+        shown = _study(DRAW, f"var d = {json.dumps(documents[state])};", f"""
+          open(d, "combinations"); S.st.table = S.newTable({{}}); S.showView = function () {{}};
+          S.combinationActs().combinations({{getAttribute: function (k) {{ return {{"data-arg": "full", "data-floor": "{near["floor_pct"]!r}"}}[k] || null; }}}});
+          process.stdout.write(JSON.stringify(S.table.rows(d.combinations, S.st.table)));""")
+        assert len(shown) == near["count"] + 1 and sum(r["best"] for r in shown) == 1 and all(r["state"] == "full" for r in shown), state
+    assert seen >= 2
 
 
 def test_a_study_without_combinations_yet_says_so_and_a_filter_that_leaves_none_says_which(study_documents):

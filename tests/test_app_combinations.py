@@ -339,6 +339,17 @@ def test_a_twin_without_a_name_and_one_of_the_starting_point_are_said_so(tmp_pat
     rows = by_number(combinations.document(root, RUN))
     assert rows[15]["why"] == "The same values as another combination."
     assert rows[16]["why"] == "The same values as the starting point."
+    assert rows[15]["same_as"] is None and rows[16]["same_as"] == {"id": "g000-c0001", "n": 1}
+
+
+def test_the_row_of_the_same_values_says_whose_they_are(tmp_path):
+    """`same_as`: the one whose values (or change) a repeat has; a same result is not the same values, and no other row has one."""
+    root = a_study(tmp_path)
+    a_run(root)
+    document = combinations.document(root, RUN)
+    assert {r["n"]: r["same_as"] for r in document["rows"] if r["same_as"]} == {6: {"id": cid_of(3), "n": 3}}
+    assert all("same_as" in r for r in document["rows"]) and document["rows"][7]["why_kind"] == "twin"
+    assert combinations.to_csv(document) == combinations.to_csv({**document, "rows": [{k: v for k, v in r.items() if k != "same_as"} for r in document["rows"]]})
 
 
 def test_an_error_is_cut_to_120_characters_and_one_line(tmp_path):

@@ -478,10 +478,14 @@
   /** InfoNote: the (i), a 24 px ring in a 44 px target, and its note in place while it is open. Pressing it
       is the page's act "note", with the note's id; `label` is what the button is called. */
   EK.infoNote = function (id, label, text, open) {
-    if (!text) return "";
-    return html`<button type="button" class="note-btn"${attrs({ "aria-label": label, "aria-expanded": open ? "true" : "false", "aria-controls": open ? "note-" + id : null,
-      "data-act": "note", "data-arg": id })}><span class="note-ring" aria-hidden="true">i</span></button>${open ? html`<span class="info-note type-small" role="note" id="note-${id}">${text}</span>` : ""}`;
+    return text ? html`${EK.infoButton(id, label, open)}${open ? EK.infoText(id, text) : ""}` : "";
   };
+  /** Its two parts, where they do not stand side by side. */
+  EK.infoButton = function (id, label, open) {
+    return html`<button type="button" class="note-btn"${attrs({ "aria-label": label, "aria-expanded": open ? "true" : "false", "aria-controls": open ? "note-" + id : null,
+      "data-act": "note", "data-arg": id })}><span class="note-ring" aria-hidden="true">i</span></button>`;
+  };
+  EK.infoText = function (id, text) { return html`<span class="info-note type-small" role="note" id="note-${id}">${text}</span>`; };
 
   /** Readouts: the strip's two to four figures. list: [{label, pre (a word before the value), value, of (smaller, after
       it), sub, info ({id, label, text, open}), tag, meter ([part, whole, mark]), dim (a value that says it is not known)}]; null
@@ -1014,10 +1018,10 @@
   };
 
   /** Chips: one choice of a list, as pressed buttons. list: [{key, words, state (its glyph), count, on, hidden, title}]; o:
-      {label (what they choose), act, cls}. */
+      {label (what they choose), act, cls, then (`{key: markup}`, what stands after a chip)}. */
   EK.chips = function (list, o) {
     return html`<div class="seg-chips${o.cls ? " " + o.cls : ""}" role="group" aria-label="${o.label}">${list.map(function (c) {
-      return html`<button type="button" class="seg-chip"${attrs({ "data-act": o.act, "data-arg": c.key, "aria-pressed": c.on ? "true" : "false", hidden: !!c.hidden, title: c.title })}>${c.state ? html`<i class="state-g is-${c.state}" aria-hidden="true"></i>` : ""}<span>${c.words}</span> <b>${c.count == null ? "" : EK.int(c.count)}</b></button>`;
+      return html`<button type="button" class="seg-chip"${attrs({ "data-act": o.act, "data-arg": c.key, "aria-pressed": c.on ? "true" : "false", hidden: !!c.hidden, title: c.title })}>${c.state ? html`<i class="state-g is-${c.state}" aria-hidden="true"></i>` : ""}<span>${c.words}</span> <b>${c.count == null ? "" : EK.int(c.count)}</b></button>${(o.then || {})[c.key] || ""}`;
     })}</div>`;
   };
 
@@ -1052,7 +1056,7 @@
   EK.filterPanel = function (o) {
     return html`${sheetBack(o.sheet)}<form class="combo-pop" role="dialog" aria-label="Filter"${sheetAttrs(o.sheet)} data-submit="filter-add"><h3 tabindex="-1">Filter</h3>
       <input type="text" class="input" id="filter-find" data-input="filter-find" placeholder="Find a setting or measure" aria-label="Find a setting or measure" autocomplete="off" value="${o.find || ""}">
-      <select class="input" id="filter-column"${attrs({ size: o.sheet ? null : 6 })} aria-label="Setting or measure" data-change="filter-column">${EK.filterColumns(o)}</select>
+      <select class="input" id="filter-column" data-act="filter-take"${attrs({ size: o.sheet ? null : 6 })} aria-label="Setting or measure" data-change="filter-column">${EK.filterColumns(o)}</select>
       <div id="filter-condition">${o.condition}</div>
       <div class="actions">${EK.button("Cancel", { kind: "quiet", size: "s", act: "pop-close" })}${EK.button("Add filter", { size: "s", type: "submit" })}</div></form>`;
   };

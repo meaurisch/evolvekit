@@ -84,7 +84,7 @@
     }
     if (r.found) fact("Best found", "Round " + r.found.round, "of " + r.found.of, String(r.found.line || "").replace(/^[^.]*\.\s*/, ""));
     if (r.near) {
-      fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} % ${r.near.count ? toTable("See them", "full") : ""} ${S.openNote("near", "What close to it means",
+      fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} % ${r.near.count ? toTable("See them", "full", r.near.floor_pct) : ""} ${S.openNote("near", "What close to it means",
         r.near.line + (r.near.within_pct > 0.1 ? " " + r.near.within_pct.toFixed(1) + " % is what one run of a combination varies." : ""))}`);
     }
     if (mean != null && r.learned_pct != null) {
@@ -113,8 +113,8 @@
       : html`<p class="type-small ink-2">${s.writing ? "Writing changes" : "Nothing running"}</p>`;
     return EK.card({ id: "now", title: "Right now", sub: workers && shown.length ? EK.int(workers) + " at a time" : "" }, body);
   }
-  /** A link to the combinations of a state, sorted by the goal. */
-  function toTable(words, state) { return EK.link(words, { href: S.linkTo({ view: "combinations", state: state }), attrs: { "data-act": "combinations", "data-arg": state } }); }
+  /** A link to the combinations of a state, sorted by the goal; with `floor` to those whose goal's change is at least that. */
+  function toTable(words, state, floor) { return EK.link(words, { href: S.linkTo({ view: "combinations", state: state }), attrs: { "data-act": "combinations", "data-arg": state, "data-floor": floor == null ? null : floor } }); }
   /** The search's failed runs by reason; *Which* goes to their combinations, and where none failed (each worked on its retry,
       or was left out) to The run. */
   function failedCard() {
@@ -144,7 +144,7 @@
       ${S.openNote("keep", "What to hand over", notRun ? "The search did not run, so there is nothing it found to show."
         : (code ? "Keep today’s code." : "Hand over today’s settings.") + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
         : " Below them is what the search found: not proven on held-back cases, so not recommended."))}</div>`;
-    var all = combo && !code ? EK.link("All settings of " + combo.n, { act: "details", arg: combo.id }) : "";
+    var all = combo && !code ? EK.link("All settings of combination " + combo.n, { act: "details", arg: combo.id }) : "";
     var foot = listed && !code && !notRun || all ? html`<p class="chg-foot"><span>${listed && !code ? "As today: " + listed : ""}</span>${all}</p>` : "";
     var tracks = rows.tracks ? html`<span class="card-sub chg-key" aria-hidden="true"><i class="is-today"></i>today <i class="is-new"></i>new <span class="wide-only">· in its range tried</span></span>` : "";
     return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : code ? "Change found, not recommended" : "Settings found, not recommended") + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },

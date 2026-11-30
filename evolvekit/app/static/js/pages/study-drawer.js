@@ -56,7 +56,7 @@
     if (row.came_from_start) return "Came from " + todays();
     if (!from || from.n == null) return "";
     var name = "combination " + from.n;
-    return html`Came from ${S.rowOf(from.id) || S.combo(from.id) ? EK.link(name, { href: S.linkTo({ view: "combinations", n: from.n }), cls: "in-line", attrs: { "data-act": "row", "data-arg": from.id } }) : name}`;
+    return html`Came from ${S.rowOf(from.id) || S.combo(from.id) ? linked(from, name) : name}`;
   }
   function headSlot(d) {
     var item = d.item, row = item.row, decided = checked(row), best = !!row.best && S.isLive();
@@ -124,9 +124,20 @@
   function tuned(name) {
     return ((S.st.tries || {}).parameters || []).filter(function (p) { return p.name === name; })[0] || {};
   }
+  /** Of a repeat, whose values (or change) it has, as a sentence, and today's where they are today's; empty of any other. */
+  function sameAs(item) {
+    var same = item.row.same_as, start = (S.st.combos || {}).start || {}, name = same && "combination " + same.n;
+    if (!same) return "";
+    if (same.id === start.id) {
+      var today = S.isCode() ? [] : ((S.st.combos || {}).settings || []).filter(function (s) { return s.today != null; });
+      return html`<p class="type-small ink-2">The same as ${todays()}.</p>${today.length ? html`<p class="type-small ink-2">${EK.capital(today.map(function (s) { return EK.uncapital(s.label || s.name) + " " + (s.today_text || EK.value(s.today)); }).join(", "))}</p>` : ""}`;
+    }
+    return html`<p class="type-small ink-2">The same as ${S.rowOf(same.id) ? linked(same, name) : name}.</p>`;
+  }
+  function linked(to, name) { return EK.link(name, { href: S.linkTo({ view: "combinations", n: to.n }), cls: "in-line", attrs: { "data-act": "row", "data-arg": to.id } }); }
   function diffOf(d) {
     var stat = (d.item.known || {}).diff_stat || d.item.row.diff_stat, diff = (d.detail || {}).diff;
-    if (!stat && !diff) return html`<p class="type-small ink-2">${d.item.base ? "Nothing: this is today’s code." : d.item.row.state === "running" ? "Its change is not written yet." : "The run kept no change of it."}</p>`;
+    if (!stat && !diff) return sameAs(d.item) || html`<p class="type-small ink-2">${d.item.base ? "Nothing: this is today’s code." : d.item.row.state === "running" ? "Its change is not written yet." : "The run kept no change of it."}</p>`;
     return html`${stat ? html`<p class="type-small ink-2">${S.diffWords(stat)}</p>` : ""}${diff ? S.diffView(diff) : ""}`;
   }
   function changedSlot(d) {
@@ -135,7 +146,7 @@
     function words(s) { return d.item.base && s.today_text || texts[s.name] || EK.value(of.values[s.name]); }
     if (!of && !d.detail && !row.settings) return "";  // the detail's to say
     var kept = !of ? [] : of.settings.filter(function (s) { return of.values[s.name] != null; });
-    if (!kept.length) return d.item.base ? "" : section("What it changed", "", html`<p class="type-small ink-2">${row.state === "running" ? "Its values are not written yet." : "The run kept no values of it."}</p>`);
+    if (!kept.length) return d.item.base ? "" : section("What it changed", "", sameAs(d.item) || html`<p class="type-small ink-2">${row.state === "running" ? "Its values are not written yet." : "The run kept no values of it."}</p>`);
     function listed(list) { return list.map(function (s) { return EK.uncapital(s.label || s.name) + " " + words(s); }).join(", "); }
     if (d.item.base) return section(EK.capital(todays()), "", html`<p class="type-small ink-2">${EK.capital(listed(kept))}</p>`);
     var changed = kept.filter(function (s) { return of.differs.indexOf(s.name) >= 0; }), same = kept.filter(function (s) { return of.differs.indexOf(s.name) < 0; });
@@ -300,5 +311,5 @@
 
   /** What the side by side (study-pair.js) has of it. */
   var kit = { itemOf: itemOf, checked: checked, direction: direction, section: section, ran: ran, tuned: tuned, over: over, whileThere: whileThere, detailOf: detailOf, body: bodyOf, put: put, toggle: toggle, back: back };
-  Object.assign(S, { comboDrawer: comboDrawer, refreshDrawer: refreshDrawer, drawerKit: kit });
+  Object.assign(S, { comboDrawer: comboDrawer, refreshDrawer: refreshDrawer, drawerKit: kit, todays: todays });
 })();
