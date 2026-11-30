@@ -445,6 +445,33 @@ def test_a_run_whose_process_died_is_read_again_without_a_new_file(tmp_path, mon
     assert document["live"] is False and document["counts"]["running"] == 0
 
 
+def test_a_run_whose_process_died_in_its_check_is_read_again_without_a_new_file(tmp_path, monkeypatch):
+    """Nothing of the search was running, so only `live` tells the two apart."""
+    root = a_study(tmp_path)
+    a_run(root, phase="check", monkeypatch=monkeypatch)
+    before = combinations.document(root, RUN)
+    assert before["live"] is True and before["counts"]["running"] == 0
+    monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: False)
+    assert combinations.document(root, RUN)["live"] is False
+
+
+def test_a_check_launched_on_a_dead_search_has_nothing_running(tmp_path, monkeypatch):
+    root = a_study(tmp_path)
+    run_dir = a_run(root, phase="starting", more_events=a_second_round(), monkeypatch=monkeypatch)
+    for option, running in (("--check", 0), ("--resume", 3)):
+        (run_dir / jobs.LAUNCH).write_text(json.dumps({"argv": ["-m", "evolvekit.app.job", option]}), encoding="utf-8")
+        document = combinations.document(root, RUN)
+        assert document["live"] is True and document["counts"]["running"] == running
+
+
+def test_the_rows_are_in_the_order_of_their_numbers_however_they_were_written(tmp_path):
+    root = a_study(tmp_path)
+    run_dir = a_run(root, phase="stopped", more_events=a_second_round())
+    rows = (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    (run_dir / "runs.jsonl").write_text("".join(reversed(rows)), encoding="utf-8")
+    assert [r["n"] for r in combinations.document(root, RUN)["rows"]] == list(range(2, 20))
+
+
 def test_a_run_without_events_has_no_rows(tmp_path):
     root = a_study(tmp_path)
     a_run(root, phase="stopped", events=[], rows=[])
@@ -700,18 +727,21 @@ def test_the_reasons_count_what_the_table_shows(tmp_path, monkeypatch):
     assert by["twin", "out"]["runs"] == 0 and by["twin", "out"]["combinations"] == 3
     assert by["stopped", "out"]["combinations"] == 1
     assert by["error", "failed"]["runs"] == 1 and by["error", "failed"]["words"] == "Runs ended with an error: exit code 1."
-    assert by["error", "out"] == {"kind": "error", "state": "out", "runs": 0, "combinations": 1, "todo": by["error", "failed"]["todo"],
+    assert by["error", "out"] == {"kind": "error", "state": "out", "runs": 0, "combinations": 1,
+                                  "todo": "Nothing to do: the search went on without it.",
                                   "words": "Could not be tried: could not apply response: no code.",
                                   "key": by["error", "out"]["key"], "label": "Could not try", "ids": [{"id": cid_of(12), "n": 12}]}
     assert by["retried", None] == {"kind": "retried", "state": None, "runs": 1, "combinations": 0, "todo": "",
                                    "words": "Failed, then worked on a second try.", "key": "retried", "label": "Worked on retry",
                                    "ids": []}
     assert by["time", "failed"]["todo"].startswith("Your time limit is applied")
+    assert by["error", "failed"]["todo"].startswith("Runs failed with an error. Show the output")
     assert not [r for r in said if ENGINE_WORDS.search(r["words"])]
     assert not [r for r in document["rows"] if any(key.startswith("_") for key in r)], "the failure as data is not served"
     served = combinations.reasons(document, failures)
     assert sum(r["combinations"] for r in served) == sum(r["combinations"] for r in said)
     assert sum(r["runs"] for r in served) == 5, "the served document's reasons add up too"
+    assert {r["key"]: r["todo"] for r in served} == {r["key"]: r["todo"] for r in said}
 
 
 def test_failures_of_the_starting_point_and_of_the_round_in_progress_are_in_no_combination(tmp_path, monkeypatch):

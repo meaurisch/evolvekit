@@ -161,7 +161,8 @@ class _Ahead:
     """What the search still runs, simulated (the module docstring)."""
 
     begin: float
-    """Where it goes on, in active seconds: now, or the end of the starting point's round in progress."""
+    """Where it goes on, in active seconds: now, the end of the starting point's round in progress, or where a run
+    that is not live ended."""
     rounds: list[tuple[float, float]]
     """Every round it may run, the one in progress first."""
     going: bool
@@ -419,7 +420,9 @@ class _Now:
     def kept(self) -> dict[str, int] | None:
         if self.bakeoff or self.table is None:
             return None
-        return {"rounds": self.rounds["done"], "combinations": self.table["counts"]["full"] + self.table["counts"]["quick"]}
+        recorded = {str(row.get("id")) for row in self.reading.rows}  # a round that was cut off has no rows: it is run again
+        return {"rounds": self.rounds["done"],
+                "combinations": sum(1 for r in self.table["rows"] if r["state"] in ("full", "quick") and r["id"] in recorded)}
 
     # -- the timeline --------------------------------------------------------
 
@@ -481,14 +484,15 @@ class _Now:
             cap, limit = done + MANY_ROUNDS, self.search_s + float(self.job["hours_added"]) * 3600.0
         starts, begin, going = self.reading.round_start_s, self.search_s, None
         number = max(starts, default=None)
-        if number is not None and number not in self.reading.round_end_s:  # in progress, or the one it was cut off in
+        unfinished = number is not None and number not in self.reading.round_end_s  # in progress, or cut off
+        if unfinished and self.live:  # of a run that is not, what would go on begins where it was cut off
             begin += _num((self._open_stage() or {}).get("remaining_s")) or 0.0
             if number:
                 begin = max(begin, starts[number] + (length or 0.0))
                 going = (starts[number], min(begin, limit))
                 lengths.append(going[1] - going[0])
             begin = min(begin, limit)
-        count = max(0, cap - done - (1 if going else 0))
+        count = max(0, cap - done - (1 if unfinished and number else 0))
         if self.searching and not self.stale and self.reading.closed:
             count = 0  # the search is over, and the check has not said that it began
         later = planned_rounds(lengths, length=length, at=begin, limit=limit, count=count) if length else []
@@ -499,7 +503,7 @@ class _Now:
         kept = math.ceil((least + len(rounds)) / 2)
         over: float | None = rounds[kept - 1][1] if kept else begin
         if not length:  # nothing says how long a round is: the search takes its time, if that is what ends it
-            over = limit if limit < math.inf and not self._by_hand else None
+            over = begin if not self.live else limit if limit < math.inf and not self._by_hand else None
         timed, window = len(later) < count, self._window_s()
         cut = window is not None and (over is None or over > window)
         if window is not None:  # the search begins rounds until the window's end stops it, and no check follows then
@@ -529,7 +533,7 @@ class _Now:
         if self.checked or self.phase == "done" or not (self.searching or numbers):
             return out, self.search_s
         if not (self.searching or self.gone):
-            return out, ahead.begin  # stopped: nothing more runs
+            return out, self.search_s  # stopped, or failed: nothing more runs, and the check is planned right after
         first = max([number for number in numbers if number > 0] or [0]) + 1
         for number, (start, end) in enumerate(ahead.rounds[1 if ahead.going else 0:ahead.kept], start=first):
             out.append(_segment(number, start, end, "planned", None, None))

@@ -372,7 +372,7 @@ class _Run:
         if broken:
             return "rule", f"Broke a rule: {_plain(next(filter(None, broken.groups())))}.", None
         message = _message(reason if row.get("reject_reason") else _parts(reason)[1])
-        return "error", f"Could not be tried: {message}.", {"message": message, "ran": False}
+        return "error", f"{_NOT_TRIED_WORDS}{message}.", {"message": message, "ran": False}
 
     def _guardrail(self, cid: str, gated: str) -> str:
         """The guardrails `cid` broke, as the study says them; the engine keeps one sum of them, so which is read
@@ -410,7 +410,7 @@ class _Run:
             error = {"message": _message(text), "ran": bool(cases)}
             said = f"ended with an error: {error['message']}"
             if not cases:
-                return kind, f"Could not be tried: {error['message']}.", error
+                return kind, f"{_NOT_TRIED_WORDS}{error['message']}.", error
         return kind, (f"A run on {cases[0]} {said}." if len(cases) == 1 else f"Runs on {len(cases)} cases {said}."), error
 
     def _limit(self, stage: str) -> float:
@@ -595,9 +595,11 @@ def _rule_text(failure: str) -> str:
 def core(root: Path, run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
     """The combinations of the run in `run_dir` (a run's folder, or one group's of a per-group run) in the
     state `job` (`jobs.phase`) says, without `checked`. Cached on the stamps of the run's files; whether the
-    run is live is part of the key, because a process that dies writes nothing. Callers do not change it."""
+    run is live is part of the key, because a process that dies writes nothing. One launched for its final check
+    (`jobs.in_check`) does not search. Callers do not change it."""
     root, run_dir = Path(root), Path(run_dir)
-    live, searching = job.get("phase") in jobs.ACTIVE, job.get("phase") in ("starting", "search")
+    live = job.get("phase") in jobs.ACTIVE
+    searching = job.get("phase") in ("starting", "search") and not jobs.in_check(run_dir, job.get("phase"))
     key, stamp = (str(run_dir.resolve()), live, searching), tries._stamp(run_dir, FILES)
     with _guard:
         hit = _cache.get(key)
@@ -692,6 +694,8 @@ _REASON_WORDS = {
 }
 _NOT_TRIED = "Could not try"
 """The label of an error that kept a combination from being run."""
+_NOT_TRIED_WORDS = "Could not be tried: "
+_NOT_TRIED_TODO = "Nothing to do: the search went on without it."
 _REASON_LABELS = {"time": "Out of time", "error": "Ended with error", "rule": "Broke a rule", "twin": "Same as another",
                   "stopped": "Run stopped", "retried": "Worked on retry"}
 
@@ -705,7 +709,8 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
     many; `runs` are the failed runs (`failures`: `failed_runs`) of that kind and message, each in exactly one
     reason, so they add up to the runs that failed: a run that worked on its retry is in `retried` (no state, no
     combination), and one of the starting point or of the round in progress counts as a run and in no
-    combination. `todo` is `jobs._failures_in_words`'s."""
+    combination. `todo` is `jobs._failures_in_words`'s; of an error that kept its combinations from being run,
+    whose output nobody has, it is that there is nothing to do."""
     about: dict[str, tuple[str, str | None, str]] = {}  # key -> its kind, its state, an error's message
     runs: dict[str, int] = {}
     ids: dict[str, list[dict[str, Any]]] = {}
@@ -731,15 +736,16 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
     out = []
     for key in dict.fromkeys([*ids, *runs]):
         kind, state, message = about[key]
-        out.append({"key": key, "label": _NOT_TRIED if (kind, state) == ("error", "out") else _REASON_LABELS[kind], "kind": kind, "state": state, "todo": _todo(kind, message),
-                    "runs": runs.get(key, 0), "combinations": len(ids.get(key, [])), "ids": ids.get(key, []),
-                    "words": message if key in verbatim else _reason_words(kind, message, key in ran or key in runs)})
+        words = message if key in verbatim else _reason_words(kind, message, key in ran or key in runs)
+        out.append({"key": key, "label": _NOT_TRIED if (kind, state) == ("error", "out") else _REASON_LABELS[kind], "kind": kind, "state": state,
+                    "todo": _NOT_TRIED_TODO if kind == "error" and words.startswith(_NOT_TRIED_WORDS) else _todo(kind, message),
+                    "runs": runs.get(key, 0), "combinations": len(ids.get(key, [])), "ids": ids.get(key, []), "words": words})
     return sorted(out, key=lambda r: (-r["combinations"], -r["runs"], r["kind"], r["words"]))
 
 
 def _reason_words(kind: str, message: str, ran: bool) -> str:
     if kind == "error":
-        return f"Runs ended with an error: {message}." if ran else f"Could not be tried: {message}."
+        return f"Runs ended with an error: {message}." if ran else f"{_NOT_TRIED_WORDS}{message}."
     return _REASON_WORDS[kind]
 
 

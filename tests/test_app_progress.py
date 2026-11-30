@@ -156,6 +156,18 @@ def test_in_flight_lists_the_runs_going_the_longest_first(scene):
         {"combination": cid_of(17, 2), "n": 17, "case": A, "running_s": 30.0, "timeout_s": 300.0}]
 
 
+def test_in_flight_is_in_the_order_of_how_long_they_run_however_they_are_listed(scene, monkeypatch):
+    def listed_backwards(folder):
+        document = build_status(folder, now=moment(27.5))
+        document["health"]["in_flight"].sort(key=lambda run: run["running_s"])
+        return document
+
+    scene.round_2()
+    scene.beat(27.5, generation=2)
+    monkeypatch.setattr(jobs, "_now", lambda: moment(27.5))
+    assert [r["n"] for r in jobs.status(scene.root, RUN, listed_backwards)["in_flight"]] == [16, 17]
+
+
 def test_the_runs_count_what_finished_and_the_reasons_add_up_to_what_failed(scene):
     runs = live(scene)["runs"]
     said = build_status(scene.run_dir, now=moment(27.5))["health"]["evaluations"]
@@ -521,10 +533,15 @@ def test_a_dead_process_is_gone_and_keeps_its_rounds(scene):
     life = status["life"]
     assert status["phase"] == "failed" and life["note"] == "gone" and life["state"] == "crashed"
     assert life["words"] == f"last report {clock_of(28)}" and life["ended"] == progress.day_clock(moment(28))
-    assert status["kept"]["rounds"] == 1 and status["kept"]["combinations"] > 0
+    shown = combinations.core(scene.root, scene.run_dir, jobs.phase(scene.run_dir))["rows"]
+    assert [r["n"] for r in shown if r["state"] in ("full", "quick")] == [2, 3, 5, 10, 15, 16]
+    assert status["kept"] == {"rounds": 1, "combinations": 4}, "15 and 16 were cut off: no row keeps them"
     cut = status["timeline"][2]
     assert (cut["round"], cut["state"], cut["end_s"]) == (2, "cut", 27 * 60) and cut["runs_done"] == 3
     assert status["time"]["now_s"] == 27 * 60 == life["last_s"] and status["stage"] is None and status["in_flight"] == []
+    assert status["timeline"][-1]["check"] is True
+    for before, after in zip(status["timeline"][2:], status["timeline"][3:]):
+        assert after["start_s"] == before["end_s"], "what would run on begins where the cut round ended"
     assert [s["state"] for s in status["timeline"][3:]] == ["planned"] * 2, "what a continuation would run"
     assert status["time"]["ended_at"] == moment(28).isoformat(), "the last it said, not the job's last write"
     scene.job(check={"seeds": 3})  # a search resumed after its check: `job.json` keeps that key until a round is done
@@ -538,9 +555,11 @@ def test_a_run_a_person_stopped_is_not_gone(scene):
     status = scene.status(60)
     assert status["life"]["state"] == "interrupted" and status["life"]["note"] == "ok"
     assert [s["state"] for s in status["timeline"] if "round" in s] == ["done", "done", "cut"]
-    assert status["timeline"][-1] == {"check": True, "start_s": status["timeline"][-1]["start_s"], "end_s":
-                                      status["timeline"][-1]["start_s"] + 300, "state": "planned", "runs_done": None,
-                                      "runs_planned": None}
+    assert status["sentence"] == "Stopped on request."
+    cut, check = status["timeline"][-2:]
+    assert check == {"check": True, "start_s": cut["end_s"], "end_s": cut["end_s"] + 300, "state": "planned",
+                     "runs_done": None, "runs_planned": None}, "right after what ran: nothing more of the search does"
+    assert cut["end_s"] == status["time"]["now_s"]
     assert status["time"]["ended_at"] == at(28) and status["life"]["ended"] is None
     # Interrupted and no person stopped it: the process was ended from outside.
     scene.job(phase="search", finished_at=None)
@@ -554,6 +573,7 @@ def test_a_run_that_failed_with_a_message_keeps_its_own_strip(scene):
     status = scene.status(60)
     assert status["life"]["note"] == "ok" and status["life"]["state"] == "crashed" and status["life"]["ended"] is None
     assert status["timeline"][2]["state"] == "cut" and status["sentence"] == "It failed: OSError: boom."
+    assert status["timeline"][3]["check"] is True and status["timeline"][3]["start_s"] == status["timeline"][2]["end_s"]
 
 
 def test_a_finished_run_says_how_it_ran_in_one_line(scene):
