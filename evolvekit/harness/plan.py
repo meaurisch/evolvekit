@@ -554,11 +554,12 @@ def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_st
     it (a run killed before the round's event has no record of it) may come
     after one that grew the curve: its count is the stop policy's own
     (`flat_generations`, which has the lost round from the book), never more
-    than if every lost round were flat, and without one it is not flat. Settled: `window` flat rounds (at least `min_rounds`), with
-    at least `min_big_steps` big steps tried among them (0 for a run that
-    takes none) and no round from before A4 among the last `window`: no
-    progress is inferred from missing data. TPE's scores and the breadth are
-    not read (decision 4)."""
+    than if every lost round were flat, and without one it is not flat.
+    Settled: `window` flat rounds (at least `min_rounds`), with at least
+    `min_big_steps` big steps tried among them (0 for a run that takes none)
+    and no round from before A4 among the last `window`: no progress is
+    inferred from missing data. TPE's scores and the breadth are not read
+    (decision 4)."""
     records = list(records)
     window = max(min_rounds, math.ceil(planned_rounds / 3))
     start = next((r for r in records if r.generation == 0), None)

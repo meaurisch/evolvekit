@@ -886,12 +886,15 @@ def test_setup_makes_room_for_its_drawer_and_shows_a_click_at_once():
     assert '"Scheduling…"' in start and "return EK.post(" in start, start
 
 
-def _plan_block(doc: dict, plan: dict) -> str:
+def _plan_block(doc: dict, plan: dict, *, phone: bool = False, aria: bool = False) -> str:
+    """The plan bar's words, or (`aria`) what a screen reader is told of it."""
     out = _node(_page_function(SETUP_PAGE, "wholeWindow"), _page_function(SETUP_PAGE, "planBlock"), f"""
-      EK.isPhone = function () {{ return false; }};
+      EK.isPhone = function () {{ return {json.dumps(phone)}; }};
       var st = {{doc: {json.dumps(doc)}, plan: {json.dumps(plan)}}};
       function study() {{ return st.doc.study; }}
       process.stdout.write(JSON.stringify(String(planBlock())));""")
+    if aria:
+        return re.search(r'aria-label="([^"]*)"', out)[1]
     out = re.sub(r'<span class="fig">([^<]*)</span>', r"\1", out)  # the figures of a heading, as read
     return re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out))
 
@@ -1251,6 +1254,25 @@ def test_the_tries_legend_says_one_case_not_1_cases():
     assert '(d.quick_cases === 1 ? " case" : " cases")' in legend
 
 
+def test_the_plan_bar_of_a_trade_off_promises_no_final_check():
+    """As `Plan.summary`: the check's time is kept for checking a point, and no point is checked yet."""
+    plan = {key: value for key, value in PLAN.items() if key != "window"}
+    traded = {"study": {"goal": {"measures": [{"kpi": "a"}, {"kpi": "b"}]}}}
+    one = {"study": {"goal": {"levels": [{"kpi": "a"}]}}}
+    said = [_plan_block(traded, plan), _plan_block(traded, plan, phone=True), _plan_block(traded, plan, aria=True),
+            _plan_block(traded, {**plan, "final_check_s": 0, "test_cases": 0}),
+            _plan_block(traded, {**plan, "final_check_s": 0, "test_cases": 0}, aria=True)]
+    assert "Kept for a check · 2 held back · 1 min (no point is checked yet)" in said[0], said[0]
+    assert "Kept for a check (no point is checked yet)" in said[1], said[1]
+    assert "of search, 17 min, then 1 min kept for a check (no point is checked yet); done around " in said[2], said[2]
+    assert "No point can be checked" in said[3] and "No point can be checked" not in said[0]
+    assert "of search, 17 min, and no point can be checked; done around " in said[4], said[4]
+    assert "inal check" not in " ".join(said)
+    assert "Final check · 2 held back · 1 min" in _plan_block(one, plan)
+    assert "of search, 17 min, then the final check, 1 min; done around " in _plan_block(one, plan, aria=True)
+    assert "No final check" in _plan_block(one, {**plan, "final_check_s": 0})
+
+
 def test_setup_says_a_trade_off_goal_in_words():
     parts = "\n".join(_page_function(SETUP_PAGE, name) for name in ("kpiLabel", "kpiDirection", "levels", "goalSummary"))
     out = _node(parts, """
@@ -1264,7 +1286,7 @@ def test_setup_says_a_trade_off_goal_in_words():
       process.stdout.write(JSON.stringify({none: none, two: two, three: goalSummary()}));""")
     assert out["none"]["value"] == "No goal yet"
     assert out["two"] == {"kicker": "Goal", "act": "goal", "value": "A trade-off between deliveries per hour and waiting",
-                          "sub": "On the 2 study cases; 1 more held back for the final check."}
+                          "sub": "On the 2 study cases; 1 more held back, and not run."}
     assert out["three"]["value"] == "A trade-off between deliveries per hour, PyVRP's cost and waiting"
 
 

@@ -666,9 +666,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     print()
     print(f"stop reason : {summary.stop_reason}")
     print(f"seed score  : {_fmt(summary.seed_score)}")
-    print(f"best score  : {_fmt(summary.best.score if summary.best else None)}")
-    print(f"best rank   : {_fmt(summary.best.fitness if summary.best else None)}")
-    print(f"improvement : {_fmt(summary.improvement)}")
+    if config.evaluate.score.measures:  # nothing is the best of a trade-off, or has improved by so much
+        first = summary.best
+        print(f"first       : {first.id if first else 'n/a'}  {_fmt(first.score if first else None)}  (at equal weights)")
+    else:
+        print(f"best score  : {_fmt(summary.best.score if summary.best else None)}")
+        print(f"best rank   : {_fmt(summary.best.fitness if summary.best else None)}")
+        print(f"improvement : {_fmt(summary.improvement)}")
     print(f"archive     : {summary.occupancy}")
     print(f"rejected    : {summary.rejection_breakdown}")
     print(f"near-dupes  : {summary.near_breakdown}")

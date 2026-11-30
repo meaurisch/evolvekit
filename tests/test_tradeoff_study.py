@@ -244,6 +244,7 @@ def test_the_results_the_report_and_the_summary_do_not_say_a_case_was_checked(ro
     assert "was checked on" not in results["summary_text"] and "1 held-back case was not run" in results["summary_text"]
     page = jobs.report_html(results)
     assert "nothing was held back" not in page and LINE in page
+    assert "The final check" not in page and ">Best<" not in page and ">Start<" in page, "nothing was checked, or is the best"
     assert "What changed" not in page and "Held back, and not run: s2." in page and "Held back for the final check" not in page
     markdown = report.render_report(build_verdict(root, "r1"), results, root=root)
     assert markdown.splitlines()[-1] == "- runs/r1/tradeoff.json"
@@ -256,8 +257,9 @@ def test_the_starting_point_is_not_handed_out_as_what_the_search_found(root):
     assert "(kept)" not in said and "what changed" not in said and "95 %" not in said + results["summary_text"]
 
 
-def test_no_place_promises_a_check_of_a_trade_off(root, capsys, monkeypatch):
-    """Before the run, while it goes and after it: the time of a check is kept, and no point is checked yet."""
+def test_the_engine_s_words_promise_no_check_of_a_trade_off(root, capsys, monkeypatch):
+    """Before the run, while it goes and after it: the time of a check is kept, and no point is checked yet. The setup
+    page's own words: `test_app_page.py`, the Goal row and the plan bar."""
     home = root.parents[1]
     assert jobs.status(root, "r1", build_status)["notes"] == []
     server = SimpleNamespace(status_document=build_status)

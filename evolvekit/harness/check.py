@@ -200,8 +200,10 @@ def _trap(harness: Harness) -> list[Check]:
         levels = [*(goal.get("levels") or []), *(goal.get("measures") or [])]
         if not vary.get("data"):
             continue
-        for level in levels:
-            kpi = harness.kpis.get(str(level.get("kpi")))
+        own = {name: kpi for name, kpi in (template.get("kpis") or {}).items() if isinstance(kpi, dict)}
+        names = [part for level in levels for part in (own.get(str(level.get("kpi")), {}).get("weighted") or [level.get("kpi")])]
+        for name in dict.fromkeys(map(str, names)):  # a weighted sum is moved by its parts (`study.moved_by_data`)
+            kpi = harness.kpis.get(name)
             if kpi is not None and kpi.changes_with_levers:
                 checks.append(_warn(
                     f"trap.{template_id}",

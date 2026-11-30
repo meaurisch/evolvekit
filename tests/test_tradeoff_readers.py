@@ -590,6 +590,8 @@ def test_the_run_ends_with_the_board_under_the_view(world, tmp_path, capsys):
     out = capsys.readouterr().out
     best = rank(read_rows(tmp_path / "run"), 1)[0]
     assert leaderboard.RANKED in out and f"| 1 | {best['id']} " in out and f"| {best['score']:.6g} |" in out
+    assert f"\nfirst       : {best['id']}  {best['score']:.6g}  (at equal weights)\n" in out
+    assert "best score" not in out and "best rank" not in out and "\nimprovement" not in out, "nothing is the best of a trade-off"
 
 
 def test_the_app_names_no_best_of_a_trade_off(films, home, capsys):
@@ -832,9 +834,9 @@ def test_300_rows_of_40_rounds_take_under_a_second(tmp_path):
     run = a_tradeoff_run(tmp_path / "run", [{"kpi": "a", "direction": "maximize"}, {"kpi": "b", "direction": "maximize"}],
                          {f"c{n}": (1 + n * 40 // 300, on_an_arc(rng, 0.3)) for n in range(300)}, starts={"a": 0.0, "b": 0.0})
     balance_module._grown.cache_clear()
-    began = time.perf_counter()
+    began = time.process_time()  # not the clock's: other programs run beside this one
     document = build_status(run)
-    took = time.perf_counter() - began
+    took = time.process_time() - began
     found = document["progress"]["tradeoff"]
     assert document["errors"] == [] and len(found["series"]) == 41 and found["curve"] > 60
     assert took < 1.0
@@ -850,9 +852,9 @@ def test_3000_full_rows_with_a_third_on_the_curve_take_under_three_seconds_and_a
         rows.append({"id": f"c{n}", "generation": n // 75, "operator": "param_lhs", "kpis": own, "stages_reached": ["full"],
                      "stage_measures": {"full": own}})
     balance_module._grown.cache_clear()
-    began = time.perf_counter()
+    began = time.process_time()
     gains, rounds = book.progress(rows, noise=Noise())
-    assert time.perf_counter() - began < 3.0
+    assert time.process_time() - began < 3.0
     assert len(gains) == 3000 and len(rounds) == 40 and 800 < len(rounds[-1][1]) < 1000
     assert book.progress(rows, noise=Noise()) == (gains, rounds)
     assert balance_module._grown.cache_info().hits == 1

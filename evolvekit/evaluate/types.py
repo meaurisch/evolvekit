@@ -138,7 +138,8 @@ class EvalResult:
     gated: str | None = None
     """The gate this candidate broke (`evaluate.gates`), as `"missed = 2 > 0"`,
     or the traded measure it loses too much on (`at_worst`), as `"gives up more
-    than 10 % on cost"`. It keeps its score, is not promoted and does not compete; nothing failed."""
+    than 10 % on cost"`. It keeps its score, is not promoted and does not
+    compete; nothing failed."""
     veto: str | None = None
     """Why a candidate that finished the final stage does not compete, when
     that is its hold-out: `"holdout below the seed's <value>"`

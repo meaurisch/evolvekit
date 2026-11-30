@@ -209,3 +209,7 @@ def test_the_comparability_trap_reads_a_trade_off_s_measures(tmp_path):
     trap = _trap(SimpleNamespace(templates={"stop-weights": template}, kpis=load_harness(broken).kpis))
     assert [(c.id, c.severity) for c in trap] == [("trap.stop-weights", "warning")]
     assert "its goal is solver_length" in trap[0].message
+    template["kpis"]["both"] = {"weighted": {"tour_length": 1, "solver_length": 2}}
+    template["goal"] = {"levels": [{"kpi": "both", "direction": "lower"}]}
+    summed = _trap(SimpleNamespace(templates={"stop-weights": template}, kpis=load_harness(broken).kpis))
+    assert [c.message for c in summed] == [c.message for c in trap], "a part of a weighted sum, as `moved_by_data` reads it"

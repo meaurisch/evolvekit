@@ -1865,13 +1865,22 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
         return ("<div class='card wrap'><table><thead><tr><th>Case</th><th class='n'>Start</th><th class='n'>Best</th>"
                 f"<th class='n'>Change</th></tr></thead><tbody>{body}</tbody></table></div>")
 
+    # A trade-off has no one combination that could be listed, or whose changes could be, and no final check.
+    traded = bool(goal.get("tradeoff"))
     kpi_rows = "".join(
         f"<tr><td>{esc(k['says'])}{' (' + esc(k['unit']) + ')' if k['unit'] else ''}"
         f"<div class='help'>{esc(k.get('help') or '')} {'Lower' if k['direction'] == 'lower' else 'Higher'} is better.</div></td>"
-        f"<td class='n'>{_number(k['training']['start'])}</td><td class='n'>{_number(k['training']['best'])}</td>"
-        f"<td class='n'>{_number(k['test']['start'])}</td><td class='n'>{_number(k['test']['best'])}</td></tr>"
+        f"<td class='n'>{_number(k['training']['start'])}</td>"
+        + ("" if traded else f"<td class='n'>{_number(k['training']['best'])}</td>"
+           f"<td class='n'>{_number(k['test']['start'])}</td><td class='n'>{_number(k['test']['best'])}</td>") + "</tr>"
         for k in data["kpis"]
     )
+    kpi_head = (
+        '<tr><th rowspan="2">Measure</th><th class="n group">Cases the search learned from</th></tr>\n'
+        '<tr><th class="n">Start</th></tr>' if traded else
+        '<tr><th rowspan="2">Measure</th><th class="n group" colspan="2">Cases the search learned from</th>'
+        '<th class="n group" colspan="2">Held-back cases</th></tr>\n'
+        '<tr><th class="n">Start</th><th class="n">Best</th><th class="n">Start</th><th class="n">Best</th></tr>')
     changed_rows = "".join(
         f"<tr><td>{esc(c['label'])} <code>{esc(c['name'])}</code><div class='help'>{esc(c['help'])}</div></td><td>{esc(c['old_text'])}</td>"
         f"<td>{'<b>' if c['changed'] else ''}{esc(c['new_text'])}{'</b>' if c['changed'] else ''}</td></tr>"
@@ -1938,13 +1947,15 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
                       + (f"<h3>Which cases get which settings</h3><div class='card'><ul>{rule}</ul></div>" if rule else "")
                       + f"<h2>The group {esc(kinds['group'])}</h2><p class='help'>Everything below is the group "
                       f"{esc(kinds['group'])}'s alone: its search, its final check and its figures.</p>")
-    # A trade-off has no one combination whose changes could be listed.
-    changed_html = "" if goal.get("tradeoff") else (
+    changed_html = "" if traded else (
         f"<h2>What changed{esc(of)}</h2>\n<div class=\"card wrap\"><table><thead><tr><th>What</th><th>Before</th><th>Now</th></tr>"
         f"</thead><tbody>{changed_rows}</tbody></table></div>")
     # The verdict's line leads the page: the final check's card says it again only for one group of a run per
     # kind of case (whose own line it is), or when there is no account of the runs to give instead.
     final_words = esc(final["line"]) if kinds or not check_note else ""
+    check_html = "" if traded else (
+        f"<h2>The final check{esc(of)}</h2>\n"
+        f"<div class=\"card final\" data-state=\"{esc(str(final.get('state')))}\">{final_words}{check_note}</div>")
     # The file's own name only when the verdict says use it; else what it is (persona p5, J5).
     use_it = (str(kinds.get("decision")) == "use" if kinds
               else final.get("state") == "confirmed" and final.get("decision", "use") == "use")
@@ -1987,17 +1998,15 @@ pre {{ white-space:pre-wrap; word-break:break-word; margin:0; font:13px/1.5 ui-m
 {kinds_html}
 <div class="facts">{facts_html}</div>
 {f"<h2>The search{esc(of)}</h2>{search_html}" if search_html else ""}
-<h2>The final check{esc(of)}</h2>
-<div class="card final" data-state="{esc(str(final.get('state')))}">{final_words}{check_note}</div>
+{check_html}
 {by_case}
 <h2>Every measure{esc(of)}</h2>
-<div class="card wrap"><table><thead><tr><th rowspan="2">Measure</th><th class="n group" colspan="2">Cases the search learned from</th><th class="n group" colspan="2">Held-back cases</th></tr>
-<tr><th class="n">Start</th><th class="n">Best</th><th class="n">Start</th><th class="n">Best</th></tr></thead>
+<div class="card wrap"><table><thead>{kpi_head}</thead>
 <tbody>{kpi_rows}</tbody></table></div>
 {changed_html}
 {rules_html}
 {attached_html}
-<p class="meta">The search learned from: {esc(learned)}. {"Held back, and not run" if goal.get("tradeoff") else "Held back for the final check"}: {esc(held)}.</p>
+<p class="meta">The search learned from: {esc(learned)}. {"Held back, and not run" if traded else "Held back for the final check"}: {esc(held)}.</p>
 </main></body></html>
 """
 

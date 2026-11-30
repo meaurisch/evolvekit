@@ -199,7 +199,14 @@ progress.tradeoff: {available, why,
 * `best`: per measure the combination of the curve with the most gain on it
   against the starting point, `gain` in `unit`, `gain_pct` in percent
   (`null` at a starting value of 0), both positive when the goal's direction
-  is served;
+  is served. It is picked as the largest of many noisy values and so lies
+  high: 0.6 to 2.5 sd of one combination above the largest true value of those
+  it was picked from. And noise keeps many on the curve: of 30 (100) that all
+  equal the starting point, 15 (31) with two measures and 17 (38) with three,
+  of 30 (100) spread over a curve of radius 8 sd and down to half of it 11 (21)
+  and 16 (34); with a noise of 2 degrees of freedom up to 17 (43) and 18 (44)
+  (measured in review on 1000 made-up pools each, standard error below 0.02 sd
+  and 0.9 combinations, not re-run by a test);
 * `series`: per round the size of the curve, `changed` (`curve_changed`;
   `null` while the round is not closed) and the best gains in percent, as of
   then.
@@ -981,7 +988,10 @@ breaks ties towards candidates ahead on every measure. The weights and ranges ar
 and written to `work/balance.json` before it breeds, so a resumed run scores as the one it resumes.
 In round 1 only the seed has data, so every range is the least one. The score pulls towards the ends
 of the curve and not past them: a candidate beyond one end has `f` below 0 on another measure. An
-arm grows by children that land past its end, and they are kept because nothing beats them.
+arm grows by children that land past its end, and they are kept because nothing beats them. A poor
+candidate that only a lucky value on one measure keeps unbeaten is on the curve too and can stretch
+the range of another measure, which blunts the score there while it stays; a later version is to
+read the ranges without it.
 
 **The sequence of balances** is a function of `search.seed` alone and draws nothing from the run's
 random stream. Two measures: 0.95, 0.05 and 0.5 on the first in rounds 1 to 3, then a golden-ratio
@@ -996,7 +1006,12 @@ round has another balance, so full data spreads along the curve. The parents are
 and the members of the curve that are no elite; the curve is never thinned by a balance. The tuning
 operators start from the four best by the round's score, as ever. A candidate can be a behavioural
 twin of an earlier one only if it is nowhere ahead of it on a traded measure, and a traded measure is
-compared at nine digits at least even when `signature_ignore` names it.
+compared at nine digits at least even when `signature_ignore` names it. With noise a true gain can
+still be read as none: where nothing but the traded measures is compared, a candidate 1 sd (2 sd)
+ahead on one of two measures is called a twin of one of 20 earlier ones that equal the seed in 57 %
+(28 %), where a study of one measure has 78 % (44 %), and one 2 sd ahead on one and 2 sd behind on the
+other in 29 % (measured in review, standard error below 0.4 points, not re-run by a test). Every
+other number that is compared makes it rarer.
 
 **The noise of the round's score** is read from the per-run scores of the 8 candidates that score
 best (candidates with the same runs count once); with no replicates, from the seed's calibration
@@ -1017,23 +1032,34 @@ points on the band and 1.3 on the cell taken):
 | two measures | 0.73 to 1.14 | 5 to 13 % | 8 to 28 % |
 | three measures | 0.62 to 1.04 | 5 to 16 % | 12 to 30 % |
 
-The estimate is lowest where a run's noise is half of all there is to gain and the measures' noise goes
-against each other, and, with two, where nearly all weight is on a measure whose gains are large
-against its noise while the other's are not. Nothing corrects for it.
+The estimate is lowest where a run's noise is half of all there is to gain and the measures' noise
+goes against each other, and, with two, where nearly all weight is on a measure whose gains are
+large against its noise while the other's are not. Nothing corrects for it. From a calibration's 2
+degrees of freedom and one run per candidate, the same cells have (measured in review, 60 pools a
+cell, standard error up to 0.1, 1.6 points and 1.7 points, not re-run by a test) an estimate of 0.90
+to 1.53 of the true sd (root mean square over the pools), an equal one left out of the band in 2 to
+10 % and a cell taken in 8 to 26 % with two measures, and 0.88 to 1.26, 2 to 6 % and 10 to 23 % with
+three. The wider band also lets more poor ones through the screen.
 
 **`at_worst` is judged after every command stage** on that stage's own cases, against the seed's
 value there: a candidate that loses more than the limit, by more than the noise margin of that
 stage, is gated with `gives up more than 20 % on Waiting` and stops. The screen's cases judge it at
 the screen. With the seed's value at 0 a share of it says nothing: the limit is not applied there
 (one line in the log), and when that is its value on the full cases the trade-off document notes it
-too. The seed never breaks its own `at_worst`;
-a gate of `evaluate.gates` it can break, and a run whose seed does ends with
-`progress.tradeoff.why` saying *the starting point breaks a limit of the study*.
+too. The seed's value is measured as well, so a lucky seed gates many: a candidate whose true
+value is exactly at the limit is gated in 8 % with one limit at one stage, but in 28 % (39 %) with a
+limit on each of two (three) measures, all of them exactly there, at a screen and the full cases,
+and in one study of ten in 60 % (70 %) or more of its candidates. One truly 2 sd beyond a single
+limit is let through in half, and 3 sd in 24 %; with a calibration's 2 degrees of freedom in 62 and
+42 % (measured in review, a known noise but for the last two, standard error at most 0.5 points, not
+re-run by a test). The seed never breaks its own `at_worst`; a gate of `evaluate.gates` it can
+break, and a run whose seed does ends with `progress.tradeoff.why` saying *the starting point breaks
+a limit of the study*.
 
-**A failed candidate**: one whose value of a `positive` measure is 0 or below on a stage where the
-seed's is above 0, as its value on the full cases is, or that no gain or no finite score can be read
-from, fails that stage with a
-sentence (`cost is 0 on the stage's cases, and the measure is declared positive`).
+**A failed candidate.** A candidate fails a stage when its value of a `positive` measure is 0 or below
+there while the seed's is above 0 both there and on the full cases (`cost is 0 on the stage's cases,
+and the measure is declared positive`). It also fails one where no gain or no finite score can be read
+from its values; the failure says which measure it was.
 
 **Settled** means that rounds stopped adding to the curve. A raw run: `stop.patience` such rounds in
 a row (`curve_changed` is false) end it. A study: `max(measures + 1, ⌈rounds / 3⌉)` of them (at least
@@ -1075,7 +1101,8 @@ three, over ten seeds, 51.5 ± 5.1 % against 41.8 ± 3.2 %) and its arms are lon
 74.3 and 64.8 %). With noise (0.03, the sd of one run's log cost, not repeatable), over 30
 seeds asked before any of them was run, the score's bend gap is ahead of the weighted sum's, paired by
 seed, by +0.0229 ± 0.0035 with two measures (28 of 30), and by +0.0065 ± 0.0032 with three (21 of 30):
-2.0 standard errors, weak evidence of a small difference. With three measures the score's gap there,
+2.0 standard errors, weak evidence of a small difference (the first ten seeds, 0 to 9, had shown
+neither: +0.0091 ± 0.0095 and +0.0004 ± 0.0042). With three measures the score's gap there,
 −0.0340 ± 0.0023, cannot be told from its bound, and the weighted sum's arms are longer there too (by
 7.0 ± 1.4, 11.0 ± 3.8 and 11.9 ± 4.1 points). All of it is
 said of these two problems, and not of trade-offs in general.
