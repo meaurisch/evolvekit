@@ -40,7 +40,7 @@
         S.st.runsAt = Date.now() + runsDelay(null, isLive());
         EK.every(2500, function () {
           if (!S.st.status) return;
-          if (isLive()) load().then(function () { if (EK.isCurrent(gen)) update(main); }).catch(function () { /* the next poll tries again */ });
+          if (isLive() || S.st.owed) load().then(function () { if (EK.isCurrent(gen)) update(main); }).catch(function () { /* the next poll tries again */ });
           if (Date.now() + 1250 >= S.st.runsAt) watchRuns();  // the beat nearest the time the route asked for
         });
         window.addEventListener("resize", onResize);
@@ -65,7 +65,11 @@
   function groupQ() { return S.st.group ? "&group=" + EK.q(S.st.group) : ""; }
   /** A per-group run's own words (the results' `per_group`): the group shown, the run's decision,
       line and advice, and each group's line; null for any other run. */
-  function perGroup() { return (S.st.results && S.st.results.per_group) || null; }
+  function perGroup() { return (!unread() && S.st.results && S.st.results.per_group) || null; }
+  /** The run is over and its results have not arrived: those on the page, if any, are of the search, and answer nothing. */
+  function unread() { return !!S.st.owed && !isLive(); }
+  /** The results' `final`: what the final check found; empty before there is one, and while it is not read. */
+  function finalOf() { return (!unread() && S.st.results && S.st.results.final) || {}; }
   /** The tabs, in their order: a code study has Code (what each combination changed) in place of Settings;
       Trade-off only with two or more goals, AI only when the study uses AI help (`spent`). */
   function viewKeys() {
@@ -136,41 +140,46 @@
 
   // ------------------------------------------------------------------ loading
   /** The run's status, tries and results. At first (and for another group) asked for together; then the results
-      after the status that wants them (`wantsResults`), and all three are put on the page at once. An answer that
-      comes after a later one's is dropped. */
+      after the status that wants them (`wantsResults`), and all three are put on the page at once. Results
+      that could not be read are owed (`st.owed`): the ones on the page stay, unless they are another group's, and
+      the next load asks again. An answer that comes after a later one's is dropped. */
   function load(first) {
     var st = S.st, path = EK.studyPath(st.slug), q = runQ(), before = st.status, asked = st.asked = (st.asked || 0) + 1;
-    function results() { return EK.get(path + "/results" + q).catch(function () { return null; }); }
+    function results() { return EK.get(path + "/results" + q).then(function (d) { return { doc: d }; }, function () { return { owed: true }; }); }
+    function group(s) { return ((s || {}).group || {}).name; }
     return Promise.all([
       EK.get(path + "/status" + q),
       EK.get(path + "/tries" + q).catch(function () { return null; }),
       first ? results() : null
     ]).then(function (r) {
-      if (first || !wantsResults(before, r[0])) return first ? r : [r[0], r[1], st.results];
+      if (first || !(st.owed || wantsResults(before, r[0]))) return r;
       return results().then(function (found) { return [r[0], r[1], found]; });
     }).then(function (r) {
       if (asked < st.landed) return;
       st.landed = asked;
+      if (r[2]) {
+        st.owed = !!r[2].owed;
+        st.results = !r[2].owed ? r[2].doc : group(st.status) === group(r[0]) ? st.results : null;
+      }
       st.status = r[0];
       if (!st.run) st.run = r[0].run;
       st.tries = r[1];
       if (st.tries && st.tries.cases) EK.caseNames(st.tries.cases);
-      st.results = r[2];
       if (!st.chosenSet && st.results && st.results.best_id && st.status.phase !== "search") { st.chosen = st.results.best_id; }
     });
   }
   /** Whether the results are fetched again, from the status before and the new one: always while the final check
-      runs and once the run has ended; while it searches when the phase, the round or the group shown changed. */
+      runs and once the run has ended; while it searches when the phase, the round, the group shown or the group that is searched changed. */
   function wantsResults(before, after) {
     if (!before || ["done", "stopped", "failed", "check"].indexOf(after.phase) >= 0) return true;
-    function where(s) { var r = s.rounds || {}; return JSON.stringify([s.phase, r.done, r.current, (s.group || {}).name]); }
+    function where(s) { var r = s.rounds || {}, g = s.group || {}; return JSON.stringify([s.phase, r.done, r.current, g.name, g.current]); }
     return where(before) !== where(after);
   }
 
   // ------------------------------------------------------------------ what more than one part of the page asks
   function decisionOf() {
-    var f = (S.st.results && S.st.results.final) || {};
-    if (S.st.status.phase !== "done") return null;
+    var f = finalOf();
+    if (S.st.status.phase !== "done" || unread()) return null;
     if (f.state === "skipped") return "skipped";
     if (f.state === "stopped") return "stopped";
     if (f.state === "missing") return "missing";
@@ -197,6 +206,7 @@
 
   // ------------------------------------------------------------------ Pepper and the page title
   function companion() {
+    if (unread()) return;  // nothing to announce before the answer is read
     var cs = S.cardState(), phase = EK.pepperPhase(cs), x = S.strip();
     var finished = cs.kind === "finished";
     var announce = null;
@@ -231,8 +241,9 @@
       })}`;
   }
   /** When the run on screen started and ended, in the status document's words; its start as the runs list has it
-      when they are not there. */
+      when they are not there, and of a run per kind of case, whose document has the times of the group shown. */
   function dates() {
+    if (S.st.status.group) return "Study" + (runStartedAt() ? " · started " + EK.when(runStartedAt()) : "");
     var t = S.st.status.time || {}, started = t.started || EK.when(runStartedAt());
     var when = t.started && t.ended ? t.started + " to " + t.ended : t.started && isLive() ? "started " + t.started : started;
     return "Study" + (when ? " · " + when : "");
@@ -280,7 +291,7 @@
       begins to cost); the one that is on is in sight where they scroll. */
   function syncTabs() {
     var keys = viewKeys().join(" "), slot = document.getElementById("tabs-slot");
-    if (slot && keys !== S.st.tabs) { redraw(slot, String(tabsHtml())); S.st.tabs = keys; }
+    if (slot && keys !== S.st.tabs) { redraw(slot, String(tabsHtml())); S.st.tabs = keys; S.st.tabSeen = null; }
     var on = EK.$(".tab.is-on", slot || document), bar = on && on.parentNode;
     if (on && S.st.tabSeen !== S.st.view) {
       S.st.tabSeen = S.st.view;
@@ -321,6 +332,7 @@
     S.st.tabSeen = null;
     S.st.lastPlot = "";
     S.st.slots = null;
+    S.st.over = !isLive();
     drawView();
     companion();
   }
@@ -334,7 +346,8 @@
   }
   function update(main) {
     if (!document.getElementById("strip-slot")) return;
-    if (!isLive()) { drawAgain(main); watchRuns(); return; }
+    // A run that is over is drawn whole: when it ended, when the study changed, and when the results it was waiting for came.
+    if (!isLive() && !(unread() && S.st.over)) { drawAgain(main); watchRuns(); return; }
     drawHead();
     drawNotices();
     drawStrip();
@@ -343,11 +356,16 @@
   }
 
   // ------------------------------------------------------------------ redrawing: what changed, and nothing else
-  /** What has the focus in `el` (a plot, a button, a link, the title): the answer gives it back to the same one drawn again. */
+  /** What has the focus in `el` (a plot, a button, a link, the title): the answer gives it back to the same one of the
+      same part, drawn again. */
   function placeOf(el) {
     var had = document.activeElement;
     if (!had || !el.contains || !el.contains(had)) return function () {};
-    function key(x) { return ["id", "data-plot", "data-setting", "data-act", "data-arg", "href"].map(function (k) { return x.getAttribute(k) || ""; }).join("\u0001"); }
+    function key(x) {
+      var part = x.closest("[data-slot], #strip-slot, #study-head, #study-notices, #tabs-slot, #chip-slot");
+      return [part ? part.getAttribute("data-slot") || part.getAttribute("id") : ""].concat(["id", "data-plot", "data-setting", "data-act", "data-arg", "href"]
+        .map(function (k) { return x.getAttribute(k) || ""; })).join("\u0001");
+    }
     var was = key(had);
     return function () {
       var again = EK.$$("a, button, summary, [tabindex]", el).filter(function (x) { return key(x) === was; })[0];
@@ -389,19 +407,23 @@
   }
   /** A part of a tab that is redrawn by itself; nothing for a part that says nothing. */
   function slot(name, content) { return String(content || "") ? html`<div data-slot="${name}">${content}</div>` : ""; }
+  /** The names of the slots whose markup changed since `was` (`{key, made}`); null when the tab or its parts are others
+      (`key`) or nothing was drawn before: the whole tab. */
+  function changedSlots(was, key, made) {
+    if (!was || was.key !== key) return null;
+    return Object.keys(made).filter(function (name) { return made[name] !== was.made[name]; });
+  }
   /** Put a tab's markup on the page: whole when the tab or its parts are others, else only the slots that changed. */
   function drawSlots(panel, markup) {
-    var next = document.createElement("div"), made = {}, was = S.st.slots;
+    var next = document.createElement("div"), made = {};
     next.innerHTML = markup;
     var names = EK.$$("[data-slot]", next).map(function (el) { made[el.getAttribute("data-slot")] = el.innerHTML; return el.getAttribute("data-slot"); });
     var key = S.st.view + ":" + names.join(" ");
+    var changed = changedSlots(S.st.slots, key, made);
     S.st.slots = { key: key, made: made };
-    var changed = !was || was.key !== key ? [panel] : EK.$$("[data-slot]", panel).filter(function (el) {
-      var name = el.getAttribute("data-slot");
-      return made[name] !== was.made[name];
-    });
-    if (changed.length) { S.hoverEscape(); S.st.hover = null; }
-    changed.forEach(function (el) {
+    var parts = !changed ? [panel] : EK.$$("[data-slot]", panel).filter(function (el) { return changed.indexOf(el.getAttribute("data-slot")) >= 0; });
+    if (parts.length) S.hoverEscape();
+    parts.forEach(function (el) {
       redraw(el, el === panel ? markup : made[el.getAttribute("data-slot")]);
       S.drawPlots(el);
     });
@@ -608,7 +630,7 @@
     watchRuns();
   }
 
-  Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, viewKeys: viewKeys, viewOf: viewOf,
+  Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
     heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, header: header, tabsHtml: tabsHtml,
     slot: slot, drawView: drawView, continueHours: continueHours, continueActs: continueActs });

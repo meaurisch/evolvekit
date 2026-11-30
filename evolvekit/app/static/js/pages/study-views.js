@@ -236,6 +236,7 @@
   }
   function hoverEscape() {
     var card = document.getElementById("hover-card");
+    S.st.hover = null;
     if (!card) return false;
     card.remove();
     return true;

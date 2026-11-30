@@ -14,7 +14,7 @@
 
   // ------------------------------------------------------------------ where the run is
   function cardState() {
-    var s = S.st.status, d = S.decisionOf(), f = (S.st.results && S.st.results.final) || {};
+    var s = S.st.status, d = S.decisionOf(), f = S.finalOf();
     var kind = s.phase === "done" ? "finished" : s.phase === "queued" ? "queued" : s.phase === "failed" ? "failed" : s.phase === "stopped" ? "stopped" : "running";
     return { kind: kind, phase: s.phase, decision: d, rounds: s.rounds, continued: /again|on, with more time/.test(s.sentence || ""),
       check_stopped: d === "stopped" || (s.phase === "stopped" && f.state === "stopped"), what: S.whatOf() };
@@ -57,7 +57,7 @@
   /** The phases in which no run is live, so "Compare branches" is offered on a code study. */
   var BRANCHES_WHEN = ["done", "stopped", "failed"];
   function strip() {
-    var s = S.st.status, d = S.decisionOf(), f = (S.st.results && S.st.results.final) || {}, keep = EK.keepWords({ what: S.whatOf() });
+    var s = S.st.status, d = S.decisionOf(), f = S.finalOf(), keep = EK.keepWords({ what: S.whatOf() });
     // A `word` makes it a live strip: {word, place (beside the word in the compact strip), life, title, reads, error}.
     var x = { tone: "panel", mark: "open", kickerTone: "accent", tag: "", right: "timeline", range: null, caption: "", acts: [], rule: false };
     var ch = check(), t = s.time || {}, b = bestPct();
@@ -340,8 +340,8 @@
     var x = strip(), s = S.st.status, pg = S.perGroup();
     var decision = s.phase === "done" ? (pg ? pg.decision : S.decisionOf()) : null;
     var short = EK.isPhone() && ["use", "keep", "worse", "single"].indexOf(decision) >= 0;
-    return EK.compactStrip({ accent: x.tone === "accent", live: S.isLive() && s.phase !== "queued", mark: x.mark, word: x.kicker, tone: x.kickerTone,
-      head: !short ? x.head : pg ? EK.verdictWord(decision) : answerFigures(), tag: short ? "" : x.tag,
+    return EK.compactStrip({ accent: x.tone === "accent", live: S.isLive() && s.phase !== "queued", mark: x.mark, word: short ? EK.verdictWord(decision) : x.kicker, tone: x.kickerTone,
+      head: !short ? x.head : pg ? "" : answerFigures(), tag: short ? "" : x.tag,
       button: short ? null : x.acts.filter(function (a) { return a.act === "stop" || a.act === "save-settings"; })[0],
       link: short ? { text: "The answer", act: "view", arg: "overview" } : null });
   }

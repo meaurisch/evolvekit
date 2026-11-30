@@ -595,7 +595,7 @@ def test_the_tries_plot_names_its_own_start_and_marks_excluded_trials():
 
 
 def test_the_tries_caption_only_calls_the_completed_final_check_candidate_checked():
-    out = _node(_page_function(STUDY_PAGE, "decisionOf"), _page_function(STUDY_PAGE, "sayLine"), """
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("isLive", "unread", "finalOf", "decisionOf", "sayLine")), """
       S.st = {status: {phase: "done"}, chosen: "c1", results: {best_id: "c1", final: {state: "skipped"}}};
       S.isLive = function () { return false; };
       var t = {best: [], running: []}, skipped = sayLine(t, false);
@@ -1338,12 +1338,71 @@ def test_results_are_fetched_again_when_the_phase_or_the_round_changes():
         queued: S.wantsResults({phase: "queued"}, {phase: "queued"}),
         phase: S.wantsResults(s("starting", 0, 0), s("search", 0, 1)), round: S.wantsResults(s("search", 2, 3), s("search", 3, 4)),
         current: S.wantsResults(s("search", 2, null), s("search", 2, 3)), kind: S.wantsResults(s("search", 2, 3, "a"), s("search", 2, 3, "b")),
+        going: S.wantsResults({phase: "search", group: {name: "a", current: "a"}}, {phase: "search", group: {name: "a", current: "b"}}),
         check: S.wantsResults(s("check", 4), s("check", 4)), done: S.wantsResults(s("check", 4), s("done", 4)), ended: S.wantsResults(s("done", 4), s("done", 4))}));""")
-    assert out == {"first": True, "same": False, "queued": False, "phase": True, "round": True, "current": True, "kind": True,
+    assert out == {"first": True, "same": False, "queued": False, "phase": True, "round": True, "current": True, "kind": True, "going": True,
                    "check": True, "done": True, "ended": True}
     load = _page_function(STUDY_PAGE, "load")
     assert "wantsResults(before, " in load and '"/results"' in load
 
+
+def test_results_that_could_not_be_read_are_kept_and_asked_for_again():
+    """A round changed and its results failed: the ones on the page stay, and the next load asks again though nothing
+    changed since; another kind of case's are never kept for this one."""
+    out = _study("""
+      study({status: {rounds: {done: 2, planned: 4}}, results: {n: 2}});
+      var fails = true, asked = 0, group = null, said = [];
+      EK.get = function (path) {
+        if (/results/.test(path)) { asked += 1; return fails ? Promise.reject(new Error("no")) : Promise.resolve({n: 3}); }
+        return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {done: 3, planned: 4}, group: group} : null);
+      };
+      function note() { said.push([asked, S.st.results && S.st.results.n, !!S.st.owed]); }
+      S.load().then(note).then(function () { return S.load(); }).then(note)
+        .then(function () { fails = false; return S.load(); }).then(note)
+        .then(function () { return S.load(); }).then(note)
+        .then(function () { fails = true; group = {name: "b"}; return S.load(); }).then(note)
+        .then(function () { process.stdout.write(JSON.stringify(said)); });""")
+    assert out == [[1, 2, True], [2, 2, True], [3, 3, False], [3, 3, False], [4, None, True]], out
+
+
+def test_a_run_whose_results_have_not_arrived_claims_nothing_and_is_asked_again():
+    """The poll that lands `done` and fails to read the results: no decision, no *Settings to keep*, nothing announced, and
+    the poll goes on until they arrive; then the page is drawn as ever. Nothing was read at first: the same."""
+    out = _study("""
+      var keep = {decision: "keep", state: "unclear", line: "Not proven.", advice: "Keep today's settings."};
+      function look(o, owed) {
+        study(o); S.st.owed = owed;
+        return {decision: S.decisionOf(), strip: String(S.statusStrip()).replace(/<[^>]*>/g, " "), hand: String(S.overview()).indexOf("to keep") >= 0,
+                compact: String(S.compactStrip()), kinds: S.perGroup()};
+      }
+      var done = {phase: "done"}, stale = {final: {state: "missing", line: "There is no final check for this run."}, per_group: {line: "Not all.", groups: []}};
+      process.stdout.write(JSON.stringify({stale: look({status: done, results: stale}, true), none: look({status: done}, true),
+        read: look({status: done, results: {final: keep}}, false)}));""")
+    for key in ("stale", "none"):
+        seen = out[key]
+        assert seen["decision"] is None and seen["hand"] is False and seen["kinds"] is None, (key, seen)
+        assert "No answer yet" in seen["strip"] and "no final check" not in seen["strip"] and "Keep" not in seen["strip"], (key, seen)
+    assert out["read"]["decision"] == "keep" and out["read"]["hand"] is True
+    assert "unread()" in _page_function(STUDY_PAGE, "companion").split("strip()")[0], "Pepper waits for the answer"
+    render, update = _page_function(STUDY_PAGE, "render"), _page_function(STUDY_PAGE, "update")
+    assert "if (isLive() || S.st.owed) load()" in render
+    assert "unread()" in update and "S.st.over" in update, "drawn whole once, then by parts until they arrive"
+
+
+def test_while_the_results_are_owed_the_page_is_not_drawn_whole_again():
+    out = _node(_page_function(STUDY_PAGE, "update"), _page_function(STUDY_PAGE, "unread"), """
+      var did = [], live = true;
+      document.getElementById = function () { return {}; };
+      function isLive() { return live; }
+      function drawAgain() { did.push("whole"); S.st.over = !live; }
+      function watchRuns() {} function drawHead() {} function drawNotices() {} function companion() {}
+      function drawStrip() { did.push("parts"); } function drawView() {}
+      S.st = {over: false, owed: false};
+      update();
+      live = false; S.st.owed = true; update(); update();
+      S.st.owed = false; update();
+      process.stdout.write(JSON.stringify(did));""")
+    assert out == ["parts", "whole", "parts", "whole"]
 
 def test_load_takes_the_results_after_the_status_that_wants_them():
     """A round that ended: the new status and the results of that round are put on the page together."""
@@ -1420,7 +1479,9 @@ def test_the_compact_strip_has_the_state_the_headline_and_one_button():
         skipped: strip({status: done, results: r({state: "skipped", decision: null, line: "Nothing beat the starting point."})}, true)}));""")
     said = {k: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", v)).strip() for k, v in out.items()}
     assert said["live"] == "Searching · round 3 of 4 Best so far: 3.8 % lower tour length, on cases it learned from Not checked yet Stop"
-    assert "pulse" in out["live"] and "verdict-mark" not in out["live"] and "aria-live" not in out["live"]
+    assert "pulse" in out["live"] and "verdict-mark" not in out["live"]
+    for key, markup in out.items():
+        assert "aria-live" not in markup and "role=" not in markup, f"{key}: #strip-said announces, not the strip"
     assert said["none"] == "Searching · round 3 of 4 Best so far: nothing yet Stop"
     assert said["livePhone"] == said["live"], "only a decision is shortened on a phone"
     assert said["queued"] == "Queued Starts after Other Remove from queue" and "pulse" not in out["queued"]
@@ -1430,13 +1491,13 @@ def test_the_compact_strip_has_the_state_the_headline_and_one_button():
     assert said["keep"] == "Keep · final check on 5 held-back cases Probably better: 3.1 % lower tour length.", "no button: nothing else"
     assert "is-accent" not in out["keep"] and "data-act" not in out["keep"]
     assert said["failed"].startswith("Stopped by an error") and "data-act" not in out["failed"] and "no such file" not in said["failed"]
-    assert said["usePhone"] == "Use it · final check on 5 cases 3.1 % lower · about 97 % The answer"
+    assert said["usePhone"] == "Use it 3.1 % lower · about 97 % The answer"
     assert 'data-act="view" data-arg="overview"' in out["usePhone"] and "save-settings" not in out["usePhone"]
     assert "3.1 % higher · about 97 %" in said["higher"], "the direction of the measure that decided"
-    assert said["second"] == "Use it · final check on 5 cases The answer", "another level's figures: the word alone"
-    assert said["nomean"] == "Keep · final check on 5 held-back cases The answer"
+    assert said["second"] == "Use it The answer", "another level's figures: the word alone"
+    assert said["nomean"] == "Keep The answer"
     assert said["unread"].endswith("The answer") and "%" not in said["unread"], "results that could not be read: no figure"
-    assert said["kinds"] == "Per kind of case · 2 groups Keep The answer", "the run's decision, no figure of one group"
+    assert said["kinds"] == "Keep The answer", "the run's decision, no figure of one group"
     assert said["skipped"].endswith("Nothing beat the starting point."), "no decision: the line whole, on a phone too"
     for key, words in said.items():
         assert "undefined" not in words and "NaN" not in words, key
@@ -1450,7 +1511,11 @@ def test_the_header_says_when_the_run_started_and_ended_and_the_goal():
       function head(o) { study(o); return String(S.header()).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " "); }
       process.stdout.write(JSON.stringify({live: head({status: {time: {started: "Mon 20:00", ended: null}}}),
         over: head({status: {phase: "done", time: {started: "Mon 20:00", ended: "Tue 13:42"}}}), old: head({status: {phase: "done"}}),
+        kinds: head({status: {group: {name: "a", cases: {test: 2}}, time: {started: "Sun 15:07", ended: "Sun 20:16"}}}),
+        kindsOver: head({status: {phase: "done", group: {name: "a", cases: {test: 2}}, time: {started: "Sun 15:07", ended: "Sun 20:16"}}}),
         higher: head({status: {goal: {says: "share on time", direction: "higher"}}}), none: head({status: {goal: null}})}));""")
+    for key in ("kinds", "kindsOver"):
+        assert "Study · started 8 Nov 17:19 " in out[key] and "Sun" not in out[key], "the run's own start, never the picked group's times"
     assert "Study · started Mon 20:00 " in out["live"] and "2 study cases · 1 held back · goal: lower tour length" in out["live"]
     assert "Study · Mon 20:00 to Tue 13:42 " in out["over"]
     assert "Study · 8 Nov 17:19 " in out["old"] and "undefined" not in out["old"]
@@ -1497,9 +1562,9 @@ def test_a_poll_redraws_only_the_part_that_changed_and_keeps_the_focus():
     slots = _page_function(STUDY_PAGE, "drawSlots")
     assert "data-slot" in slots and "redraw(" in slots and "S.drawPlots(" in slots
     out = _node(_page_function(STUDY_PAGE, "placeOf"), _page_function(STUDY_PAGE, "redraw"), """
-      function el(attrs) { return {attrs: attrs, focused: null, getAttribute: function (k) { return attrs[k] == null ? null : attrs[k]; },
-        focus: function (o) { this.focused = o; }}; }
-      var old = el({"data-act": "details", "data-arg": "c2"}), fresh = [el({"data-act": "details", "data-arg": "c1"}), el({"data-act": "details", "data-arg": "c2"})];
+      function el(attrs, place) { return {attrs: attrs, focused: null, getAttribute: function (k) { return attrs[k] == null ? null : attrs[k]; },
+        closest: function () { return place ? el({"data-slot": place}) : null; }, focus: function (o) { this.focused = o; }}; }
+      var old = el({"data-act": "copy"}, "hand"), fresh = [el({"data-act": "copy"}, "strip"), el({"data-act": "copy"}, "hand")];
       var box = {innerHTML: "", contains: function (x) { return x === old; }};
       EK.$$ = function () { return fresh; };
       document.activeElement = old;
@@ -1509,7 +1574,19 @@ def test_a_poll_redraws_only_the_part_that_changed_and_keeps_the_focus():
       document.activeElement = el({});
       redraw(box, "newer");
       process.stdout.write(JSON.stringify({first: first, html: box.innerHTML, then: fresh.map(function (f) { return f.focused; })}));""")
-    assert out == {"first": [None, {"preventScroll": True}], "html": "newer", "then": [None, None]}
+    assert out == {"first": [None, {"preventScroll": True}], "html": "newer", "then": [None, None]}, \
+        "the button of its own slot, not the same one in the strip above"
+
+
+def test_which_slots_changed():
+    out = _node(_page_function(STUDY_PAGE, "changedSlots"), """
+      var was = {key: "run:a b", made: {a: "1", b: "2"}};
+      process.stdout.write(JSON.stringify({one: changedSlots(was, "run:a b", {a: "1", b: "3"}), same: changedSlots(was, "run:a b", {a: "1", b: "2"}),
+        other: changedSlots(was, "run:a c", {a: "1", c: "2"}), tab: changedSlots(was, "cases:a b", {a: "1", b: "2"}), first: changedSlots(null, "run:a b", {a: "1", b: "2"})}));""")
+    assert out == {"one": ["b"], "same": [], "other": None, "tab": None, "first": None}, "None: the whole tab"
+    assert "changedSlots(" in _page_function(STUDY_PAGE, "drawSlots")
+    assert "S.st.tabSeen = null" in _page_function(STUDY_PAGE, "syncTabs"), "other tabs: the one that is on is brought in sight again"
+    assert "S.st.hover = null" in _page_function(STUDY_PAGE, "hoverEscape"), "Escape closes the card and the plot is redrawn again"
 
 
 # ---------------------------------------------------------------------------

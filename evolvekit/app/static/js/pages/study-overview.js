@@ -71,7 +71,7 @@
   }
   function handOver() {
     var r = S.st.results;
-    if (!r || S.st.status.phase !== "done") return "";
+    if (!r || S.st.status.phase !== "done" || S.unread()) return "";
     var d = S.decisionOf();
     var dl = (r.downloads || []).map(function (x) {
       return EK.link(x.label, { href: EK.withToken(EK.studyPath(S.st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(S.st.run) + S.groupQ())), download: true, icon: EK.gl("file", 18) });

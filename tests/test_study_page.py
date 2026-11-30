@@ -131,6 +131,8 @@ def test_on_a_phone_a_decision_is_its_word_and_the_verdicts_two_figures(drawn, s
         final = study_documents[state]["results"]["final"]
         assert said.endswith("The answer") and final["line"][:20] not in said, (state, said)
         assert figures in said if figures else "%" not in said, (state, said)
+        word = {"use": "Use it", "keep": "Keep", "worse": "Worse", "single": "No answer"}[study_documents[state]["results"]["final"]["decision"] or state]
+        assert said.startswith(word + " ") and "final check" not in said, (state, said)
     for state in ("running", "failed", "stopped", "gone"):
         assert "The answer" not in drawn[state]["phone"]["compact"], state
 
@@ -155,7 +157,9 @@ def test_overview_and_the_run_hold_what_the_page_had(drawn):
 def test_the_header_says_the_dates_and_the_goal_of_every_study(drawn, study_documents):
     for state, sizes in drawn.items():
         said, time = _words(sizes["wide"]["head"]), study_documents[state]["status"]["time"]
-        if time["ended"]:
+        if study_documents[state]["status"].get("group"):
+            assert re.match(r"Study · started \S", said) and " to " not in said.split("Tours")[0], (state, said)
+        elif time["ended"]:
             assert f"Study · {time['started']} to {time['ended']} " in said, (state, said)
         elif time["started"]:
             assert f"Study · started {time['started']} " in said, (state, said)
