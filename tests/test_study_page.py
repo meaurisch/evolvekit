@@ -1507,7 +1507,7 @@ def test_everything_details_said_is_on_the_run(run_tabs):
             assert f"{c['application']['name']} {c['application']['version']}" in said and f"{c['harness']['title']} {c['harness']['version']}" in said, state
     use, keep = _words(got["use"]["markup"]), _words(got["keep"]["markup"])
     assert "5 min a case · 18 h in total · 1 run a case" in use and "Tour length, lower is better" in use
-    assert "16 h 36 min of 18 h" in use and "1,298 · 15 failed" in use and "159 of about 168" in use and "14 of 14" in use
+    assert "16 h 36 min of 18 h" in use and "1,298 in the search · 15 failed" in use and "159 of about 168" in use and "14 of 14" in use
     assert "today’s settings among them" in use and "today’s code among them" in _words(got["code"]["markup"])
     assert "check 1 h 45 min · " in use and "Final check: 5 held-back cases, 8 runs each, read once." in use
     assert documents["use"]["status"]["best"]["line"] in use and documents["keep"]["status"]["best"]["line"] in keep
@@ -1532,8 +1532,9 @@ def test_the_set_up_is_what_the_run_recorded_never_todays_study(run_tabs):
     none["tries"] = documents["queued"]["tries"]
     page = _runs({"older": older, "early": early, "none": none, "queued": documents["queued"], "use": documents["use"], "code": documents["code"]})
     said = {k: _words(v["slots"]["setup"]) for k, v in page.items()}
-    for gone in ("to learn from", "99.9", "Application", "Harness"):
+    for gone in ("to learn from", "99.9", "Application", "Harness", "Rule", "Longest leg", "1 run a case"):
         assert gone not in said["older"], gone
+    assert "5 min a case · 18 h in total" in said["older"] and "Rule" in said["queued"], "one that has not begun runs today's study"
     assert "Candidate moves per stop" in said["early"] and "today 8" in said["early"] and "5 min" not in said["early"]
     assert "Starting point" in said["queued"] and "Candidate moves per stop" in said["queued"]
     for state in ("none", "queued"):
@@ -1550,7 +1551,8 @@ def test_the_set_up_is_what_the_run_recorded_never_todays_study(run_tabs):
 
 
 def test_as_planned_only_when_the_document_says_nothing_else(run_tabs):
-    """Only on a run that is done, has a plan and a final check, and whose document has neither `how_it_ran` nor `saved_line`."""
+    """Only on a run that is done, was not continued, ran exactly the rounds of its plan, had a final check, and whose
+    document has neither `how_it_ran` nor `saved_line`."""
     documents, got = run_tabs
     assert not [k for k, v in got.items() if "As planned" in _words(v["markup"]) and (documents[k]["results"] or {}).get("how_it_ran")]
     bare = {}
@@ -1559,12 +1561,64 @@ def test_as_planned_only_when_the_document_says_nothing_else(run_tabs):
         for key in ("how_it_ran", "saved_line"):
             (bare[state]["results"] or {}).pop(key, None)
     planned = {k for k, v in _runs(bare).items() if "As planned" in _words(v["markup"])}
-    missing = {"use", "keep", "worse", "single", "levels", "code", "same"} - planned
+    missing = {"use", "keep", "single", "levels", "same"} - planned
     assert not missing, missing
-    for state in ("running", "quiet", "silent", "check", "queued", "stopped", "failed", "gone", "ai-running", "per-group", "skipped", "not-run", "missing", "kinds-owed", "kinds-stopped", "bakeoff"):
-        assert state not in planned, state
-    saved, no_plan = _with(bare["use"], saved_line="The time the search saved went to the final check."), _with(bare["use"], planned=None)
-    assert not [k for k, v in _runs({"saved": saved, "no_plan": no_plan}).items() if "As planned" in _words(v["markup"])]
+    for state in ("running", "quiet", "silent", "check", "queued", "stopped", "failed", "gone", "ai-running", "per-group", "skipped", "not-run", "missing", "kinds-owed", "kinds-stopped", "bakeoff", "worse", "code"):
+        assert state not in planned, state  # the last two ran 11 of 14 rounds
+    use = bare["use"]
+    others = {"saved": _with(use, saved_line="The time the search saved went to the final check."), "continued": _changed(use, continued=True),
+              "more": _changed(use, rounds={"done": 18}), "fewer": _changed(use, rounds={"done": 13}), "no plan": _changed(use, rounds={"done": 0, "planned": 0})}
+    assert not [k for k, v in _runs(others).items() if "As planned" in _words(v["markup"])]
+
+
+def test_a_continued_run_has_no_hours_it_was_allowed(study_documents):
+    """No key says the hours of every continuation: neither *of 18 h* nor a meter, and the set-up's hours are the plan's."""
+    d = _changed(study_documents["use"], continued=True)
+    live = _changed(study_documents["running"], continued=True, time={"used": "7 min", "now_s": 23109.8})
+    got = _runs({"over": d, "live": live, "plain": study_documents["use"]})
+    for key in ("over", "live"):
+        cost = got[key]["slots"]["cost"]
+        assert " of " not in _words(cost) and "meter" not in cost, key
+        assert "18 h planned" in _words(got[key]["slots"]["setup"]) and "in total" not in _words(got[key]["slots"]["setup"]), key
+    assert "16 h 36 min" in _words(got["over"]["slots"]["cost"]) and "6 h 25 min" in _words(got["live"]["slots"]["cost"]), "all its sessions, not this one's 7 min"
+    assert "16 h 36 min of 18 h" in _words(got["plain"]["slots"]["cost"])
+
+
+def test_the_held_back_runs_that_failed_are_a_row_of_their_own(study_documents):
+    d = _changed(study_documents["use"], runs={"total": 10, "failed": 0, "reasons": []}, failures=[], gated_line="")
+    d["results"]["by_case"]["held"][0]["failed"] = 2
+    d["results"]["by_case"]["held"][2]["failed"] = 1
+    a, b = (d["results"]["by_case"]["held"][i]["case"] for i in (0, 2))
+    said = _words(_runs({"u": d})["u"]["slots"]["wrong"])
+    assert f"Runs of the final check failed {a}: 2 runs · {b}: 1 run" in said and "Nothing went wrong" not in said
+    clean = _changed(study_documents["use"], runs={"total": 10, "failed": 0, "reasons": []}, failures=[], gated_line="")
+    odd = _changed(clean, runs={"failed": 3})
+    stopped = _final(clean, {"state": "stopped"})
+    got = _runs({"clean": clean, "odd": odd, "stopped": stopped})
+    assert "Nothing went wrong" in got["clean"]["markup"] and "Nothing went wrong" not in got["odd"]["markup"] and "Nothing went wrong" not in got["stopped"]["markup"]
+
+
+def test_the_starting_points_failed_runs_are_reachable(study_documents):
+    d = copy.deepcopy(study_documents["use"])
+    base = next(c for c in d["tries"]["combinations"] if c["base"])
+    base["failed_runs"] = 3
+    got = _runs({"with": d, "without": study_documents["use"]})
+    assert f'data-act="details" data-arg="{base["id"]}"' in got["with"]["slots"]["wrong"] and "The starting point’s runs" in got["with"]["slots"]["wrong"]
+    assert "The starting point’s runs" not in got["without"]["slots"]["wrong"]
+    out = _study(DRAW, f"open({json.dumps(d)}, 'run');", f"""
+      EK.get = function () {{ return Promise.resolve({{parameters: [], evaluations: [{{ok: false, instance: "x", stage: "screen", failure: "exit code 1", stderr_tail: "no licence"}}]}}); }};
+      EK.openDrawer = function (o) {{ process.stdout.write(JSON.stringify([o.title, String(o.body)])); }};
+      S.comboDrawer({json.dumps(base["id"])});""")
+    assert out[0] == "The starting point" and "no licence" in out[1] and "the same" not in out[1].lower()
+
+
+def test_what_is_tuned_is_named(study_documents):
+    data = copy.deepcopy(study_documents["use"])
+    data["study"]["study"]["vary"] = {"settings": {}, "data": {"truck_km": {}}}
+    both = copy.deepcopy(study_documents["use"])
+    both["study"]["study"]["vary"]["data"] = {"truck_km": {}}
+    said = {k: _words(v["slots"]["setup"]) for k, v in _runs({"data": data, "both": both, "settings": study_documents["use"]}).items()}
+    assert "Data tuned" in said["data"] and "settings" not in said["data"].lower().replace("settings tuned", "") and "Settings and data tuned" in said["both"] and "Settings tuned" in said["settings"]
 
 
 def test_the_settings_files_are_reachable_after_use_and_after_keep(run_tabs):
@@ -1603,6 +1657,7 @@ def test_the_failed_combinations_open_from_their_reason(run_tabs):
       var drawers = [], asked = [], fails = false, last;
       EK.openDrawer = function (o) { drawers.push({title: o.title, body: String(o.body), acts: Object.keys(o.acts || {})}); last = o; };
       EK.fail = function (e) { throw e; };
+      EK.isCurrent = function () { return true; };
       EK.get = function (path) {
         asked.push(path);
         if (/combinations/.test(path)) return fails ? Promise.reject(new Error("no")) : Promise.resolve(d.combinations);
@@ -1613,6 +1668,16 @@ def test_the_failed_combinations_open_from_their_reason(run_tabs):
       S.reasonDrawer("twin").then(function () { return last.acts.details(button(first)); })
         .then(function () { return S.reasonDrawer("time"); }).then(function () { fails = true; return S.reasonDrawer("rule"); })
         .then(function () { return S.reasonDrawer("no such"); }).then(function () { process.stdout.write(JSON.stringify({drawers: drawers, asked: asked})); });""")
+    left = _study(DRAW, f"var d = {json.dumps(documents['use'])}; open(d, 'run');", """
+      var drawers = 0, plain;
+      EK.openDrawer = function (o) { drawers += 1; plain = String(o.body); };
+      EK.isCurrent = function () { return false; };
+      EK.get = function () { return Promise.resolve(d.combinations); };
+      S.reasonDrawer("twin").then(function () {
+        EK.get = function () { return Promise.resolve({parameters: [], evaluations: []}); };
+        return S.comboDrawer("never", {id: "never", n: 999});
+      }).then(function () { process.stdout.write(JSON.stringify([drawers, plain])); });""")
+    assert left[0] == 1 and "No result of it is kept." in left[1] and "not measured" not in left[1], "a page that was left opens no list; without its sentence, a neutral one"
     reasons = {x["key"]: x for x in documents["use"]["status"]["runs"]["reasons"]}
     rows = {x["id"]: x for x in documents["use"]["combinations"]["rows"]}
     twin, one, time, rule = out["drawers"]
@@ -1630,13 +1695,13 @@ def test_the_failed_combinations_open_from_their_reason(run_tabs):
 def test_the_run_tab_of_a_live_run_counts_as_it_goes(run_tabs):
     """What a poll brings is on the tab, in the cards it changed and no other: the rounds, the runs, the time, the AI's spend."""
     documents, got = run_tabs
-    for state, values in {"running": ("5 of 14", "58 of about 168", "551 · 4 failed"), "ai-running": ("4 of 14", "384 · 4 failed", "$0.50 of $1.50")}.items():
+    for state, values in {"running": ("5 of 14", "58 of about 168", "551 in the search · 4 failed"), "ai-running": ("4 of 14", "384 in the search · 4 failed", "$0.50 of $1.50")}.items():
         for said in (*values, f"{documents[state]['status']['time']['used']} of 18 h"):
             assert said in _words(got[state]["markup"]), (state, said)
     d = documents["running"]
     later = _changed(d, rounds={"done": 6, "current": 7}, runs={"total": 600, "failed": 5}, time={"used": "7 h 1 min"})
     then = _runs({"x": later, "over": _changed(d, rounds={"done": 15, "current": 16}), "sixty": _changed(d, rounds={"done": 31, "planned": 60, "current": 32})})
-    assert "6 of 14" in _words(then["x"]["markup"]) and "600 · 5 failed" in _words(then["x"]["markup"]) and "7 h 1 min of 18 h" in _words(then["x"]["markup"])
+    assert "6 of 14" in _words(then["x"]["markup"]) and "600 in the search · 5 failed" in _words(then["x"]["markup"]) and "7 h 1 min of 18 h" in _words(then["x"]["markup"])
     changed = {k for k in then["x"]["slots"] if then["x"]["slots"][k] != got["running"]["slots"][k]}
     assert changed == {"ran", "cost"}, changed
     ran = got["running"]["slots"]["ran"]

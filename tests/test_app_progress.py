@@ -782,6 +782,18 @@ def test_a_stop_request_out_for_a_live_run_is_said(scene, phase):
     assert scene.status(27)["stopping"] is True
 
 
+def test_a_run_given_more_time_is_continued_whatever_came_after(scene):
+    """`continued`: its job has `continued_at`, while that session goes, after a resume of it, and once it is over."""
+    scene.round_2()
+    assert scene.status(27)["continued"] is False
+    scene.job(phase="search", resumed_at=at(26), continued_at=at(26), hours_added=0.5)
+    assert scene.status(27)["continued"] is True
+    scene.job(phase="search", resumed_at=at(26.5), continued_at=at(26), hours_added=0.5)
+    assert scene.status(27)["continued"] is True
+    scene.job(phase="done", resumed_at=at(26), continued_at=at(26), hours_added=0.5, finished_at=at(27))
+    assert scene.status(40)["continued"] is True
+
+
 @pytest.mark.parametrize("phase", ["done", "stopped", "failed"])
 def test_a_run_that_ended_is_not_stopping(scene, phase):
     (scene.run_dir / "stop-request").write_text("stop\n", encoding="utf-8")

@@ -3,8 +3,8 @@
    (folded). While the run goes the same cards say what ran so far. Each card is
    a slot: a poll redraws the ones that changed. Every figure and sentence is a
    key of the status, the results or the tries document (docs/app.md); the set-up
-   is what the run itself recorded (`results.context`), never today's study. Of a
-   run per kind of case the documents are one kind's, so every card names it. */
+   is what the run itself recorded (`results.context`); of a run that recorded
+   none, what only today's study would say is left out. Of a run per kind of case the documents are one kind's, so every card names it. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -39,12 +39,14 @@
     function named(x, name) { return x ? [name, x.version].filter(Boolean).join(" ") : ""; }
     row("Starting point", c.compared_with);
     row("Goal", goalWords());
-    row((r.rules || []).length === 1 ? "Rule" : "Rules", (r.rules || []).join(" · "));
+    // Of a run that kept no copy of its study the rules and the runs per case are today's study's, unless it has yet to begin.
+    var own = !!cases || ["queued", "starting"].indexOf(S.st.status.phase) >= 0;
+    if (own) row((r.rules || []).length === 1 ? "Rule" : "Rules", (r.rules || []).join(" · "));
     if (cases) row("Cases", html`${EK.int((cases.training || []).length)} to learn from · ${(cases.test || []).length ? EK.int(cases.test.length) : "none"} held back · ${EK.link("which", { act: "case-list", cls: "in-line" })}`);
     if (c.time_per_case_s != null) time.push(EK.duration(c.time_per_case_s) + " a case");
     var hours = c.hours != null ? c.hours : (S.st.status.time || {}).hours;
-    if (hours != null) time.push(EK.hours(hours) + " in total");
-    if (c.runs_per_case != null) time.push(EK.plural(c.runs_per_case, "run") + " a case");
+    if (hours != null) time.push(EK.hours(hours) + (S.st.status.continued ? " planned" : " in total"));
+    if (own && c.runs_per_case != null) time.push(EK.plural(c.runs_per_case, "run") + " a case");
     row("Time", time.join(" · "));
     row("Application", named(app, app && app.name));
     row("Harness", named(harness, harness && harness.title));
@@ -73,8 +75,10 @@
     if (!rows.length) return "";
     function drawn(list) { return html`<div class="chgs">${list.map(function (c) { return EK.todayRow(c, { width: width }); })}</div>`; }
     var key = rows.some(function (c) { return c.old != null; }) ? html`<span class="card-sub chg-key" aria-hidden="true"><i class="is-today"></i>today, in the range tried</span>` : "";
-    return html`<div class="card-head is-sub"><h3>Settings tuned</h3>${key}</div>${drawn(rows.slice(0, 3))}${rows.length > 3
-      ? EK.fold({ id: "settings", label: "All " + rows.length + " settings", open: isOpen("settings"), cls: "is-small" }, drawn(rows.slice(3))) : ""}`;
+    var data = Object.keys((S.st.doc.study.vary || {}).data || {}).length, only = S.whatOf() === "data";
+    var title = only ? "Data tuned" : data ? "Settings and data tuned" : "Settings tuned", all = "All " + rows.length + (only ? " changes" : data ? "" : " settings");
+    return html`<div class="card-head is-sub"><h3>${title}</h3>${key}</div>${drawn(rows.slice(0, 3))}${rows.length > 3
+      ? EK.fold({ id: "settings", label: all, open: isOpen("settings"), cls: "is-small" }, drawn(rows.slice(3))) : ""}`;
   }
   /** The cases the run learned from and those it held back, by name. */
   function caseDrawer() {
@@ -86,10 +90,11 @@
   }
 
   // ------------------------------------------------------------------ how it ran
-  /** Whether nothing says that it ran otherwise: it is done, it had a plan of rounds, its final check answered, and the
-      document has neither how it ran nor where a saved time went. */
+  /** Whether it ran as planned: it is done and was not continued, it ran exactly the rounds of its plan, its final check
+      answered, and the document has neither how it ran nor where a saved time went. */
   function asPlanned(r) {
-    return S.st.status.phase === "done" && ["use", "keep", "worse", "single"].indexOf(S.decisionOf()) >= 0 && !!(r.planned || {}).rounds && !r.how_it_ran && !r.saved_line;
+    var s = S.st.status, rounds = s.rounds || {};
+    return s.phase === "done" && !s.continued && ["use", "keep", "worse", "single"].indexOf(S.decisionOf()) >= 0 && rounds.planned > 0 && rounds.done === rounds.planned && !r.how_it_ran && !r.saved_line;
   }
   function howItRan() {
     var s = S.st.status, r = S.resultsNow(), f = S.finalOf(), t = s.time || {}, rounds = s.rounds || {}, best = s.best || {}, out = [], check = r.check || {};
@@ -122,8 +127,8 @@
   }
 
   // ------------------------------------------------------------------ what went wrong
-  /** Every reason runs failed or combinations were left out for. A document without reasons (a bake-off's): its failures,
-      and the combinations with failed runs. */
+  /** Every reason runs failed or combinations were left out for; the held-back cases' failed runs, the starting point's.
+      A document without reasons (a bake-off's): its failures, and the combinations with failed runs. */
   function whatWentWrong() {
     var s = S.st.status, runs = s.runs || {}, reasons = runs.reasons || [], failures = reasons.length ? [] : s.failures || [], out = [];
     // A run whose process is gone: its strip says why in a sentence (`life.why`), here is the whole text.
@@ -132,10 +137,15 @@
     var rows = reasons.concat(failures.map(function (f, i) { return { key: "failure-" + i, words: f.message, todo: f.todo, runs: f.count }; }));
     var most = Math.max.apply(null, rows.map(function (x) { return x.runs || 0; }).concat(1));
     if (rows.length) out.push(html`<ul class="wrongs">${rows.map(function (x) { return EK.reasonRow(x, { most: most, open: isOpen("todo-" + x.key) }); })}</ul>`);
-    var failing = failures.length && S.st.tries ? S.st.tries.combinations.filter(function (c) { return c.failed_runs; }).slice(-12).reverse() : [];
+    var held = ((S.resultsNow().by_case || {}).held || []).filter(function (x) { return x.failed; });
+    if (held.length) out.push(html`<p class="type-small">Runs of the final check failed<br><span class="ink-2">${held.map(function (x) { return x.case + ": " + EK.plural(x.failed, "run"); }).join(" · ")}</span></p>`);
+    var tries = (S.st.tries || {}).combinations || [], base = tries.filter(function (c) { return c.base && c.failed_runs; })[0];
+    if (base) out.push(html`<p class="type-small ink-2">The starting point has failed runs: their output.</p><div class="actions">${EK.button("The starting point’s runs", { kind: "secondary", size: "s", act: "details", arg: base.id })}</div>`);
+    var failing = failures.length ? tries.filter(function (c) { return c.failed_runs && !c.base; }).slice(-12).reverse() : [];
     if (failing.length) out.push(html`<p class="type-small ink-2">Show the output of a combination with failed runs:</p><div class="actions">${failing.map(function (c) { return combinationButton(c); })}</div>`);
     if (s.gated_line) out.push(html`<p class="type-small ink-2">${s.gated_line}</p>`);
-    if (!out.length && runs.total && s.phase !== "failed") out.push(html`<p class="type-small">Nothing went wrong${S.isLive() ? " so far" : ""}</p>`);
+    var checkStopped = S.finalOf().state === "stopped" || (s.timeline || []).some(function (x) { return x.check && x.state === "cut"; });
+    if (!out.length && runs.total && runs.failed === 0 && s.phase !== "failed" && !checkStopped) out.push(html`<p class="type-small">Nothing went wrong${S.isLive() ? " so far" : ""}</p>`);
     return EK.card({ id: "wrong", place: "went-wrong", title: ofKind("What went wrong") }, out.length ? html`${out}` : "");
   }
   function combinationButton(c) { return EK.button("No. " + c.n, { kind: "secondary", size: "s", act: "details", arg: c.id, label: "Show combination " + c.n }); }
@@ -143,7 +153,9 @@
   function reasonDrawer(key) {
     var reason = ((S.st.status.runs || {}).reasons || []).filter(function (x) { return x.key === key; })[0];
     if (!reason) return Promise.resolve();
+    var st = S.st, group = st.group;
     return EK.get(EK.studyPath(S.st.slug, "/combinations" + S.runQ())).catch(function () { return {}; }).then(function (d) {
+      if (!EK.isCurrent(st.gen) || S.st !== st || st.group !== group) return;  // the page, or the kind of case, was left
       var rows = {};
       (d.rows || []).forEach(function (row) { rows[row.id] = row; });
       function rowOf(id) { return rows[id] || (reason.ids || []).filter(function (i) { return i.id === id; })[0]; }
@@ -160,14 +172,16 @@
   function whatItCost() {
     var s = S.st.status, t = s.time || {}, ran = s.ran, runs = s.runs || {}, spent = spentNow(), rows = [];
     function row(label, value, more) { rows.push(html`<dt>${label}</dt><dd><span class="cost-value">${value}</span>${more || ""}</dd>`); }
-    var used = (ran || {}).used || t.used, used_s = (ran || {}).used_s != null ? ran.used_s : t.used_s;
-    if (used) row("Time", used + (t.hours ? " of " + EK.hours(t.hours) : ""), EK.meter(used_s, t.hours ? t.hours * 3600 : 0));
+    // Of a run given more time the hours are one session's, and so is a live one's time used: what all of it ran, of no known whole.
+    var used = (ran || {}).used || (s.continued && t.now_s != null ? EK.duration(t.now_s) : t.used), used_s = (ran || {}).used_s != null ? ran.used_s : t.used_s;
+    var hours = s.continued ? null : t.hours;
+    if (used) row("Time", used + (hours ? " of " + EK.hours(hours) : ""), EK.meter(used_s, hours ? hours * 3600 : 0));
     if (spent) {
       var money = spent.usd != null;
       row("AI", String(spent.line || "").replace(/^AI: /, ""), html`${money ? EK.meter(spent.usd, spent.cap_usd) : ""}<span class="card-note">${
         [money && spent.requests != null ? EK.plural(spent.requests, "request") : "", spent.tokens ? EK.plural(spent.tokens, "token") : ""].filter(Boolean).join(" · ")}</span>`);
     }
-    if (runs.total) row("Runs", EK.int(runs.total) + " · " + (runs.failed ? EK.int(runs.failed) : "none") + " failed");
+    if (runs.total) row("Runs", EK.int(runs.total) + " in the search · " + (runs.failed ? EK.int(runs.failed) : "none") + " failed");
     return EK.card({ id: "cost", title: ofKind("What it cost") }, rows.length ? html`<dl class="cost">${rows}</dl>` : "");
   }
 

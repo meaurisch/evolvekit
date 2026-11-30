@@ -474,14 +474,17 @@ Under the strip, the tabs:
   settings that moved the result most come first.
 - **The run** — a card per question. *The set-up*: the starting point, goal,
   rules, cases (*which* lists them), times, application and harness as the run
-  itself recorded them, and the settings tuned, today's value on the range
-  tried. *How it ran*: the verdict's own sentence (*As planned* only when it is
-  done, was checked and the document says nothing else), the rounds and
+  recorded them (what an older run did not record is left out), and what is
+  tuned, today's value on the range tried. *How it ran*: the verdict's own
+  sentence (*As planned* only when it is done and was checked, was not
+  continued, ran exactly its planned rounds and the document has neither
+  `how_it_ran` nor `saved_line`), the rounds and
   combinations of the plan, the run to scale in time, the final check, and
   *Check again with more runs* where it is offered. *What went wrong*: each
   reason with its runs, its combinations (a press lists them, each with its own
-  why and its drawer) and what to do about it. *What it cost*: the time, the
-  AI's spend, the runs. *Files*: the settings to use or to keep, the summary,
+  why and its drawer) and what to do about it, the runs of the final check that
+  failed and the starting point's; *Nothing went wrong* only when none of these
+  is there. *What it cost*: the time, the AI's spend, the search's runs. *Files*: the settings to use or to keep, the summary,
   the report, every download, the study as a zip. *Figures*: the held-back
   cases, the cases it learned from and every measure, in folded tables. While
   the run goes the same cards say what ran so far.
@@ -851,6 +854,7 @@ Clocks are local, with an English weekday.
 | `rounds.current` | the round in progress while it searches (0 is the starting point), else `null` |
 | `time.started`, `time.ended` | when the run started and ended in words, *Mon 20:00*, with the date when it is more than six days ago (*Mon 24 Nov 20:00*); `ended` is `null` while it is live |
 | `stopping` | `true` while a stop request is out for a live run: it was asked to stop and has not ended yet (on a run per kind of case, the run's) |
+| `continued` | `true` on a run that was given more time (*Continue*), from then on: its rounds and hours are not its plan's alone. `job.json` keeps the hours of the last continuation only, so no key says the hours it was allowed in all |
 | `time.now_s`, `time.started_at`, `time.ended_at` | where *now* is on the timeline (on a run that ended, its end); when the run started and ended (ISO; `ended_at` is `null` while it is live, and the last report of a run whose process died) |
 | `stage` | `{kind, runs_done, runs_planned, combinations, cases, typical_run_s, workers}`; `kind` is `round` (the open stage of the round) or `check` (the final check: the combinations compared, the starting point not counted; a run counts once, however often it was tried), `null` when neither runs |
 | `life` | `{note, state, last_event_at, quiet_s, heartbeat_interval_s, typical_run_s, longest, over_limit_s, over_limit_of_s, words, last_s, silent_s, ended, why}`, of the search, or of the final check while it runs. `note` is `ok`, `quiet`, `silent` or `gone` (`status.life_note`, `docs/reference.md`): `gone` when the run's process is, `ok` on a run that was stopped, finished, or failed with a message of its own. `words` is the life line: *last run done 40 s ago*, *quiet for 6 min*, *last report 02:56* (*last report Tue 02:56* on another day), empty before a session's first run. `last_s` is the last report on the timeline; `silent_s` the seconds since it, only while `silent`; `ended` its weekday and time (*Tue 02:56*), only when `gone`; `why`, of a run whose process is gone, that in a sentence (*The run's process ended without finishing: it was ended from outside, or the computer restarted.*; `error` adds the last line it wrote), else `null`. The last report is the last heartbeat or event; of a run far past its limit whose process still beats, the last event. On a run per kind of case `note` is the run's, while `words`, `ended` and `last_s` are those of the group shown |

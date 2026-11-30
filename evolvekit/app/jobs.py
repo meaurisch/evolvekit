@@ -1229,6 +1229,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "now": now_line,
         # Whether it was asked to stop and has not ended yet.
         "stopping": _stopping(run_dir, job),
+        # Whether it was ever given more time (`continue_run`): its plan is then not all it was allowed.
+        "continued": bool(job.get("continued_at")),
         # While a round's changes are being written: how many of how many (`writing`); else None.
         "writing": written,
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
