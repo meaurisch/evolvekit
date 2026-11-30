@@ -106,3 +106,39 @@ one is `test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second`,
 (`status.py` is unchanged since 3a): 1.37 s of a 1 s limit on a machine that had been at work all night.
 Run alone right after, the base f68cbe8 took 1.03 to 1.09 s and failed it too, 3a's green commit 1.08 to
 1.11 s, this one 1.14 s, then 0.89 and 0.96 s (passed): the machine's speed, not the branch.
+
+## 3c — Combinations (`v2/3c-study-page-table`)
+
+Plan: [2026-11-29-v2-3c-study-page-table.md](../plans/2026-11-29-v2-3c-study-page-table.md), six tasks; its
+Decisions 4 to 17 are rulings on the builder check.
+
+| # | Decision | Why |
+|---|---|---|
+| T1 | **The default order puts full looks first**, then quick looks and running rows, then failed and left-out ones, each in the goal's order (departs from the letter of spec 6.5: *best first, failed and left-out rows last*) | a quick look on 4 of 12 cases stood above the checked combination; a fresh reader took it for the best |
+| T2 | The chart, the cards and the Cases and Settings dots are drawn by the row's `state`, not by the digest's `full` | a combination cut off at the full look was a filled dot above the best line while its row said *Quick look only* (found by the whole-branch review) |
+| T3 | *159 combinations tried* in the strip; beside the chip *All 180* an (i) says which count is which | the reader's first confusion |
+| T4 | *See them* (close to the best) opens the full looks filtered by `near.floor_pct` itself | it opened all 55 full looks |
+| T5 | A row on fewer cases shows its other measures muted with the starting point's on the same cases in the tooltip; the side by side never joins figures of different cases and says when nobody knows | figures of 4 cases beside a *today* of 12 |
+| T6 | One combination's settings file is written to a temporary folder; `runs/<id>/downloads/` is never touched; the .csv and the settings file carry the kind of case shown | the export's folder is the delivered answer's |
+| T7 | The drawers belong to the kind of case shown when they opened, and close when another comes | ids are the same in every kind: the drawer turned into another kind's combination |
+| T8 | One poll at a time; one that has not answered is given up after 30 s, then 60, 120, 240 s, its requests aborted; `/runs` likewise | a hung server held every connection of the browser |
+| T9 | *above* and *below* are strict, as the spec's words; the goal filters in its direction's words (*at least 3 % lower*) | |
+| T10 | A repeat names the combination it equals (`same_as`, new key) | *The run kept no values of it* left W1 a press short |
+| T11 | The side by side has no key in the address; closing a drawer returns to the table as it was | decision 10's list |
+| T12 | In the side by side the accent stands only on the one the final check says *use* | artboard 11's orange dot would recommend on a keep |
+
+**20 settings × 500 combinations** (made-up study *big*, in the app's browser pane on this laptop): the
+`combinations` document is **916 kB** as served (637 kB compact), fetched in 100 to 120 ms and parsed in 2 to
+3 ms; built at the server cold in 73 ms (230 ms with its event log), cached 2 to 3 ms; **a sort takes 25 ms**
+(median of 56 over all 28 heads, worst 47 ms, layout included; target 100 ms); the markup of one page is 59 kB.
+
+**Looked at** beside artboards 8 to 11: the table (use light, big dark), the drawer, the side by side, the
+phone's cards (by the implementers' headless pictures). Differences kept: *Why it stopped* is not frozen;
+pages on a desktop, *Show 25 more* on a phone (spec over artboard).
+
+**Fresh reader, first pass** (table, finished *use* and *big*): W1 to W7, W11, F11, W2 PASS within the clicks;
+five confusions, all changed (T1, T3, T4, T9, T10).
+
+**Reviews.** Every task had a reviewer; the faults that mattered: a plot never redrawn after the verdict, a
+.csv of another kind of case, a drawer that opened for the wrong press, *Save its settings file* of another
+kind. Whole-branch review: two important (T2, T8's `/runs`), ten minor; one wave.
