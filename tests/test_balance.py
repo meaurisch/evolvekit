@@ -746,8 +746,10 @@ def test_a_row_the_view_cannot_score_shows_no_score_of_another_round(tmp_path):
     row = a_row("far", 1, full={"drift": 1e308, "toll": 1.0}, score=5.0, public_score=5.0, ranking_score=5.0, stage_scores={"full": 5.0})
     (shown,) = under_view([row], tmp_path)
     assert (shown["score"], shown["public_score"], shown["ranking_score"], shown["stage_scores"]) == (None, None, None, {})
-    (kept,) = under_view([{**row, "last_failure": "crashed", "score": -1e9}], tmp_path)
-    assert kept["score"] == -1e9
+    failed = {**row, "last_failure": "crashed", "score": -1e9, "stage_measures": {"full": {"drift": 2.0, "toll": 1.0}}}
+    (shown,) = under_view([failed], tmp_path)
+    assert (shown["score"], shown["public_score"], shown["ranking_score"]) == (None, None, None)
+    assert shown["stage_scores"] == {"full": book.score("full", {"drift": 2.0, "toll": 1.0}, book.view)}
 
 
 # -- rows under one balance --------------------------------------------------
@@ -800,19 +802,19 @@ def test_under_view_puts_every_row_on_one_scale(tmp_path):
         rows.append(row)
     rows[1]["last_failure"] = "crashed"
     rows[2]["ranking_score"] = 3.0
-    refused = {"id": "r", "generation": 1, "score": -1e9, "rejected": True, "stage_measures": {}}
-    old = {"id": "q", "generation": 1, "score": 1.5}
+    refused = {"id": "r", "generation": 1, "score": None, "rejected": True, "stage_measures": {}, "stage_scores": {}}
+    never_ran = {"id": "q", "generation": 1, "score": -1e9, "last_failure": "crashed", "balance_round": 1}
     before = copy.deepcopy(rows)
-    seen = under_view([*rows, refused, old], tmp_path)
-    assert rows == before  # copies
-    assert seen[-2] is refused and seen[-1] is old
+    seen = under_view([*rows, refused, never_ran], tmp_path)
+    assert rows == before and never_ran["score"] == -1e9  # copies
+    assert seen[-2] == refused and seen[-1] == {**never_ran, "score": None}
     for row, shown in zip(rows, seen):
         expected = {stage: book.score(stage, measured, book.view) for stage, measured in row["stage_measures"].items()}
         assert shown["stage_scores"] == expected
         assert {stage: kept["score"] for stage, kept in shown["behaviour_values"].items()} == expected
         assert all(kept["kpis"] == {"cost": 1.0} for kept in shown["behaviour_values"].values())
         if row["last_failure"]:
-            assert shown["score"] == row["score"] and shown["public_score"] == row["public_score"]
+            assert shown["score"] is None and shown["public_score"] is None
         else:
             deepest = expected.get("full", expected["screen"])
             assert shown["score"] == shown["public_score"] == deepest
@@ -821,13 +823,23 @@ def test_under_view_puts_every_row_on_one_scale(tmp_path):
         assert {k: v for k, v in shown.items() if k not in touched} == {k: v for k, v in row.items() if k not in touched}
 
 
-def test_under_view_without_a_view_returns_the_rows_themselves(tmp_path):
-    rows = the_rows()
-    assert under_view(rows, tmp_path) is rows  # no file
+def test_without_a_view_the_rows_of_a_trade_off_have_no_score_and_any_other_run_s_are_themselves(tmp_path):
+    """Scores of several rounds have no one scale: no score rather than one of each."""
+    rows = [{**row, "score": 3.0, "stage_scores": {"full": 3.0}, "behaviour_values": {"full": {"kpis": {}, "score": 3.0}}}
+            for row in the_rows()]
+    plain = [{"id": "a", "generation": 1, "score": 1.5}]
+
+    def seen():
+        assert under_view(plain, tmp_path) is plain
+        return [(r["score"], r["stage_scores"], r["behaviour_values"]) for r in under_view(rows, tmp_path)]
+
+    nothing = [(None, {}, {"full": {"kpis": {}}})] * len(rows)
+    assert seen() == nothing  # no file
     book = a_book(tmp_path)
-    assert under_view(rows, tmp_path) is rows  # no view yet
+    assert seen() == nothing  # no view yet
     book.path.write_text("{", encoding="utf-8")
-    assert under_view(rows, tmp_path) is rows  # unreadable
+    assert seen() == nothing  # damaged
+    assert all(row["score"] == 3.0 for row in rows)
 
 
 # -- how often a search is called settled -------------------------------------

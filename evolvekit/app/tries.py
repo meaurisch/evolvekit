@@ -15,7 +15,9 @@ built the same way for any harness:
   case), a *quick look* otherwise;
 * the best-so-far line counts eligible finished full looks only, so a gated
   try, a lucky quick look, or a full look half done never sets it; the status strip's
-  one figure is `verdict.best_so_far`, not this line;
+  one figure is `verdict.best_so_far`, not this line. A run that trades measures
+  has none: `best` is empty and no try is flagged, and a try's number is the one
+  on the first measure. Nothing here reads a stored score;
 * the final check's numbers, as far as it got, come from its own event log
   with `confirm.verdict_summary` over the cases' log gains, the one summary
   the verdict decides by;
@@ -37,6 +39,7 @@ from typing import Any
 
 import yaml
 
+from evolvekit.evaluate.tradeoff import GIVES_UP
 from evolvekit.leaderboard import competes, replay_veto
 from evolvekit.stats import log_gain, pct_from_log
 
@@ -105,6 +108,11 @@ def _gain(start: float, value: float, minimize: bool) -> float | None:
     direction = "minimize" if minimize else "maximize"
     gain = log_gain(float(start), float(value), direction)
     return None if gain is None else pct_from_log(gain, direction)
+
+
+def _broke(gated: str) -> str:
+    """Why a gated try does not count: the limit it broke, or the sentence of what it gives up."""
+    return gated[:1].upper() + gated[1:] if gated.startswith(GIVES_UP) else f"Broke a guardrail: {gated}"
 
 
 def digest(run_dir: Path) -> dict[str, Any]:
@@ -205,7 +213,7 @@ def _build(run_dir: Path) -> dict[str, Any]:
         failed = bool(row.get("rejected")) or not gains
         excluded = None
         if row and not competes(row) and (full or row.get("gated") or row.get("veto") or row.get("rejected")):
-            excluded = (f"Broke a guardrail: {row['gated']}" if row.get("gated") else
+            excluded = (_broke(str(row["gated"])) if row.get("gated") else
                         row.get("veto") or row.get("reject_reason") or "Not eligible for the best so far")
         number = cid.rsplit("-c", 1)[-1]
         combos.append({
@@ -224,12 +232,13 @@ def _build(run_dir: Path) -> dict[str, Any]:
 
     best, top = [], 0.0
     base_combo = next((c for c in combos if c["base"]), None)
-    if base_combo:
+    traded = bool(started[-1].get("measures"))
+    if base_combo and not traded:
         best.append({"h": base_combo["end_h"], "pct": 0.0, "id": base})
     for c in combos:
         # Only a full look that finished every case (its row is in runs.jsonl): a look half done is the
         # mean of the cases it has, which falls as the others come in, and the line must never fall.
-        if c["base"] or c["excluded"] or not c["full"] or c["id"] not in rows or c["pct"] is None or c["pct"] <= top:
+        if traded or c["base"] or c["excluded"] or not c["full"] or c["id"] not in rows or c["pct"] is None or c["pct"] <= top:
             continue
         top = c["pct"]
         best.append({"h": c["end_h"], "pct": c["pct"], "id": c["id"]})

@@ -432,7 +432,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
     final, objective = config.final_stage, config.evaluate.score.objective
     try:
         raw = _written(run_dir)
-        pooled = {str(row["id"]): row for row in read_rows(run_dir)}  # refuses a damaged re-evaluation itself
+        pooled = {str(row["id"]): row for row in read_rows(run_dir, strict=False)}  # refuses a damaged re-evaluation itself
         again: dict[str, list[Mapping[str, Any]]] = {}
         for entry in read_reevaluations(run_dir):
             again.setdefault(str(entry.get("id")), []).append(_shaped(entry, "a re-evaluation", kpis=Mapping))

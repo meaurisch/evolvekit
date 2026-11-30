@@ -196,16 +196,18 @@ OPERATOR_INSTRUCTIONS = {
 
 
 def big_step_reason(
-    *, scheduled: bool, every: int, stagnant: int, previous: LedgerEntry | None = None
+    *, scheduled: bool, every: int, stagnant: int, previous: LedgerEntry | None = None, traded: bool = False
 ) -> str:
     """Why this big step is being taken: the trigger that fired. The schedule
     wins when both hold, since the step would have come anyway. With an
     earlier big step in the run, its ledger line follows: what it tried and
-    what came of it."""
+    what came of it. `traded`: the run trades measures, so what stands still
+    is its trade-off."""
     if scheduled:
         reason = f"This big step is scheduled: one every {every} generation(s)."
     else:
-        reason = f"This big step is due because the search has not improved for {stagnant} generation(s)."
+        what = "the search has not improved" if not traded else "nothing was added to the trade-off"
+        reason = f"This big step is due because {what} for {stagnant} generation(s)."
     if previous is None:
         return reason
     line = previous.line()

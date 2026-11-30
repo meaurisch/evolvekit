@@ -744,12 +744,13 @@ function renderProgress(doc) {
   const pr = doc.progress || {}, imp = pr.improvement || {}, ob = doc.objective || {};
   const v = imp.pct, sign = !isNum(v) || v === 0 ? "" : v > 0 ? "up" : "down";
   const lv = pr.levels && pr.levels.available ? pr.levels : null, decided = lv && lv.deciding ? lv.levels[lv.deciding - 1] : null;
+  const tr = pr.tradeoff && pr.tradeoff.available ? pr.tradeoff : null;   // a trade-off has no one improvement
   const meas = (mm) => mm ? [num(mm.objective), isNum(mm.sd) ? h("span", { class: "pm" }, " ± " + num(mm.sd)) : null, h("span", { class: "pm" }, "  n=" + (mm.n || 1))] : "–";
   const hero = h("div", { class: "hero" },
-    h("div", { class: "k" }, lv ? "Goals in order of importance" : "Improvement over the baseline"),
+    h("div", { class: "k" }, lv ? "Goals in order of importance" : tr ? "Combinations on the trade-off" : "Improvement over the baseline"),
     lv ? h("div", { class: "big words " + (decided ? (decided.state === "better" ? "up" : "down") : "") }, decided ? (decided.state === "better" ? "▲ better" : "▼ worse") + " on level " + decided.level : "= equal")
-       : h("div", { class: "big " + sign }, isNum(v) ? pct(v) : "–"),
-    lv ? null : h("span", { class: "badge", "data-v": imp.verdict || "unknown" }, { clear: "✓ clear of the noise", worse: "✗ behind the baseline", "within noise": "≈ within the noise", unknown: "? noise unknown", none: "no improvement yet" }[imp.verdict] || "? noise unknown"),
+       : h("div", { class: "big " + sign }, tr ? tr.curve : isNum(v) ? pct(v) : "–"),
+    lv || tr ? null : h("span", { class: "badge", "data-v": imp.verdict || "unknown" }, { clear: "✓ clear of the noise", worse: "✗ behind the baseline", "within noise": "≈ within the noise", unknown: "? noise unknown", none: "no improvement yet" }[imp.verdict] || "? noise unknown"),
     h("div", { class: "why" }, lv ? lv.verdict + (lv.warning ? ". " + lv.warning : "") : imp.why || ""),
     h("dl", { class: "pair" },
       h("dt", null, "objective"), h("dd", null, (ob.name || "?") + " · " + (ob.direction === "minimize" ? "lower is better" : "higher is better")),
@@ -971,7 +972,7 @@ function renderArchive(doc) {
   const at = (x, y) => cells.find((c) => c.coord[0] === x && (c.coord[1] ?? 0) === y);
   const grid = h("div", { class: "cells", style: { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` } });
   for (let y = rowsN - 1; y >= 0; y--) for (let x = 0; x < cols; x++) {
-    const c = at(x, y), level = c ? (hi > lo ? 1 + Math.round(4 * (c.fitness - lo) / (hi - lo)) : 3) : null;
+    const c = at(x, y), level = c ? (hi > lo && isNum(c.fitness) ? 1 + Math.round(4 * (c.fitness - lo) / (hi - lo)) : 3) : null;
     const node = h("div", { class: "cell", "data-l": level, tabindex: c ? 0 : null, onclick: c ? () => openCandidate(c.elite_id) : null }, c ? c.occupants : "");
     if (c) { node.addEventListener("pointermove", (e) => showTip(e, h("b", null, c.elite_id), h("div", null, "score " + num(c.fitness)), h("div", { class: "m" }, (c.label || "") + " · " + c.occupants + " candidate(s)"))); node.addEventListener("pointerleave", hideTip); }
     grid.append(node);

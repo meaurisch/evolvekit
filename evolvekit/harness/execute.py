@@ -61,6 +61,7 @@ from evolvekit.harness.plan import (CHECK_SEEDS, CONVERGE_MIN_ROUNDS, DEFAULT_CH
                                     make_plan, replan, round_records)
 from evolvekit.harness.sql import schema_database, sql_problem
 from evolvekit.harness.study import Study, load_study, load_study_file, require_valid, resolve_kpi
+from evolvekit.evaluate.balance import trades
 from evolvekit.leaderboard import rank, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 from evolvekit.stopping import STOP_REQUEST, RunStop
@@ -1272,6 +1273,10 @@ def _time_left(job: Job, plan: Plan) -> Callable[[], float]:
     return lambda: hours * 3600.0 - (datetime.now(timezone.utc) - started).total_seconds()
 
 
+NOT_CHOSEN = "no combination has been chosen yet"
+"""Why nothing is exported of a run that trades measures: no one combination is its answer."""
+
+
 class ExportFailed(HarnessError):
     """The harness's runner did not write an export."""
 
@@ -1283,7 +1288,10 @@ def export_path(run_dir: str | Path, name: str, case: str | None = None) -> Path
 
 
 def _best_values(run_dir: Path) -> dict[str, Any]:
-    best = rank(read_rows(run_dir), 1)
+    rows = read_rows(run_dir, strict=False)
+    if trades(rows):
+        raise HarnessError(f"runs/{run_dir.name}: {NOT_CHOSEN}")
+    best = rank(rows, 1)
     if not best:
         raise HarnessError(f"runs/{run_dir.name}: the run has no result to export yet")
     return dict(best[0].get("params") or {})

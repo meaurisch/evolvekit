@@ -822,7 +822,8 @@ def how_it_ran(job: dict[str, Any], plan: dict[str, Any], tried: int | None, ai:
         flat = search.get("flat_rounds")
         flat = flat if isinstance(flat, int) and not isinstance(flat, bool) else search.get("window")
         span = f" for {flat} rounds in a row" if isinstance(flat, int) and not isinstance(flat, bool) else ""
-        return f"{rounds}{counts}: the search settled (no round gained beyond the noise{span}), so it ended early."
+        gained = "added to the trade-off" if "trade-off" in reason else "gained"
+        return f"{rounds}{counts}: the search settled (no round {gained} beyond the noise{span}), so it ended early."
     if reason.startswith("time limit reached"):
         return f"{rounds}{counts}: the search time was used."
     if reason.startswith("time limit"):
@@ -1063,7 +1064,7 @@ def best_so_far(run_dir: Path, goal: dict[str, Any], rows: list[dict[str, Any]] 
     evaluation finished on every case, pooled with its re-evaluations
     (`search.reevaluate_best_every`, `jobs._rows`): it moves while the best
     stays the same only when the best is run again. `pct` is None before there is a starting point and a best to
-    compare; 0.0 while the starting point is the best. `goal` is `jobs._goal`'s;
+    compare, and of a run that trades measures; 0.0 while the starting point is the best. `goal` is `jobs._goal`'s;
     `rows` and `job` are the run's when the caller read them already."""
     from evolvekit.app import jobs
     from evolvekit.leaderboard import rank
@@ -1087,6 +1088,8 @@ def _learned_pct(seed: dict[str, Any] | None, best: dict[str, Any] | None, goal:
         measured = (row or {}).get("kpis") or {}
         return measured.get(f"{goal['kpi']}_raw", measured.get(goal["kpi"]))
 
+    if goal.get("tradeoff"):
+        return None  # of several measures, one figure is none of the answer
     if seed is None or best is None or not goal.get("kpi"):
         return None
     return jobs._improvement(value(seed), value(best), goal.get("direction") or "lower")
@@ -1120,7 +1123,8 @@ def _verdict_at(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[s
 
     goal = jobs._goal(study, harness)
     rows = jobs._rows(run_dir)
-    seed, best = jobs._seed_and_best(run_dir, {}, rows)[0], _best_of(job, rows)
+    seed = jobs._seed_and_best(run_dir, {}, rows)[0]
+    best = None if goal.get("tradeoff") else _best_of(job, rows)  # nobody chose the first at equal weights
     final = job.get("final") or {}
     comparison, check_runs = _check_of(run_dir, final)
     baseline = jobs._baseline(study, harness, seed)

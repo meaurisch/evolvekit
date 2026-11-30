@@ -35,6 +35,7 @@ import math
 import random
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
@@ -47,7 +48,10 @@ if TYPE_CHECKING:  # annotations only
     from evolvekit.config import ScoreConfig
     from evolvekit.evaluate.noise import Noise
 
-__all__ = ["BALANCE_FILE", "Balance", "BalanceBook", "balance_weights", "measures_of", "rescored", "under_view", "viewed"]
+__all__ = [
+    "BALANCE_FILE", "HELD_OPEN", "Balance", "BalanceBook", "balance_weights", "described_measures", "measures_of", "rescored",
+    "shown", "trades", "under_view", "unscored", "viewed",
+]
 
 BALANCE_FILE = "balance.json"
 SCHEMA = 1
@@ -55,6 +59,9 @@ READ_RETRIES = 5
 READ_PAUSE_S = 0.1
 """On Windows a file that is being replaced or scanned cannot be read for a
 moment. That is not a run without balances, so it is tried again."""
+HELD_OPEN = ("the scores are not shown for now: work/balance.json, which puts them on one scale, is being written or held "
+             "open by another program")
+"""What a reader says that shows a run and could not read its view (`shown`)."""
 
 GOLDEN = 0.6180339887498949
 """1 / the golden ratio: the step of the sequence of two measures."""
@@ -102,6 +109,18 @@ def measures_of(score: "ScoreConfig") -> tuple[Measure, ...]:
         Measure(m.kpi, _DIRECTION[m.direction], says=m.says, positive=m.positive, at_worst=m.at_worst)
         for m in score.measures
     )
+
+
+def described_measures(described: Iterable[Mapping[str, Any]]) -> tuple[Measure, ...]:
+    """`measures_of` the measures as `run_started` describes them."""
+    found = []
+    for m in described:
+        worst = m.get("at_worst")
+        found.append(Measure(
+            str(m["kpi"]), _DIRECTION[m["direction"]], says=str(m.get("says") or ""), positive=m.get("positive") is True,
+            at_worst=None if worst is None else (_finite(worst["value"]), worst.get("relative") is True),
+        ))
+    return tuple(found)
 
 
 @dataclass(frozen=True)
@@ -271,6 +290,21 @@ class BalanceBook:
         except (ValueError, TypeError, KeyError, RecursionError):
             return None
         return book
+
+    @classmethod
+    def seen(cls, run_dir: Path) -> "BalanceBook | None":
+        """The book of the run in `run_dir`, as a reader finds it; None when
+        there is none, or it is damaged. An `OSError` when it cannot be read."""
+        return cls._read(Path(run_dir) / "work" / BALANCE_FILE)
+
+    def of(self, measures: Iterable[Measure], final: str | None) -> "BalanceBook | None":
+        """The book with these measures' words and limits, which its file does
+        not have; None when it is of others, or of another final stage."""
+        book = BalanceBook(self.path, measures, self.seed, self.final)
+        if final != self.final or book._names() != self._names():
+            return None
+        self.measures = book.measures
+        return self
 
     def _names(self) -> list[dict[str, Any]]:
         return [{"kpi": m.kpi, "direction": m.direction, "positive": m.positive} for m in self.measures]
@@ -484,6 +518,21 @@ class BalanceBook:
         self.view = self._over(0, found, front, spread)
         return changed
 
+    def progress(
+        self, rows: Iterable[Mapping[str, Any]], *, noise: "Noise"
+    ) -> tuple[dict[str, dict[str, float]], list[tuple[int, tuple[str, ...]]]]:
+        """The gains at the final stage of every combination that can be on
+        the curve (`_standing`), and per round on record the ids on it as of
+        then. The margins are today's noise's for every round."""
+        rows = list(rows)
+        numbers = sorted({_generation(row) for row in rows})
+        spread = self._spread(noise)
+        found = self._standing(rows, numbers[-1] if numbers else 0, spread)
+        kpis = tuple(m.kpi for m in self.measures)
+        each = tuple((i, _generation(one.row), one.runs, tuple(one.gain[kpi] for kpi in kpis)) for i, one in found.items())
+        grown = _grown(kpis, tuple(numbers), each, tuple(spread[kpi] for kpi in kpis))
+        return {i: one.gain for i, one in found.items()}, list(grown)
+
     def _spread(self, noise: "Noise") -> dict[str, MeasureNoise]:
         """The noise per measure of one run at the final stage, in gains."""
         return tradeoff.measure_noise(
@@ -549,6 +598,26 @@ def _generation(row: Mapping[str, Any]) -> int:
     return int(row.get("generation") or 0)
 
 
+@lru_cache(maxsize=8)
+def _grown(
+    kpis: tuple[str, ...], numbers: tuple[int, ...], each: tuple[tuple[str, int, int, tuple[float, ...]], ...],
+    spread: tuple[MeasureNoise, ...],
+) -> tuple[tuple[int, tuple[str, ...]], ...]:
+    """The curve as of each round of `numbers`, over `each` combination's id,
+    round, runs and gains: kept, because a live run's document is built again
+    every second and its rows change once a round."""
+    arrived: dict[int, list[str]] = {number: [] for number in numbers}
+    for i, number, _, _ in each:
+        arrived[number].append(i)
+    grown = tradeoff.curve_by_round(
+        arrived.values(),
+        {i: dict(zip(kpis, gain)) for i, _, _, gain in each},
+        lambda runs: {kpi: tradeoff.margin_of(noise, runs) for kpi, noise in zip(kpis, spread)},
+        runs={i: runs for i, _, runs, _ in each},
+    )
+    return tuple((number, tuple(on)) for number, on in zip(arrived, grown))
+
+
 @dataclass(frozen=True)
 class _Standing:
     """A row that can be on the curve, with its gains at the final stage."""
@@ -585,37 +654,64 @@ def rescored(
     return scores, None if failed or deepest is None else scores.get(deepest)
 
 
+SCORES = ("score", "public_score", "ranking_score")
+
+
+def trades(rows: Iterable[Mapping[str, Any]]) -> bool:
+    """Whether the rows are of a run that trades measures: one of them was
+    scored under a balance. No other run's rows have either key."""
+    return any("balance_round" in row or row.get("stage_measures") for row in rows)
+
+
 def under_view(rows: Sequence[dict], run_dir: Path) -> list[dict]:
     """`rows` of `runs.jsonl` with every score under the run's view balance,
     as copies: each row was written with the score of its own round, and
-    numbers of two rounds are not of one scale. `rows` itself when the run has
-    no view (one that trades no measures, or whose starting point has not
-    finished). A row without measures was never run and stays as it is; a
-    failed one keeps its score, and one the view cannot score has none. A
-    score that was absent stays absent."""
-    book = BalanceBook._read(Path(run_dir) / "work" / BALANCE_FILE)
-    if book is None or book.view is None:
-        return rows  # type: ignore[return-value]
-    return viewed(rows, book)
+    numbers of two rounds are not of one scale. `rows` itself when the run
+    trades no measures. What the view gives no score -- a failed combination,
+    one whose measures have no gain, one that was never run -- has none, and
+    so has every row while there is no view (a starting point that has not
+    finished, a lost file). An `OSError` when there is one that cannot be
+    read: what acts on a score must not act on none (`shown` does not raise)."""
+    return viewed(rows, BalanceBook.seen(run_dir)) if trades(rows) else rows  # type: ignore[return-value]
 
 
-def viewed(rows: Sequence[dict], book: BalanceBook) -> list[dict]:
+def shown(rows: Sequence[dict], run_dir: Path) -> tuple[list[dict], str | None]:
+    """`under_view` for what only shows a run: `(rows, None)`, or the rows
+    without any score and the sentence that says why (`HELD_OPEN`)."""
+    try:
+        return under_view(rows, run_dir), None
+    except OSError:
+        return unscored(rows), HELD_OPEN
+
+
+def viewed(rows: Sequence[dict], book: BalanceBook | None) -> list[dict]:
     """`under_view` by the run's own book, which a running search has at hand."""
-    if book.view is None:
-        return rows  # type: ignore[return-value]
-    return [_viewed(row, book) if row.get("stage_measures") else row for row in rows]
+    if book is None or book.view is None:
+        return unscored(rows)
+    return [_viewed(row, book) for row in rows]
+
+
+def unscored(rows: Sequence[dict]) -> list[dict]:
+    """The rows of a run that trades measures without any score, as copies;
+    any other run's `rows` themselves."""
+    return [_scored(row, {}, None) for row in rows] if trades(rows) else rows  # type: ignore[return-value]
 
 
 def _viewed(row: dict, book: BalanceBook) -> dict:
     scores, score = rescored(
-        row["stage_measures"], failed=bool(row.get("last_failure")), stages=row.get("stages_reached") or (),
+        row.get("stage_measures") or {}, failed=bool(row.get("last_failure")), stages=row.get("stages_reached") or (),
         book=book, balance=book.view,
     )
-    shown = {**row, "stage_scores": scores}
-    if not row.get("last_failure"):
-        shown.update({key: score for key in ("score", "public_score", "ranking_score") if row.get(key) is not None})
-    shown["behaviour_values"] = {
-        stage: {**kept, "score": scores[stage]} if stage in scores else kept
-        for stage, kept in (row.get("behaviour_values") or {}).items()
-    }
-    return shown
+    return _scored(row, scores, score)
+
+
+def _scored(row: dict, scores: dict[str, float], score: float | None) -> dict:
+    """A copy of `row` with these scores and no other; one that was absent stays absent."""
+    found = {**row, **{key: score for key in SCORES if row.get(key) is not None}}
+    if row.get("stage_scores") or scores:
+        found["stage_scores"] = scores
+    for stage, kept in (row.get("behaviour_values") or {}).items():
+        rest = {key: value for key, value in kept.items() if key != "score"}
+        own = {**rest, "score": scores[stage]} if stage in scores else rest
+        found["behaviour_values"] = {**found["behaviour_values"], stage: own}
+    return found

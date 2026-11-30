@@ -98,7 +98,7 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `levels` | with several goals: one entry per goal (with its own `chance`), `deciding: true` on the one that decided, `read_on: true` on the one the answer is read on |
 | `numbers_from` | with several goals: `level`, `kpi`, `unit`, `deciding`: which level the figures above are |
 | `limited_by` | `"cases"` when only more held-back cases could firm the answer up: the check added no runs, and more runs will not help; hold back more cases |
-| `converged` | only when the search ended early because it settled (no round gained beyond the noise for several rounds in a row): `rounds`, `planned`, `saved_s` (the search seconds it left), `spent` (whether the final check spent them on more runs per held-back case), `line` (where that time went); a fact about the search, never about the result |
+| `converged` | only when the search ended early because it settled (no round gained beyond the noise for several rounds in a row; in a study that trades measures, no round added to the trade-off beyond it): `rounds`, `planned`, `saved_s` (the search seconds it left), `spent` (whether the final check spent them on more runs per held-back case), `line` (where that time went); a fact about the search, never about the result |
 | `against_defaults` | only on a warm-started study whose final check answered: the same held-back runs (the new settings on use, else the starting point) against those of the latest study that started from the harness defaults, on the same case content and the same runs, read once by the same rule: `measured`, `decision`, `chance`, `range90_pct`, `mean_pct`, `line`, `side`, `note`, `from` (`study`, `name`, `run`, `cases`, `seeds`); or `measured: false` with `why` and the line "Against the harness defaults: not measured (…)". Information about the same runs, never another answer: quote the verdict's `line`, not this one, for what to do; it says use for no true difference in about 6 % (15 % after a main use), and it is not measured when the defaults study chose this study's starting point on the same held-back cases (such a line would say use in about 92 %), or when the root of its warm-start chain started from the defaults and held back any of the same cases (a later defaults study carries the case effects it chose on: up to about 77 %) |
 | `learned_from` | `cases`, `pct`: the training cases and their gain, labelled as such |
 | `rule` | the fixed rule in words |
@@ -145,6 +145,8 @@ goes right after `line` when there is one. `spent`'s `line` claims nothing eithe
 | `notes` | what a reader must know, in sentences; quote them as they are |
 
 A re-rank reorders what the search found under its own goal; a combination that only reached the quick look cannot be on the curve.
+
+The status document of a study that trades measures has the curve while it runs, `progress.tradeoff`: `available` (`false` with a `why` for any other study), `measures`, `curve` (how many combinations), `ids`, `best` (per measure `id`, `gain` in its `unit`, `gain_pct`) and `series` (per round `generation`, `curve`, `changed`, `best_gain_pct`). Its scores are all under one fixed balance, for the order of a list only: they say nothing of which combination to take, and `improvement.pct` is `null`. While `errors` says that the scores are not shown for now, ask again. Its `run_started` event has the `measures` with their words; its other events carry no score.
 
 ## Rules
 

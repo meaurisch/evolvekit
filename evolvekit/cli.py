@@ -21,8 +21,10 @@ from evolvekit.harness.plan import plan_notes
 from evolvekit.config import ConfigError, load_config
 from evolvekit.economics import DEFAULT_WINDOW, format_series, series
 from evolvekit.env import LoadedEnv, load_env_files
+from evolvekit.evaluate.balance import shown, trades
 from evolvekit.events import utc_now
 from evolvekit.leaderboard import (
+    RANKED,
     fitness_of,
     novelty_counts,
     rank,
@@ -32,6 +34,7 @@ from evolvekit.leaderboard import (
     render_markdown,
     run_holdout_penalty,
     view_rows,
+    viewed_archive,
     unfinished_count,
     vetoed_count,
 )
@@ -645,9 +648,12 @@ def cmd_run(args: argparse.Namespace) -> int:
             server.stop()
 
     print()
+    rows, held = shown(driver.ledger.runs(), driver.ledger.run_dir)
+    if held:
+        print(held + "\n")
     print(
         render_markdown(
-            driver.ledger.runs(),
+            rows,
             limit=10,
             usage=driver.ledger.usage(),
             window=config.stop.economics_window,
@@ -910,7 +916,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 1 if state == "missing" else 0
 
     ledger = Ledger(args.run_dir)
-    rows = read_rows(ledger.run_dir)
+    rows = read_rows(ledger.run_dir, strict=False)
     if not rows:
         return 0
     reevaluations = read_reevaluations(ledger.run_dir)
@@ -946,6 +952,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(
         f"archive      : {archive.get('occupancy', 'no archive.json snapshot yet')}"
     )
+    if best and trades(rows):
+        print(f"ranked       : {RANKED}")
     print(
         f"best         : {best['id']} rank={fitness_of(best):.6g} "
         f"score={float(best['score']):.6g} cell={best.get('cell')}"
@@ -956,7 +964,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"tokens       : {int(totals['input_tokens'])} in / {int(totals['output_tokens'])} out")
     print(f"spend        : ${totals['usd']:.4f}")
     window = archive.get("economics_window", DEFAULT_WINDOW)
-    points = series(view_rows(ledger.runs(), []), ledger.usage(), window=window,
+    points = series(view_rows(shown(ledger.runs(), ledger.run_dir)[0], []), ledger.usage(), window=window,
                     reevaluations=reevaluations, holdout_penalty=penalty)
     if points:
         print()
@@ -966,11 +974,13 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 def cmd_leaderboard(args: argparse.Namespace) -> int:
     ledger = Ledger(args.run_dir)
-    rows = ledger.runs()
+    rows, held = shown(ledger.runs(), ledger.run_dir)
+    if held:
+        print(held + "\n")
     reevaluations = read_reevaluations(ledger.run_dir)
     penalty = run_holdout_penalty(ledger.run_dir) if reevaluations else 0.0
     usage = ledger.usage()
-    archive = ledger.read_archive()
+    archive = viewed_archive(ledger.read_archive(), rows)
     print(render_markdown(rows, limit=args.limit, usage=usage, reevaluations=reevaluations,
                           holdout_penalty=penalty))
     if archive.get("occupancy"):
@@ -1012,8 +1022,10 @@ def cmd_confirm(args: argparse.Namespace) -> int:
 def cmd_export(args: argparse.Namespace) -> int:
     if not Path(args.run_dir).is_dir():
         raise ValueError(f"there is no run directory at {args.run_dir}")
-    rows = read_rows(Path(args.run_dir))
+    rows = read_rows(Path(args.run_dir), strict=False)
     if args.candidate == "best":
+        if trades(rows):
+            raise ValueError("the run trades measures and no combination has been chosen yet; name one with --candidate")
         ranked = rank(rows, 1)
         if not ranked:
             raise ValueError("the run has no fully evaluated candidate yet")

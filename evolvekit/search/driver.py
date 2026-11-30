@@ -1161,7 +1161,9 @@ class Driver:
             )
             if change is not None:
                 self.log(f"        {change}")
-            if point is not None:
+            if point is not None and self.book is not None:  # a gain would be one of two rounds' balances
+                self.log(f"        economics  cum=${point.cumulative_usd:.4f}")
+            elif point is not None:
                 self.log(
                     f"        economics  cum=${point.cumulative_usd:.4f}  "
                     f"since-improvement=${point.usd_since_improvement:.4f}  "
@@ -1710,7 +1712,7 @@ class Driver:
             self._count_big_step(generation, tried=True, applied=False, plateau=plateau)
             self._big_step_reason = big_step_reason(
                 scheduled=scheduled, every=every, stagnant=self.stop_policy.stagnant,
-                previous=self._previous_big_step(),
+                previous=self._previous_big_step(), traded=self.book is not None,
             )
         return plan
 

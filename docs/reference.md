@@ -64,7 +64,8 @@ and novelty verdict), `reevaluations.jsonl` (with
 [`search.reevaluate_best_every`](#stochastic-evaluators-seeds-n): one row per
 extra run of the best, pooled into its row by every reader), `usage.jsonl` (one row per LLM call, with tokens and
 USD), `archive.json` (the MAP-Elites grid: cells, elites, children counts and
-lineage), `scratchpad.md` (the running notes), `.lock` (the owning pid) and
+lineage; of [a run that trades measures](#a-run-that-trades-measures) also
+`balance_round`), `scratchpad.md` (the running notes), `.lock` (the owning pid) and
 `traces/<candidate-id>.json` (the exact messages sent and the response
 received; framework calls live under `traces/meta/`). Under `work/` are the
 spliced candidates (`candidates/<id>.py`) and, per evaluator run, the KPI file
@@ -87,8 +88,8 @@ live run is built from:
 
   | `type` | When | Carries |
   |---|---|---|
-  | `run_started` | once per session, after resume | what the run *is*: objective and direction, the stages with their timeouts and seeds, the caps and stop rules, `first_generation`, `generations_planned`, `resumed`, the config path. A run directory describes itself; no config file is needed to read it. |
-  | `generation_started` / `generation_finished` | around each generation, the seed's included | `children_planned` and `plateau` (whether the generation was planned on a plateau; a resumed run reads it back to space its big steps, and an event from before it was recorded falls back to replaying the stop policy); then `duration_s`, `children`, `rejected`, `best_id`, `best_fitness`, `spent_usd`, and the stop policy after the generation: `flat_generations` (generations without an improvement, what `status`'s `stop.patience` limit shows) and `stop_epsilon` (the epsilon in force); and what a study re-plans from: `round_best` (the best's fitness as the generation measured it, before a re-evaluation pooled it; `best_fitness` is after), `breed_s` (the wall seconds of writing the generation's children, 0 for the seed and for children adopted from `pending.json`), `adopted` (`true` when the generation's children were adopted from `pending.json`, written by an earlier session: `replan` leaves it out of the AI's seconds per child), `noise_sd` (the noise sd the stop policy judged it with), `tpe_ratio` (the largest log density ratio among the generation's TPE proposals, `null` without one; recorded, not read), `big_steps` (its children planned as big steps: what a settled search waits for under `stop.min_big_steps`) and `breadth_at_ceiling` (whether `adaptive_children` ended the generation at its `max`; `null` without it). An event from before these fields reads as a generation with no writing time and no noise, its best `best_fitness` |
+  | `run_started` | once per session, after resume | what the run *is*: objective and direction, the stages with their timeouts and seeds, the caps and stop rules, `first_generation`, `generations_planned`, `resumed`, the config path; of a run that trades measures, and of no other, `measures` (each `kpi`, `direction`, `positive`, `says`, `at_worst`; the identity a resumed run is checked against has them without `says`). A run directory describes itself; no config file is needed to read it. |
+  | `generation_started` / `generation_finished` | around each generation, the seed's included | `children_planned` and `plateau` (whether the generation was planned on a plateau; a resumed run reads it back to space its big steps, and an event from before it was recorded falls back to replaying the stop policy); then `duration_s`, `children`, `rejected`, `best_id`, `best_fitness`, `spent_usd`, and the stop policy after the generation: `flat_generations` (generations without an improvement, what `status`'s `stop.patience` limit shows) and `stop_epsilon` (the epsilon in force); and what a study re-plans from: `round_best` (the best's fitness as the generation measured it, before a re-evaluation pooled it; `best_fitness` is after), `breed_s` (the wall seconds of writing the generation's children, 0 for the seed and for children adopted from `pending.json`), `adopted` (`true` when the generation's children were adopted from `pending.json`, written by an earlier session: `replan` leaves it out of the AI's seconds per child), `noise_sd` (the noise sd the stop policy judged it with), `tpe_ratio` (the largest log density ratio among the generation's TPE proposals, `null` without one; recorded, not read), `big_steps` (its children planned as big steps: what a settled search waits for under `stop.min_big_steps`) and `breadth_at_ceiling` (whether `adaptive_children` ended the generation at its `max`; `null` without it). An event from before these fields reads as a generation with no writing time and no noise, its best `best_fitness`. In [a run that trades measures](#a-run-that-trades-measures) `best_id`, `best_fitness`, `round_best` and `stop_epsilon` are `null`, and it has `balance_round`, `curve_changed` and `curve` |
   | `candidate_bred` | one per child | `operator`, `parent_id`, `attempts`, `ok`, and the `novelty` verdict and `reason` when it was refused |
   | `eval_started` / `eval_finished` | around every evaluator run — one pair per seed, hold-out runs included | `candidate_id`, `stage`, `seed`, `private`, `timeout_s` — and on a [per-instance stage](#one-run-per-instance-instances-workers-retries) `instance` and `attempt`; then `ok`, `duration_s`, `kpis`, `argv`, `host_busy` (how busy the whole machine was meanwhile), `cached`, and the log paths relative to the run directory. A failure adds `failure`, `stderr_tail` and `stdout_tail`. |
   | `stage_started` / `stage_finished` | around each command stage of a generation, hold-out pass included | the `candidates` entering it, `runs_per_candidate` and `workers`, and on a [racing](#one-run-per-instance-instances-workers-retries) stage `race_looks` (the compared-instance counts it reads at); then `failed`, `raced_out` (stopped for being behind, not failed) and `duration_s`. What turns a two-hour stage into "14 of 60 runs, about 50 minutes left". |
@@ -96,7 +97,7 @@ live run is built from:
   | `noise_checked` | once per run and per command stage with `{seed}`, after the seed has passed that stage and been [run again](#stochastic-evaluators-seeds-n) | `stage`, `instance` (the one the seed ran again on; `null` without instances), `repeatable`, `runs` (the seed's runs compared there) and `cv` (the objective's relative noise the search now reads; 0 on a repeatable stage at `seeds: 1`) |
   | `screening_changed` | when a stage with [`promote.adapt`](#how-it-works) changes after a round (*A screen that checks itself*) | `stage`, `k` (how many it promotes a round from now on), `off` (passed over for the rest of the run), `rho` (the rank correlation read; `null` when the cap alone switched it off before one could be read) and `n` (the candidates it was read over) |
   | `log` | every line the run printed | `message` — stdout is block-buffered when redirected and gone with its terminal; this is not |
-  | `run_finished` / `run_interrupted` / `run_crashed` | how the session ended | `stop_reason` and the best candidate; or the exception. A session with none of the three did not get the chance to write one. |
+  | `run_finished` / `run_interrupted` / `run_crashed` | how the session ended | `stop_reason` and the best candidate (`null`s in a run that trades measures); or the exception. A session with none of the three did not get the chance to write one. |
 
 * **`heartbeat.json`** — rewritten every five seconds while the run is alive:
   `ts`, `pid`, `phase` (`starting`, `breeding`, `evaluating`, then `finished`,
@@ -122,7 +123,7 @@ interrupted or dead.
 | Section | Answers |
 |---|---|
 | `health` | `state`: `running`, `stalled` (alive, but the heartbeat went quiet or an evaluation is far past its timeout), `finished`, `interrupted`, `crashed` (a closing `run_crashed`, or a process that vanished without a word), `empty`, `missing`, `unknown` (a directory from before the event log). Then `detail` in a sentence, `stop_reason`, the generation of how many, evaluations `done` / `in_flight` / `failed` / `abandoned`, what is in flight and for how long against which timeout, the `stage` in progress (runs done of planned, candidates out, time left), `elapsed_s` across sessions, an `eta` that names its own basis, and how far along every stopping criterion is (`limits`). |
-| `progress` | The baseline (the seed), the best, and the improvement **in percent of the baseline, in the objective's own units** — with `n`, `sd` and `sem` from the individual evaluator runs, and a `verdict`: `clear`, `worse`, `within noise`, or `unknown`. The verdict is a paired comparison over the runs both candidates made, averaged within each case (instance) first, and judged on the 95 % interval over those per-case mean gains — `clear` when it lies above zero, `worse` below, `within noise` when it includes zero (the search's own reading, not `confirm`'s rule, which is a chance of a gain) — with `ci95`, `mean_gain` and `n`, the number of cases — on a stage that runs once per instance `mean_gain` and `ci95` are in percent of the baseline (from log ratios, the same unit as `confirm`) and the spread is under `log` (`mean_gain`, `sd_gain`, `ci95` on the log scale), so no log spread sits beside a percent mean; `unknown` with fewer than two cases (one instance run on many seeds is one case). It says in words that those are the cases and seeds the search selected on. With [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels), `levels` gives every level's baseline, best, change and verdict, and names the level that decides. `noise` is the run's [noise estimate](#stochastic-evaluators-seeds-n) at the final `stage` (`work/noise.json`): `repeatable` (`null` until measured), `source` (`replicates`, `calibration`, `paired` or `none`: where `sd` came from), and per measure `sd` (the noise of one run, one side of a comparison, that the search reads), `sd_across` (the across-seed estimate, always), `cv` (relative), with `runs_per_candidate` (the stage's `seeds`); `source: none` with empty maps when nothing was measured. |
+| `progress` | The baseline (the seed), the best, and the improvement **in percent of the baseline, in the objective's own units** — with `n`, `sd` and `sem` from the individual evaluator runs, and a `verdict`: `clear`, `worse`, `within noise`, or `unknown`. The verdict is a paired comparison over the runs both candidates made, averaged within each case (instance) first, and judged on the 95 % interval over those per-case mean gains — `clear` when it lies above zero, `worse` below, `within noise` when it includes zero (the search's own reading, not `confirm`'s rule, which is a chance of a gain) — with `ci95`, `mean_gain` and `n`, the number of cases — on a stage that runs once per instance `mean_gain` and `ci95` are in percent of the baseline (from log ratios, the same unit as `confirm`) and the spread is under `log` (`mean_gain`, `sd_gain`, `ci95` on the log scale), so no log spread sits beside a percent mean; `unknown` with fewer than two cases (one instance run on many seeds is one case). It says in words that those are the cases and seeds the search selected on. With [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels), `levels` gives every level's baseline, best, change and verdict, and names the level that decides. `noise` is the run's [noise estimate](#stochastic-evaluators-seeds-n) at the final `stage` (`work/noise.json`): `repeatable` (`null` until measured), `source` (`replicates`, `calibration`, `paired` or `none`: where `sd` came from), and per measure `sd` (the noise of one run, one side of a comparison, that the search reads), `sd_across` (the across-seed estimate, always), `cv` (relative), with `runs_per_candidate` (the stage's `seeds`); `source: none` with empty maps when nothing was measured. `tradeoff` is the curve of [a run that trades measures](#a-run-that-trades-measures), and what the other keys say there. |
 | `best` | The best candidate's code, its unified diff against the seed, its lineage, its KPIs, `replicates` (how many final-stage runs its values are the mean of: the stage's `seeds`, plus one per [re-evaluation](#stochastic-evaluators-seeds-n); 0 for a row written before it), and each declared parameter's value beside its default. |
 | `parameters` | For every name on the seed's `# PARAMS:` line: every value tried with its score, a ten-bin coverage of the declared range, and an importance — a pointer to where to look, labelled as such. The importance compares **siblings**, children of one parent in one round: each child's change of the value from its parent's (along the scale the search samples on; the change of slot for a bool or a two-way choice; a child that kept the parent's value counts as a change of 0) against the change of its ranking score from the parent's, with each sibling group's own mean taken out. `importance.value` is the absolute rank correlation of the two, `importance.sign` its direction; for a choice of more than two, the share of the score changes' rank variance within sibling groups that lies between the values taken (square root). `importance.n` counts the children compared: fully evaluated, with at least one sibling, and not drawn anew (`param_lhs`, `param_lhs_typed`, `param_tpe` and `param_cross` children are left out: their change from the parent would carry the parent's own level back in). Raw values cannot be read this way: children of one elite share its value and its quality from the other settings, so a parameter that does nothing went with the score in 40–63 % of lineage-shaped searches (60 % measured, 19 % for a bool). `importance.p` is its permutation p: the share of `importance.shuffles` (999) shuffles of the score changes **within each sibling group** (`random.Random(0)`) whose correlation is at least as strong, as (1 + count) / 1000; `null` under five children compared. Under the null in lineage-shaped searches (10 rounds of 8), p < 0.1 in about 10 % (11.1 % ± 1.0 for a number, 10.1 % ± 1.0 for a bool; 6.9–12.0 % across the statistician's shapes); every run uses the same fixed set of shuffles, so the rate is about 10 %, not at most 10 %. One edge reads higher: a bool in a space of two or three settings searched almost only by local steps can read p < 0.1 in up to about 20 %, because each child there moves one setting, so flipping the switch is compared with moving another setting. Its power is modest: a number whose range moves the score by ten noise sds reads p < 0.1 in 39 % ± 2 of such searches, because a local move covers a tenth of the range; a bool worth one noise sd in 55 % ± 2. |
 | `instances` | When the evaluator reports a per-instance list KPI: baseline against best per instance, wins, losses and ties. |
@@ -133,6 +134,74 @@ interrupted or dead.
 bump it. It is 2 since `progress.improvement` lost `t` and its `n` came to
 count cases rather than runs. The document never contains `NaN` or `Infinity`. A view that fails is
 listed under `errors` and leaves the other sections intact.
+
+#### A run that trades measures
+
+With `evaluate.score.measures` every round is scored under a balance of its
+own, so the scores of two rounds are numbers of two scales. A row of
+`runs.jsonl` keeps the score of the round it was evaluated in, with
+`balance_round`, that round, and `stage_measures`, its traded measures per
+stage; the events carry no score at all (`best_id`, `best_fitness`,
+`round_best`, `stop_epsilon`, and `run_finished`'s bests are `null`), and a
+round's event says `balance_round`, `curve_changed` (whether the round added
+to the trade-off beyond the noise) and `curve` (the combinations on it).
+`work/balance.json` holds the starting point's values per stage, per round the
+weights, the ranges and the curve they were read from (`front`), whether the
+round added to the curve (`changed`) and the curve a later round must add to
+(`reference`), and the **view**: equal weights over the ranges of the curve as
+of the last closed round, with that curve (`front`).
+
+Everything outside the search reads every row under the view, the one scale
+all of them share: `status`, the dashboard, `leaderboard`, the economics
+table, `export`, a study's status, results, verdict and tries. It is the order
+of a list, not a recommendation. No reader compares a score as stored. A
+combination the view gives no score has none: a failed one (its stored number
+is of no scale), one whose measures have no gain at a stage, one that never
+ran. `archive.json` is written with the scores of the round in
+`balance_round`, where 0 is before round 1 or, when the run has ended, the
+view; what shows it shows the cells' scores under the view.
+
+In the status document of such a run, `progress.baseline` and `best` (the
+first at equal weights, which a list is headed with), `series[].best_fitness`
+and `improvement.score_abs` are scores under the view;
+`improvement.pct`, `objective_abs` and `series[].improvement_pct` are `null`
+and `improvement.verdict` is `none` (the goal is a trade-off); the two scores
+of a `screening` pair are both under the view; `generations[].improved` is
+the round's `curve_changed`. And
+
+```
+progress.tradeoff: {available, why,
+  measures: [{kpi, says, direction, unit, compared}],
+  curve, ids, best: {kpi: {id, gain, gain_pct}},
+  series: [{generation, curve, changed, best_gain_pct: {kpi: …}}]}
+```
+
+* `available` is `false`, with a `why` and nothing else, in any other run,
+  before the starting point has finished, and while the balances are not on
+  record or cannot be read;
+* `measures`: `compared` is `log` (as a percentage; `unit` is then `%`) or
+  `absolute` (as a difference; `unit` is empty, the measure's own), fixed per
+  measure by the starting point;
+* `curve` and `ids`: the combinations on the curve, the starting point among
+  them while it is. They are judged as the search and `tradeoff.json` judge
+  them: full data (a twin that ran the final stage counts), no limit and no
+  `at_worst` broken, beaten by no other beyond the noise (two sd, as estimated
+  now, for every round of `series` alike);
+* `best`: per measure the combination of the curve with the most gain on it
+  against the starting point, `gain` in `unit`, `gain_pct` in percent
+  (`null` at a starting value of 0), both positive when the goal's direction
+  is served;
+* `series`: per round the size of the curve, `changed` (`curve_changed`;
+  `null` while the round is not closed) and the best gains in percent, as of
+  then.
+
+When `work/balance.json` is held open by another program for more than half a
+second, what shows a run goes on without its scores and says so (`errors` has
+the sentence, and so has `progress.tradeoff.why`; the app builds the document
+again at the next look), and what acts on a score stops with a message. A
+search that cannot write the file goes on and writes it with the next round. A
+file that is lost or damaged leaves the scores unshown until the run is
+resumed, which rebuilds it from the run's own record and says so in the log.
 
 ### The live dashboard
 

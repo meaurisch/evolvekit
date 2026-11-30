@@ -34,9 +34,11 @@ from evolvekit.stats import margin_log, pct_from_log, t_scale
 
 __all__ = [
     "Measure", "Start", "MeasureNoise", "unit_of", "gain_of", "gain_from", "gains", "margin_of", "measure_noise",
-    "noise_from_rows", "beats", "curve", "grows", "SETTLED_Z", "ranges", "balance_score", "area", "area_share", "corner",
+    "noise_from_rows", "beats", "curve", "curve_by_round", "grows", "SETTLED_Z", "ranges", "balance_score", "area",
+    "area_share", "corner",
     "Level", "Goal", "Row", "is_twin", "has_full_data", "over_limit", "loses_too_much",
-    "gives_up", "breaks_limit", "gives_up_sentence", "unread_limit", "unread_limit_sentence", "rank", "suggested", "document",
+    "gives_up", "breaks_limit", "GIVES_UP", "gives_up_sentence", "unread_limit", "unread_limit_sentence", "rank", "suggested",
+    "pct_of", "document",
 ]
 
 SUM_SHARE = 0.05
@@ -313,6 +315,55 @@ def curve(
     on = [i for i in whole if i in chosen]
     beaten = {i: next(top for top in on if wins(top, i)) for i in whole if i not in chosen}
     return on, beaten
+
+
+def curve_by_round(
+    rounds: Iterable[Iterable[str]],
+    gains: Mapping[str, Mapping[str, float | None]],
+    margins: Callable[[int], Mapping[str, float]],
+    *,
+    runs: Mapping[str, int],
+) -> list[list[str]]:
+    """The curve as of each of `rounds` (the ids that came with it): `curve`
+    of everything up to it, grown. Every beaten combination has a member of
+    the curve that beats it (see there), so a new one is asked of the members
+    so far and of the new ones that stay, and a member that leaves is beaten
+    by one of those."""
+    kpis = list(margins(1))
+    known: dict[int, tuple[float, ...]] = {}
+    whole: dict[str, tuple[float, ...]] = {}
+
+    def wins(a: str, b: str) -> bool:
+        n = min(runs.get(a, 1), runs.get(b, 1))
+        if n not in known:
+            margin = margins(n)
+            known[n] = tuple(margin[kpi] for kpi in kpis)
+        return _ahead(whole[a], whole[b], known[n])
+
+    def beaten(i: str) -> bool:
+        for top in members:
+            if whole[top][0] < whole[i][0]:
+                break  # behind on the first measure, as are the rest: none of them beats it
+            if wins(top, i):
+                return True
+        return any(wins(top, i) for top in stay)
+
+    members: list[str] = []
+    """The highest first gain first."""
+    stay: list[str] = []
+    found = []
+    for names in rounds:
+        new = {i: tuple(gains[i][kpi] for kpi in kpis) for i in names if _whole(gains[i], kpis)}
+        whole.update(new)
+        stay = []
+        for i in sorted(new, key=lambda i: whole[i], reverse=True):
+            if not beaten(i):
+                stay.append(i)
+        members = [i for i in members if not any(wins(top, i) for top in stay)] + stay
+        members.sort(key=lambda i: whole[i], reverse=True)
+        chosen = set(members)
+        found.append([i for i in whole if i in chosen])
+    return found
 
 
 def grows(
@@ -670,11 +721,15 @@ def breaks_limit(
     return row.get("id") != start.id and gives_up(measures, start, bases, gain, margins) is not None
 
 
+GIVES_UP = "gives up more than "
+"""How the sentence of a combination beyond an `at_worst` starts: it is whole, where another limit's is a name and a number."""
+
+
 def gives_up_sentence(m: Measure) -> str:
     """The sentence of a combination beyond `m.at_worst`."""
     value, relative = m.at_worst or (0.0, False)
     allowed = f"{100 * value:.10g} %" if relative else f"{value:.10g}"
-    return f"gives up more than {allowed} on {m.says or m.kpi}"
+    return f"{GIVES_UP}{allowed} on {m.says or m.kpi}"
 
 
 def unread_limit(m: Measure, base: float | None) -> bool:
@@ -853,7 +908,7 @@ def _bend(places: Mapping[str, tuple[float, ...]], ends: Sequence[tuple[float, .
 # -- the document ----------------------------------------------------------
 
 
-def _pct(gain: float | None, m: Measure, start: Start) -> float | None:
+def pct_of(gain: float | None, m: Measure, start: Start) -> float | None:
     """A gain (or a margin) in percent of the starting point's value; None
     where that says nothing (a starting value of 0) or is no finite number."""
     if gain is None:
@@ -940,7 +995,7 @@ def document(
         for kpi, m in reading.items() if row.full_data else ():
             gain = gain_of(m, start, row.kpis.get(kpi))
             margin = margin_of(noise[kpi], row.runs) if gain is not None and kpi in noise else None
-            gain_pct[kpi], noise_pct[kpi] = _pct(gain, m, start), _pct(margin, m, start)
+            gain_pct[kpi], noise_pct[kpi] = pct_of(gain, m, start), pct_of(margin, m, start)
         stands = row.full_data and broke is None
         points.append({
             "id": row.id,

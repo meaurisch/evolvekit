@@ -803,8 +803,19 @@ group folder's dashboard is at `/studies/{name}/runs/{run}/groups/{folder}/dashb
 document, `docs/reference.md` "Watching a run", whose `progress.noise` is how
 much one run of a combination varies at the final stage: `stage`,
 `repeatable`, `source`, and per measure `sd`, `sd_across` and `cv`, with
-`runs_per_candidate`, and whose `best.replicates` is how many runs at the final
-stage the best's values are the mean of). Managing studies: `DELETE
+`runs_per_candidate`, whose `best.replicates` is how many runs at the final
+stage the best's values are the mean of, and whose `progress.tradeoff` is the
+curve of a study that trades measures, with the best gain on each of them and
+how both grew round by round: `available`, `why`, `measures`, `curve`, `ids`,
+`best`, `series`; `available: false` with a `why` for any other run. There the
+document's scores are all under one fixed balance, the view, so nothing says
+by how much one combination improved: `improvement.pct` is `null`, `status`'s
+`best.pct` and the results' `learned_pct` and `best_id` are `null`, the
+results' `changed` change nothing, the tries' `best` is empty and no settings
+are downloaded, since no combination has been chosen. `run_started` of such a
+run has its `measures`, with their words. While `work/balance.json` is held
+open by another program the document has no scores and its `errors` say so,
+`status`'s `best.line` says it, and the app asks again at the next look). Managing studies: `DELETE
 /api/studies/{name}` moves one to the trash (409 while it runs or waits) and
 `POST /api/trash/{entry}/restore` brings it back; `POST
 /api/studies/{name}/duplicate` with `{name}` copies the setup and the cases;

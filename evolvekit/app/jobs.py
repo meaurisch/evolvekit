@@ -37,11 +37,13 @@ from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py
     _better_word, _chance_of, _chance_words, _decision_of, _final_words, _pct,
 )
 from evolvekit.confirm import BASELINE, read_on_row
+from evolvekit.evaluate.balance import HELD_OPEN
 from evolvekit.evaluate.process import scrubbed_environment
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_events, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, STUDY_RUN
 from evolvekit.harness.execute import (
+    NOT_CHOSEN,
     BAKEOFF,
     JOB,
     PER_GROUP_ALONE,
@@ -860,13 +862,17 @@ def _baseline(study: Study, harness: Harness, seed: dict[str, Any] | None) -> st
     return " and ".join(parts)
 
 
+NOT_CHECKED = "No point of the trade-off has been checked."
+
+
 def _rows(run_dir: Path) -> list[dict[str, Any]]:
     """`runs.jsonl`, pooled with the best's re-evaluations (`leaderboard.read_rows`):
     the best and its figure are the pooled ones. The veto is left to the readers
-    that rank (`rank` applies it), as before."""
+    that rank (`rank` applies it), as before. Of a run that trades measures,
+    under its view, and without scores while that cannot be read."""
     from evolvekit.leaderboard import read_rows
 
-    return read_rows(run_dir, veto=False)
+    return read_rows(run_dir, veto=False, strict=False)
 
 
 def _plan(run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
@@ -1097,7 +1103,9 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     # The verdict's own test for "there is a final check": the comparison it reads must exist.
     checked = (job.get("phase") == "done" and bool(final_state) and not (final_state.get("skipped") or final_state.get("stopped"))
                and verdict_doc._check_of(run_dir, final_state)[0] is not None)
-    if pct is None or verdict in ("none", None) or (pct or 0) <= 0:
+    if HELD_OPEN in (document.get("errors") or []):
+        best_line = HELD_OPEN[:1].upper() + HELD_OPEN[1:] + "."
+    elif pct is None or verdict in ("none", None) or (pct or 0) <= 0:
         best_line = (f"No combination beat {start_words}." if finished
                      else f"No combination has beaten {start_words} yet.") + _closest(run_dir, finished, rows)
     elif not finished:
@@ -1531,6 +1539,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     goal = _goal(study, harness)
     seed, best = _seed_and_best(run_dir, document)
+    if goal.get("tradeoff"):
+        best = None  # the first at equal weights is nobody's answer
     if best is None and job.get("bakeoff"):  # no search, so no status document: the branch the check chose
         best = verdict_doc._best_of(job, _rows(run_dir))
     # One search figure on every surface: `verdict._learned_pct` (the change of the plain averages on the
@@ -1550,6 +1560,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         # Stopped before its first round (persona p5, J1): no search figure, and no "found nothing better".
         reason = str((job.get("final") or {}).get("skipped") or "the search did not run")
         headline = reason[0].upper() + reason[1:] + "."
+    elif goal.get("tradeoff"):
+        headline = NOT_CHECKED
     elif best is None or seed is None:
         headline = "The search has no finished result yet."
     elif best.get("id") == seed.get("id") or not pct or pct <= 0:
@@ -1602,6 +1614,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
+    if study.measures:
+        kinds = set()  # no combination is the study's answer
     downloads = [{"name": name, "label": export.label} for name, export in harness.exports.items() if export.applies_to in kinds]
     downloads.append({"name": "report", "label": "The report as a file (report.html)"})
     compiled = _read(run_dir / STUDY_RUN) or {}
@@ -1664,7 +1678,14 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
 # ---------------------------------------------------------------------------
 
 
-def _best_values(run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
+def _chosen(study: Study) -> None:
+    """Refuses a study that trades measures: no one combination is its answer."""
+    if study.measures:
+        raise AppError(NOT_CHOSEN, 409)
+
+
+def _best_values(root: Path, run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
+    _chosen(run_study_of(root, run_dir))
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     _, best = _seed_and_best(run_dir, document)
     if best is None:
@@ -1722,13 +1743,13 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
                             if d["name"] not in ("report", "requests", *per_group)), None)
             if primary:
                 try:
-                    attached = (harness.exports[primary].label, _export(root, run_dir, primary, _best_values(run_dir, document_of)).decode("utf-8", "replace"))
+                    attached = (harness.exports[primary].label, _export(root, run_dir, primary, _best_values(root, run_dir, document_of)).decode("utf-8", "replace"))
                 except AppError:
                     attached = None
         return report_html(data, attached).encode("utf-8"), "text/html; charset=utf-8", f"{slug}-report.html"
     if export not in harness.exports:
         raise AppError(f"the harness offers no download {export!r}", 404)
-    values = _best_values(run_dir, document_of)
+    values = _best_values(root, run_dir, document_of)
     if export == "requests":
         study = run_study_of(root, run_dir)
         buffer = io.BytesIO()
@@ -2389,6 +2410,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
     from evolvekit.status import build_status
 
     run_dir = run_folder(root, run)
+    _chosen(run_study_of(root, run_dir))
     study = load_study(root)
     _, best = _seed_and_best(run_dir, build_status(run_dir))
     if best is None:
