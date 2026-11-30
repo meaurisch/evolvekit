@@ -725,6 +725,7 @@ body.drawer-dims main { opacity: .5; }
 #study-notices:empty { display: none; }
 .next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .next-row h2 { font: var(--type-heading); }
+.next-row > p { flex: 1 0 100%; margin: 0; }
 
 /* The chart. */
 .chart-main { display: flex; flex-direction: column; gap: 10px; min-width: 0; }

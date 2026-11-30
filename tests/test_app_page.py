@@ -2383,7 +2383,7 @@ def test_the_bar_of_a_measure_goes_right_where_right_is_better():
     assert "right:50%;width:25.00%" in parts[1] and "2.0 % lower" in words[1] and 'data-arg="tradeoff"' in parts[1] and "is-worse" in parts[1]
     assert "left:50%;width:12.50%" in parts[2] and "1.0 % higher" in words[2]
     assert "the same" in words[3] and "width" not in parts[3] and "is-same" in parts[3]
-    assert "width" not in parts[4] and words[4].endswith("higher") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
+    assert "width" not in parts[4] and words[4].endswith("higher · worse") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
 
 
 def test_the_runs_that_failed_are_counted_by_reason():
@@ -2576,6 +2576,21 @@ def test_with_reduced_motion_nothing_of_the_study_page_moves():
         assert (durations and set(durations) <= zero) or name.split(":")[0] in off or name in off, (name, value)
     assert ".breathe" in off and ".fold-btn::before" in off
     assert 'class="pulse breathe"' in SOURCE, "the pulse is that animation"
+
+
+def test_the_manuals_words_for_the_strips_colours_are_the_themes():
+    """*Yellow* (no sign of life), *red* (gone) and *orange* (use it) of docs/app.md are what the strip's rules come to, light and dark."""
+    import colorsys
+
+    manual, css, tokens = (STATIC.parents[2] / "docs" / "app.md").read_text(encoding="utf-8"), *((STATIC / "css" / name).read_text(encoding="utf-8") for name in ("app.css", "tokens.css"))
+    assert "*No sign of life* (yellow)" in manual and "*Stopped without finishing* (red)" in manual and "the strip turns orange, only then" in manual
+    themes = (tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")])
+    for rule, token, low, high in ((".study-strip.is-silent {", "warning-tint", 36, 70), (".study-strip.is-gone {", "critical-tint", 0, 20), (".study-strip.is-accent {", "accent", 20, 36)):
+        assert f"background: var(--{token})" in css[css.index(rule):][:120], rule
+        for theme in themes:
+            colour = re.search(rf"--{token}: #([0-9A-F]{{6}})", theme)[1]
+            hue = 360 * colorsys.rgb_to_hsv(*(int(colour[i:i + 2], 16) / 255 for i in (0, 2, 4)))[0]
+            assert low <= hue < high, (token, colour, hue)
 
 
 def test_every_control_has_a_visible_focus_in_both_themes():

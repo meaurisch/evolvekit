@@ -298,9 +298,13 @@ def test_a_filter_in_words():
     out = _run("""var by = {}; T.columns(DOC).forEach(function (c) { by[c.key] = c; });
       function w(key, op, v) { return T.filterWords(by[key], {column: key, op: op, value: v}); }
       console.log(JSON.stringify([w("m:cost", "above", 3), w("m:cost", "below", 3), w("m:cost", "above", -2), w("m:time", "below", 1200), w("s:size", "above", 90), w("s:size", "is", 5),
-        w("s:keep", "is", false), w("s:mode", "one_of", ["fast", 3])]));""", data=document())
+        w("s:keep", "is", false), w("s:mode", "one_of", ["fast", 3]), w("m:cost", "above", 3.446812058137978), w("m:cost", "above", 12.3456), w("m:cost", "above", 0.0345678),
+        w("m:cost", "above", -3.446812058137978), w("m:cost", "above", 12.25), w("s:size", "above", 3.446812058137978)]));""", data=document())
     assert out == ["Cost at least 3 % lower", "Cost at most 3 % lower", "Cost at most 2 % higher", "Time below 1,200 s", "Size above 90", "Size equal to 5",
-                   "Keep is off", "Mode one of fast, 3"]
+                   "Keep is off", "Mode one of fast, 3",
+                   # A goal's that came from a key is short (the filter keeps it whole); one that was typed stands as it was.
+                   "Cost at least 3.4 % lower", "Cost at least 12.3 % lower", "Cost at least 0.035 % lower", "Cost at most 3.4 % higher", "Cost at least 12.25 % lower",
+                   "Size above 3.44681"]
 
 
 def test_what_an_address_asks_for_and_the_document_does_not_have_is_dropped():
@@ -520,7 +524,7 @@ def test_a_code_study_shows_the_lines_of_a_change_and_a_table_without_settings_s
     none = {**document(), "settings": []}
     assert "Columns · 1 of 2" in _plain(_tab(none, "process.stdout.write(JSON.stringify(tab()));")), "the other measure, and who proposed"
     one = {**document(), "rows": document()["rows"][:1]}
-    assert "1 of 1 · sorted by cost, full looks first" in _plain(_tab(one, "process.stdout.write(JSON.stringify(tab()));"))
+    assert "1 of 1 · sorted by cost" in _plain(_tab(one, "process.stdout.write(JSON.stringify(tab()));"))
     assert "1 of 1 · sorted by cost<" in _tab(one, "S.st.table.chip = 'full'; process.stdout.write(JSON.stringify(tab()));"), "of one state nothing is first"
 
 
@@ -2035,6 +2039,21 @@ def test_a_drawer_over_an_open_sheet_closes_it():
       S.st = null; phone(true); EK.openDrawer({title: "x"}); seen.push("no study");
       process.stdout.write(JSON.stringify(seen));""")
     assert out == [None, "", "12", "filter", "no study"]
+
+
+def test_full_looks_first_is_said_only_of_rows_of_more_than_one_state():
+    """Among the rows that the filter leaves, at both places and in what is spoken; with no full look among them there is none to be first."""
+    out = _run("""function words(test) { return T.sortWords(DOC, null, {rows: DOC.rows.filter(test)}); }
+      console.log(JSON.stringify([words(function () { return true; }), words(function (r) { return r.state === "full"; }), words(function (r) { return r.state === "quick"; }),
+        words(function (r) { return r.state === "quick" || r.state === "failed"; }), words(function (r) { return r.state === "full" || r.state === "out"; }), words(function () { return false; })]));""", data=document())
+    assert out == ["cost, best first, full looks first", "cost, best first", "cost, best first", "cost, best first", "cost, best first, full looks first", "cost, best first"]
+    page = _tab(document(), """
+      S.st.table.filters = [{column: "m:cost", op: "above", value: 9}]; var two = tab();
+      phone(true); var sheet = tab(); phone(false);
+      S.st.table.filters = []; S.st.table.chip = "quick"; var one = tab();
+      process.stdout.write(JSON.stringify([two, one, sheet]));""")
+    assert "1 to 2 of 2 · sorted by cost" in _plain(page[0]) and "1 of 1 · sorted by cost" in _plain(page[1])
+    assert "full looks first" not in "".join(page) and 'aria-label="Sort: cost, best first"' in page[2]
 
 
 def test_beside_the_chip_all_an_i_says_what_is_counted():

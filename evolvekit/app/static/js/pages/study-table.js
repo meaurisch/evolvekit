@@ -170,10 +170,13 @@
   }
   /** The other word of a goal's direction: "higher" of one that is better lower. */
   function away(direction) { return direction === "higher" ? "lower" : "higher"; }
+  /** A goal filter's percent in words: as it was typed, up to two decimals; one with more is a key's (*See them*), said to two
+      digits, and from 10 on to one decimal, as every change is written. */
+  function percentWords(v) { return EK.value(Number(v.toFixed(2)) === v ? v : Number(v >= 10 ? v.toFixed(1) : v.toPrecision(2))); }
   function filterWords(col, f) {
     if (col.goal) {
       var back = f.value < 0, least = (f.op === "above") !== back;
-      return col.label + " " + GOAL_OPS[least ? "above" : "below"] + " " + EK.value(Math.abs(f.value)) + " % " + (back ? away(col.direction) : col.direction === "higher" ? "higher" : "lower");
+      return col.label + " " + GOAL_OPS[least ? "above" : "below"] + " " + percentWords(Math.abs(f.value)) + " % " + (back ? away(col.direction) : col.direction === "higher" ? "higher" : "lower");
     }
     if (f.op === "one_of") return col.label + " one of " + f.value.map(EK.value).join(", ");
     return col.label + " " + (f.op === "is" && !numeric(col) ? "is" : OPS[f.op]) + " " + EK.value(f.value) + (col.unit ? " " + col.unit : "");
@@ -303,10 +306,12 @@
     if (numeric(col) || col.key === "n" || col.key === "round") return up ? "smallest first" : "largest first";
     return up ? "A to Z" : "Z to A";
   }
-  /** A sort in words: "tour length, best first, full looks first"; `opts.chip` (the rows are of one state): nothing is first. */
+  /** A sort in words: "tour length, best first, full looks first"; the last only where `opts.rows` (those that are shown; every
+      row without) has full looks and others. */
   function sortWords(doc, sort, opts) {
     var now = sort || defaultSort(doc), col = columns(doc, opts).filter(function (c) { return c.key === now.key; })[0];
-    return col ? nameOf(col) + ", " + wayWords(col, now.dir) + (col.goal && !(opts && opts.chip) ? ", full looks first" : "") : "";
+    var list = (opts && opts.rows) || doc.rows || [], full = list.filter(function (r) { return r.state === "full"; }).length;
+    return col ? nameOf(col) + ", " + wayWords(col, now.dir) + (col.goal && full && full < list.length ? ", full looks first" : "") : "";
   }
 
   // ------------------------------------------------------------------ what a poll changed
@@ -361,7 +366,9 @@
   }
   function own() { return S.st.table || (S.st.table = newTable({})); }
   function rowsDoc() { return S.st.combos || NONE; }
-  function study() { var t = own(); return { code: S.isCode(), chip: t.chip !== "all" ? t.chip : null }; }
+  function study() { return { code: S.isCode() }; }
+  /** What the sort is said of: the rows that the chip, the reason and the filters leave. */
+  function shown() { return Object.assign(study(), { rows: T.rows(rowsDoc(), own(), study()) }); }
   /** The row of a combination, by its id; undefined where the table has none. */
   function rowOf(id) { return rowsDoc().rows.filter(function (r) { return r.id === id; })[0]; }
   /** Bring what an address asked for to the document that came: what is not there is dropped. */
@@ -462,12 +469,12 @@
   /** The *Sort* button of a phone: `{words, way (the arrow), label}`. */
   function sortButton() {
     var sort = sorted(), col = columnOf(sort.key);
-    return { words: "Sort: " + (col ? col.label : ""), way: sort.dir === "asc" ? "↑" : "↓", label: "Sort: " + T.sortWords(rowsDoc(), sort, study()) };
+    return { words: "Sort: " + (col ? col.label : ""), way: sort.dir === "asc" ? "↑" : "↓", label: "Sort: " + T.sortWords(rowsDoc(), sort, shown()) };
   }
   /** Every part of the tab that a poll may change. */
   function parts() {
     var t = own(), d = rowsDoc(), phone = EK.isPhone(), list = T.rows(d, t, study()), all = allColumns(), sort = sorted(), goal = T.goalOf(d) || {}, none = noRows();
-    var words = T.sortWords(d, sort, study()).replace(/, best first(?=,|$)/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live && S.isLive(), waits: S.unread(), href: rowHref };
+    var words = T.sortWords(d, sort, { code: S.isCode(), rows: list }).replace(/, best first(?=,|$)/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live && S.isLive(), waits: S.unread(), href: rowHref };
     var of = phone ? cards(list, all, words, drawn) : table(list, all, sort, words, drawn), why = reasons();
     return { phone: phone, none: none, table: of.table, columns: columnsWords(all), sort: sortButton(),
       slots: { "combo-all": String(EK.infoButton(NOTE, "What All counts", noteOpen())), "combo-all-note": noteOpen() ? String(EK.infoText(NOTE, allWords())) : "",
@@ -720,7 +727,7 @@
         var d = rowsDoc();
         choose({ sort: T.nextSort(d, own().sort, arg(el), study()) });
         if (own().pop === "sort") S.redraw(document.getElementById("sort-list"), String(EK.join(EK.sortRows(sortOf()))));
-        sayTable("Sorted by " + T.sortWords(d, own().sort, study()));
+        sayTable("Sorted by " + T.sortWords(d, own().sort, shown()));
       },
       page: function (el) { own().page = Number(el.getAttribute("data-to")); S.drawView(); },
       /** A phone's next page, under the one before: the first card of it has the focus. */

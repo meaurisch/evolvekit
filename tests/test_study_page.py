@@ -1194,9 +1194,11 @@ def test_what_changes_is_not_recommended_unless_the_verdict_says_use(overviews):
         else:
             assert head == "Settings found, not recommended" and "Nothing to change: keep today’s settings" in card, (state, head)
             assert "Hand over" not in card and 'data-arg="keep"' in card, (state, "behind its (i)")
+            assert "own defaults" not in card, (state, "what today's are is the strip's advice, and behind the (i)")
     opened = _overviews({k: overviews[0][k] for k in ("keep", "worse", "single", "not-run")}, notes=("keep",))
     for state in ("keep", "worse", "single"):
-        assert "Hand over today’s settings. Below them is what the search found: not proven on held-back cases, so not recommended." in _words(opened[state]["slots"]["changes"]), state
+        today = overviews[0][state]["results"]["context"]["compared_with"]
+        assert today and f"Hand over today’s settings ({today}). Below them is what the search found: not proven on held-back cases, so not recommended." in _words(opened[state]["slots"]["changes"]), state
     assert "there is nothing it found to show" in _words(opened["not-run"]["slots"]["changes"])
 
 
@@ -1219,7 +1221,7 @@ def test_what_changes_draws_each_changed_setting_on_its_range(overviews):
     none = _overviews({"seed": _with(documents["skipped"], changed=[], is_seed=True, best_id=start), "not-run": _with(documents["not-run"], changed=[]),
                        "no-code": _with(documents["code"], changed=[], is_seed=True), "kept": _with(documents["keep"], changed=[], is_seed=True, best_id=start)}, notes=("keep",))
     for state in ("seed", "kept"):
-        assert "Below them" not in none[state]["markup"] and "Hand over today’s settings." in _words(none[state]["markup"]), state
+        assert "Below them" not in none[state]["markup"] and "Hand over today’s settings (" in _words(none[state]["markup"]), state
         assert "combination is marked" not in none[state]["markup"], state
     assert "Nothing: the starting point stayed the best." in _words(none["seed"]["slots"]["changes"])
     assert "Nothing: the search did not run." in _words(none["not-run"]["slots"]["changes"])
@@ -1268,8 +1270,10 @@ def test_near_and_found_are_absent_when_the_document_has_none(overviews):
     bare = _overviews({"b": _with(documents["use"], near=None, found=None)})["b"]["slots"]["chart"]
     floor = _with(documents["use"], near={**near, "within_pct": 0.1})
     opened = {k: _words(v["slots"]["chart"]) for k, v in _overviews({"u": documents["use"], "floor": floor}, notes=("near",)).items()}
+    said = f"within {near['within_pct']:.1f} %, what one run varies See them"
+    assert said in chart and "within 0.1 % See them" in opened["floor"]
     assert near["line"] + f" {near['within_pct']:.1f} % is what one run of a combination varies." in opened["u"]
-    assert near["line"] in opened["floor"] and "varies" not in opened["floor"], "the least it can be says nothing of the runs"
+    assert near["line"] in opened["floor"] and " varies" not in opened["floor"], "the least it can be says nothing of the runs"
     for gone in ("Best found", "best found", "Close to it", "within 0.5", "bc-near"):
         assert gone not in bare, gone
     assert "bc-near" not in got["levels"]["slots"]["chart"] and "Close to it" not in got["levels"]["slots"]["chart"]
@@ -1281,6 +1285,13 @@ def test_every_measure_is_the_verdicts_rows_and_flags_a_trade_off_only_with_two_
         card, rows = _words(got[state]["slots"]["measures"]), documents[state]["results"]["measures"]
         places = [card.index(m["label"]) for m in rows]
         assert places == sorted(places) and rows[0]["label"] + " · the goal" in card
+    # One that moved against its direction says so beside its figure, at both widths; a better one says nothing more.
+    for pages in overviews[1:]:
+        for state in ("use", "keep", "worse", "levels"):
+            card = _words(pages[state]["slots"]["measures"])
+            assert card.count(" · worse") == sum(m["outcome"] == "worse" for m in documents[state]["results"]["measures"]), state
+            assert "· better" not in card
+    assert "1.5 % lower · worse" in _words(got["use"]["slots"]["measures"]) and "3.4 % lower Longest" in _words(got["use"]["slots"]["measures"])
     worse = copy.deepcopy(documents["levels"])
     worse["results"]["measures"][0].update(outcome="worse", change_pct=-1.0)
     flagged = _overviews({"w": worse})["w"]["slots"]["measures"]
@@ -1358,9 +1369,25 @@ def test_a_bakeoff_has_its_sentence_its_branches_and_what_next(overviews):
 
 
 def test_what_next_keeps_todays_buttons_and_rules(overviews, study_documents):
-    _, got, _ = overviews
+    documents, got, _ = overviews
     for said in ("Continue for 18 h more", "Start a new study from this", "Compare with…"):
         assert said in got["use"]["slots"]["next"], said
+    # A use begins with the hand-over, secondary (the strip's is the primary); where the strip has none there is none.
+    def offered(words):
+        return {state for state, page in got.items() if words in page["slots"].get("next", "")}
+
+    strips = _strips(documents)
+    for state, page in got.items():
+        offers = 'data-act="save-settings"' in strips[state]["strip"]
+        assert ("Save settings file" in page["slots"].get("next", "")) == offers, state
+        assert not offers or re.search(r'class="actions"><button [^>]*class="btn btn-secondary[^>]*data-act="save-settings"', page["slots"]["next"]), state
+    assert offered("Save settings file") >= {"use", "levels"}
+    # A keep begins with the verdict's own advice, word for word behind its (i) (the word budget), where it has one.
+    advice = documents["keep"]["results"]["final"]["next"]
+    assert _words(got["keep"]["slots"]["next"]).startswith("What next A firmer answer i Continue for") and advice not in _words(got["keep"]["slots"]["next"])
+    assert advice in _words(_overviews({"k": documents["keep"]}, notes=("firmer",))["k"]["slots"]["next"])
+    none = _overviews({"k": _final(documents["keep"], {"next": None})})["k"]["slots"]["next"]
+    assert "firmer" not in none and offered("A firmer answer") == {s for s, d in DECIDED.items() if d == "keep" and documents[s]["results"]["final"].get("next")}
     assert "Compare branches" in got["code"]["slots"]["next"] and "Compare branches" not in got["use"]["slots"]["next"]
     over = {"stopped": _changed(overviews[0]["code"], phase="stopped"), "failed": _changed(overviews[0]["code"], phase="failed")}
     for state, page in _strips({**over, "code": overviews[0]["code"], "bakeoff": overviews[0]["bakeoff"]}).items():

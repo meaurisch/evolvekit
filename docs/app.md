@@ -546,23 +546,27 @@ help, *AI so far*.
 
 - *What changes*: each changed setting as *today → new* on the range that was
   tried, the others in a line, *All settings of combination 98*. Unless the
-  answer is use it says *Nothing to change: keep today's settings* first, and is
-  headed *Settings found, not recommended*.
+  answer is use it says *Nothing to change: keep today's settings* first (the (i)
+  says which those are and what to hand over), and is headed *Settings found, not
+  recommended*.
 - *Held-back cases*: how many came out better and worse, and a bar per case from
   *today*, the overall figure dashed. A case's change is the verdict's, the mean
   of the paired runs.
 - *Every measure, on the held-back cases*: today → new, and a bar to the right
-  where it is better. With several goals, one that moved against its direction
-  has *See the trade-off*.
+  where it is better. One that moved against its direction says so beside its
+  figure (*1.5 % lower · worse*); with several goals it has *See the trade-off*.
 - *How the search got there*: the same chart, complete, with what the final check
   found at its right end and the checked combination marked, on *use* with its family (the
   combinations it came from, back to today's settings). Beside it
-  *Best found* (the round), *Close to it* (how many other full looks are within
-  what one run varies; *See them*) and *Learned vs held back*, the two figures.
+  *Best found* (the round), *Close to it* (the other full looks: *9 others within
+  0.5 %, what one run varies*; *See them*) and *Learned vs held back*, the two
+  figures.
 
-**What next**, at the foot: *Continue for 22 h more* (the same run goes on: the
-rounds done are kept, then the final check runs again; on a study with a
-schedule *Search 18 min more in the next window (Sat 00:00)*, which waits for
+**What next**, at the foot: on a *use* first *Save settings file*, as in the
+strip; on a *keep* first *A firmer answer*, whose (i) has the verdict's own
+advice (*… bring more cases (other days or weeks) …*); then *Continue for 22 h
+more* (the same run goes on: the rounds done are kept, then the final check runs
+again; on a study with a schedule *Search 18 min more in the next window (Sat 00:00)*, which waits for
 that window, and a smaller *Search now instead*; neither while the campaign is
 armed or a new campaign waits to start a fresh run, and both are disabled from
 the first click until the app answers), *Start a new study from this*, *Compare
@@ -598,12 +602,14 @@ settings: the lines added and removed. A measure on fewer cases than all is
 muted, and its tooltip says today's on those very cases.
 
 - **Order.** By the goal: full looks first, then quick looks and what runs, then
-  what failed or was left out, each best first. A press on a column's name sorts
-  by it, a second press turns it round. 25 rows a page.
+  what failed or was left out, each best first (the line under the table says
+  *full looks first* only where it shows others too). A press on a column's name
+  sorts by it, a second press turns it round. 25 rows a page.
 - **Filter.** The chips show one state; under *Failed* and *Left out* a second row
   of chips shows one reason. *+ Filter* adds a condition on a measure or a
   setting (*above*, *below*, *equal to*, *one of*; on the goal *at least* and *at
-  most* so many percent lower or higher); several must all hold. The (i) beside
+  most* so many percent lower or higher; the one *See them* sets is said short, as
+  *at least 3.4 % lower*, and kept whole); several must all hold. The (i) beside
   *All* says what it counts, and what the strip's *combinations tried* does.
 - **Columns** chooses which are shown, or *Only settings changed on this page*;
   *Only changes* puts a dot where a setting is as today. A line under the table
