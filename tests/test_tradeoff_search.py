@@ -26,7 +26,7 @@ from evolvekit.evaluate import stages
 from evolvekit.evaluate.balance import BALANCE_FILE, Balance, BalanceBook, balance_weights
 from evolvekit.evaluate.process import BoundedRun
 from evolvekit.events import read_events
-from evolvekit.harness.execute import Job, _min_rounds, _round_hook
+from evolvekit.harness.execute import Job, _min_rounds, _round_hook, _trades
 from evolvekit.harness.plan import Plan, converged, round_records
 from evolvekit.providers.base import Completion
 from evolvekit.search import driver as driver_module
@@ -979,8 +979,8 @@ def test_a_live_run_s_two_flat_counts_are_the_rounds_that_added_nothing(filmed):
 
 @pytest.mark.parametrize("point", ["1 opened", "2 bred", "mid-round", "2 recorded", "2 closed", "2 finished", "4 stepped"])
 def test_a_resumed_run_counts_flat_rounds_as_the_uninterrupted_one(point, filmed, world, tmp_path):
-    """Round 2 added nothing. The stop rules have the flag of every closed round from the book; a round whose rows were
-    written and whose `generation_finished` was not is none to the study's rule, which settles one round late (as today)."""
+    """Round 2 added nothing. A round whose rows were written and whose `generation_finished` was not has no record; the
+    next round's says the count of the stop rules, which have every closed round's flag from the book."""
     folder, _ = filmed
     run = tmp_path / "run"
     shutil.copytree(folder / point, run)
@@ -991,13 +991,44 @@ def test_a_resumed_run_counts_flat_rounds_as_the_uninterrupted_one(point, filmed
     for number in range(1, POINTS[point]):  # bred before the kill: the same children
         assert on_disk(run)["rounds"][str(number)]["changed"] is want[number][0]
         assert number == unsaid or got[number] == want[number], number
-    flat = said = 0
+    flat = 0
     for number in range(1, 6):
         grew = on_disk(run)["rounds"][str(number)]["changed"]
         flat = 0 if grew else flat + 1
-        if number != unsaid:
-            said = 0 if grew else said + 1
-            assert got[number] == (grew, flat, said), number
+        assert number == unsaid or got[number] == (grew, flat, flat), number
+
+
+@pytest.mark.parametrize("grew", [True, False])
+def test_a_round_lost_between_flat_ones_is_counted_as_it_was(grew, monkeypatch, tmp_path):
+    """Nothing is found but, if `grew`, in round 3; the run is killed between round 3's closing and its event."""
+    Level().install(monkeypatch)
+    real = BalanceBook.close_round
+
+    def close_round(self, number, rows, *, noise):
+        rows = list(rows)
+        if number not in self._closed and number == 3 and grew:
+            monkeypatch.setattr(balance_module.tradeoff, "grows", lambda *args: True)
+            try:
+                return real(self, number, rows, noise=noise)
+            finally:
+                monkeypatch.setattr(balance_module.tradeoff, "grows", grows)
+        return real(self, number, rows, noise=noise)
+
+    grows = balance_module.tradeoff.grows
+    monkeypatch.setattr(BalanceBook, "close_round", close_round)
+
+    class Dies(Driver):
+        def _generation_finished(self, generation, *args, **kw):
+            if generation == 3:
+                raise Killed
+            super()._generation_finished(generation, *args, **kw)
+
+    with pytest.raises(Killed):
+        Dies(a_config(tmp_path, generations=6), run_dir=tmp_path / "run", log=lambda _m: None).run()
+    Driver(a_config(tmp_path, generations=6), run_dir=tmp_path / "run", log=lambda _m: None).run()
+    counts = flat_counts(tmp_path / "run")
+    assert sorted(counts) == [1, 2, 4, 5, 6]
+    assert [counts[n][2] for n in (1, 2, 4, 5, 6)] == ([1, 2, 1, 2, 3] if grew else [1, 2, 4, 5, 6])
 
 
 @pytest.mark.parametrize("point", ["2 closed", "2 finished"])
@@ -1026,7 +1057,7 @@ def test_a_study_s_search_ends_when_the_curve_has_stopped_growing_and_not_before
     def hooked(name, config, run=None):
         run = run or tmp_path / name
         job = Job(tmp_path, run_id="r", study="s", plan={})
-        hook = _round_hook(run, job, plan, min_rounds=_min_rounds(config), log=lambda _m: None)
+        hook = _round_hook(run, job, plan, min_rounds=_min_rounds(config), traded=_trades(config), log=lambda _m: None)
         return Driver(config, run_dir=run, on_round=hook, log=lambda _m: None).run(), job
 
     config = a_config(tmp_path, generations=6)
@@ -1047,8 +1078,9 @@ def test_a_study_s_search_ends_when_the_curve_has_stopped_growing_and_not_before
 
 def test_three_measures_ask_for_a_flat_round_more(tmp_path):
     three = a_config(tmp_path, score={"measures": [COST, SPEED, {"kpi": "trucks", "direction": "minimize", "says": "trucks"}]})
-    assert _min_rounds(three) == 4
-    assert _min_rounds(a_config(tmp_path, score={"objective": "cost"})) == 3
+    assert _min_rounds(three) == 4 and _trades(three)
+    one = a_config(tmp_path, score={"objective": "cost"})
+    assert _min_rounds(one) == 3 and not _trades(one)
 
 
 def test_the_plateau_and_the_breadth_follow_the_curve(world, tmp_path):

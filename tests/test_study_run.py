@@ -690,7 +690,7 @@ def test_a_run_and_its_resume_ask_for_the_flat_rounds_of_their_measures(measures
         (folder / "runs" / "r1" / name).write_text("", encoding="utf-8")
     with pytest.raises(Asked):
         execute.resume_study(folder, "r1", log=lambda _m: None)
-    assert [kw["min_rounds"] for kw in asked] == [least, least]
+    assert [(kw["min_rounds"], kw["traded"]) for kw in asked] == [(least, bool(measures))] * 2
 
 
 def _settled_check(tmp_path, monkeypatch, *, confirm, time_left: float, search: dict | None = None,

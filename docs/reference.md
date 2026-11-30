@@ -2556,10 +2556,15 @@ stops `wait` and `watch`, never the run.
   for the middle, and fewer flat rounds could mean only that one end was not
   asked for), under the same conditions on big steps and hand-set rounds, with the
   stop reason *converged: no round added to the trade-off for k rounds*. A run
-  killed between a round's rows and its event settles one round late.
+  killed between a round's rows and its event has no record of that round. The
+  next round's event says how many rounds in a row added nothing
+  (`flat_generations`, where the lost one is counted as `work/balance.json` has
+  it), and the count goes on from there; a round after a gap that does not say
+  it is not flat. So a lost round makes a study settle at most one round later
+  (more only where it held a big step that is waited for), and never earlier.
 
   Measured through this rule on made-up studies (2000 studies a cell, standard
-  error at most 1.1 percentage points;
+  error at most 1.1 percentage points; the first flat cell 8000;
   `test_how_often_a_trade_off_study_is_called_settled` re-measures a part):
   how many are called settled within their planned rounds. The model: the
   noise of one combination is normal, independent between measures, 1 sd on
@@ -2571,7 +2576,7 @@ stops `wait` and `watch`, never the run.
 
   | | two measures, 6 rounds | two, 12 rounds | three, 6 rounds | three, 12 rounds |
   |---|--:|--:|--:|--:|
-  | flat: every combination equals the starting point | 98.0 (96.6) % | 100 (100) % | 76.5 (67.7) % | 100 (99.95) % |
+  | flat: every combination equals the starting point | 97 (96.6) % | 100 (100) % | 76.5 (67.7) % | 100 (99.95) % |
   | a gain of 1 sd a round on every measure | 0.4 (6.7) % | 0 (0.4) % | 0 (0) % | 0 (0.05) % |
   | a gain of 0.5 sd a round on every measure | 33.8 (50.4) % | 16.1 (39.9) % | 0.4 (4.2) % | 1.5 (9.6) % |
   | a gain of 0.25 sd a round on every measure | 78.7 (84.0) % | 91.1 (92.8) % | 21.7 (29.5) % | 62.6 (69.6) % |
@@ -2581,10 +2586,15 @@ stops `wait` and `watch`, never the run.
   | random points of an outward curve of radius 10 sd | 71.1 (47.4) % | 98.9 (94.4) % | 2.3 (1.2) % | 75.5 (44.9) % |
 
   The same with the noise estimated: one estimate per measure with 2 degrees
-  of freedom (what a starting point run three times gives), drawn once per
-  study, independent between measures, and kept (8 combinations a round, in
-  brackets 2). A run that repeats its combinations learns the noise better as
-  it goes on, and other models of the estimate give other numbers:
+  of freedom, drawn once per study, independent between measures, and kept (8
+  combinations a round, in brackets 2). **That is the ordinary study of a
+  program whose results vary from run to run**: `limits.runs_per_case` is 1
+  unless it is set, so nothing is measured twice but the starting point, whose
+  three runs (2 degrees of freedom) stay the estimate for the whole search;
+  with a screen that promotes two, its column is the one in brackets. With
+  `limits.runs_per_case: 2` or more every combination on the full cases adds to
+  the estimate, and the study moves towards the table above. Other models of
+  the estimate give other numbers:
 
   | | two measures, 6 rounds | two, 12 rounds | three, 6 rounds | three, 12 rounds |
   |---|--:|--:|--:|--:|
@@ -2601,14 +2611,16 @@ stops `wait` and `watch`, never the run.
   measures, and a gain of 1 sd a round on one measure alone, over 6 rounds, in
   12 % at 8 combinations a round, 31 % at 2, and 32 % and 48 % with the noise
   estimated that poorly. Three measures over 6 rounds settle in 76 % when
-  nothing is left to find; the others run their planned rounds. **A
-  deterministic study on a smooth curve rarely settles**: without noise every
-  combination that is not reached grows the curve, so it runs its planned
-  rounds. Made-up studies of two measures without noise, their combinations
-  random points inside a quarter circle (a half-normal depth of 20 %): called
-  settled in 0.05 % over 6 rounds and 0.1 % over 12 at 8 a round, in 1.1 % and
-  4.1 % at 2 a round. Spread evenly over the whole quarter disc, 0.5 % and 1.6 %
-  (5.9 % and 16 % at 2).
+  every combination equals the starting point (a known noise, 8 a round); the
+  others run their planned rounds. **A deterministic study on a smooth curve
+  rarely settles**: without noise every combination that is not reached grows
+  the curve, however little, so it runs its planned rounds. It does settle when
+  its combinations repeat one another (settings of few choices) or lie on a
+  plateau: an equal one adds nothing. Made-up studies of two measures without
+  noise, their combinations random points inside a quarter circle (a
+  half-normal depth of 20 %): called settled in 0.05 % over 6 rounds and 0.1 %
+  over 12 at 8 a round, in 1.1 % and 4.1 % at 2 a round. Spread evenly over
+  the whole quarter disc, 0.5 % and 1.6 % (5.9 % and 16 % at 2).
 
   When a search has settled, `job.json`'s `search` has `converged: true`, `flat_rounds`, `window`
   and `used_s` (the active seconds when it ended). **The time saved is the

@@ -379,7 +379,8 @@ def run_study(
         config = load_config(run_dir / CONFIG)
         summary = Driver(config, run_dir=run_dir, log=log,
                          on_round=_round_hook(run_dir, job, plan, min_big_steps=_min_big_steps(config),
-                                              min_rounds=_min_rounds(config), log=log)).run()
+                                              min_rounds=_min_rounds(config), traded=_trades(config),
+                                              log=log)).run()
         job.update(search=_searched(job, summary, summary.generations))
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
@@ -891,6 +892,11 @@ def _min_big_steps(config: Any) -> int:
     return int(getattr(stop, "min_big_steps", 0) or 0)
 
 
+def _trades(config: Any) -> bool:
+    """Whether the run trades measures (`evaluate.score.measures`)."""
+    return bool(getattr(getattr(getattr(config, "evaluate", None), "score", None), "measures", None))
+
+
 def _min_rounds(config: Any) -> int:
     """The fewest flat rounds that can call a search settled: one more than its
     measures when it trades several (`evaluate.score.measures`: the first
@@ -923,7 +929,7 @@ def _searched(job: Job, summary: Any, generations: int) -> dict[str, Any]:
 
 
 def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
-                min_rounds: int = CONVERGE_MIN_ROUNDS,
+                min_rounds: int = CONVERGE_MIN_ROUNDS, traded: bool = False,
                 log: Callable[[str], None] = print) -> Callable[[int], str | None]:
     """The driver's `on_round` for a study's search: after every round, the
     plan re-estimated from the rounds measured (`plan.replan`) goes into
@@ -937,7 +943,9 @@ def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
     from the events every time, so a resumed run answers as the uninterrupted
     one would. `min_big_steps`: the big steps a plateau waits for
     (`_min_big_steps`); `min_rounds`: the fewest flat rounds it takes
-    (`_min_rounds`). A file that cannot be read or written is logged and
+    (`_min_rounds`); `traded`: the run trades measures (`_trades`), and says
+    nothing while the round asked about is not on record: it may have added
+    to the trade-off. A file that cannot be read or written is logged and
     skipped: the answer never depends on the write."""
 
     from evolvekit.events import read_events
@@ -957,7 +965,10 @@ def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
             log(f"gen {generation:<2} job.json could not be rewritten with the re-estimated plan ({exc})")
         if {"rounds", "generations"} & set(plan.adjusted):
             return None
-        settled = converged(records, planned_rounds=plan.rounds, min_big_steps=min_big_steps, min_rounds=min_rounds)
+        if traded and (not records or records[-1].generation < generation):
+            return None
+        settled = converged(records, planned_rounds=plan.rounds, min_big_steps=min_big_steps, min_rounds=min_rounds,
+                            traded=traded)
         if not settled.converged:
             return None
         try:
@@ -1042,7 +1053,7 @@ def resume_study(
     try:
         config = load_config(run_dir / CONFIG)
         hook = _round_hook(run_dir, job, _stored_plan(stored, config), min_big_steps=_min_big_steps(config),
-                           min_rounds=_min_rounds(config), log=log)
+                           min_rounds=_min_rounds(config), traded=_trades(config), log=log)
         summary = Driver(config, run_dir=run_dir, log=log, on_round=hook).run()
         job.update(search=_searched(job, summary, before + summary.generations))
         if summary.aborted:

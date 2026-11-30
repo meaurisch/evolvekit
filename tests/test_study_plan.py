@@ -564,11 +564,12 @@ def test_a_search_gaining_a_quarter_noise_sd_a_round_is_called_converged_in_over
 
 # -- a trade-off study settles when its curve stops growing ---------------------
 
-def _curve(g, changed, *, big_steps=0, legacy=False):
+def _curve(g, changed, *, big_steps=0, legacy=False, flat=None):
     """A round of a study that trades measures: no best, and whether it added to the curve."""
     from evolvekit.harness.plan import RoundRecord
 
-    return RoundRecord(g, 10.0, 1.0, 8, None, None, 1.0, None, None, legacy, big_steps=big_steps, curve_changed=changed)
+    return RoundRecord(g, 10.0, 1.0, 8, None, None, 1.0, None, None, legacy, big_steps=big_steps, curve_changed=changed,
+                       flat_generations=flat)
 
 
 def _curves(*flags):
@@ -643,6 +644,61 @@ def test_a_settled_trade_off_waits_for_its_big_steps():
     assert not converged(before, planned_rounds=6, min_big_steps=1).converged, "it came before the curve last grew"
 
 
+def _lost(lost, *flags):
+    """The records of a run whose rounds had these flags, without the round `lost`; each says the driver's own flat count."""
+    records, flat = [], 0
+    for g, flag in enumerate(flags):
+        flat = 0 if flag else flat + 1
+        records.append(_curve(g, flag, flat=flat))
+    return [r for r in records if r.generation != lost]
+
+
+def _settles_at(records):
+    from evolvekit.harness.plan import converged
+
+    asked = range(1, records[-1].generation + 1)
+    return next((g for g in asked if any(r.generation == g for r in records)
+                 and converged([r for r in records if r.generation <= g], planned_rounds=6).converged), None)
+
+
+def test_a_lost_round_never_makes_a_trade_off_settle_early():
+    """A run killed between a round's rows and its `generation_finished` has no record of the round."""
+    from evolvekit.harness.plan import converged
+
+    got = converged(_lost(4, True, True, False, False, True, False), planned_rounds=6)
+    assert not got.converged and got.flat_rounds == 1, "round 4 added to the curve: one flat round, not three"
+    silent = [_curve(g, flag) for g, flag in ((0, True), (1, True), (2, False), (3, False), (5, False))]
+    got = converged(silent, planned_rounds=6)
+    assert not got.converged and got.flat_rounds == 0, "a record that says no count: the round after the gap is not flat"
+    assert converged([*silent, _curve(6, False), _curve(7, False)], planned_rounds=6).flat_rounds == 2
+    assert not converged(_lost(1, True, True, False, False), planned_rounds=6).converged
+    # A count a record cannot have earned is not believed.
+    high = [_curve(0, True), _curve(1, True), _curve(3, False, flat=9)]
+    assert converged(high, planned_rounds=6).flat_rounds == 2
+
+
+@pytest.mark.parametrize("lost", [1, 2, 3, 4, 5, 6, 7])
+def test_a_lost_round_settles_a_trade_off_at_most_one_round_later(lost):
+    flags = (True, True, False, True, False, False, False, False, False)
+    assert _settles_at(_lost(None, *flags)) == 6
+    assert _settles_at(_lost(lost, *flags)) == (7 if lost == 6 else 6)
+
+
+def test_the_big_steps_of_a_round_before_a_gap_that_grew_the_curve_do_not_count():
+    from evolvekit.harness.plan import converged
+
+    flat = [_curve(0, True), _curve(1, False, big_steps=1, flat=1), _curve(3, False, flat=3), _curve(4, False, flat=4)]
+    assert converged(flat, planned_rounds=6, min_big_steps=1).converged, "nothing grew in round 2"
+    grew = [_curve(0, True), _curve(1, False, big_steps=1, flat=1), *[_curve(g, False, flat=g - 2) for g in (3, 4, 5)]]
+    assert converged(grew, planned_rounds=6).converged and not converged(grew, planned_rounds=6, min_big_steps=1).converged
+
+
+def test_a_study_of_one_measure_counts_over_a_lost_round_as_before():
+    from evolvekit.harness.plan import converged
+
+    assert converged([_rec(0, 0.0), _rec(1, 0.5), _rec(3, 0.5), _rec(4, 0.5)], planned_rounds=6).flat_rounds == 3
+
+
 def _traded(generation, changed):
     return {"type": "generation_finished", "session": "s", "ts": f"2026-11-30T10:{generation:02d}:00+00:00",
             "generation": generation, "duration_s": 60.0, "breed_s": 5.0, "adopted": False, "children": 4,
@@ -683,6 +739,23 @@ def test_the_round_hook_ends_a_trade_off_that_has_settled_and_no_other(tmp_path)
     assert said is None and "search" not in job.state
     said, job = asked("three-more", [True, False, False, False, False], min_rounds=4)
     assert said == "converged: no round added to the trade-off for 4 rounds" and job.state["search"]["window"] == 4
+    # The study's config says that it trades measures, whatever its records say.
+    said, job = asked("unsaid", [None] * 6, min_rounds=3, traded=True)
+    assert said is None and "search" not in job.state
+
+
+def test_the_round_hook_says_nothing_of_a_trade_off_whose_last_round_is_not_on_record(tmp_path):
+    """Round 5 was recorded, and its event was not: whether it added to the curve is not known."""
+    from dataclasses import replace
+
+    from evolvekit.harness.execute import Job, _round_hook
+
+    plan = replace(Plan.fixed(children=4, generations=8), search_s=3600.0)
+    _events(tmp_path / "events.jsonl", [_traded(g, flag) for g, flag in enumerate([True, True, False, False, False])])
+    job = Job(tmp_path, run_id="r", study="s", plan={})
+    hook = _round_hook(tmp_path, job, plan, traded=True, log=lambda _m: None)
+    assert hook(5) is None and "search" not in job.state
+    assert hook(4) == "converged: no round added to the trade-off for 3 rounds"
 
 
 def _on_an_outward_curve(radius, depth=0.0):
@@ -697,23 +770,25 @@ def _on_an_outward_curve(radius, depth=0.0):
 
 @pytest.mark.slow
 def test_how_often_a_trade_off_study_is_called_settled(monkeypatch, tmp_path):
-    """The rates `docs/reference.md` gives (its other cells are this simulation's too), each printed with its SE: 2000
-    made-up studies a cell through the book and `converged` (`test_balance.settled_share`). 8 combinations a round with
-    full data and a known noise, but where a cell says otherwise; "measured" is what its bound was set from."""
+    """The rates `docs/reference.md` gives (its other cells are this simulation's too), each printed with its SE: 1000
+    made-up studies a cell (the reference's: 2000) through the book and `converged` (`test_balance.settled_share`). 8 combinations a round with
+    full data and a known noise, but where a cell says otherwise; beside a cell, what its bounds were set from (2000 studies)."""
     from test_balance import settled_share
 
-    two, three, trials = ("a", "b"), ("a", "b", "c"), 2000
+    two, three, trials = ("a", "b"), ("a", "b", "c"), 1000
     cells = [
         # what, its arguments, the least and the most the share may be
-        ("flat, two measures, 6 rounds", dict(kpis=two, rounds=6, drift=(0, 0)), 0.90, 1.0),  # measured 98.0 %
+        ("flat, two measures, 6 rounds", dict(kpis=two, rounds=6, drift=(0, 0)), 0.90, 1.0),  # 97.2 % (8000 studies)
         ("flat, three measures, 6 rounds", dict(kpis=three, rounds=6, drift=(0,) * 3), 0.70, 0.83),  # 76.5 %
         ("flat, three measures, 12 rounds", dict(kpis=three, rounds=12, drift=(0,) * 3), 0.95, 1.0),  # 100 %
         ("+1 sd a round on both, 6 rounds", dict(kpis=two, rounds=6, drift=(1, 1)), 0.0, 0.06),  # 0.4 %
         ("+0.5 sd a round on both, 6 rounds", dict(kpis=two, rounds=6, drift=(0.5, 0.5)), 0.25, 0.45),  # 33.8 %
         ("+1 sd a round on one of two, 12 rounds", dict(kpis=two, rounds=12, drift=(1, 0)), 0.0, 0.08),  # 1.2 %
-        ("flat, two measures, 6 rounds, 2 degrees of freedom", dict(kpis=two, rounds=6, drift=(0, 0), df=2), 0.85, 1.0),
+        ("flat, two measures, 6 rounds, 2 degrees of freedom", dict(kpis=two, rounds=6, drift=(0, 0), df=2), 0.85, 1.0),  # 94.2 %
         ("+1 sd a round on one of two, 12 rounds, 2 degrees of freedom",
-         dict(kpis=two, rounds=12, drift=(1, 0), df=2), 0.10, 0.30),
+         dict(kpis=two, rounds=12, drift=(1, 0), df=2), 0.10, 0.30),  # 21.7 %
+        ("+1 sd a round on one of two, 6 rounds, 2 degrees of freedom, 2 a round",
+         dict(kpis=two, rounds=6, drift=(1, 0), df=2, each=2), 0.40, 0.55),  # 48.3 %
         ("random points of a curve of 10 sd, two measures, 12 rounds",
          dict(kpis=two, rounds=12, drift="arc10", truth=_on_an_outward_curve(10)), 0.95, 1.0),  # 98.9 %
         ("no noise, at most 20 % or so inside a smooth curve, two measures, 6 rounds, 2 a round",

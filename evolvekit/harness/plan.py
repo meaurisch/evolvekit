@@ -248,6 +248,8 @@ class RoundRecord:
     """The round's children planned as big steps (`big_steps`; 0 before A4)."""
     curve_changed: bool | None = None
     """Whether the round added to the trade-off (`evaluate.score.measures`); None for any other run."""
+    flat_generations: int | None = None
+    """The stop policy's own flat count after the round (`flat_generations`): read after a lost round only."""
 
 
 @dataclass(frozen=True)
@@ -280,6 +282,7 @@ def round_records(events: Iterable[Mapping[str, Any]]) -> list[RoundRecord]:
         fitness = _number(event.get("best_fitness"))
         best = fitness if legacy else _number(event.get("round_best"))
         ceiling, changed = event.get("breadth_at_ceiling"), event.get("curve_changed")
+        stagnant = event.get("flat_generations")
         records.append(RoundRecord(
             generation=generation, duration_s=_number(event.get("duration_s")) or 0.0,
             breed_s=_number(event.get("breed_s")) or 0.0, children=int(_number(event.get("children")) or 0),
@@ -288,6 +291,7 @@ def round_records(events: Iterable[Mapping[str, Any]]) -> list[RoundRecord]:
             breadth_at_ceiling=ceiling if isinstance(ceiling, bool) else None, legacy=legacy,
             adopted=event.get("adopted") is True, big_steps=int(_number(event.get("big_steps")) or 0),
             curve_changed=changed if isinstance(changed, bool) else None,
+            flat_generations=stagnant if isinstance(stagnant, int) and not isinstance(stagnant, bool) else None,
         ))
     return records
 
@@ -526,15 +530,19 @@ class Convergence:
 
 
 def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_steps: int = 0,
-              min_rounds: int = CONVERGE_MIN_ROUNDS) -> Convergence:
+              min_rounds: int = CONVERGE_MIN_ROUNDS, traded: bool = False) -> Convergence:
     """Whether the search has settled (the module docstring). The bar is the
     starting point's best; a round whose best beats the bar by more than
     `max(1e-6, 1e-9 * |bar|, noise_sd)` moves it there and starts the count
     again, any other round adds one; a re-evaluation (`rebased`) moves the
     bar, never the count (`StopPolicy.rebase`). In a study that trades
-    measures (one whose rounds say `curve_changed`) there is no bar: a round
-    that says it added nothing to the trade-off adds one, any other starts the
-    count again. Settled: `window` flat rounds (at least `min_rounds`), with
+    measures (`traded`, or a round that says `curve_changed`) there is no bar:
+    a round that says it added nothing to the trade-off adds one, any other
+    starts the count again. There a round that does not follow the one before
+    it (a run killed before the round's event has no record of it) may come
+    after one that grew the curve: its count is the stop policy's own
+    (`flat_generations`, which has the lost round from the book), never more
+    than if every lost round were flat, and without one it is not flat. Settled: `window` flat rounds (at least `min_rounds`), with
     at least `min_big_steps` big steps tried among them (0 for a run that
     takes none) and no round from before A4 among the last `window`: no
     progress is inferred from missing data. TPE's scores and the breadth are
@@ -545,8 +553,15 @@ def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_st
     bar = start.best if start is not None else None
     flat = big_steps = 0
     rounds = [r for r in records if r.generation >= 1]
-    traded = any(r.curve_changed is not None for r in rounds)
+    traded = traded or any(r.curve_changed is not None for r in rounds)
+    before = 0
     for r in rounds:
+        lost, before = r.generation - before - 1, r.generation
+        if traded and lost and r.curve_changed is False:
+            most = flat + lost + 1
+            flat = min(max(0, r.flat_generations or 0), most)
+            big_steps = (big_steps if flat == most else 0) + (r.big_steps if flat else 0)
+            continue
         if traded:
             moved = r.curve_changed is not False
         else:
