@@ -42,7 +42,7 @@
 
   /** Every column of the table in the spec's order: Pick, No., State, Why it stopped, the goal, the other measures,
       the settings in the study's order (a code study: one Change column), Round, and last, off until asked for, Proposed
-      by AI (only when some row says `by` is "ai"). `today` is the starting point's value (raw). */
+      by AI (only when some row says `by` is "ai"). `opts.code`: it is a code study, though no row has its change yet. `today` is the starting point's value (raw). */
   function columns(doc, opts) {
     var start = (doc.start || {}), measures = start.measures || {}, cols = [];
     var goal = goalOf(doc);
@@ -184,10 +184,10 @@
     return { key: goal ? "m:" + goal.name : "n", dir: goal ? "desc" : "asc" };
   }
 
-  /** The rows of `doc` that the chip, the reason and the filters leave, in the order of `state.sort`. Missing values
+  /** The rows of `doc` (`opts`: as `columns`') that the chip, the reason and the filters leave, in the order of `state.sort`. Missing values
       come last whichever way it goes; on the goal, failed and left-out rows come last too; ties go by number. */
-  function rows(doc, state) {
-    var s = state || {}, cols = columns(doc), byKey = {};
+  function rows(doc, state, opts) {
+    var s = state || {}, cols = columns(doc, opts), byKey = {};
     cols.forEach(function (c) { byKey[c.key] = c; });
     var chip = s.chip && s.chip !== "all" ? s.chip : null;
     var tests = (s.filters || []).filter(function (f) { return byKey[f.column]; });
@@ -256,14 +256,14 @@
 
   /** `state` as this document can show it, `{state, lost}`: a reason no row has, a column that is not there and a number
       that is not in the run are left out (`lost` is that number); the chip is the one a reason's rows are under. */
-  function reconcile(state, doc) {
+  function reconcile(state, doc, opts) {
     var s = Object.assign({}, state), lost = null;
     if (s.why) {
       var of = (doc.rows || []).filter(function (r) { return r.reason === s.why; })[0];
       if (!of) delete s.why;
       else if (!(doc.rows || []).some(function (r) { return r.reason === s.why && r.state === s.chip; })) s.chip = of.state;
     }
-    if (s.sort && !columns(doc).some(function (c) { return c.key === s.sort.key && c.sort; })) delete s.sort;
+    if (s.sort && !columns(doc, opts).some(function (c) { return c.key === s.sort.key && c.sort; })) delete s.sort;
     if (s.open != null && !rowOfNumber(doc, s.open)) { lost = s.open; delete s.open; }
     return { state: s, lost: lost };
   }
@@ -276,16 +276,16 @@
   // ------------------------------------------------------------------ sorting by a head
   /** The sort after a click on the head `key`: its best side first (the goal and a measure that is better higher from the
       top), and the other way on the one it is sorted by. */
-  function nextSort(doc, sort, key) {
-    var now = sort || defaultSort(doc), col = columns(doc).filter(function (c) { return c.key === key; })[0] || {};
+  function nextSort(doc, sort, key, opts) {
+    var now = sort || defaultSort(doc), col = columns(doc, opts).filter(function (c) { return c.key === key; })[0] || {};
     if (now.key === key) return { key: key, dir: now.dir === "asc" ? "desc" : "asc" };
     return { key: key, dir: col.goal || (col.group === "measure" && col.direction === "higher") ? "desc" : "asc" };
   }
   /** A column's name inside a sentence: "tour length", "number". */
   function nameOf(col) { return col.key === "n" ? "number" : String(col.label).replace(/^[A-Z](?=[a-z])/, function (c) { return c.toLowerCase(); }); }
   /** A sort in words: "tour length, best first". */
-  function sortWords(doc, sort) {
-    var now = sort || defaultSort(doc), col = columns(doc).filter(function (c) { return c.key === now.key; })[0], up = now.dir === "asc", words;
+  function sortWords(doc, sort, opts) {
+    var now = sort || defaultSort(doc), col = columns(doc, opts).filter(function (c) { return c.key === now.key; })[0], up = now.dir === "asc", words;
     if (!col) return "";
     if (col.goal) words = up ? "best last" : "best first";
     else if (col.key === "state") words = up ? "running first" : "left out first";
@@ -346,14 +346,16 @@
   }
   function own() { return S.st.table || (S.st.table = newTable({})); }
   function rowsDoc() { return S.st.combos || NONE; }
+  function study() { return { code: S.isCode() }; }
   /** The row of a combination, by its id; undefined where the table has none. */
   function rowOf(id) { return rowsDoc().rows.filter(function (r) { return r.id === id; })[0]; }
   /** Bring what an address asked for to the document that came: what is not there is dropped. */
   function reconcileTable() {
-    var t = own(), got = T.reconcile(t, rowsDoc());
+    var t = own(), shown = S.st.drawerOf != null ? S.st.drawerOf : null, got = T.reconcile(Object.assign({}, t, { open: shown != null ? null : t.open }), rowsDoc(), study());
     S.st.lost = got.lost;
-    S.st.toOpen = got.state.open;
+    if (got.lost != null) S.st.toOpen = null;
     Object.assign(t, { chip: "all", why: null, sort: null, open: null }, got.state);
+    t.open = shown != null ? shown : t.open;  // a drawer that is open stays so, in the address too
   }
   /** The table's own keys of the page's address. */
   function tableKeys() { return T.address(own(), S.st.combos); }
@@ -411,7 +413,7 @@
   function offKeys(cols) { var t = own(); return choosable(cols).filter(function (c) { return c.off ? t.shown.indexOf(c.key) < 0 : t.hidden.indexOf(c.key) >= 0; }).map(function (c) { return c.key; }); }
   function columnsWords(cols) { var all = choosable(cols).length; return "Columns · " + (all - offKeys(cols).length) + " of " + all; }
   function columnOf(key) { return allColumns().filter(function (c) { return c.key === key; })[0]; }
-  function allColumns() { return T.columns(rowsDoc(), { code: S.isCode() }); }
+  function allColumns() { return T.columns(rowsDoc(), study()); }
   /** The conditions in force, in words: the chip, the reason, the filters. */
   function inForce() {
     var t = own();
@@ -432,9 +434,9 @@
   }
   /** Every part of the tab that a poll may change. */
   function parts() {
-    var t = own(), d = rowsDoc(), list = T.rows(d, t), pg = T.page(list, t.page, PAGE), all = allColumns(), sort = t.sort && columnOf(t.sort.key) ? t.sort : T.defaultSort(d), goal = T.goalOf(d) || {};
-    var table = EK.comboTable({ cols: T.shownColumns(all, t, pg.rows), rows: pg.rows, sort: sort, picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live, href: rowHref });
-    var why = reasons(), none = noRows(), words = T.sortWords(d, sort).replace(/, best first$/, "");
+    var t = own(), d = rowsDoc(), list = T.rows(d, t, study()), pg = T.page(list, t.page, PAGE), all = allColumns(), sort = t.sort && columnOf(t.sort.key) ? t.sort : T.defaultSort(d), goal = T.goalOf(d) || {};
+    var table = EK.comboTable({ cols: T.shownColumns(all, t, pg.rows), rows: pg.rows, sort: sort, picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live, waits: S.unread(), href: rowHref });
+    var why = reasons(), none = noRows(), words = T.sortWords(d, sort, study()).replace(/, best first$/, "");
     var foot = pg.of ? html`<span>${pg.from === pg.to ? EK.int(pg.from) : EK.int(pg.from) + " to " + EK.int(pg.to)} of ${EK.int(pg.of)} · sorted by ${words}</span>${pg.pages > 1 ? html`<span class="actions">${turn("Previous", pg.page - 1, pg.page > 1)}${turn("Next", pg.page + 1, pg.page < pg.pages)}</span>` : ""}` : "";
     return { none: none, table: table, columns: columnsWords(all),
       slots: { "combo-reasons": String(why.length ? EK.chips(why, { label: "Show by reason", act: "reason-chip", cls: "is-reasons" }) : ""), "combo-filters": String(EK.filterRow(filterWords())),
@@ -444,14 +446,16 @@
   function turn(word, to, can) { return EK.button(word, { kind: "secondary", size: "s", act: "page", arg: word, cls: "pill-btn", label: word + " page", attrs: { "data-to": to, "aria-disabled": can ? null : "true" } }); }
 
   // ------------------------------------------------------------------ the tab
+  /** Where the file of the combinations is: of the kind of case that is shown. */
+  function csvHref() { return EK.withToken(EK.studyPath(S.st.slug, "/download/combinations" + S.runQ())); }
+  function kindShown() { return ((S.st.status || {}).group || {}).name || ""; }
   function tools(p) {
-    var csv = EK.withToken(EK.studyPath(S.st.slug, "/download/combinations" + S.runQ()));
     return html`<div class="combo-tools"><div id="combo-chips">${EK.chips(chips(), { label: "Show by state", act: "chip" })}</div>
       <div class="combo-controls"><form class="combo-find" data-submit="find-number"><input type="text" class="input" id="find-number" inputmode="numeric" placeholder="Find a number" aria-label="Find a combination by its number" autocomplete="off"><span class="field-msg is-error" id="find-error" role="alert"></span></form>
       ${EK.button("+ Filter", { kind: "secondary", size: "s", act: "pop", arg: "filter", cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-filter" })}
       ${EK.button(p.columns, { kind: "secondary", size: "s", act: "pop", arg: "columns", cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-columns" })}
       ${S.isCode() ? "" : html`<button type="button" class="combo-switch" role="switch" id="only-changes" aria-checked="${own().onlyChanges ? "true" : "false"}" data-act="only-changes"><i aria-hidden="true"></i><span>Only changes</span></button>`}
-      ${EK.link("Save as .csv", { href: csv, download: true, cls: "pill-btn combo-csv", attrs: { title: "Every combination, whatever the filter shows" } })}<div id="combo-pop"></div></div></div>`;
+      ${EK.link("Save as .csv", { href: csvHref(), download: true, cls: "pill-btn combo-csv", attrs: { title: "Every combination, whatever the filter shows" } })}<div id="combo-pop"></div></div></div>`;
   }
   /** The tab, whole. */
   function combinationsHtml(p) {
@@ -461,7 +465,7 @@
       <div class="combo-box" id="combo-box"><div class="combo-scroll" id="combo-scroll" tabindex="0" role="region" aria-label="Combinations">${p.table.markup}</div><p class="combo-more" id="combo-more" hidden></p></div>
       ${slotOf("combo-empty")}${slotOf("combo-foot")}</div>`;
   }
-  var drawn = null;
+  var drawn = null, drawnOf = "";
   /** Put the tab on the page, or bring it up to the run: the parts that are others, and nothing else. */
   function drawCombinations(panel) {
     var p = parts(), box = document.getElementById("combos");
@@ -477,7 +481,9 @@
       box.classList.toggle("is-none", !!p.none);
       syncChips(document.getElementById("combo-chips"), chips());
       syncText(EK.$("#pop-columns span"), p.columns);
-      var only = document.getElementById("only-changes");
+      if (kindShown() !== drawnOf) leaveKind();
+      var csv = EK.$(".combo-csv"), only = document.getElementById("only-changes");
+      if (csv && csv.getAttribute("href") !== csvHref()) csv.setAttribute("href", csvHref());
       if (only) only.setAttribute("aria-checked", own().onlyChanges ? "true" : "false");
       Object.keys(p.slots).forEach(function (name) {
         if (p.slots[name] !== drawn.slots[name]) S.redraw(EK.$('[data-slot="' + name + '"]', box), p.slots[name]);
@@ -486,7 +492,18 @@
       patchRows(document.getElementById("combo-rows"), drawn.table.rows, p.table.rows);
     }
     drawn = p;
+    drawnOf = kindShown();
     moreRight();
+  }
+  /** Another kind of case is shown: what the controls say of the one before goes (an open popover, a number that was not there). */
+  function leaveKind() {
+    var t = own(), input = document.getElementById("find-number");
+    t.pop = null;
+    t.draft = {};
+    document.getElementById("combo-pop").innerHTML = "";
+    ["filter", "columns"].forEach(function (k) { document.getElementById("pop-" + k).setAttribute("aria-expanded", "false"); });
+    syncText(document.getElementById("find-error"), "");
+    input.removeAttribute("aria-invalid");
   }
   function syncText(el, text) { if (el && el.textContent !== text) el.textContent = text; }
   /** Bring the chips to their counts, and to the one that is on, in place: they are never drawn again. */
@@ -591,8 +608,8 @@
       "table-clear": function () { choose(clearAll()); document.getElementById("combo-scroll").focus({ preventScroll: true }); },
       sort: function (el) {
         var d = rowsDoc();
-        choose({ sort: T.nextSort(d, own().sort, arg(el)) });
-        sayTable("Sorted by " + T.sortWords(d, own().sort));
+        choose({ sort: T.nextSort(d, own().sort, arg(el), study()) });
+        sayTable("Sorted by " + T.sortWords(d, own().sort, study()));
       },
       page: function (el) { own().page = Number(el.getAttribute("data-to")); S.drawView(); },
       "only-changes": function () { own().onlyChanges = !own().onlyChanges; S.drawView(); },

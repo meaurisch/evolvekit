@@ -250,6 +250,18 @@ def test_a_code_study_sorts_its_change_column_by_the_lines_added_then_those_remo
                     {"added": 4, "removed": 2, "files": 1}, 0, True]
 
 
+def test_a_code_study_without_a_change_yet_is_a_code_study_to_every_question():
+    """None of its rows has a `diff_stat` yet: the page says so (`opts`), and the Change column is there to sort by."""
+    doc = code_document()
+    for row in doc["rows"]:
+        row["diff_stat"] = None
+    out = _run("""var code = {code: true}, by = {key: "change", dir: "desc"};
+      console.log(JSON.stringify([T.rows(DOC, {sort: by}, code).map(function (r) { return r.n; }), T.sortWords(DOC, by, code), T.nextSort(DOC, by, "change", code), T.nextSort(DOC, null, "change", code),
+        T.reconcile({sort: by}, DOC, code).state, T.reconcile({sort: by}, DOC).state]));""", data=doc)
+    assert out[0] == list(range(1, 13)), "by number: none has a change"
+    assert out[1] == "change, most added first" and out[2] == {"key": "change", "dir": "asc"} == out[3] and out[4] == {"sort": {"key": "change", "dir": "desc"}} and out[5] == {}
+
+
 def test_the_conditions_a_column_offers():
     out = _run("var o = {}; T.columns(DOC).forEach(function (c) { o[c.key] = T.ops(c).map(function (x) { return x.op; }); }); console.log(JSON.stringify(o));",
                data=document())
@@ -448,7 +460,7 @@ def test_it_is_a_real_table_with_header_cells_and_its_sort_said():
     assert "today 100 km" in _plain(head) and "today fast" in _plain(head) and "today off" in _plain(head)
     assert 'title="Every combination, whatever the filter shows"' in out and "/api/studies/t/download/combinations?run=r1" in out
     css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
-    assert re.search(r"\.combo-table \.is-frozen \{[^}]*position: sticky", css) and re.search(r"\.combo-table \.c-state \{[^}]*box-shadow", css)
+    assert re.search(r"\.combo-table \.is-frozen \{[^}]*position: sticky", css) and ".combo-table .c-state::after" in css, "a shadow at the edge"
     for part in (".seg-chip:focus-visible", ".combo-scroll:focus-visible"):
         assert part in css
 
@@ -477,14 +489,18 @@ def test_the_goals_cell_is_a_bar_from_today_and_the_percent_or_the_value_alone()
 
 
 def test_names_of_any_length_and_kind_are_escaped():
+    """A tag nothing else of the page has, in every place a name, a value or a sentence of the document can stand."""
     doc = document()
-    name = '<b>"a"</b>/' + "long/" * 40
-    doc["settings"][0].update(label=name, help=name)
-    doc["rows"][0].update(why=name, id="x\"><i>")
-    doc["rows"][0]["settings"]["mode"] = name
-    out = _tab(doc, "S.st.table.filters = [{column: 's:mode', op: 'is', value: " + json.dumps(name) + "}]; process.stdout.write(JSON.stringify(tab()));")
-    assert "<b>" not in out.replace("<b>1", "").replace("<b>", "", out.count("<b>") - out.count('<b>"')) and '<b>"a"' not in out and 'x"><i>' not in out
-    assert out.count("&lt;b&gt;&quot;a&quot;") >= 4
+    doc["settings"][0].update(label="<em>label" + "/long" * 40, help='"><em>help')
+    doc["settings"][1]["today_text"] = "<em>today"
+    doc["measures"][1].update(label="<em>goal", unit="<em>unit")
+    doc["rows"][0].update(why='<em>why"', id='"><em>id', texts={"keep": "<em>text"})
+    doc["rows"][0]["settings"]["mode"] = "<em>value"
+    out = _tab(doc, """S.st.table.filters = [{column: "s:mode", op: "is", value: "<em>value"}]; S.st.picks = [DOC.rows[0].id];
+      process.stdout.write(JSON.stringify(tab() + EK.columnsPanel({cols: S.table.columns(DOC), off: []}) + EK.filterPanel({cols: S.table.columns(DOC), condition: ""})));""")
+    assert "<em" not in out
+    for said in ("&lt;em&gt;label", "&quot;&gt;&lt;em&gt;help", "&lt;em&gt;today", "&lt;em&gt;goal", "&lt;em&gt;unit", "&lt;em&gt;why&quot;", "&quot;&gt;&lt;em&gt;id", "&lt;em&gt;text", "&lt;em&gt;value"):
+        assert said in out, said
 
 
 def test_a_code_study_shows_the_lines_of_a_change_and_a_table_without_settings_stands():
@@ -663,3 +679,41 @@ def test_the_bars_reach_to_the_furthest_gain_and_a_change_far_the_other_way_does
       function scale(list) { return S.barScale(list.map(function (v) { return {change_pct: v}; })); }
       process.stdout.write(JSON.stringify([scale([3.8, 1, -70]), scale([3.9, 1, -70]), scale([-2, -1]), scale([]), scale([null, 250])]));""")
     assert out == [4, 5, 3, 0.5, 250]
+
+
+def test_another_kind_of_case_has_its_own_file_and_no_popover_of_the_other():
+    doc = {**document(), "rows": []}
+    out = _tab(doc, DOM, """
+      function kind(name) { S.st.group = name; S.st.status.group = {name: name}; }
+      kind("a");
+      var panel = el("panel"), seen = [];
+      el("combo-rows").children = []; el("combo-rows").insertBefore = function () {};
+      S.drawCombinations(panel); there = true;
+      var first = /download[/]combinations[^"]*/.exec(el("panel").innerHTML)[0];
+      S.drawCombinations(panel);
+      S.st.table.pop = "filter"; el("filter-value").value = "12"; el("find-error").textContent = "No combination 900 in this run"; el("find-number").attrs["aria-invalid"] = "true";
+      el("find-number").removeAttribute = function (k) { delete this.attrs[k]; };
+      S.drawCombinations(panel);
+      seen.push([S.st.table.pop, el("find-error").textContent]);
+      kind("b");
+      S.drawCombinations(panel);
+      process.stdout.write(JSON.stringify({first: first, kept: seen[0], href: el(".combo-csv").attrs.href, pop: S.st.table.pop, html: el("combo-pop").innerHTML, error: el("find-error").textContent, invalid: el("find-number").attrs["aria-invalid"] || ""}));""")
+    assert out["first"].startswith("download/combinations?run=r1&amp;group=a") and out["kept"] == ["filter", "No combination 900 in this run"]
+    assert "download/combinations?run=r1&group=b&token=" in out["href"]
+    assert (out["pop"], out["html"], out["error"], out["invalid"]) == (None, "", "", "")
+
+
+def test_while_the_results_are_owed_no_row_carries_a_decision():
+    """As the strip: a run that is over and whose results have not arrived claims nothing."""
+    doc = document()
+    doc["rows"][1]["checked"] = "keep"
+    out = _tab(doc, "var told = tab(); S.st.owed = true; process.stdout.write(JSON.stringify([told, tab()]));")
+    assert "Final check: keep" in out[0] and "Final check" not in out[1] and _plain(_cells(out[1], 2)["state"]) == "Full look"
+
+
+def test_the_frozen_block_has_one_edge_at_its_right():
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    edge = re.search(r"\.combo-table \.c-state, \.combo-table \.c-groups \.is-frozen \{([^}]*)\}", css)[1]
+    assert "border-right" in edge and "clip-path" not in css[css.index(".combo-table .is-frozen"):css.index(".combo-table tbody tr {")]
+    assert ".combo-table .c-why.is-first { border-left: 0; }" in css, "no second line beside it"
+    assert "var(--row)" in re.search(r"\.is-frozen\.c-state::before \{([^}]*)\}", css)[1], "no seam between the frozen cells"

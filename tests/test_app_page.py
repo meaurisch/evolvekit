@@ -1221,6 +1221,7 @@ def _study(*parts: str):
       window.matchMedia = function () { return {matches: narrow}; };
       window.innerWidth = 1280;
       document.getElementById = function () { return null; };
+      EK.isCurrent = function () { return true; };
       function study(o) {
         o = o || {};
         S.st = {slug: "t", run: "r1", group: "", view: "overview", picks: [], h: {settings: []},
@@ -1339,7 +1340,7 @@ def test_a_run_whose_results_have_not_arrived_claims_nothing_and_is_asked_again(
     assert "unread()" in companion.split("strip()")[0], "Pepper waits for the answer"
     assert companion.index("document.title = ") < companion.index("unread()"), "the window's title does not: it says that the run ended"
     render, update = _page_function(STUDY_PAGE, "render"), _page_function(STUDY_PAGE, "update")
-    assert "if (isLive() || S.st.owed || S.st.rowsOwed) load()" in render
+    assert "EK.every(2500, beat)" in render and "isLive() || st.owed ? load" in _page_function(STUDY_PAGE, "beat")
     assert "unread()" in update and "S.st.over" in update, "the study's runs are asked for when it ended and when they arrive"
 
 
@@ -1942,7 +1943,7 @@ def test_keep_waiting_folds_until_the_state_changes():
     """`waiting` is the note it was pressed in; a status with another note ends it."""
     out = _node(_page_function(STUDY_PAGE, "acts"), _page_function(STUDY_PAGE, "load"), """
       function runsDrawer() {} function branchesDrawer() {} function runQ() { return ""; } function wantsResults() { return false; } function goes() { return true; }
-      S.reconcileTable = function () {};
+      S.reconcileTable = function () {}; function readRows() { return Promise.resolve({doc: null}); } function landRows() {} function groupOf() { return ""; }
       var drawn = 0, note = "silent"; function drawStrip() { drawn += 1; }
       EK.get = function (p) { return Promise.resolve(/status/.test(p) ? {run: "r1", phase: "search", life: {note: note}} : null); };
       S.st = {slug: "t", run: "r1", status: {phase: "search", life: {note: "silent"}}, waiting: null};
@@ -2213,7 +2214,7 @@ def test_a_click_on_a_dot_pins_its_card_with_the_mouse_too():
     """Decision 9: *Pick it* / *Unpick* and *Details* on the card, which stays while the pointer passes over other dots; a click elsewhere lets it go."""
     draw = _page_function(STUDY_PAGE, "drawPlots")
     assert "show(i, true)" in draw and '"Pick it"' in draw and '"Unpick"' in draw and 'act: "details"' in draw and "Follow" not in draw
-    assert draw.count("!pinnedHere()") == 2, "the pointer that moves and the one that leaves"
+    assert draw.count("!pinned()") == 3, "the pointer that moves and the one that leaves, over any plot, and the focus that goes to nothing (a press on the card's text)"
     assert "S.st.hover.pinned" in _page_function(STUDY_PAGE, "watchPresses")
     out = _study("""
       study({status: {phase: "done"}, tries: {available: true, cases: ["a"], quick_cases: 1, full_stage: "full", base: "s", combinations: [{id: "c1", n: 7, round: 2, full: true, change_pct: 3.8, cases: {}}, {id: "c2", n: 8, round: 2, full: true, change_pct: 1, cases: {}}]},
@@ -2643,3 +2644,130 @@ def test_what_draws_by_itself_waits_for_the_press():
     for name in ("render", "watchRuns", "onResize", "stopAndContinue"):
         assert "whenFree(" in _page_function(STUDY_PAGE, name), name
     assert "update(main)" not in re.sub(r"whenFree\(function \(\) \{[^}]*\}\)", "", _page_function(STUDY_PAGE, "render"))
+
+
+def test_a_part_that_waited_for_an_open_card_is_drawn_when_the_card_goes():
+    """A run ends while a card is open: no poll comes after it, so what waited is drawn as the card goes, however it goes."""
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("drawSlots", "changedSlots", "drawWaiting")), """
+      var slot = {innerHTML: "", getAttribute: function () { return "view"; }}, panel = {}, put = [], views = 0;
+      document.createElement = function () { return {innerHTML: ""}; };
+      EK.$$ = function () { return [{getAttribute: function () { return "view"; }, innerHTML: made}]; };
+      var made = "first";
+      function redraw(el, markup) { put.push(el === panel ? "panel" : markup); }
+      function whenFree(draw) { draw(); } function drawView() { views += 1; }
+      setTimeout = function (f) { f(); };
+      S.drawPlots = function () {}; S.hoverEscape = function () { S.st.hover = null; };
+      S.st = {view: "cases", slots: null, hover: null, gen: 1}; EK.isCurrent = function () { return true; };
+      drawSlots(panel, "x");
+      S.st.hover = {svg: {closest: function () { return slot; }}}; made = "with the checked mark";
+      drawSlots(panel, "y");
+      var held = [put.slice(), S.st.waits];
+      S.st.hover = null; drawWaiting();
+      var asked = views; drawWaiting();
+      drawSlots(panel, "y");
+      process.stdout.write(JSON.stringify({held: held, asked: asked, again: views, put: put}));""")
+    assert out == {"held": [["panel"], True], "asked": 1, "again": 1, "put": ["panel", "with the checked mark"]}
+    for gone in (_page_function(STUDY_PAGE, "hoverEscape"), _page_function(STUDY_PAGE, "drawPlots")):
+        assert "S.drawWaiting()" in gone
+
+
+def test_only_the_last_press_opens_its_drawer_and_only_on_the_page_and_kind_of_case_it_was_pressed_on():
+    out = _study("""
+      var answers = [], opened = [], failed = 0, here = true;
+      function start() {
+        study({tries: {available: true, cases: [], full_stage: "full", combinations: [1, 2, 3].map(function (n) { return {id: "c" + n, n: n, round: 1, cases: {}}; })}});
+        S.st.gen = 1; S.st.table = S.newTable({}); answers = []; opened = []; here = true;
+      }
+      EK.isCurrent = function () { return here; };
+      EK.get = function () { return new Promise(function (yes, no) { answers.push([yes, no]); }); };
+      EK.openDrawer = function (o) { opened.push(o.title); };
+      EK.fail = function () { failed += 1; };
+      S.openIs = function () {};
+      var d = {parameters: [], evaluations: []}, seen = {};
+      function settle() { return new Promise(function (r) { setImmediate(r); }); }
+      async function go() {
+        start(); S.comboDrawer("c1"); S.comboDrawer("c2"); answers[1][0](d); await settle(); answers[0][0](d); await settle(); seen.older = opened.slice();
+        start(); S.comboDrawer("c1"); S.comboDrawer("c2"); answers[0][1](new Error("no")); answers[1][0](d); await settle(); seen.error = [opened.slice(), failed];
+        start(); S.comboDrawer("c1"); here = false; answers[0][0](d); await settle(); seen.left = opened.slice();
+        start(); S.comboDrawer("c1"); S.st.group = "b"; answers[0][0](d); await settle(); seen.group = opened.slice();
+        start(); S.comboDrawer("c1"); var was = answers[0]; start(); was[0](d); await settle(); seen.page = opened.slice();
+        start(); S.st.group = "b"; S.st.status.group = {name: "a"}; S.comboDrawer("c1"); seen.notThere = answers.length;
+      }
+      go().then(function () { process.stdout.write(JSON.stringify(seen)); });""")
+    assert out == {"older": ["Combination 2 · round 1"], "error": [["Combination 2 · round 1"], 0], "left": [], "group": [], "page": [], "notThere": 0}
+
+
+def test_combinations_owed_by_a_run_that_is_over_are_asked_for_alone_and_ever_later():
+    """2.5, 5, 10, then every 30 s; no poll starts while the one before is out; a live run's polls ask for everything."""
+    out = _study("""
+      study({status: {phase: "done"}});
+      var now = 0, asked = [], fails = true;
+      Date.now = function () { return now; };
+      EK.get = function (path) { asked.push([now, path.replace(/.*[/]/, "").replace(/[?].*/, "")]); return fails ? Promise.reject(new Error("no")) : Promise.resolve({rows: [], counts: {}, measures: [], settings: []}); };
+      S.st.runsAt = 1e12; S.st.rowsOwed = true; S.st.rowsAt = 2500; S.st.rowsTries = 1;
+      function settle() { return new Promise(function (r) { setTimeout(r, 2); }); }
+      async function go() {
+        for (now = 0; now <= 110000; now += 2500) { S.beat(); await settle(); }
+        var times = asked.slice();
+        fails = false; now = 110000 + 30000; S.beat(); await settle();
+        var came = [!!S.st.combos, S.st.rowsOwed], n = asked.length;
+        now += 60000; S.beat(); await settle();
+        var none = asked.length === n;
+        S.st.status.phase = "search"; asked = [];
+        EK.get = function (path) { asked.push(path); return new Promise(function () {}); };
+        S.beat(); var first = asked.length; now += 2500; S.beat(); await settle();
+        process.stdout.write(JSON.stringify({times: times, came: came, none: none, first: first, then: asked.length}));
+      }
+      go();""")
+    assert [t for t, _ in out["times"]] == [2500, 7500, 17500, 47500, 77500, 107500] and {what for _, what in out["times"]} == {"combinations"}
+    assert out["came"] == [True, False] and out["none"] is True
+    assert out["first"] >= 2 and out["then"] == out["first"], "not while the one before is out"
+
+
+def test_another_kind_of_case_clears_what_was_picked_when_it_lands():
+    out = _study("""
+      study({status: {group: {name: "a"}}});
+      var name = "a";
+      EK.get = function (path) { return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}, group: {name: name}} : /combinations/.test(path) ? {rows: [], counts: {}, measures: [], settings: [], start: {}} : null); };
+      S.st.table = S.newTable({});
+      function note() { return [S.st.picks.length, S.st.table.page, !!S.st.paramOrder]; }
+      S.load().then(function () {
+        S.st.picks = ["c1"]; S.st.table.page = 3; S.st.paramOrder = ["x"];
+        return S.load();
+      }).then(function () { var kept = note(); name = "b"; return S.load().then(function () { process.stdout.write(JSON.stringify([kept, note()])); }); });""")
+    assert out == [[1, 3, True], [0, 1, False]]
+    group = STUDY_PAGE[STUDY_PAGE.index("      group: function (el) {"):STUDY_PAGE.index("      note: function (el) {")]
+    assert "picks" not in group, "not at the press: the table still shows the other kind"
+
+
+def test_a_document_that_comes_late_opens_what_the_address_asked_for_but_never_again():
+    out = _study("""
+      study(); S.st.gen = 1;
+      var opened = [], said = [];
+      S.comboDrawer = function (id) { opened.push(id); }; EK.toast = function (k, text) { said.push(text); };
+      history = {replaceState: function () {}};
+      var doc = {rows: [{id: "c4", n: 4}], counts: {}, measures: [], settings: [], start: {}};
+      function fresh(n) { S.st.table = S.newTable({n: n}); S.st.toOpen = S.st.table.open; S.st.combos = null; S.st.drawerOf = null; }
+      fresh("4"); S.openAsked(); var early = opened.slice();
+      S.st.combos = doc; S.reconcileTable(); S.openAsked(); S.openAsked(); var late = opened.slice();
+      opened = []; fresh("4"); S.openIs(4); S.st.combos = doc; S.reconcileTable(); S.openAsked(); var open = [opened.slice(), S.st.table.open];
+      fresh("900"); S.st.combos = doc; S.reconcileTable(); S.openAsked(); S.openAsked();
+      process.stdout.write(JSON.stringify({early: early, late: late, open: open, said: said}));""")
+    assert out == {"early": [], "late": ["c4"], "open": [[], 4], "said": ["No combination 900 in this run"]}
+
+
+def test_an_address_is_held_against_the_documents_once_the_study_is_there():
+    """At first the run's documents come with the study's, or before it: the sort by a code study's Change is kept, though no
+    row has its change yet, and nothing is asked of a study that has not come."""
+    out = _study("""
+      study({code: true});
+      var kept = S.st.doc, doc = {rows: [{id: "c4", n: 4, reason: null}], counts: {}, measures: [], settings: [], start: {}};
+      S.st.doc = null; S.st.table = S.newTable({sort: "change:asc", why: "gone"});
+      EK.get = function (path) { return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {}} : /combinations/.test(path) ? doc : null); };
+      S.load(true).then(function () {
+        var before = S.st.table.why;
+        S.st.doc = kept; S.settleTable(S.st);
+        process.stdout.write(JSON.stringify([before, S.st.table.why, S.st.table.sort]));
+      });""")
+    assert out == ["gone", None, {"key": "change", "dir": "asc"}]
+    assert _page_function(STUDY_PAGE, "render").index("S.st.doc = r[0]") < _page_function(STUDY_PAGE, "render").index("settleTable(S.st)")

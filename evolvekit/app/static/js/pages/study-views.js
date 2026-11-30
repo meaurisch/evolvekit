@@ -209,16 +209,17 @@
         svg.setAttribute("aria-describedby", "hover-card");
         S.st.hover = { svg: svg, i: i, pinned: !!pinned };
       }
-      /** Whether a card of this plot is pinned: the pointer passing over other dots leaves it. */
-      function pinnedHere() { return S.st.hover && S.st.hover.svg === svg && S.st.hover.pinned; }
+      /** Whether a card is pinned: the pointer passing over other dots, of any plot, leaves it. */
+      function pinned() { return !!(S.st.hover && S.st.hover.pinned); }
       function hide() {
         var old = document.getElementById("hover-card");
         if (old) old.remove();
-        svg.removeAttribute("aria-describedby");
+        (S.st.hover || { svg: svg }).svg.removeAttribute("aria-describedby");
         S.st.hover = null;
+        S.drawWaiting();
       }
-      svg.addEventListener("pointermove", function (ev) { if (ev.pointerType !== "touch" && !pinnedHere()) show(nearest(ev)); });
-      svg.addEventListener("pointerleave", function (ev) { if (ev.pointerType !== "touch" && !pinnedHere()) hide(); });
+      svg.addEventListener("pointermove", function (ev) { if (ev.pointerType !== "touch" && !pinned()) show(nearest(ev)); });
+      svg.addEventListener("pointerleave", function (ev) { if (ev.pointerType !== "touch" && !pinned()) hide(); });
       svg.addEventListener("click", function (ev) {
         var i = nearest(ev);
         if (i == null) hide(); else show(i, true);
@@ -236,12 +237,13 @@
           if (first) first.focus({ preventScroll: true });
         }
       });
-      svg.addEventListener("blur", function () { setTimeout(function () { if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest("#hover-card")) hide(); }, 0); });
+      svg.addEventListener("blur", function () { setTimeout(function () { if (!pinned() && (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest("#hover-card"))) hide(); }, 0); });
     });
   }
   function hoverEscape() {
     var card = document.getElementById("hover-card"), of = S.st.hover;
     S.st.hover = null;
+    S.drawWaiting();
     if (!card) return false;
     if (of && card.contains(document.activeElement)) of.svg.focus({ preventScroll: true });
     card.remove();
@@ -250,11 +252,16 @@
 
   // ------------------------------------------------------------------ one combination in full
   /** One combination in full: what it changed, how it did case by case, and the output of its failed runs. One that was never
-      measured is not among the tries: its row of the combinations says its number, its round and why. */
+      measured is not among the tries: its row of the combinations says its number, its round and why. The last press opens its
+      drawer, on the page and the kind of case it was pressed on; what another asked for is dropped. */
   function comboDrawer(id) {
+    var st = S.st, group = st.group, shown = ((st.status || {}).group || {}).name, turn = st.drawerTurn = (st.drawerTurn || 0) + 1;
+    if (group && shown && group !== shown) return;  // another kind of case is on its way: what was pressed is of the one before
+    function over() { return S.st !== st || !EK.isCurrent(st.gen) || st.group !== group || st.drawerTurn !== turn; }
     var row = S.rowOf(id), known = combo(id), c = known || (row && { id: id, n: row.n, round: row.round, cases: {}, diff_stat: row.diff_stat });
     if (!c) return;
     return EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(id) + S.runQ())).then(function (d) {
+      if (over()) return;
       var params = (d.parameters || []).filter(function (p) { return p.changed; }), kept = (d.parameters || []).filter(function (p) { return !p.changed; });
       var per = c.cases[(S.st.tries || {}).full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
       var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
@@ -280,7 +287,7 @@
           })}</div>` : ""}`;
       EK.openDrawer({ kind: "combination", title: c.base ? "The starting point" : "Combination " + c.n + ((row || c).round != null ? " · round " + (row || c).round : ""), wide: true, body: body, onClose: function () { S.openIs(null); } });
       S.openIs(c.n);
-    }).catch(EK.fail);
+    }).catch(function (err) { if (!over()) EK.fail(err); });
   }
 
   Object.assign(S, { combo: combo, labelOf: labelOf, cardLines: cardLines, viewWidth: viewWidth, noTries: noTries, viewHtml: viewHtml,

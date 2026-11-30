@@ -969,7 +969,8 @@ body.drawer-dims main { opacity: .5; }
 .combo-scroll:focus-visible { outline-offset: -2px; border-radius: var(--radius-2); }
 .combo-more { padding: 8px 12px; border-top: 1px solid var(--line-rule); background: var(--surface-panel); font: 400 12px/16px var(--sans); color: var(--ink-1); text-align: right; }
 .combo-table { border-collapse: separate; border-spacing: 0; width: 100%; font: var(--type-small); }
-.combo-table th, .combo-table td { padding: 7px 10px; background: var(--surface-page); border-bottom: 1px solid var(--line-rule); text-align: left; vertical-align: middle; }
+.combo-table tr { --row: var(--surface-page); }
+.combo-table th, .combo-table td { padding: 7px 10px; background: var(--row); border-bottom: 1px solid var(--line-rule); text-align: left; vertical-align: middle; }
 .combo-table thead th { padding: 8px 10px; border-bottom: 1.5px solid var(--line-edge); font: 700 11px/14px var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-2); vertical-align: bottom; min-width: 76px; max-width: 150px; overflow-wrap: break-word; }
 .combo-table thead .c-groups th { border-bottom: 0; padding: 10px 10px 2px; color: var(--ink-3); font-size: 10px; letter-spacing: .08em; max-width: none; white-space: nowrap; }
 .c-groups th > span { position: sticky; left: calc(var(--c-pick) + var(--c-n) + var(--c-state) + 10px); }
@@ -982,23 +983,28 @@ body.drawer-dims main { opacity: .5; }
 .combo-table td.is-right, .combo-table td.c-round { font: 500 13px/20px var(--mono); text-align: right; }
 .combo-table td { white-space: nowrap; }
 .combo-table .is-first { border-left: 1px solid var(--line-rule); }
+/* Of two frozen cells the right one reaches a pixel over the left one, so nothing that scrolls shows between them. */
 .combo-table .is-frozen { position: sticky; z-index: 2; }
+.combo-table .is-frozen.c-n::before, .combo-table .is-frozen.c-state::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 1px; background: var(--row); }
 .combo-table .is-frozen.c-pick, .combo-table .c-groups .is-frozen { left: 0; border-left: 0; }
 .combo-table .c-pick { width: var(--c-pick); min-width: var(--c-pick); text-align: center; padding: 0; }
 .combo-table thead .c-pick { padding: 8px 4px; letter-spacing: 0; text-transform: none; font-weight: 400; }
 .combo-table .c-pick label { display: grid; place-items: center; min-height: 36px; }
 .combo-table .c-n { left: var(--c-pick); width: var(--c-n); min-width: var(--c-n); text-align: right; }
 .combo-table .c-n .link { font: 500 13px/18px var(--mono); min-height: 0; }
-.combo-table .c-state { left: calc(var(--c-pick) + var(--c-n)); width: var(--c-state); min-width: var(--c-state); box-shadow: 1px 0 0 var(--line-rule), 6px 0 10px -6px color-mix(in srgb, var(--on-accent) 45%, transparent); clip-path: inset(0 -14px 0 0); }
-.combo-table .c-groups .is-frozen { box-shadow: 1px 0 0 var(--line-rule); }
-[data-shade="dark"] .combo-table .c-state { box-shadow: 1.5px 0 0 var(--line-edge); }
+.combo-table .c-state { left: calc(var(--c-pick) + var(--c-n)); width: var(--c-state); min-width: var(--c-state); }
+/* The frozen block's one edge, at its right, from the group row down: a line, and over what scrolls a shadow. */
+.combo-table .c-state, .combo-table .c-groups .is-frozen { border-right: 1px solid var(--line-edge); }
+.combo-table .c-state::after, .combo-table .c-groups .is-frozen::after { content: ""; position: absolute; top: 0; bottom: -1px; left: calc(100% + 1px); width: 7px; pointer-events: none; background: linear-gradient(90deg, color-mix(in srgb, var(--on-accent) 16%, transparent), transparent); }
+.combo-table .c-groups .is-frozen::after { bottom: 0; }
+.combo-table .c-why.is-first { border-left: 0; }
 .combo-table .c-why { min-width: 180px; max-width: 220px; white-space: normal; font: 400 12px/16px var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
 .combo-table td.c-why span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .combo-table thead .c-why { font: 700 11px/14px var(--sans); }
 .combo-table thead .c-goal { max-width: 210px; text-align: right; }
 .combo-table tbody tr { cursor: pointer; }
-.combo-table tbody tr:hover > * { background: var(--surface-panel); }
-.combo-table tbody tr.is-picked > * { background: color-mix(in srgb, var(--accent-band) 45%, var(--surface-page)); }
+.combo-table tbody tr:hover { --row: var(--surface-panel); }
+.combo-table tbody tr.is-picked { --row: color-mix(in srgb, var(--accent-band) 45%, var(--surface-page)); }
 .combo-table tbody tr:last-child > * { border-bottom: 0; }
 .combo-table tbody td.is-changed, .combo-table tbody td.is-same { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 td.is-changed span, .c-tint { background: var(--accent-band); color: var(--ink-1); border-radius: 4px; box-shadow: inset 0 -2px 0 var(--accent-line); }

@@ -867,8 +867,8 @@
   function fewer(row) { return row.state === "quick" || (row.on != null && !!row.cases && row.on < row.cases.of); }
   /** ComboTable: the combinations as a table, `{head, rows, markup}`: the head's two rows, each row as `{id, cls, cells}`
       (a poll replaces the cells that changed), and all of it whole. o: {cols (EK.study.table.columns, those on show),
-      rows, sort, picks (ids), onlyChanges (a setting as today is a dot), direction (the goal's), scale (goalBar's), live,
-      href (a row's own link)}. */
+      rows, sort, picks (ids), onlyChanges (a setting as today is a dot), direction (the goal's), scale (goalBar's), live, waits
+      (the results are not there yet: no row carries a decision), href (a row's own link)}. */
   EK.comboTable = function (o) {
     var cols = o.cols;
     function th(col) {
@@ -894,7 +894,7 @@
       var value, cls = col.first ? "is-first" : "", title = null;
       if (col.key === "pick") return html`<td class="is-frozen c-pick"><label><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: o.picks.indexOf(row.id) >= 0 })}></label></td>`;
       if (col.key === "n") return html`<th scope="row" class="is-frozen c-n"><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a></th>`;
-      if (col.key === "state") return html`<td class="is-frozen c-state">${EK.stateMark(row.state, { checked: row.checked, best: o.live && row.best })}</td>`;
+      if (col.key === "state") return html`<td class="is-frozen c-state">${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, best: o.live && row.best })}</td>`;
       if (col.key === "why") return html`<td class="c-why"><span${attrs({ title: row.why || null })}>${row.why || ""}</span></td>`;
       if (col.group === "measure") {
         value = (row.measures || {})[col.name];

@@ -23,12 +23,14 @@
     S.st = { slug: slug, gen: gen, run: query.run || "", view: "overview",
       picks: [], table: S.newTable(query), doc: null, h: null, status: null, results: null, tries: null, combos: null, hover: null, lastStrip: "", lastPlot: "", slots: null, phase: null,
       showAllSettings: false, openNotes: {}, openRuns: query.runs === "1", group: query.group || "" };
+    S.st.toOpen = S.st.table.open;
     // Everything at once: the study, its harness and the run (status, tries, results, combinations) in one round.
     return Promise.all([EK.get(EK.studyPath(slug)), EK.get(EK.studyPath(slug, "/harness")), load(true).catch(function () { return "no run"; })]).then(function (r) {
       if (!EK.isCurrent(gen)) return;
       S.st.doc = r[0]; S.st.h = r[1];
       if (r[2] === "no run" || !S.st.doc.runs || !S.st.doc.runs.length) { location.replace(((S.st.doc.study.step || 1) >= 4 ? "#/setup/" : "#/start/") + EK.q(slug)); return; }
       S.st.view = viewOf(query.view);
+      settleTable(S.st);
       return Promise.resolve().then(function () {
         if (!EK.isCurrent(gen)) return;
         EK.hoverEscape = escape;
@@ -43,11 +45,7 @@
         // says (`poll_s`: 5 s while a run is live, 10 s when none is): a run started elsewhere (a
         // bake-off from the terminal) or a run that ended shows here without a reload.
         S.st.runsAt = Date.now() + runsDelay(null, isLive());
-        EK.every(2500, function () {
-          if (!S.st.status) return;
-          if (isLive() || S.st.owed || S.st.rowsOwed) load().then(function () { if (EK.isCurrent(gen)) whenFree(update); }).catch(function () { /* the next poll tries again */ });
-          if (Date.now() + 1250 >= S.st.runsAt) watchRuns();  // the beat nearest the time the route asked for
-        });
+        EK.every(2500, beat);
         window.addEventListener("resize", onResize);
       });
     });
@@ -58,8 +56,22 @@
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () { whenFree(function () { S.hoverEscape(); S.st.lastPlot = ""; drawStrip(); drawView(); }); }, 150);
   }
-  /** The drawer the address asked for (`n=`), or that there is no such combination. */
+  /** What is asked for now, if anything: the whole of a run that goes, or whose results are owed; of one that is over the
+      combinations alone, when they are owed. Nothing while the poll before is still out. */
+  function beat() {
+    var st = S.st;
+    if (!st.status) return;
+    var poll = st.polling ? null : isLive() || st.owed ? load : st.rowsOwed && Date.now() >= st.rowsAt ? loadRows : null;
+    function over() { st.polling = false; }
+    if (poll) {
+      st.polling = true;
+      poll().then(function () { over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, over);  // the next poll tries again
+    }
+    if (Date.now() + 1250 >= st.runsAt) watchRuns();  // the beat nearest the time the route asked for
+  }
+  /** The drawer the address asked for (`n=`), once the combinations are there, or that there is no such combination. */
   function openAsked() {
+    if (!S.st.combos) return;
     var n = S.st.toOpen, row = n != null ? S.table.rowOfNumber(S.st.combos, n) : null;
     S.st.toOpen = null;
     if (row) S.comboDrawer(row.id);
@@ -123,7 +135,8 @@
   /** The drawer of a combination is open (its number), or closed (null): the address says so, unless the page is being left. */
   function openIs(n) {
     var here = location.hash === S.st.at;
-    S.st.table.open = n;
+    S.st.table.open = S.st.drawerOf = n;
+    S.st.toOpen = null;
     if (here) keepAddress();
   }
 
@@ -190,11 +203,7 @@
   function load(first) {
     var st = S.st, path = EK.studyPath(st.slug), q = runQ(), before = st.status, asked = st.asked = (st.asked || 0) + 1;
     function results() { return EK.get(path + "/results" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
-    function rows() {
-      if (before && (before.bakeoff_refs || []).length) return { doc: null };
-      return EK.get(path + "/combinations" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; });
-    }
-    function group(s) { return ((s || {}).group || {}).name; }
+    function rows() { return readRows(path, q, before); }
     return Promise.all([
       EK.get(path + "/status" + q),
       EK.get(path + "/tries" + q).catch(function () { return null; }),
@@ -208,17 +217,52 @@
       st.landed = asked;
       if (r[2]) {
         st.owed = !!r[2].owed;
-        st.results = !r[2].owed ? r[2].doc : group(st.status) === group(r[0]) ? st.results : null;
+        st.results = !r[2].owed ? r[2].doc : groupOf(st.status) === groupOf(r[0]) ? st.results : null;
       }
-      st.rowsOwed = !!r[3].owed;
-      st.combos = !r[3].owed ? r[3].doc : group(st.status) === group(r[0]) ? st.combos : null;
+      var same = groupOf(st.status) === groupOf(r[0]);
+      // Another kind of case than the one that was shown: what was picked of that one is let go.
+      if (st.status && !same) {
+        st.picks = [];
+        st.paramOrder = null;
+        st.moved = true;
+        if (st.table) st.table.page = 1;
+      }
       st.status = r[0];
       if (st.waiting && st.waiting !== (r[0].life || {}).note) st.waiting = null;
       if (!st.run) st.run = r[0].run;
       st.tries = r[1];
       if (st.tries && st.tries.cases) EK.caseNames(st.tries.cases);
-      // What the address asked for, once, against the first document that came, and against another group's.
-      if (st.combos && st.tableOf !== (group(st.status) || "")) { st.tableOf = group(st.status) || ""; S.reconcileTable(); }
+      st.rowsTries = 0;
+      landRows(st, r[3], same);
+    });
+  }
+  function groupOf(s) { return ((s || {}).group || {}).name || ""; }
+  /** The combinations' document: `{doc}` (none on a bake-off, and where the answer is a 409), or `{owed}`. */
+  function readRows(path, q, status) {
+    if (status && (status.bakeoff_refs || []).length) return Promise.resolve({ doc: null });
+    return EK.get(path + "/combinations" + q).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; });
+  }
+  /** Put what came of it on the page: one that is owed leaves the one there (of the `same` group), and is asked for again
+      ever later. What the address asked for is held against the first that came, and against another group's. */
+  var RETRY_MS = [2500, 5000, 10000, 30000];
+  function landRows(st, found, same) {
+    st.rowsOwed = !!found.owed;
+    st.combos = !found.owed ? found.doc : same ? st.combos : null;
+    st.rowsTries = found.owed ? (st.rowsTries || 0) + 1 : 0;
+    st.rowsAt = Date.now() + RETRY_MS[Math.max(0, Math.min(st.rowsTries, RETRY_MS.length) - 1)];
+    settleTable(st);
+  }
+  /** Hold what the address asked for against the document (the study, which says what its columns are, is there too). */
+  function settleTable(st) {
+    if (!st.doc || !st.combos || st.tableOf === groupOf(st.status)) return;
+    st.tableOf = groupOf(st.status);
+    S.reconcileTable();
+  }
+  /** The combinations alone, of a run that is over; what another load asked for meanwhile is newer. */
+  function loadRows() {
+    var st = S.st, group = st.group, asked = st.asked;
+    return readRows(EK.studyPath(st.slug), runQ(), st.status).then(function (found) {
+      if (st.group === group && st.asked === asked) landRows(st, found, true);
     });
   }
   /** Whether the results are fetched again, from the status before and the new one: always while the final check
@@ -403,6 +447,7 @@
     if (!document.getElementById("strip-slot")) return;
     var ended = !isLive() && !(unread() && S.st.over);  // its end, a change of the study, the results it was waiting for
     S.st.over = !isLive();
+    if (S.st.moved) { S.st.moved = false; S.hoverEscape(); }  // a card of the kind of case that was shown
     drawHead();
     drawNotices();
     drawStrip();
@@ -522,14 +567,15 @@
     return Object.keys(made).filter(function (name) { return made[name] !== was.made[name]; });
   }
   /** Put a tab's markup on the page: whole when the tab or its parts are others, else only the slots that changed. The slot
-      of a plot whose card is open waits for the next time: the card names a place in it. */
+      of a plot whose card is open waits until the card goes (`drawWaiting`): the card names a place in it. */
   function drawSlots(panel, markup) {
     var next = document.createElement("div"), made = {};
     next.innerHTML = markup;
     var names = EK.$$("[data-slot]", next).map(function (el) { made[el.getAttribute("data-slot")] = el.innerHTML; return el.getAttribute("data-slot"); });
     var key = S.st.view + ":" + names.join(" ");
     var changed = changedSlots(S.st.slots, key, made), held = changed && S.st.hover && S.st.hover.svg.closest("[data-slot]"), waits = held && held.getAttribute("data-slot");
-    if (waits && changed.indexOf(waits) >= 0) {
+    S.st.waits = !!waits && changed.indexOf(waits) >= 0;
+    if (S.st.waits) {
       changed = changed.filter(function (name) { return name !== waits; });
       made[waits] = S.st.slots.made[waits];
       S.st.lastPlot = "";
@@ -541,6 +587,13 @@
       redraw(el, el === panel ? markup : made[el.getAttribute("data-slot")]);
       S.drawPlots(el);
     });
+  }
+  /** A card went: what waited for it is drawn. */
+  function drawWaiting() {
+    var st = S.st;
+    if (!st.waits) return;
+    st.waits = false;
+    setTimeout(function () { if (S.st === st && EK.isCurrent(st.gen)) whenFree(drawView); }, 0);
   }
   function drawView() {
     var panel = document.getElementById("view-panel");
@@ -583,7 +636,7 @@
         // Another kind of case: its tries, cases, settings and own verdict; the run's line stays.
         S.st.group = el.getAttribute("data-arg");
         if (EK.drawerKind() === "combination") EK.closeDrawer();
-        S.st.picks = []; S.st.paramOrder = null; S.st.lastPlot = "";
+        S.st.lastPlot = "";
         keepAddress();
         load(true).then(function () { if (EK.isCurrent(S.st.gen)) whenFree(update); }).catch(EK.fail);
       },
@@ -800,6 +853,6 @@
   Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
     load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
     heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, reportHref: reportHref, header: header, tabsHtml: tabsHtml,
-    slot: slot, drawView: drawView, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
+    slot: slot, drawView: drawView, drawWaiting: drawWaiting, beat: beat, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();
