@@ -149,7 +149,7 @@
   /** A code study: each one's change, by its lines, and the diff on a press. */
   function codePart(d) {
     return kit.section(d.today ? "What it changed" : "What they changed", "", html`<div class="pair-code">${sides(d).map(function (s) {
-      var row = s.item.row, stat = row.diff_stat || (s.item.known || {}).diff_stat, some = stat && (stat.added || stat.removed || (typeof stat.files === "number" ? stat.files : (stat.files || []).length));
+      var row = s.item.row, stat = (s.item.known || {}).diff_stat || row.diff_stat, some = stat && (stat.added || stat.removed || (typeof stat.files === "number" ? stat.files : (stat.files || []).length));
       var said = s.item.base ? "Today’s code" : stat ? S.diffWords(stat) : row.state === "running" ? "Its change is not written yet." : "The run kept no change of it.";
       return html`<div><p class="type-small">${marker(s)}<b>${s.name}</b> <span class="ink-2">${said}</span></p>${some ? fold(d, "pair-diff-" + s.key, "Show the change", diffOf(d, s.item.id)) : ""}</div>`;
     })}</div>`);
@@ -157,7 +157,7 @@
   function diffOf(d, id) {
     var got = d.diffs[id];
     if (!got) return html`<p class="type-small ink-2">Reading it…</p>`;
-    if (got.missing) return html`<p class="type-small ink-2">It could not be read. ${EK.link("Try again", { act: "again", arg: id, cls: "in-line" })}</p>`;
+    if (got.missing) return html`<p class="type-small ink-2">It could not be read${got.missing > 1 ? ": " + got.missing + " tries." : "."} ${EK.link("Try again", { act: "again", arg: id, cls: "in-line" })}</p>`;
     return got.diff ? S.diffView(got.diff) : html`<p class="type-small ink-2">The run kept no change of it.</p>`;
   }
   /** Ask for a combination's diff, once; one that could not be read is asked for again. */
@@ -170,7 +170,7 @@
       d.diffs[id] = got;
       S.whenFree(function () { if (!kit.over(d)) kit.put(d); });
     }
-    EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(id) + S.runQ())).then(function (detail) { landed({ diff: (detail || {}).diff }); }, function () { landed({ missing: true }); });
+    kit.detailOf(d, id).then(function (detail) { landed({ diff: (detail || {}).diff }); }, function () { landed({ missing: ((d.diffs[id] || {}).missing || 0) + 1 }); });
   }
 
   // ------------------------------------------------------------------ the rest, on a press
@@ -210,7 +210,7 @@
     var st = S.st, items = [a, b].map(kit.itemOf);
     if (st.groupLanded != null && st.group !== st.groupLanded) return;  // another kind of case is on its way
     if (a === b || !items[0] || !items[1] || items[0].base || items[1].base) return;
-    var d = { st: st, ids: [a, b], group: st.group, items: items, gone: {}, today: false, folds: {}, diffs: {}, asking: {}, slots: SLOTS, refresh: refresh };
+    var d = { st: st, ids: [a, b], group: st.group, kind: S.kindShown(), items: items, gone: {}, today: false, folds: {}, diffs: {}, asking: {}, slots: SLOTS, refresh: refresh };
     EK.openDrawer({ kind: "pair", title: "Side by side", kicker: true, wide: true, acts: pairActs(d), body: kit.body(d), back: back,
       onClose: function () { if (st.drawer === d) st.drawer = null; } });
     st.drawer = d;
@@ -235,7 +235,7 @@
     kit.put(d);
   }
   function pairActs(d) {
-    return {
+    return kit.whileThere(d, {
       row: function (el) { S.comboDrawer(el.getAttribute("data-arg")); },
       note: press.bind(null, d),
       again: function (el) { askDiff(d, el.getAttribute("data-arg")); },
@@ -244,7 +244,7 @@
         kit.put(d);
         S.sayTable(d.items[0].n + " and " + (d.today ? "today" : d.items[1].n));
       }
-    };
+    });
   }
 
   Object.assign(S, { pairDrawer: pairDrawer });

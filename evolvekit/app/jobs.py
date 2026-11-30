@@ -41,7 +41,7 @@ from evolvekit.confirm import BASELINE, read_on_row
 from evolvekit.evaluate.process import scrubbed_environment
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
 from evolvekit.harness import HarnessError
-from evolvekit.harness.compile import CONFIG, STUDY_RUN
+from evolvekit.harness.compile import CONFIG, GROUPS, STUDY_RUN
 from evolvekit.harness.execute import (
     BAKEOFF,
     JOB,
@@ -1763,7 +1763,8 @@ def _export(root: Path, run_dir: Path, name: str, values: dict[str, Any], case: 
 def _combination_file(root: Path, run_dir: Path, harness: Harness, cid: str) -> tuple[bytes, str, str]:
     """`download`'s answer for one combination's settings file: the harness's export of its values, in a temporary
     folder, so the run's own exports (the best's, in `downloads/`) are not touched. Any run but one that tunes
-    settings has no such file."""
+    settings has no such file. `run_dir` is the run's folder, or one group's, whose name the file then carries:
+    every group has a combination of each number."""
     from evolvekit.app import combinations, tries  # they read runs through this module
 
     values = combinations.values_of(run_dir, cid)
@@ -1779,7 +1780,8 @@ def _combination_file(root: Path, run_dir: Path, harness: Harness, cid: str) -> 
             raise AppError(str(exc), 500) from None
         body = out.read_bytes()
     name = re.sub(r"[^A-Za-z0-9_-]", "-", cid) if number is None else number
-    return body, "application/json", f"{root.name}-combination-{name}.json"
+    kind = f"-{run_dir.name}" if run_dir.parent.name == GROUPS else ""
+    return body, "application/json", f"{root.name}{kind}-combination-{name}.json"
 
 
 def download(root: Path, run: str, export: str, document_of: DocumentOf,

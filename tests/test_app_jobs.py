@@ -721,6 +721,20 @@ def test_the_download_of_one_combinations_settings_says_what_it_does_not_have(tm
     assert {k: v for k, v in _files(run_dir).items() if k != "study.yaml"} == {k: v for k, v in before.items() if k != "study.yaml"}
 
 
+def test_the_download_of_one_combinations_settings_names_its_kind_of_case(tmp_path):
+    """A run per kind of case has a combination of each number in every kind."""
+    from test_per_group import per_group_run
+
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large haul": ("keep", 2)})
+    for folder in (run_dir / "groups").iterdir():
+        _exportable(root, folder)
+    names = {}
+    for group in ("small", "large haul"):
+        body, _, names[group] = jobs.download(root, "r1", "settings_json", lambda _d: {}, group, combination="c1")
+        assert json.loads(body)["restart_after"] == 13000
+    assert names == {"small": f"{root.name}-small-combination-1.json", "large haul": f"{root.name}-large-haul-combination-1.json"}
+
+
 def test_the_download_of_a_running_combinations_settings_is_of_what_its_runs_were_given(tmp_path, monkeypatch):
     """One of the round in progress, or cut off with it, has no row yet; its evaluation wrote its values."""
     from test_app_combinations import RUN, a_run, a_second_round, a_study, cid_of

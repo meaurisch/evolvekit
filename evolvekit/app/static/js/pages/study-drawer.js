@@ -3,7 +3,8 @@
    It is drawn at once from its row of the `combinations` document (of the starting point, the document's `start`; where that
    document is not there, from the tries), and the detail (`tries/{id}`) fills in what only it has: the cases one by one, the
    failed runs' output, a code study's diff. It stays open through a poll and the run's end: `refreshDrawer` draws the parts
-   that are others again, and asks for the detail anew when the row changed.
+   that are others again, and asks for the detail anew when the row changed. It is of the kind of case that was shown when it was
+   opened, in what it asks for and saves; when the page shows another, it goes.
    Nothing here counts or judges: the sentences and the counts are the documents', and only the combination the final check
    checked carries its decision. */
 (function () {
@@ -66,7 +67,7 @@
       ${row.why ? html`<p class="type-small">${row.why}</p>` : ""}
       ${measured ? html`<p class="type-small ink-2">${EK.capital(measured)} on the cases it ran${unchecked(row)}</p>` : ""}
       ${origin.length ? html`<p class="type-small ink-2">${EK.join(origin, " · ")}</p>` : ""}
-      ${d.missing ? html`<p class="type-small ink-2">The rest could not be read. ${EK.link("Try again", { act: "again", cls: "in-line" })}</p>` : ""}`;
+      ${missing(d) ? html`<p class="type-small ink-2">${missing(d)} ${EK.link("Try again", { act: "again", cls: "in-line" })}</p>` : ""}`;
   }
 
   // ------------------------------------------------------------------ case by case
@@ -85,12 +86,18 @@
     return ((d.detail || {}).evaluations || []).filter(function (e) { return String(e.ok) === "false"; });
   }
   function printed(d, list) {
-    var shown = list.slice(0, 6);
-    return html`${shown.map(function (e, i) {
+    var shown = list.slice(0, 6), had = {};
+    /** A run's own name, whatever fails before it: its case, stage and repeat. */
+    function keyOf(e) {
+      var key = [e.stage, e.seed, e.attempt, e.instance].map(function (x) { return EK.q(x == null ? "" : x); }).join("-");
+      had[key] = (had[key] || 0) + 1;
+      return had[key] > 1 ? key + "-" + had[key] : key;
+    }
+    return html`${shown.map(function (e) {
       var out = (e.stderr_tail || e.stdout_tail || "").trim();
       return html`<div class="sub-section"><p class="type-small"><span class="mono">${e.instance}</span> · ${e.stage} · ${e.failure || "failed"}${e.duration_s ? " after " + EK.duration(Number(e.duration_s)) : ""}</p>
         ${out ? html`<pre class="code">${out}</pre>` : html`<p class="type-small ink-2">It printed nothing.</p>`}
-        ${e.argv ? fold(d, "how-" + i, "How it was started", html`<pre class="code">${Array.isArray(e.argv) ? e.argv.join(" ") : e.argv}</pre>`) : ""}</div>`;
+        ${e.argv ? fold(d, "how-" + keyOf(e), "How it was started", html`<pre class="code">${Array.isArray(e.argv) ? e.argv.join(" ") : e.argv}</pre>`) : ""}</div>`;
     })}${list.length > shown.length ? html`<p class="type-small ink-2">The first ${shown.length} of ${list.length}.</p>` : ""}`;
   }
   function casesSlot(d) {
@@ -118,7 +125,7 @@
     return ((S.st.tries || {}).parameters || []).filter(function (p) { return p.name === name; })[0] || {};
   }
   function diffOf(d) {
-    var stat = d.item.row.diff_stat || (d.item.known || {}).diff_stat, diff = (d.detail || {}).diff;
+    var stat = (d.item.known || {}).diff_stat || d.item.row.diff_stat, diff = (d.detail || {}).diff;
     if (!stat && !diff) return html`<p class="type-small ink-2">${d.item.base ? "Nothing: this is today’s code." : d.item.row.state === "running" ? "Its change is not written yet." : "The run kept no change of it."}</p>`;
     return html`${stat ? html`<p class="type-small ink-2">${S.diffWords(stat)}</p>` : ""}${diff ? S.diffView(diff) : ""}`;
   }
@@ -145,7 +152,7 @@
   function fileHref(d) {
     var values = d.item.row.settings || {};
     if (d.item.base || d.gone || S.isCode() || !Object.keys(values).length || !S.hasExport("settings_json")) return "";
-    var q = S.runQ();
+    var q = S.runQ(d.kind);
     return EK.withToken(EK.studyPath(S.st.slug, "/download/settings_json" + q + (q ? "&" : "?") + "combination=" + EK.q(d.id)));
   }
   function actsSlot(d) {
@@ -170,29 +177,46 @@
     d.made = made(d);
     return html`<div class="one">${Object.keys(d.made).map(function (name) { return html`<div data-slot="${name}">${EK.raw(d.made[name])}</div>`; })}</div>`;
   }
-  function over(d) { return S.st !== d.st || !EK.isCurrent(d.st.gen) || d.st.group !== d.group || d.st.drawer !== d; }
+  /** Whether what it was opened on is not there any more: the page, the drawer, the kind of case. */
+  function over(d) { return S.st !== d.st || !EK.isCurrent(d.st.gen) || d.st.group !== d.group || d.st.drawer !== d || S.kindShown() !== d.kind; }
+  /** What was pressed in it, while it is of what the page shows. */
+  function whileThere(d, acts) {
+    var out = {};
+    Object.keys(acts).forEach(function (name) { out[name] = function (el, ev) { if (!over(d)) return acts[name](el, ev); }; });
+    return out;
+  }
+  /** One combination's detail, of the drawer's kind of case. */
+  function detailOf(d, id) { return EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(id) + S.runQ(d.kind))); }
   /** What the detail is asked for anew on: another row, or another failed run of it. */
   function stampOf(item) { return JSON.stringify([item.row, (item.known || {}).failed_runs]); }
-  /** Ask for the detail; one that cannot be read is said in the drawer, which shows the row. */
-  function ask(d) {
+  /** Ask for the detail; one that cannot be read is said in the drawer, which shows the row, and the detail that was read before. */
+  function ask(d, pressed) {
     if (d.asking) return Promise.resolve();
     d.asking = true;
-    d.asked = stampOf(d.item);
+    var asked = d.asked = stampOf(d.item);
     function landed(detail) {
       d.asking = false;
       if (over(d)) return;
-      d.detail = detail || d.detail;
-      d.missing = !d.detail;
+      if (detail) Object.assign(d, { detail: detail, of: asked, tries: 0 });
+      else {
+        d.tries += 1;
+        if (pressed) S.sayTable(missing(d));
+      }
       S.whenFree(refreshDrawer);
     }
-    return EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(d.id) + S.runQ())).then(landed, function () { landed(null); });
+    return detailOf(d, d.id).then(landed, function () { landed(null); });
+  }
+  /** What could not be read, in a sentence: the detail, or the one of the row as it is now; empty when there is nothing to say. */
+  function missing(d) {
+    if (!d.tries || d.detail && d.of === stampOf(d.item)) return "";
+    return (d.detail ? "Its newest details could not be read" : "The rest could not be read") + (d.tries > 1 ? ": " + d.tries + " tries." : ".");
   }
   /** Open a combination, by its id; the last press is the one that is shown, on the page and the kind of case it was pressed on. */
   function comboDrawer(id) {
     var st = S.st, item = itemOf(id);
     if (st.groupLanded != null && st.group !== st.groupLanded) return Promise.resolve();  // another kind of case is on its way: what was pressed is of the one before
     if (!item) return Promise.resolve();
-    var d = { st: st, id: id, group: st.group, item: item, detail: null, folds: {}, asks: false, wrong: "", slots: SLOTS, refresh: follow };
+    var d = { st: st, id: id, group: st.group, kind: S.kindShown(), item: item, detail: null, tries: 0, folds: {}, asks: false, wrong: "", slots: SLOTS, refresh: follow };
     if (item.base) d.folds["one-failed"] = true;
     EK.openDrawer({ kind: "combination", title: titleOf(item), kicker: true, wide: true, acts: drawerActs(d),
       body: bodyOf(d),
@@ -208,7 +232,12 @@
       open, focused and scrolled in it. */
   function refreshDrawer() {
     var d = S.st.drawer;
-    if (d && !over(d)) d.refresh(d);
+    if (!d) return;
+    if (!over(d)) d.refresh(d);
+    else if (S.st === d.st && EK.isCurrent(d.st.gen) && S.kindShown() !== d.kind) {  // the run went on to another kind of case
+      EK.closeDrawer();
+      EK.toast("done", "The page now shows the kind of case " + S.kindShown());
+    }
   }
   function follow(d) {
     var item = itemOf(d.id);
@@ -245,9 +274,9 @@
     return S.rowOf(row.id) ? { row: row } : { wrong: "The starting point cannot be picked." };
   }
   function drawerActs(d) {
-    return {
+    return whileThere(d, {
       row: function (el) { comboDrawer(el.getAttribute("data-arg")); },
-      again: function () { ask(d); },
+      again: function () { ask(d, true); },
       note: toggle.bind(null, d, "one-cases"),
       compare: function () { d.asks = true; put(d); document.getElementById("compare-number").focus(); },
       "compare-cancel": function () { d.asks = false; d.wrong = ""; put(d); document.getElementById("compare-ask").focus(); },
@@ -260,10 +289,10 @@
         S.sayTable(d.item.n + " and " + found.row.n + " are picked");
         S.pairDrawer(d.id, found.row.id);
       }
-    };
+    });
   }
 
   /** What the side by side (study-pair.js) has of it. */
-  var kit = { itemOf: itemOf, checked: checked, direction: direction, section: section, ran: ran, tuned: tuned, over: over, body: bodyOf, put: put, toggle: toggle };
+  var kit = { itemOf: itemOf, checked: checked, direction: direction, section: section, ran: ran, tuned: tuned, over: over, whileThere: whileThere, detailOf: detailOf, body: bodyOf, put: put, toggle: toggle };
   Object.assign(S, { comboDrawer: comboDrawer, refreshDrawer: refreshDrawer, drawerKit: kit });
 })();

@@ -856,8 +856,8 @@ yet, is answered from its events: its runs, no parameters),
 (`download/report?view=1` opens the report in the browser; `download/study`
 is the study as a zip; `download/combinations` the combinations as a file, of a
 live run too; `download/settings_json?combination=<id>` is the settings file of
-that combination, `<name>-combination-<number>.json`, written by the harness's
-own export, and the run's `downloads/` stay as they are: a 404 for an id the run
+that combination, `<name>-combination-<number>.json` (of a run per kind of case
+`<name>-<kind>-combination-<number>.json`), written by the harness's own export, and the run's `downloads/` stay as they are: a 404 for an id the run
 does not have, for one whose values it did not keep, and for a run that tunes no
 settings) and `next`. On a run per kind of case, `status`, `tries`,
 `tries/{combination}`, `combinations`, `results` and `download/{export}` take

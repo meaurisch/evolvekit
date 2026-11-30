@@ -1133,7 +1133,7 @@ def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_t
     doc["rows"][3]["cases"] = {"of": 6, "lower": 0, "higher": 0, "same": 0, "failed": 0, "by_case": [{"case": c["case"], "outcome": None} for c in CASES["by_case"]]}
     out = _drawer(doc, """
       var seen = [show(1), show(4)];
-      S.st.status.goal.direction = "higher"; seen.push(show(1));
+      S.st.status.goal.direction = "higher"; seen.push(show(1)); S.st.status.goal.direction = "lower";
       S.comboDrawer(id(1)); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 1.23}, {case: "c<i>", outcome: "failed", change_pct: null}, {case: "d", outcome: null, change_pct: null}, {case: "e", outcome: "same", change_pct: 0.01}]});
       settle().then(function () {
         var fold = button("one-cases"), part = els["fold-one-cases"] = {hidden: true};
@@ -1149,10 +1149,10 @@ def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_t
     legend = re.search(r'<div class="case-legend">.*?</div>', first, re.S)[0]
     assert re.findall(r"</i>([^<]*)</span>", legend) == ["2 lower", "1 higher", "1 the same", "1 did not finish", "not run"], "the document has no count of those not run"
     assert "Case by case" not in none, "one that ran on no case has none"
-    assert re.findall(r'<i class="is-([a-z]+)" title', higher)[:2] == ["bad", "good"] and "1 higher, 2 lower" in higher.replace("2 lower, 1 higher", ""), "the words stay, the colours follow the goal"
+    assert re.findall(r'<i class="is-([a-z]+)" title', higher)[:2] == ["bad", "good"] and 'aria-label="6 cases: 1 higher, 2 lower, ' in higher, "the words stay, the colours follow the goal"
     assert "Show the 4 cases" in filled and "Show the" not in first, "the cases one by one are the detail's"
     cells = re.findall(r'<tr><td class="mono">(.*?)</td><td>(.*?)</td></tr>', filled)
-    assert cells == [("a", "1.2 % lower"), ("c&lt;i&gt;", "did not finish"), ("d", "not run"), ("e", "the same")] or cells[0] == ("a", "1.2 % higher")
+    assert cells == [("a", "1.2 % lower"), ("c&lt;i&gt;", "did not finish"), ("d", "not run"), ("e", "the same")]
     assert toggled == ["true", False] and 'aria-expanded="true" aria-controls="fold-one-cases"' in after, "it stays open when its part is drawn again"
 
 
@@ -1228,6 +1228,7 @@ def test_the_drawer_is_drawn_from_the_row_first_and_a_detail_that_cannot_be_read
         .then(function () { seen.push(_(all()), /Show the 1 case/.test(all()), rest); process.stdout.write(JSON.stringify(seen)); });""")
     assert out[:6] == ["Combination 1 · round 1", True, True, False, ["/api/studies/t/tries/g000-c0001?run=r1"], [1]]
     assert out[6] is True and out[7] == [] and out[8] == 2 and out[9:11] == [False, True]
+    assert "The rest could not be read. Try again" in _plain(out[11])
     assert "Full look: 2.0 % lower" in _plain(out[11]), "and its row is shown all the same"
 
 
@@ -1253,7 +1254,7 @@ def test_a_poll_and_the_verdict_change_the_parts_of_the_drawer_that_are_others_a
         seen.verdict = [writes.slice(), /Final check: use it/.test(all()), opened.title];
         answers.shift().no(new Error("no")); return settle();
       }).then(function () {
-        seen.kept = /Try again/.test(all());
+        seen.stale = [/Its newest details could not be read[.] <a/.test(all()), /Show the/.test(all())];
         DOC.rows = DOC.rows.filter(function (r) { return r.n !== 6; }); asked = []; S.refreshDrawer();
         seen.gone = [/no longer in this run/.test(all()), /Final check: use it/.test(all()), /Compare/.test(all()), asked.length];
         S.st.group = "b"; writes = []; DOC.rows = []; S.refreshDrawer(); seen.group = writes.length; S.st.group = "";
@@ -1265,10 +1266,112 @@ def test_a_poll_and_the_verdict_change_the_parts_of_the_drawer_that_are_others_a
     assert out["busy"] == [["one-cases"], 1], "one detail at a time"
     assert out["again"] == 2, "and again, when the row changed meanwhile"
     assert "one-state" in out["verdict"][0] and "one-cases" not in out["verdict"][0] and out["verdict"][1:] == [True, "Combination 6 · round 2"]
-    assert out["kept"] is False, "what was read before stays"
+    assert out["stale"] == [True, False], "what was read before stays, and is said to be of before"
     assert out["gone"] == [True, True, False, 0] and out["group"] == 0 and out["closed"] == [0, None]
     update = STUDY_PAGE[STUDY_PAGE.index("  function update() {"):]
     assert "S.refreshDrawer();" in update[:update.index("\n  }\n")]
+
+
+def test_a_second_try_that_fails_says_so_and_a_stale_detail_is_read_again():
+    """The detail that was read stays; as soon as it is of another row than the one that is shown, the drawer says that the
+    newest could not be read, until it is: at *Try again*, or with the next row."""
+    out = _drawer(document(), """
+      var seen = [], said = [];
+      S.sayTable = function (text) { said.push(text); };
+      function line() { var m = /<p class="type-small ink-2">([^<]*)<a[^>]*>Try again/.exec(all()); return m ? m[1].trim() : ""; }
+      async function land(ok) { var a = answers.shift(); if (ok) a.yes({parameters: [], evaluations: [], by_case: [{case: ok, outcome: "lower", change_pct: 1}]}); else a.no(new Error("no")); await settle(); }
+      async function go() {
+        S.comboDrawer(id(6)); await land(null); seen.push(line());
+        opened.acts.again(); await land(null); seen.push(line(), said.slice());
+        opened.acts.again(); await land(null); seen.push(line());
+        opened.acts.again(); await land("first"); seen.push(line(), /first/.test(all()));
+        row(6).change_pct = 1; S.refreshDrawer(); seen.push(line()); await land(null); seen.push(line(), /first/.test(all()));
+        S.refreshDrawer(); seen.push(answers.length);
+        opened.acts.again(); await land("second"); seen.push(line(), /second/.test(all()));
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == ["The rest could not be read.", "The rest could not be read: 2 tries.", ["The rest could not be read: 2 tries."], "The rest could not be read: 3 tries.", "", True,
+                   "", "Its newest details could not be read.", True, 0, "", True]
+
+
+KINDS = """
+  function kind(name) { S.st.status.group = {name: name, order: ["a", "b"]}; }
+"""
+
+
+def test_a_drawer_is_of_the_kind_of_case_that_was_shown_and_goes_when_another_comes():
+    """A run per kind of case opened without `&group=`: the page moves to the next kind by itself, and at the run's end to the
+    first. What the drawer asks for and saves is of the kind it was opened on, and no other kind's combination takes its place."""
+    out = _drawer(document(), KINDS, """
+      var seen = {}; S.drawView = function () {}; S.sayTable = function () {}; S.st.results = {downloads: [{name: "settings_json"}]};
+      kind("a b"); seen.file = show(1); seen.asked = asked.slice();
+      // Another kind has landed, and the page waits for a press to end before it draws.
+      kind("b"); writes = []; els["compare-number"] = button("", "12");
+      answers.shift().yes({parameters: [], evaluations: [], by_case: [{case: "x", outcome: "lower", change_pct: 1}]});
+      settle().then(function () {
+        opened.acts.compare(); opened.acts["compare-go"](); opened.acts.row(button(id(2)));
+        seen.held = [writes.slice(), S.st.picks, opened.title, asked.length];
+        S.refreshDrawer(); seen.moved = [!opened, numbers[numbers.length - 1], toasts.slice(), S.st.drawer];
+        // The run's end, without `&group=`: the first kind again, its decisions with it.
+        kind("b"); show(1); toasts = [];
+        S.st.status.phase = "done"; kind("a b"); row(1).checked = "use"; S.refreshDrawer(); seen.ended = [!opened, toasts.slice()];
+        // The same kind to the end: it stays.
+        show(2); row(2).checked = "keep"; S.refreshDrawer(); seen.stays = [!!opened, /Final check: keep/.test(all())];
+        // A kind that was asked for and that the run does not have: of the one that is shown.
+        S.st.group = "unknown"; asked = []; show(3); seen.unknown = asked.slice();
+        process.stdout.write(JSON.stringify(seen));
+      });""")
+    assert "settings_json?run=r1&amp;group=a%20b&amp;combination=g000-c0001" in out["file"] and out["asked"] == ["/api/studies/t/tries/g000-c0001?run=r1&group=a%20b"]
+    assert out["held"] == [[], [], "Combination 1 · round 1", 1], "nothing of the other kind is put in it, picked or opened from it"
+    assert out["moved"] == [True, None, ["The page now shows the kind of case b"], None]
+    assert out["ended"] == [True, ["The page now shows the kind of case a b"]] and out["stays"] == [True, True]
+    assert out["unknown"] == ["/api/studies/t/tries/g000-c0003?run=r1&group=a%20b"]
+
+
+def test_the_side_by_side_goes_with_its_kind_of_case_too():
+    doc = code_document()
+    out = _drawer(doc, KINDS, PAIR, """
+      S.st.doc.study.vary = {code: {}}; S.sayTable = function () {};
+      kind("a"); pair(1, 2); opened.acts.note(button("pair-diff-a")); var seen = {asked: asked.slice()};
+      kind("b"); writes = []; answers.shift().yes({diff: "+x"});
+      settle().then(function () {
+        swap(); seen.held = writes.slice();
+        S.refreshDrawer(); seen.moved = [!opened, toasts.slice()];
+        process.stdout.write(JSON.stringify(seen));
+      });""")
+    assert out == {"asked": ["/api/studies/t/tries/g000-c0001?run=r1&group=a"], "held": [], "moved": [True, ["The page now shows the kind of case b"]]}
+
+
+def test_the_lines_of_a_change_name_the_file_where_the_tries_do():
+    doc = code_document()
+    doc["rows"][0]["diff_stat"] = {"added": 2, "removed": 1, "files": 1}
+    out = _drawer(doc, """
+      S.st.doc.study.vary = {code: {}};
+      var seen = [show(1)];
+      S.st.tries = {parameters: [], combinations: [{id: id(1), n: 1, cases: {}, diff_stat: {added: 2, removed: 1, files: ["app dir/solver.py"]}}]};
+      seen.push(show(1));
+      process.stdout.write(JSON.stringify(seen.concat([[S.diffWords({added: 1, removed: 0, files: 2}), S.diffWords({added: 0, removed: 0, files: 0})]])));""")
+    assert "+2 −1 lines in 1 file" in _plain(out[0]) and "+2 −1 lines in solver.py" in _plain(out[1])
+    assert out[2] == ["+1 −0 lines in 2 files", "No change: today’s code"] and "new Array" not in STUDY_PAGE
+
+
+def test_how_a_run_was_started_stays_open_when_another_fails_before_it():
+    out = _drawer(document(), """
+      function run(c, seed) { return {ok: false, instance: c, stage: "full", seed: seed, argv: ["solver", c + seed]}; }
+      var first = [run("b \\"c", 0), run("b \\"c", 1)];
+      S.comboDrawer(id(4)); answers.shift().yes({parameters: [], by_case: [], evaluations: first});
+      settle().then(function () {
+        var ids = all().match(/data-arg="one-how-[^"]*"/g).map(function (x) { return x.slice(10, -1); }), fold = button(ids[1]);
+        opened.acts.note(fold);
+        row(4).why = "More."; S.refreshDrawer(); answers.shift().yes({parameters: [], by_case: [], evaluations: [run("a", 0)].concat(first)});
+        return settle().then(function () { return ids; });
+      }).then(function (ids) { process.stdout.write(JSON.stringify([ids, all()])); });""")
+    ids, after = out
+    assert len(set(ids)) == 2 and not any(" " in i for i in ids)
+    folds = re.findall(r'aria-expanded="(true|false)" aria-controls="fold-(one-how-[^"]*)".*?<pre class="code">(.*?)</pre>', after, re.S)
+    assert len({i for _, i, _ in folds}) == 3
+    assert [(i, how) for state, i, how in folds if state == "true"] == [(ids[1], "solver b &quot;c1")], "the one that was opened, wherever it stands now"
 
 
 def test_compare_with_another_asks_for_a_number_and_picks_the_two():

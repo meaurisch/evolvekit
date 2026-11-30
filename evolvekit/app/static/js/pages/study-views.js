@@ -18,10 +18,9 @@
   /** What a code study's combination changes, from its `diff_stat`: "+3 −1 lines in solver.py"; of a row of the
       combinations, whose `files` is a count, "+3 −1 lines in 2 files". */
   function diffWords(stat) {
-    var files = stat.files || [];
-    if (typeof files === "number") files = new Array(files);
-    if (!stat.added && !stat.removed && !files.length) return "No change: today’s code";
-    var where = files.length === 1 && files[0] ? " in " + String(files[0]).split("/").pop() : files.length ? " in " + EK.plural(files.length, "file") : "";
+    var files = stat.files || [], count = typeof files === "number" ? files : files.length;
+    if (!stat.added && !stat.removed && !count) return "No change: today’s code";
+    var where = count === 1 && files[0] ? " in " + String(files[0]).split("/").pop() : count ? " in " + EK.plural(count, "file") : "";
     return "+" + EK.int(stat.added || 0) + " −" + EK.int(stat.removed || 0) + " lines" + where;
   }
   /** A combination's diff as it is: monospace in its own scrolling box, added lines on

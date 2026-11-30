@@ -96,11 +96,11 @@
   function goes(phase) {
     return phase === "queued" || phase === "starting" || phase === "search" || phase === "check";
   }
-  /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips). */
-  function runQ() {
-    var q = [];
+  /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips), or of `kind`. */
+  function runQ(kind) {
+    var q = [], group = kind || S.st.group;
     if (S.st.run) q.push("run=" + EK.q(S.st.run));
-    if (S.st.group) q.push("group=" + EK.q(S.st.group));
+    if (group) q.push("group=" + EK.q(group));
     return q.length ? "?" + q.join("&") : "";
   }
   /** `&group=` for a link that already says `?run=`: the group picked, on a per-group run. */
