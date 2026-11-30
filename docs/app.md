@@ -410,8 +410,17 @@ child, from the rounds whose changes this session wrote; `null` until the
 first round). The pace is `rounds_done + rounds_left`; a run from before
 these keys keeps reading the pace from its rounds' times. A search that has
 settled -- no round gained beyond the noise for a third of its planned
-rounds in a row, at least 3 -- ends early, unless its rounds were set by hand:
-`job.json`'s `search` then has `converged: true`, `flat_rounds`, `window` and
+rounds in a row, at least 3 -- ends early, unless its rounds were set by hand.
+A study that trades measures has settled when no round added a combination to
+its trade-off beyond the noise for as many rounds in a row, at least one more
+than it has measures (3 for two, 4 for three). Where nothing is left to find,
+98 % of made-up studies of two measures settle within 6 planned rounds, and
+76 % of three measures (a known noise, 8 combinations a round on the full
+cases; the [reference](reference.md#a-study-from-the-command-line) has the
+whole table, what a slow gain costs and a noise that is estimated). A study
+whose results do not vary rarely settles on a smooth curve: it runs its
+planned rounds. When a search has settled, `job.json`'s `search` has
+`converged: true`, `flat_rounds`, `window` and
 `used_s` (the search's active seconds when it ended), and the final check's
 `final.saved` says what became of the time it left: `{"s", "spent", "why"}`,
 the seconds saved, whether the check's one extension spent them on more runs

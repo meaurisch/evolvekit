@@ -57,8 +57,8 @@ from evolvekit.harness.compile import (
     write_run,
 )
 from evolvekit.harness.manifest import Harness, load_harness
-from evolvekit.harness.plan import (CHECK_SEEDS, DEFAULT_CHECK_SEEDS, Measured, Plan, converged, make_plan, replan,
-                                    round_records)
+from evolvekit.harness.plan import (CHECK_SEEDS, CONVERGE_MIN_ROUNDS, DEFAULT_CHECK_SEEDS, Measured, Plan, converged,
+                                    make_plan, replan, round_records)
 from evolvekit.harness.sql import schema_database, sql_problem
 from evolvekit.harness.study import Study, load_study, load_study_file, require_valid, resolve_kpi
 from evolvekit.leaderboard import rank, read_rows
@@ -378,7 +378,8 @@ def run_study(
     try:
         config = load_config(run_dir / CONFIG)
         summary = Driver(config, run_dir=run_dir, log=log,
-                         on_round=_round_hook(run_dir, job, plan, min_big_steps=_min_big_steps(config), log=log)).run()
+                         on_round=_round_hook(run_dir, job, plan, min_big_steps=_min_big_steps(config),
+                                              min_rounds=_min_rounds(config), log=log)).run()
         job.update(search=_searched(job, summary, summary.generations))
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
@@ -890,6 +891,15 @@ def _min_big_steps(config: Any) -> int:
     return int(getattr(stop, "min_big_steps", 0) or 0)
 
 
+def _min_rounds(config: Any) -> int:
+    """The fewest flat rounds that can call a search settled: one more than its
+    measures when it trades several (`evaluate.score.measures`: the first
+    balances ask for each end and the middle, and with fewer rounds the one
+    end may not have been asked for); else `CONVERGE_MIN_ROUNDS`."""
+    score = getattr(getattr(config, "evaluate", None), "score", None)
+    return max(CONVERGE_MIN_ROUNDS, len(getattr(score, "measures", None) or ()) + 1)
+
+
 def _searched(job: Job, summary: Any, generations: int) -> dict[str, Any]:
     """`job.json`'s `search` once the driver has returned: how it stopped, and,
     when the round hook ended it because it settled (`summary.converged`),
@@ -913,6 +923,7 @@ def _searched(job: Job, summary: Any, generations: int) -> dict[str, Any]:
 
 
 def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
+                min_rounds: int = CONVERGE_MIN_ROUNDS,
                 log: Callable[[str], None] = print) -> Callable[[int], str | None]:
     """The driver's `on_round` for a study's search: after every round, the
     plan re-estimated from the rounds measured (`plan.replan`) goes into
@@ -925,7 +936,8 @@ def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
     (`used_s`: what the final check counts the saved time from). It is read
     from the events every time, so a resumed run answers as the uninterrupted
     one would. `min_big_steps`: the big steps a plateau waits for
-    (`_min_big_steps`). A file that cannot be read or written is logged and
+    (`_min_big_steps`); `min_rounds`: the fewest flat rounds it takes
+    (`_min_rounds`). A file that cannot be read or written is logged and
     skipped: the answer never depends on the write."""
 
     from evolvekit.events import read_events
@@ -945,7 +957,7 @@ def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
             log(f"gen {generation:<2} job.json could not be rewritten with the re-estimated plan ({exc})")
         if {"rounds", "generations"} & set(plan.adjusted):
             return None
-        settled = converged(records, planned_rounds=plan.rounds, min_big_steps=min_big_steps)
+        settled = converged(records, planned_rounds=plan.rounds, min_big_steps=min_big_steps, min_rounds=min_rounds)
         if not settled.converged:
             return None
         try:
@@ -1029,7 +1041,8 @@ def resume_study(
         job.state.pop(old, None)
     try:
         config = load_config(run_dir / CONFIG)
-        hook = _round_hook(run_dir, job, _stored_plan(stored, config), min_big_steps=_min_big_steps(config), log=log)
+        hook = _round_hook(run_dir, job, _stored_plan(stored, config), min_big_steps=_min_big_steps(config),
+                           min_rounds=_min_rounds(config), log=log)
         summary = Driver(config, run_dir=run_dir, log=log, on_round=hook).run()
         job.update(search=_searched(job, summary, before + summary.generations))
         if summary.aborted:

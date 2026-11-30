@@ -662,6 +662,37 @@ def test_run_study_keeps_what_the_hook_said_of_a_settled_search(tmp_path, monkey
                              "flat_rounds": 3, "window": 3, "used_s": 300.0}
 
 
+@pytest.mark.parametrize("measures, least", [((), 3), (("a", "b"), 3), (("a", "b", "c"), 4)])
+def test_a_run_and_its_resume_ask_for_the_flat_rounds_of_their_measures(measures, least, tmp_path, monkeypatch):
+    from evolvekit.harness import execute
+
+    class Asked(Exception):
+        pass
+
+    asked: list[dict] = []
+
+    def hook(*args, **kw):
+        asked.append(kw)
+        raise Asked
+
+    folder = _study(tmp_path)
+    for name, said in (("require_valid", None), ("measured", None), ("plan_for", _auto_plan())):
+        monkeypatch.setattr(execute, name, lambda *args, said=said, **kw: said)
+    monkeypatch.setattr(execute, "write_run", lambda study, harness, plan, root, run_id, **kw:
+                        (root / "runs" / run_id).mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(execute, "load_config", lambda path: SimpleNamespace(
+        stop=SimpleNamespace(min_big_steps=0), search=SimpleNamespace(takes_big_steps=False, children_per_generation=4),
+        evaluate=SimpleNamespace(score=SimpleNamespace(measures=measures)), budget=SimpleNamespace(max_hours=1.0)))
+    monkeypatch.setattr(execute, "_round_hook", hook)
+    with pytest.raises(Asked):
+        execute.run_study(folder, "r1", log=lambda _m: None)
+    for name in (execute.CONFIG, "runs.jsonl"):
+        (folder / "runs" / "r1" / name).write_text("", encoding="utf-8")
+    with pytest.raises(Asked):
+        execute.resume_study(folder, "r1", log=lambda _m: None)
+    assert [kw["min_rounds"] for kw in asked] == [least, least]
+
+
 def _settled_check(tmp_path, monkeypatch, *, confirm, time_left: float, search: dict | None = None,
                    check_seeds: int = 3):
     """`_final_check` of a run whose search settled after 600 s of a planned 1800 s (1200 s

@@ -14,6 +14,7 @@ import json
 import math
 import random
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -29,6 +30,8 @@ from evolvekit.evaluate.balance import (
     under_view,
 )
 from evolvekit.evaluate.tradeoff import Measure
+from evolvekit.harness.execute import _min_rounds
+from evolvekit.harness.plan import converged, round_records
 
 COST = Measure("cost", "lower", says="cost", positive=True)
 SPEED = Measure("speed", "higher", says="deliveries per hour", positive=True)
@@ -830,31 +833,44 @@ def test_under_view_without_a_view_returns_the_rows_themselves(tmp_path):
 # -- how often a search is called settled -------------------------------------
 
 
-def settled_share(monkeypatch, tmp_path, *, kpis, rounds, drift, trials=400, each=8, df=math.inf):
-    """The share of `trials` made-up searches called settled at some round: max(K + 1, a third of the planned rounds)
-    rounds in a row that did not grow the curve. `each` combinations a round with full data, their measures' noise 1 sd
-    (known), their mean in round r `drift[k] * (r - 1)` sd on measure k; the start is one more combination.
-    The rates are of 8 a round and a known noise: with 2 a round, or a noise estimated with 2 degrees of freedom, they
-    are others (and the latter depend on how the estimate is drawn)."""
+def settled_share(monkeypatch, tmp_path, *, kpis, rounds, drift=None, truth=None, trials=400, each=8, sd=1.0, df=math.inf):
+    """The share of `trials` made-up searches called settled at some round by the product's own rule: the round is
+    closed by the book, `plan.converged` reads the rounds' events, with the window of a study of these measures.
+    `each` combinations a round with full data; their true values in round r are `drift[k] * (r - 1)` on measure k, or
+    `truth(rng, r)`; their noise is normal, independent, with an `sd` of 1 on every measure; the start is one more
+    combination, at 0.
+    The book knows the noise (`df` infinite), or has one estimate of it per measure with `df` degrees of freedom, drawn
+    once per search (`s^2 = chi^2_df / df`, independent per measure) and kept, as a calibration of the start is; other
+    models of the estimate give other rates."""
     monkeypatch.setattr(balance, "_atomic_write", lambda path, text: None)
     measures = tuple(Measure(kpi, "higher") for kpi in kpis)
-    window = max(len(kpis) + 1, math.ceil(rounds / 3))
-    noise = Spread(**dict.fromkeys(kpis, 1.0))
+    min_rounds = _min_rounds(SimpleNamespace(evaluate=SimpleNamespace(score=SimpleNamespace(measures=measures))))
     rng, settled = random.Random(f"{kpis}/{rounds}/{drift}"), 0
     for trial in range(trials):
         def draw(number):
-            return {kpi: rng.gauss(max(0, number - 1) * move, 1.0) for kpi, move in zip(kpis, drift)}
+            if truth is not None:
+                at = truth(rng, number) if number else (0.0,) * len(kpis)
+            else:
+                at = [max(0, number - 1) * move for move in drift]
+            return {kpi: rng.gauss(mean, sd) for kpi, mean in zip(kpis, at)}
 
+        known = {kpi: sd if math.isinf(df) else sd * math.sqrt(rng.gammavariate(df / 2, 2 / df)) for kpi in kpis}
+        noise = Spread(df, **known)
         book = BalanceBook(tmp_path / "none.json", measures, trial, "full")
         first = draw(0)
         book.set_start("full", first)
         rows = [a_row("s0", 0, full=first, operator=SEED)]
-        book.close_round(0, rows, noise=noise)
-        flat = 0
+        events = []
+
+        def close(number):
+            events.append({"type": "generation_finished", "generation": number, "round_best": None, "best_fitness": None,
+                           "curve_changed": book.close_round(number, rows, noise=noise)})
+
+        close(0)
         for number in range(1, rounds + 1):
             rows += [a_row(f"{number}-{n}", number, full=draw(number)) for n in range(each)]
-            flat = 0 if book.close_round(number, rows, noise=noise) else flat + 1
-            if flat >= window:
+            close(number)
+            if converged(round_records(events), planned_rounds=rounds, min_rounds=min_rounds).converged:
                 settled += 1
                 break
     return settled / trials

@@ -49,6 +49,11 @@ ceil(rounds / 3)) rounds in a row, and in a run that takes big steps
 step, this rule ends one only when the steps have stopped. Its price: a
 search gaining a quarter of the noise sd a round is called settled in most
 studies (`docs/reference.md` gives the measured rates).
+
+A study that trades measures has no one best. Its round is flat when it added
+no combination to the trade-off beyond the noise (`RoundRecord.curve_changed`,
+from `BalanceBook.close_round`), and W is at least one more than its measures
+(`min_rounds`): a full turn of the first balances.
 """
 
 from __future__ import annotations
@@ -241,6 +246,8 @@ class RoundRecord:
     """The round's children were written by an earlier session (`pending.json`): no writing time measured."""
     big_steps: int = 0
     """The round's children planned as big steps (`big_steps`; 0 before A4)."""
+    curve_changed: bool | None = None
+    """Whether the round added to the trade-off (`evaluate.score.measures`); None for any other run."""
 
 
 @dataclass(frozen=True)
@@ -272,7 +279,7 @@ def round_records(events: Iterable[Mapping[str, Any]]) -> list[RoundRecord]:
         legacy = "round_best" not in event
         fitness = _number(event.get("best_fitness"))
         best = fitness if legacy else _number(event.get("round_best"))
-        ceiling = event.get("breadth_at_ceiling")
+        ceiling, changed = event.get("breadth_at_ceiling"), event.get("curve_changed")
         records.append(RoundRecord(
             generation=generation, duration_s=_number(event.get("duration_s")) or 0.0,
             breed_s=_number(event.get("breed_s")) or 0.0, children=int(_number(event.get("children")) or 0),
@@ -280,6 +287,7 @@ def round_records(events: Iterable[Mapping[str, Any]]) -> list[RoundRecord]:
             noise_sd=_number(event.get("noise_sd")) or 0.0, tpe_ratio=_number(event.get("tpe_ratio")),
             breadth_at_ceiling=ceiling if isinstance(ceiling, bool) else None, legacy=legacy,
             adopted=event.get("adopted") is True, big_steps=int(_number(event.get("big_steps")) or 0),
+            curve_changed=changed if isinstance(changed, bool) else None,
         ))
     return records
 
@@ -501,40 +509,52 @@ def _ways(shape: _Shape, screening: bool) -> list[tuple[str, dict[str, Any] | No
 
 
 CONVERGE_MIN_ROUNDS = 3
-"""The fewest flat rounds in a row that can call a search settled (`converged`)."""
+"""The fewest flat rounds in a row that can call a search settled (`converged`); a study of several
+measures asks for more (`execute._min_rounds`)."""
 
 
 @dataclass(frozen=True)
 class Convergence:
     converged: bool
     flat_rounds: int
-    """The rounds in a row, up to the last, whose best gained no more than the noise over the bar."""
+    """The rounds in a row, up to the last, whose best gained no more than the noise over the bar (or, in a
+    study that trades measures, that added nothing to the trade-off)."""
     window: int
-    """The flat rounds it takes: max(CONVERGE_MIN_ROUNDS, ceil(planned rounds / 3))."""
+    """The flat rounds it takes: max(`min_rounds`, ceil(planned rounds / 3))."""
     reason: str
     """The stop reason when `converged` (engine words: the log and `search.stop_reason`), else empty."""
 
 
-def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_steps: int = 0) -> Convergence:
+def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_steps: int = 0,
+              min_rounds: int = CONVERGE_MIN_ROUNDS) -> Convergence:
     """Whether the search has settled (the module docstring). The bar is the
     starting point's best; a round whose best beats the bar by more than
     `max(1e-6, 1e-9 * |bar|, noise_sd)` moves it there and starts the count
     again, any other round adds one; a re-evaluation (`rebased`) moves the
-    bar, never the count (`StopPolicy.rebase`). Settled: `window` flat rounds,
-    with at least `min_big_steps` big steps tried among them (0 for a run that
+    bar, never the count (`StopPolicy.rebase`). In a study that trades
+    measures (one whose rounds say `curve_changed`) there is no bar: a round
+    that says it added nothing to the trade-off adds one, any other starts the
+    count again. Settled: `window` flat rounds (at least `min_rounds`), with
+    at least `min_big_steps` big steps tried among them (0 for a run that
     takes none) and no round from before A4 among the last `window`: no
     progress is inferred from missing data. TPE's scores and the breadth are
     not read (decision 4)."""
     records = list(records)
-    window = max(CONVERGE_MIN_ROUNDS, math.ceil(planned_rounds / 3))
+    window = max(min_rounds, math.ceil(planned_rounds / 3))
     start = next((r for r in records if r.generation == 0), None)
     bar = start.best if start is not None else None
     flat = big_steps = 0
     rounds = [r for r in records if r.generation >= 1]
+    traded = any(r.curve_changed is not None for r in rounds)
     for r in rounds:
-        margin = max(1e-6, 1e-9 * abs(bar) if bar is not None else 0.0, r.noise_sd)
-        if r.best is not None and (bar is None or r.best > bar + margin):
-            bar, flat, big_steps = r.best, 0, 0
+        if traded:
+            moved = r.curve_changed is not False
+        else:
+            margin = max(1e-6, 1e-9 * abs(bar) if bar is not None else 0.0, r.noise_sd)
+            moved = r.best is not None and (bar is None or r.best > bar + margin)
+            bar = r.best if moved else bar
+        if moved:
+            flat = big_steps = 0
         else:
             flat += 1
             big_steps += r.big_steps
@@ -542,5 +562,6 @@ def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_st
             bar = r.rebased
     settled = (flat >= window and big_steps >= min_big_steps
                and not any(r.legacy for r in rounds[-window:]))
-    reason = f"converged: no round gained beyond the noise for {flat} rounds" if settled else ""
+    what = "added to the trade-off" if traded else "gained beyond the noise"
+    reason = f"converged: no round {what} for {flat} rounds" if settled else ""
     return Convergence(converged=settled, flat_rounds=flat, window=window, reason=reason)

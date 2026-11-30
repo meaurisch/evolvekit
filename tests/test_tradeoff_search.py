@@ -13,6 +13,7 @@ import json
 import math
 import random
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,8 @@ from evolvekit.evaluate import stages
 from evolvekit.evaluate.balance import BALANCE_FILE, Balance, BalanceBook, balance_weights
 from evolvekit.evaluate.process import BoundedRun
 from evolvekit.events import read_events
+from evolvekit.harness.execute import Job, _min_rounds, _round_hook
+from evolvekit.harness.plan import Plan, converged, round_records
 from evolvekit.providers.base import Completion
 from evolvekit.search import driver as driver_module
 from evolvekit.search.archive import Archive
@@ -954,3 +957,150 @@ def test_a_search_that_ends_with_the_file_held_open_resumes(world, tmp_path, mon
         assert summary.generations == 2 and not (tmp_path / "run" / "work" / BALANCE_FILE).exists()
     driver, summary = a_run(tmp_path, config=a_config(tmp_path, generations=3))
     assert summary.generations == 1 and set(on_disk(tmp_path / "run")["rounds"]) >= {"0", "1", "2", "3"}
+
+
+# -- settled: the curve has stopped growing --------------------------------------
+
+
+def flat_counts(run_dir):
+    """Per round on record: whether it added to the curve, the flat count of the stop rules and that of the study's rule."""
+    records = round_records(read_events(run_dir))
+    events = finished(run_dir)
+    return {r.generation: (r.curve_changed, events[r.generation]["flat_generations"],
+                           converged([s for s in records if s.generation <= r.generation], planned_rounds=9).flat_rounds)
+            for r in records if r.generation >= 1}
+
+
+def test_a_live_run_s_two_flat_counts_are_the_rounds_that_added_nothing(filmed):
+    folder, _ = filmed
+    assert flat_counts(folder / "run") == {
+        1: (True, 0, 0), 2: (False, 1, 1), 3: (True, 0, 0), 4: (True, 0, 0), 5: (False, 1, 1)}
+
+
+@pytest.mark.parametrize("point", ["1 opened", "2 bred", "mid-round", "2 recorded", "2 closed", "2 finished", "4 stepped"])
+def test_a_resumed_run_counts_flat_rounds_as_the_uninterrupted_one(point, filmed, world, tmp_path):
+    """Round 2 added nothing. The stop rules have the flag of every closed round from the book; a round whose rows were
+    written and whose `generation_finished` was not is none to the study's rule, which settles one round late (as today)."""
+    folder, _ = filmed
+    run = tmp_path / "run"
+    shutil.copytree(folder / point, run)
+    Driver(a_config(folder, **FILM), run_dir=run, log=lambda _line: None).run()
+    want, got = flat_counts(folder / "run"), flat_counts(run)
+    unsaid = {"2 recorded": 2, "2 closed": 2, "4 stepped": 4}.get(point)
+    assert sorted(got) == [n for n in (1, 2, 3, 4, 5) if n != unsaid]
+    for number in range(1, POINTS[point]):  # bred before the kill: the same children
+        assert on_disk(run)["rounds"][str(number)]["changed"] is want[number][0]
+        assert number == unsaid or got[number] == want[number], number
+    flat = said = 0
+    for number in range(1, 6):
+        grew = on_disk(run)["rounds"][str(number)]["changed"]
+        flat = 0 if grew else flat + 1
+        if number != unsaid:
+            said = 0 if grew else said + 1
+            assert got[number] == (grew, flat, said), number
+
+
+@pytest.mark.parametrize("point", ["2 closed", "2 finished"])
+def test_a_flat_round_on_record_stops_the_resumed_run_at_its_patience(point, filmed, world, tmp_path):
+    folder, _ = filmed
+    run = tmp_path / "run"
+    shutil.copytree(folder / point, run)
+    assert on_disk(run)["rounds"]["2"]["changed"] is False
+    summary = Driver(a_config(folder, **FILM, stop={"patience": 1}), run_dir=run).run()
+    assert summary.generations == 0
+    assert summary.stop_reason == "stop.patience reached: no combination added to the trade-off for 1 generation(s)"
+
+
+class Level(World):
+    """Every combination is exactly the starting point."""
+
+    def solve(self, stage, seed, p):
+        shake = 0.06 if seed else -0.06
+        return {"cost": 10.0 + shake, "speed": 5.0 + shake, "trucks": 3.0}
+
+
+def test_a_study_s_search_ends_when_the_curve_has_stopped_growing_and_not_before(monkeypatch, tmp_path):
+    Level().install(monkeypatch)
+    plan = replace(Plan.fixed(children=6, generations=8), search_s=3600.0)
+
+    def hooked(name, config, run=None):
+        run = run or tmp_path / name
+        job = Job(tmp_path, run_id="r", study="s", plan={})
+        hook = _round_hook(run, job, plan, min_rounds=_min_rounds(config), log=lambda _m: None)
+        return Driver(config, run_dir=run, on_round=hook, log=lambda _m: None).run(), job
+
+    config = a_config(tmp_path, generations=6)
+    assert _min_rounds(config) == 3
+    summary, job = hooked("level", config)
+    assert summary.converged and summary.generations == 3
+    assert summary.stop_reason == "converged: no round added to the trade-off for 3 rounds"
+    assert (job.state["search"]["flat_rounds"], job.state["search"]["window"]) == (3, 3)
+    assert [c[0] for c in flat_counts(tmp_path / "level").values()] == [False] * 3
+    # Killed after the third round's event and before the hook was asked: the resumed run ends where it stood.
+    again, _ = hooked("level", config)
+    assert again.converged and again.generations == 0 and again.stop_reason == summary.stop_reason
+
+    World().install(monkeypatch)
+    grown, job = hooked("grown", a_config(tmp_path, **FILM))
+    assert grown.generations == 5 and not grown.converged and "search" not in job.state
+
+
+def test_three_measures_ask_for_a_flat_round_more(tmp_path):
+    three = a_config(tmp_path, score={"measures": [COST, SPEED, {"kpi": "trucks", "direction": "minimize", "says": "trucks"}]})
+    assert _min_rounds(three) == 4
+    assert _min_rounds(a_config(tmp_path, score={"objective": "cost"})) == 3
+
+
+def test_the_plateau_and_the_breadth_follow_the_curve(world, tmp_path):
+    """`stop.patience: 2`, so one flat round is the plateau; `grow_after: 1`, so each flat round is one more child."""
+    config = a_config(tmp_path, generations=5, stop={"patience": 2}, search={
+        "seed": 16, "children_per_generation": 8,
+        "adaptive_children": {"min": 8, "max": 12, "grow_after": 1, "shrink_after": 9}})
+    driver, _ = a_run(tmp_path, config=config)
+    events = read_events(tmp_path / "run")
+    began = {e["generation"]: e for e in events if e["type"] == "generation_started"}
+    flags = [e["curve_changed"] for _, e in sorted(finished(tmp_path / "run").items())]
+    assert False in flags[1:-1] and True in flags[2:]
+    children, flat = 8, 0
+    for number, grew in enumerate(flags):
+        if number >= 1:
+            assert (began[number]["plateau"], began[number]["children_planned"]) == (flat >= 1, children), number
+            flat = 0 if grew else flat + 1
+            children += 0 if grew else 1
+
+
+def test_big_steps_are_spaced_and_held_by_the_rounds_that_add_nothing():
+    policy = StopPolicy(StopConfig(patience=4, min_big_steps=1))
+    for grew in (True, False):
+        policy.update_curve(grew)
+    assert not policy.plateau
+    policy.update_curve(False)
+    assert policy.plateau, "half the patience"
+    policy.update_curve(False)
+    held = policy.update_curve(False)
+    assert not held.stop and held.plateau and held.reason == "plateau held: 0 of 1 required big step(s) tried"
+    policy.note_big_step()
+    policy.note_big_step_applied()
+    policy.update_curve(True)
+    assert (policy.stagnant, policy.big_steps_in_window, policy.big_steps_applied_in_window, policy.best) == (0, 0, 0, None)
+
+
+def test_a_plateau_s_next_big_step_waits_unless_the_curve_has_grown_since(world, tmp_path):
+    driver = Driver(a_config(tmp_path, search={"big_step_every": 4}, stop={"patience": 6, "min_big_steps": 1}),
+                    run_dir=tmp_path / "run")
+    policy = driver.stop_policy
+    driver._plateau_step_at = 3
+    policy.big_steps_in_window = 1
+    for grew in (True, True, False, False):  # rounds 1 to 4; a big step applied in round 3
+        policy.update_curve(grew)
+    policy.big_steps_in_window = 1
+    assert not driver._plateau_step_allowed(5), "two flat rounds, and the last big step two rounds ago"
+    assert driver._plateau_step_allowed(7), "four rounds later"
+    policy.update_curve(True)
+    assert driver._plateau_step_allowed(6), "round 5 added to the curve"
+    while policy.stagnant < 6:
+        policy.update_curve(False)
+    driver._plateau_step_at = 11
+    assert driver._plateau_step_allowed(12), "held open: the run may not stop before a big step was tried"
+    policy.note_big_step()
+    assert not driver._plateau_step_allowed(12)

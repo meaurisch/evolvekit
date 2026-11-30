@@ -1545,6 +1545,15 @@ moves only on an improvement: a step inside epsilon leaves the bar where it was
 (no ratchet), so slow steady progress adds up: with an epsilon of 0.5, a best
 of 1.0, then 1.3 (flat), then 1.6 (an improvement over 1.0).
 
+In a run that trades measures (`evaluate.score.measures`) no score compares
+across generations, so a generation is flat when it added no combination to
+the trade-off beyond the noise (`curve_changed: false` on its event; *a
+trade-off study settles*, [below](#a-study-from-the-command-line), says when).
+The plateau, `adaptive_children`, the spacing of the big steps,
+`stop.min_big_steps` and `stop.patience` read that one count; `stop.epsilon`,
+`stop.target` and the economics rules are refused. The patience stop says
+`stop.patience reached: no combination added to the trade-off for 5 generation(s)`.
+
 ```yaml
 stop:
   epsilon: null      # the default (absent means the same): automatic
@@ -2532,7 +2541,76 @@ stops `wait` and `watch`, never the run.
   `generation_finished` event, the round's largest log density ratio) are
   recorded for engineers and not read: TPE first proposes in round 2, and the
   scores barely tell a settled search from an improving one.
-  `job.json`'s `search` then has `converged: true`, `flat_rounds`, `window`
+
+  **A trade-off study settles when its curve stops growing.** The rounds of a
+  study that trades measures (`evaluate.score.measures`) have no one best, so
+  no bar: a round is flat when its event says `curve_changed: false`, i.e.
+  when no new combination on the full cases grew the trade-off. One grows it
+  when no single combination of the trade-off reaches it, on every measure,
+  within the noise (1.75 sd of one combination's mean, widened to Student's t
+  at the degrees of freedom of the estimate); the trade-off it is held against
+  is the one as of the last round that grew it, so slow progress adds up. Any
+  other round, also one that does not say, starts the count again. The search
+  ends after `max(measures + 1, ⌈rounds / 3⌉)` flat rounds in a row (at least
+  3 for two measures and 4 for three: the first balances ask for each end and
+  for the middle, and fewer flat rounds could mean only that one end was not
+  asked for), under the same conditions on big steps and hand-set rounds, with the
+  stop reason *converged: no round added to the trade-off for k rounds*. A run
+  killed between a round's rows and its event settles one round late.
+
+  Measured through this rule on made-up studies (2000 studies a cell, standard
+  error at most 1.1 percentage points;
+  `test_how_often_a_trade_off_study_is_called_settled` re-measures a part):
+  how many are called settled within their planned rounds. The model: the
+  noise of one combination is normal, independent between measures, 1 sd on
+  each, and known; a round adds 8 combinations with full data (in brackets 2,
+  as when a screen promotes two), all with that round's true values: r − 1
+  times the gain in round r, or in the last two rows a point drawn evenly on
+  a quarter circle (three measures: an eighth of a sphere) around the starting
+  point, anew for every combination.
+
+  | | two measures, 6 rounds | two, 12 rounds | three, 6 rounds | three, 12 rounds |
+  |---|--:|--:|--:|--:|
+  | flat: every combination equals the starting point | 98.0 (96.6) % | 100 (100) % | 76.5 (67.7) % | 100 (99.95) % |
+  | a gain of 1 sd a round on every measure | 0.4 (6.7) % | 0 (0.4) % | 0 (0) % | 0 (0.05) % |
+  | a gain of 0.5 sd a round on every measure | 33.8 (50.4) % | 16.1 (39.9) % | 0.4 (4.2) % | 1.5 (9.6) % |
+  | a gain of 0.25 sd a round on every measure | 78.7 (84.0) % | 91.1 (92.8) % | 21.7 (29.5) % | 62.6 (69.6) % |
+  | a gain of 1 sd a round on one measure only | 12.1 (30.6) % | 1.2 (11.1) % | 0.5 (3.3) % | 0.8 (6.1) % |
+  | a gain of 2 sd a round on one measure only | 0 (0.7) % | 0 (0.05) % | 0 (0) % | 0 (0) % |
+  | random points of an outward curve of radius 3 sd | 91.9 (82.3) % | 99.95 (99.6) % | 52.3 (38.1) % | 99.5 (98.2) % |
+  | random points of an outward curve of radius 10 sd | 71.1 (47.4) % | 98.9 (94.4) % | 2.3 (1.2) % | 75.5 (44.9) % |
+
+  The same with the noise estimated: one estimate per measure with 2 degrees
+  of freedom (what a starting point run three times gives), drawn once per
+  study, independent between measures, and kept (8 combinations a round, in
+  brackets 2). A run that repeats its combinations learns the noise better as
+  it goes on, and other models of the estimate give other numbers:
+
+  | | two measures, 6 rounds | two, 12 rounds | three, 6 rounds | three, 12 rounds |
+  |---|--:|--:|--:|--:|
+  | flat: every combination equals the starting point | 94.2 (94.6) % | 99.5 (99.5) % | 70.3 (69.5) % | 98.8 (98.8) % |
+  | a gain of 1 sd a round on every measure | 9.5 (21.2) % | 2.0 (7.2) % | 0.1 (1.0) % | 0.3 (1.2) % |
+  | a gain of 0.5 sd a round on every measure | 53.1 (61.6) % | 42.1 (55.8) % | 7.4 (14.3) % | 20.0 (27.7) % |
+  | a gain of 0.25 sd a round on every measure | 78.7 (83.4) % | 84.6 (87.2) % | 32.0 (38.3) % | 64.3 (72.3) % |
+  | a gain of 1 sd a round on one measure only | 31.8 (48.3) % | 21.7 (32.2) % | 7.9 (14.1) % | 16.9 (25.8) % |
+  | a gain of 2 sd a round on one measure only | 3.0 (7.7) % | 0.2 (0.7) % | 0.1 (0.6) % | 0.1 (0.6) % |
+  | random points of an outward curve of radius 3 sd | 88.5 (84.1) % | 98.6 (98.3) % | 57.3 (47.6) % | 95.8 (94.5) % |
+  | random points of an outward curve of radius 10 sd | 75.3 (56.4) % | 96.1 (91.4) % | 18.2 (6.4) % | 75.1 (62.2) % |
+
+  What it costs: a slow gain is called settled in most studies of two
+  measures, and a gain of 1 sd a round on one measure alone, over 6 rounds, in
+  12 % at 8 combinations a round, 31 % at 2, and 32 % and 48 % with the noise
+  estimated that poorly. Three measures over 6 rounds settle in 76 % when
+  nothing is left to find; the others run their planned rounds. **A
+  deterministic study on a smooth curve rarely settles**: without noise every
+  combination that is not reached grows the curve, so it runs its planned
+  rounds. Made-up studies of two measures without noise, their combinations
+  random points inside a quarter circle (a half-normal depth of 20 %): called
+  settled in 0.05 % over 6 rounds and 0.1 % over 12 at 8 a round, in 1.1 % and
+  4.1 % at 2 a round. Spread evenly over the whole quarter disc, 0.5 % and 1.6 %
+  (5.9 % and 16 % at 2).
+
+  When a search has settled, `job.json`'s `search` has `converged: true`, `flat_rounds`, `window`
   and `used_s` (the active seconds when it ended). **The time saved is the
   final check's allowance for its one extension**: the check's time left
   counts from the run's start, so the hours the search did not use pay for
