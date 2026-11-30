@@ -456,12 +456,17 @@
     if (!document.getElementById("strip-slot")) return;
     var ended = !isLive() && !(unread() && S.st.over);  // its end, a change of the study, the results it was waiting for
     S.st.over = !isLive();
-    if (S.st.moved) { S.st.moved = false; S.hoverEscape(); }  // a card of the kind of case that was shown
-    drawHead();
-    drawNotices();
-    drawStrip();
-    drawGroups();
-    drawView();
+    var moved = S.st.moved;
+    S.st.moved = false;
+    if (moved) S.hoverEscape();  // a card of the kind of case that was shown
+    function drawAll() {
+      drawHead();
+      drawNotices();
+      drawStrip();
+      drawGroups();
+      drawView();
+    }
+    if (moved) drawAll(); else S.holdCards(drawAll);
     companion();
     openAsked();
     if (ended) watchRuns();

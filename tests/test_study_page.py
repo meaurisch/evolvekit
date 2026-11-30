@@ -1938,3 +1938,28 @@ def test_the_table_of_a_kind_of_case_is_its_own(kinds):
     for name, markup in _tables(kinds).items():
         doc = kinds[name]["combinations"]
         assert len(_rows_of(markup)) == min(25, doc["counts"]["all"]), name
+
+
+def test_the_cards_of_every_study_say_what_its_rows_do(study_documents):
+    """Every combination of every state as a card: the document's counts, its number, its reason word for word, the settings
+    that are not today's and none else, and a decision only on the one the final check checked."""
+    word = {"use": "Final check: use it", "keep": "Final check: keep", "worse": "Final check: worse", "single": "Final check: one case"}
+    states = {"running": "Running", "full": "Full look", "quick": "Quick look only", "failed": "Failed", "out": "Left out"}
+    for state, markup in _tables(study_documents, "phone(true); S.st.table.page = 99;").items():
+        doc = study_documents[state]["combinations"]
+        if state == "bakeoff" or not doc["rows"]:
+            continue
+        shown = {k: int(n.replace(",", "")) for k, n in re.findall(r'class="seg-chip" data-act="chip" data-arg="(\w+)"[^>]*>.*?<b>([\d,]*)</b>', markup)}
+        assert shown == doc["counts"], state
+        assert "<table" not in markup and "undefined" not in markup and "NaN" not in markup, state
+        cards = {re.search(r'data-arg="([^"]*)"', c)[1]: c for c in re.findall(r"<article .*?</article>", markup, re.S)}
+        rows = {r["id"]: r for r in doc["rows"]}
+        assert set(cards) == set(rows), state
+        assert f"{doc['counts']['all']} combinations shown" in _words(markup), state
+        for key, card in cards.items():
+            row, said = rows[key], _words(card)
+            expected = word[row["checked"]] if row["checked"] else "Best so far" if doc["live"] and row["best"] else states[row["state"]]
+            assert said.startswith(f"{row['n']} {expected}"), (state, said)
+            assert not row["why"] or row["why"] in said, (state, said)
+            assert card.count("cc-chg") == (len(row["differs"]) if row["settings"] else 1 if row.get("diff_stat") else 0), (state, said)
+        assert sum("Final check" in c or "Best so far" in c for c in cards.values()) == sum(1 for r in doc["rows"] if r["checked"] or (doc["live"] and r["best"])), state

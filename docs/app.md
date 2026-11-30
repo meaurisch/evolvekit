@@ -486,7 +486,10 @@ Under the strip, the tabs:
   opens a combination wherever it is. Tick up to two: they stay picked and are
   ringed in every plot. *Save as .csv* has every combination, whatever the
   filter shows. The address keeps the state, the reason, the sort and the
-  combination that is open.
+  combination that is open. On a phone each combination is a card (its
+  settings that are not today's, as *today → value*; *Only changes* leaves out
+  its line of measures), *Sort* and *Filter* are sheets, *Show 25 more* adds to
+  the list, and what is picked stays on top of it, with a tray at the bottom.
 - **Cases** — a row per study case, a dot per try, and how many tries beat
   today on it (*ahead of today*, never *better*: these are not checked).
 - **Settings** — one panel per tuned setting: the value tried across, the

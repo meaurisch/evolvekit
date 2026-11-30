@@ -1376,7 +1376,7 @@ def test_a_run_that_ends_is_drawn_by_parts_as_any_poll():
       function draw() { did.push("whole"); } function openAsked() {}
       function watchRuns() { did.push("runs"); } function drawHead() { did.push("head"); } function drawNotices() {} function companion() {}
       function drawStrip() { did.push("strip"); } function drawGroups() { did.push("groups"); } function drawView() { did.push("view"); }
-      S.st = {over: false, owed: false};
+      S.st = {over: false, owed: false}; S.holdCards = function (draw) { draw(); };
       update(); did.push("|");
       live = false; S.st.owed = true; update(); did.push("|"); update(); did.push("|");
       S.st.owed = false; update();

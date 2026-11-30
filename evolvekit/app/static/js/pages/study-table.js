@@ -226,6 +226,12 @@
     return { rows: shown, from: shown.length ? at + 1 : 0, to: at + shown.length, of: list.length, page: p, pages: Math.max(1, Math.ceil(list.length / size)) };
   }
 
+  /** A phone's pages, one after the other: the first `n` (from 1) of `list`, `{rows, page, more}`; `more` is how many the next press adds. */
+  function upTo(list, n, size) {
+    var p = clamp(n, list.length, size), shown = list.slice(0, p * size);
+    return { rows: shown, page: p, more: Math.min(size, list.length - shown.length) };
+  }
+
   // ------------------------------------------------------------------ the address
   /** The keys of the address this table owns, `{state, why, sort, n}`; a key at its default is left out (of the sort, with
       the document that has the goal). */
@@ -282,18 +288,21 @@
     return { key: key, dir: col.goal || (col.group === "measure" && col.direction === "higher") ? "desc" : "asc" };
   }
   /** A column's name inside a sentence: "tour length", "number". */
-  function nameOf(col) { return col.key === "n" ? "number" : String(col.label).replace(/^[A-Z](?=[a-z])/, function (c) { return c.toLowerCase(); }); }
+  function nameOf(col) { return col.key === "n" ? "number" : EK.uncapital(col.label); }
+  /** Which way a column is sorted, in words: "best first". */
+  function wayWords(col, dir) {
+    var up = dir === "asc";
+    if (col.goal) return up ? "best last" : "best first";
+    if (col.key === "state") return up ? "running first" : "left out first";
+    if (col.code) return up ? "least added first" : "most added first";
+    if (col.type === "bool") return up ? "off first" : "on first";
+    if (numeric(col) || col.key === "n" || col.key === "round") return up ? "smallest first" : "largest first";
+    return up ? "A to Z" : "Z to A";
+  }
   /** A sort in words: "tour length, best first". */
   function sortWords(doc, sort, opts) {
-    var now = sort || defaultSort(doc), col = columns(doc, opts).filter(function (c) { return c.key === now.key; })[0], up = now.dir === "asc", words;
-    if (!col) return "";
-    if (col.goal) words = up ? "best last" : "best first";
-    else if (col.key === "state") words = up ? "running first" : "left out first";
-    else if (col.code) words = up ? "least added first" : "most added first";
-    else if (col.type === "bool") words = up ? "off first" : "on first";
-    else if (numeric(col) || col.key === "n" || col.key === "round") words = up ? "smallest first" : "largest first";
-    else words = up ? "A to Z" : "Z to A";
-    return nameOf(col) + ", " + words;
+    var now = sort || defaultSort(doc), col = columns(doc, opts).filter(function (c) { return c.key === now.key; })[0];
+    return col ? nameOf(col) + ", " + wayWords(col, now.dir) : "";
   }
 
   // ------------------------------------------------------------------ what a poll changed
@@ -323,15 +332,17 @@
   function sameValue(x, y) { return x === y || (x == null && y == null); }
 
   Object.assign(S, { table: { CHIPS: CHIPS, columns: columns, shownColumns: shownColumns, cell: cell, defaultSort: defaultSort, rows: rows,
-    ops: ops, filterOf: filterOf, filterWords: filterWords, clamp: clamp, page: page, address: address, fromAddress: fromAddress, reconcile: reconcile,
-    rowOfNumber: rowOfNumber, nextSort: nextSort, sortWords: sortWords, changes: changes, differ: differ, goalOf: goalOf } });
+    ops: ops, filterOf: filterOf, filterWords: filterWords, clamp: clamp, page: page, upTo: upTo, address: address, fromAddress: fromAddress, reconcile: reconcile,
+    rowOfNumber: rowOfNumber, nextSort: nextSort, sortWords: sortWords, wayWords: wayWords, changes: changes, differ: differ, goalOf: goalOf } });
 })();
 
 /* The table on the page: the tab Combinations (`EK.study.combinationsHtml`, whole; `drawCombinations`, what changed),
    what is picked, and what is pressed there (`combinationActs`). The controls (chips, filters, popovers, Find a number,
    Columns, the switch) are drawn once, with the tab; a poll changes the counts in the chips, the conditions in force,
    the head, the cells that are others, and the line under the table, each by itself, so that nothing that is typed,
-   open, pressed or scrolled is lost. What the reader chose is `EK.study.st.table`, in no document. */
+   open, pressed or scrolled is lost. What the reader chose is `EK.study.st.table`, in no document. On a phone the same
+   rows are cards (`EK.comboCards`), the popovers are sheets (`Sort` among them) and the pages follow one another; a page
+   number is then how many of them are shown, so that a phone that is turned shows the same. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -376,7 +387,8 @@
   /** The picked bar; empty on a tab that shows no combination. */
   function pickedHtml() {
     if (["overview", "combinations", "settings", "code", "cases"].indexOf(S.st.view) < 0) return "";
-    return EK.pickedBar(picks().map(function (id) { return { id: id, n: numberOf(id) }; }).filter(function (p) { return p.n != null; }), rowHref);
+    var list = picks().map(function (id) { return { id: id, n: numberOf(id) }; }).filter(function (p) { return p.n != null; });
+    return EK.isPhone() ? EK.pickedTray(list) : EK.pickedBar(list, rowHref);
   }
 
   // ------------------------------------------------------------------ the parts
@@ -400,11 +412,12 @@
     }).filter(function (r) { return r.count || r.on; });
   }
   function reasonWords(key) { return ((((S.st.status.runs || {}).reasons || []).filter(function (r) { return r.key === key; })[0]) || { label: key }).label; }
+  var SHORT = { full: "Full", quick: "Quick" };  // a chip's word, of a phone
   /** The chips of the states, with the document's counts; *Running* while something can be. */
   function chips() {
-    var t = own(), counts = rowsDoc().counts || {};
+    var t = own(), counts = rowsDoc().counts || {}, phone = EK.isPhone();
     return T.CHIPS.map(function (key) {
-      return { key: key, words: key === "all" ? "All" : EK.stateWord(key), state: key === "all" ? null : key, count: counts[key] || 0, on: t.chip === key,
+      return { key: key, words: key === "all" ? "All" : (phone && SHORT[key]) || EK.stateWord(key), state: key === "all" ? null : key, count: counts[key] || 0, on: t.chip === key,
         hidden: key === "running" && !rowsDoc().live && !counts.running && t.chip !== key };
     });
   }
@@ -432,16 +445,36 @@
     if (d.rows.length) return "";
     return s.phase === "queued" ? "Waiting for its turn." : s.phase === "starting" || s.phase === "search" ? "The first combinations land here soon." : "No combination was tried.";
   }
+  /** What the rows are sorted by. */
+  function sorted() { var t = own(); return t.sort && columnOf(t.sort.key) ? t.sort : T.defaultSort(rowsDoc()); }
+  /** The *Sort* button of a phone: `{words, way (the arrow), label}`. */
+  function sortButton() {
+    var sort = sorted(), col = columnOf(sort.key);
+    return { words: "Sort: " + (col ? col.label : ""), way: sort.dir === "asc" ? "↑" : "↓", label: "Sort: " + T.sortWords(rowsDoc(), sort, study()) };
+  }
   /** Every part of the tab that a poll may change. */
   function parts() {
-    var t = own(), d = rowsDoc(), list = T.rows(d, t, study()), pg = T.page(list, t.page, PAGE), all = allColumns(), sort = t.sort && columnOf(t.sort.key) ? t.sort : T.defaultSort(d), goal = T.goalOf(d) || {};
-    var table = EK.comboTable({ cols: T.shownColumns(all, t, pg.rows), rows: pg.rows, sort: sort, picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live, waits: S.unread(), href: rowHref });
-    var why = reasons(), none = noRows(), words = T.sortWords(d, sort, study()).replace(/, best first$/, "");
-    var foot = pg.of ? html`<span>${pg.from === pg.to ? EK.int(pg.from) : EK.int(pg.from) + " to " + EK.int(pg.to)} of ${EK.int(pg.of)} · sorted by ${words}</span>${pg.pages > 1 ? html`<span class="actions">${turn("Previous", pg.page - 1, pg.page > 1)}${turn("Next", pg.page + 1, pg.page < pg.pages)}</span>` : ""}` : "";
-    return { none: none, table: table, columns: columnsWords(all),
+    var t = own(), d = rowsDoc(), phone = EK.isPhone(), list = T.rows(d, t, study()), all = allColumns(), sort = sorted(), goal = T.goalOf(d) || {}, none = noRows();
+    var words = T.sortWords(d, sort, study()).replace(/, best first$/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live, waits: S.unread(), href: rowHref };
+    var of = phone ? cards(list, all, words, drawn) : table(list, all, sort, words, drawn), why = reasons();
+    return { phone: phone, none: none, table: of.table, columns: columnsWords(all), sort: sortButton(),
       slots: { "combo-reasons": String(why.length ? EK.chips(why, { label: "Show by reason", act: "reason-chip", cls: "is-reasons" }) : ""), "combo-filters": String(EK.filterRow(filterWords())),
-        "combo-picked": String(pickedHtml()), "combo-foot": String(foot),
-        "combo-empty": String(none ? html`<div class="plot-empty"><p class="type-body">${none}</p></div>` : pg.of ? "" : html`<div class="combo-nothing"><p class="type-body">Nothing matches: ${inForce().join(" · ")}.</p>${EK.button("Clear", { kind: "secondary", size: "s", act: "table-clear" })}</div>`) } };
+        "combo-picked": String(pickedHtml()), "combo-foot": String(of.foot),
+        "combo-empty": String(none ? html`<div class="plot-empty"><p class="type-body">${none}</p></div>` : list.length ? "" : html`<div class="combo-nothing"><p class="type-body">Nothing matches: ${inForce().join(" · ")}.</p>${EK.button("Clear", { kind: "secondary", size: "s", act: "table-clear" })}</div>`) } };
+  }
+  /** The table of a desktop, a page of `list`, and the line under it. */
+  function table(list, all, sort, words, drawn) {
+    var t = own(), pg = T.page(list, t.page, PAGE);
+    var foot = pg.of ? html`<span>${pg.from === pg.to ? EK.int(pg.from) : EK.int(pg.from) + " to " + EK.int(pg.to)} of ${EK.int(pg.of)} · sorted by ${words}</span>${pg.pages > 1 ? html`<span class="actions">${turn("Previous", pg.page - 1, pg.page > 1)}${turn("Next", pg.page + 1, pg.page < pg.pages)}</span>` : ""}` : "";
+    return { foot: foot, table: EK.comboTable(Object.assign({ cols: T.shownColumns(all, t, pg.rows), rows: pg.rows, sort: sort }, drawn)) };
+  }
+  /** The cards of a phone: those picked, whatever the filter, then the first of `list`; and the press that shows more of it. */
+  function cards(list, all, words, drawn) {
+    var top = picks().map(rowOf).filter(Boolean), rest = list.filter(function (r) { return picks().indexOf(r.id) < 0; }), up = T.upTo(rest, own().page, PAGE);
+    var shown = list.length - rest.length + up.rows.length;  // of those the filter leaves
+    var foot = up.more ? EK.button("Show " + EK.int(up.more) + " more · " + EK.int(shown) + " of " + EK.int(list.length), { kind: "secondary", act: "more", attrs: { "data-to": up.page + 1, "data-from": top.length + up.rows.length } })
+      : list.length ? html`<span>${EK.plural(list.length, "combination")} shown</span>` : "";
+    return { foot: foot, table: EK.comboCards(Object.assign({ cols: all, picked: top, rest: up.rows, then: words }, drawn)) };
   }
   function turn(word, to, can) { return EK.button(word, { kind: "secondary", size: "s", act: "page", arg: word, cls: "pill-btn", label: word + " page", attrs: { "data-to": to, "aria-disabled": can ? null : "true" } }); }
 
@@ -450,19 +483,21 @@
   function csvHref() { return EK.withToken(EK.studyPath(S.st.slug, "/download/combinations" + S.runQ())); }
   function kindShown() { return ((S.st.status || {}).group || {}).name || ""; }
   function tools(p) {
-    return html`<div class="combo-tools"><div id="combo-chips">${EK.chips(chips(), { label: "Show by state", act: "chip" })}</div>
-      <div class="combo-controls"><form class="combo-find" data-submit="find-number"><input type="text" class="input" id="find-number" inputmode="numeric" placeholder="Find a number" aria-label="Find a combination by its number" autocomplete="off"><span class="field-msg is-error" id="find-error" role="alert"></span></form>
-      ${EK.button("+ Filter", { kind: "secondary", size: "s", act: "pop", arg: "filter", cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-filter" })}
-      ${EK.button(p.columns, { kind: "secondary", size: "s", act: "pop", arg: "columns", cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-columns" })}
-      ${S.isCode() ? "" : html`<button type="button" class="combo-switch" role="switch" id="only-changes" aria-checked="${own().onlyChanges ? "true" : "false"}" data-act="only-changes"><i aria-hidden="true"></i><span>Only changes</span></button>`}
-      ${EK.link("Save as .csv", { href: csvHref(), download: true, cls: "pill-btn combo-csv", attrs: { title: "Every combination, whatever the filter shows" } })}<div id="combo-pop"></div></div></div>`;
+    function opens(which, words, o) { return EK.button(words, Object.assign({ kind: "secondary", size: "s", act: "pop", arg: which, cls: "pill-btn", haspopup: "dialog", expanded: "false", id: "pop-" + which }, o)); }
+    var find = html`<form class="combo-find" data-submit="find-number"><input type="text" class="input" id="find-number" inputmode="numeric" placeholder="Find a number" aria-label="Find a combination by its number" autocomplete="off"><span class="field-msg is-error" id="find-error" role="alert"></span></form>`;
+    var only = S.isCode() ? "" : html`<button type="button" class="combo-switch" role="switch" id="only-changes" aria-checked="${own().onlyChanges ? "true" : "false"}" data-act="only-changes"><i aria-hidden="true"></i><span>Only changes</span></button>`;
+    var csv = EK.link("Save as .csv", { href: csvHref(), download: true, cls: "pill-btn combo-csv", attrs: { title: "Every combination, whatever the filter shows" } });
+    var controls = p.phone ? html`<div class="combo-controls">${opens("sort", html`<span class="sort-words">${p.sort.words}</span><span class="sort-way" aria-hidden="true">${p.sort.way}</span>`, { label: p.sort.label, cls: "pill-btn combo-sort" })}${opens("filter", "Filter")}${only}</div>
+        <div class="combo-controls">${find}${csv}</div><div id="combo-pop"></div>`
+      : html`<div class="combo-controls">${find}${opens("filter", "+ Filter")}${opens("columns", p.columns)}${only}${csv}<div id="combo-pop"></div></div>`;
+    return html`<div class="combo-tools"><div id="combo-chips">${EK.chips(chips(), { label: "Show by state", act: "chip" })}</div>${controls}</div>`;
   }
   /** The tab, whole. */
   function combinationsHtml(p) {
     p = p || parts();
     function slotOf(name) { return html`<div data-slot="${name}">${EK.raw(p.slots[name])}</div>`; }
-    return html`<div class="combos${p.none ? " is-none" : ""}" id="combos">${tools(p)}${slotOf("combo-reasons")}${slotOf("combo-filters")}${slotOf("combo-picked")}
-      <div class="combo-box" id="combo-box"><div class="combo-scroll" id="combo-scroll" tabindex="0" role="region" aria-label="Combinations">${p.table.markup}</div><p class="combo-more" id="combo-more" hidden></p></div>
+    return html`<div class="combos${p.phone ? " is-cards" : ""}${p.none ? " is-none" : ""}" id="combos">${tools(p)}${slotOf("combo-reasons")}${slotOf("combo-filters")}${slotOf("combo-picked")}
+      ${p.phone ? p.table.markup : html`<div class="combo-box" id="combo-box"><div class="combo-scroll" id="combo-scroll" tabindex="0" role="region" aria-label="Combinations">${p.table.markup}</div><p class="combo-more" id="combo-more" hidden></p></div>`}
       ${slotOf("combo-empty")}${slotOf("combo-foot")}</div>`;
   }
   var drawn = null, drawnOf = "";
@@ -470,18 +505,17 @@
   function drawCombinations(panel) {
     var p = parts(), box = document.getElementById("combos");
     S.st.slots = null;
-    if (!box) {
-      S.hoverEscape();
-      own().pop = null;
-      panel.innerHTML = String(combinationsHtml(p));
-      var scroll = document.getElementById("combo-scroll");
-      scroll.scrollLeft = own().left;
-      scroll.addEventListener("scroll", function () { own().left = scroll.scrollLeft; moreRight(); });
-    } else {
+    if (!box || drawn.phone !== p.phone) drawWhole(panel, p, box);
+    else patch();
+    drawn = p;
+    drawnOf = kindShown();
+    moreRight();
+    function patch() {
       box.classList.toggle("is-none", !!p.none);
       syncChips(document.getElementById("combo-chips"), chips());
       syncText(EK.$("#pop-columns span"), p.columns);
       if (kindShown() !== drawnOf) leaveKind();
+      if (p.phone) drawSortButton(p.sort, drawn.sort);
       var csv = EK.$(".combo-csv"), only = document.getElementById("only-changes");
       if (csv && csv.getAttribute("href") !== csvHref()) csv.setAttribute("href", csvHref());
       if (only) only.setAttribute("aria-checked", own().onlyChanges ? "true" : "false");
@@ -489,11 +523,51 @@
         if (p.slots[name] !== drawn.slots[name]) S.redraw(EK.$('[data-slot="' + name + '"]', box), p.slots[name]);
       });
       if (p.table.head !== drawn.table.head) S.redraw(document.getElementById("combo-head"), p.table.head);
-      patchRows(document.getElementById("combo-rows"), drawn.table.rows, p.table.rows);
+      patchRows(document.getElementById("combo-rows"), drawn.table.rows, p.table.rows, p.phone);
     }
-    drawn = p;
-    drawnOf = kindShown();
-    moreRight();
+  }
+  /** The tab, whole: when it is shown, and when the page became a phone's or a desktop's (`was` is the tab of before: what is
+      typed, open and focused in it goes over). */
+  function drawWhole(panel, p, was) {
+    var t = own(), place = was && S.placeOf(panel), number = was ? document.getElementById("find-number").value : "", open = was && t.pop === "filter";
+    if (open) t.draft.value = typed();
+    S.hoverEscape();
+    t.pop = null;
+    panel.innerHTML = String(combinationsHtml(p));
+    var scroll = document.getElementById("combo-scroll");
+    if (scroll && !p.phone) {
+      scroll.scrollLeft = t.left;
+      scroll.addEventListener("scroll", function () { t.left = scroll.scrollLeft; moreRight(); });
+    }
+    if (number) document.getElementById("find-number").value = number;
+    if (open) openPop("filter");
+    if (place) place();
+  }
+  function drawSortButton(now, was) {
+    if (now.label === was.label && now.words === was.words && now.way === was.way) return;
+    var button = document.getElementById("pop-sort");
+    button.setAttribute("aria-label", now.label);
+    syncText(EK.$(".sort-words", button), now.words);
+    syncText(EK.$(".sort-way", button), now.way);
+  }
+  var BAR = 56;  // the app's bar, which stays over the top of the page
+  /** Draw, and leave the cards that are read where they are on the screen: of those in sight before and still there, the one that
+      moved least says by how much the page goes along. While the list's head is in sight nothing does; nor is there anything
+      to hold but the cards of a phone. */
+  function holdCards(draw) {
+    function list() { return EK.isPhone() && S.st.view === "combinations" ? document.getElementById("combo-rows") : null; }
+    var tops = {}, least = null, body = list();
+    if (body && body.getBoundingClientRect().top < BAR) EK.$$("article", body).forEach(function (el) {
+      var at = el.getBoundingClientRect();
+      if (at.bottom > BAR && at.top < window.innerHeight) tops[el.getAttribute("data-arg")] = at.top;
+    });
+    draw();
+    body = list();
+    if (body) EK.$$("article", body).forEach(function (el) {
+      var top = tops[el.getAttribute("data-arg")], by = top == null ? null : el.getBoundingClientRect().top - top;
+      if (by != null && (least == null || Math.abs(by) < Math.abs(least))) least = by;
+    });
+    if (least) window.scrollBy(0, least);
   }
   /** Another kind of case is shown: what the controls say of the one before goes (an open popover, a number that was not there). */
   function leaveKind() {
@@ -501,7 +575,7 @@
     t.pop = null;
     t.draft = {};
     document.getElementById("combo-pop").innerHTML = "";
-    ["filter", "columns"].forEach(function (k) { document.getElementById("pop-" + k).setAttribute("aria-expanded", "false"); });
+    expanded(null);
     syncText(document.getElementById("find-error"), "");
     input.removeAttribute("aria-invalid");
   }
@@ -515,26 +589,28 @@
       syncText(count, EK.int(c.count));
     });
   }
-  /** Bring the rows on the page from `was` to `next`: the cells that changed, the rows that came and went, their order. What
-      has the focus keeps it; when its row went, the table has it. */
-  function patchRows(body, was, next) {
-    var had = document.activeElement, inside = had && body.contains(had), place = inside ? S.placeOf(body) : null, tr = {};
-    EK.$$("tr", body).forEach(function (el) { tr[el.getAttribute("data-arg")] = el; });
+  /** What has the focus when what had it is gone: the rows, or the tab. */
+  function listEl() { return document.getElementById("combo-scroll") || document.getElementById("combo-rows"); }
+  /** Bring the rows on the page (the `cards` of a phone) from `was` to `next`: the cells that changed, the rows that came and
+      went, their order. What has the focus keeps it; when its row went, the table has it. */
+  function patchRows(body, was, next, cards) {
+    var had = document.activeElement, inside = had && body.contains(had), place = inside ? S.placeOf(body) : null, at = {}, tag = cards ? "article" : "tr";
+    (cards ? [].slice.call(body.children) : EK.$$("tr", body)).forEach(function (el) { at[el.getAttribute("data-arg")] = el; });
     var change = T.changes(was, next);
-    function made(markup) { var t = document.createElement("tbody"); t.innerHTML = markup; return t.firstChild; }
-    change.gone.forEach(function (id) { if (tr[id]) tr[id].remove(); });
+    function made(markup) { var t = document.createElement(cards ? "div" : "tbody"); t.innerHTML = markup; return t.firstChild; }
+    change.gone.forEach(function (id) { if (at[id]) at[id].remove(); });
     change.rows.forEach(function (c, i) {
-      var r = next[i], el = c.fresh ? made(EK.comboRow(r)) : tr[c.id];
+      var r = next[i], el = !c.fresh ? at[c.id] : made((cards ? EK.cardItem : EK.comboRow)(r));
       if (c.cls) el.className = r.cls;
       if (c.cells.length) {
-        var fresh = made("<tr>" + r.cells.join("") + "</tr>"), cells = EK.$$("td, th", fresh);
-        c.cells.forEach(function (k) { el.replaceChild(cells[k], el.children[k]); });
+        var fresh = [].slice.call(made("<" + tag + ">" + r.cells.join("") + "</" + tag + ">").children);
+        c.cells.forEach(function (k) { el.replaceChild(fresh[k], el.children[k]); });
       }
       if (body.children[i] !== el) body.insertBefore(el, body.children[i] || null);
     });
     if (!inside || document.activeElement === had) return;
     if (had.isConnected) had.focus({ preventScroll: true });
-    else if (!place()) document.getElementById("combo-scroll").focus({ preventScroll: true });
+    else if (!place()) listEl().focus({ preventScroll: true });
   }
   /** The line under the table: how many settings' columns are past its right edge. */
   function moreRight() {
@@ -550,14 +626,17 @@
   /** Say something once, in the page's live region. */
   function sayTable(text) { var el = document.getElementById("table-said"); if (el) el.textContent = text; }
 
-  // ------------------------------------------------------------------ the popovers
+  // ------------------------------------------------------------------ the popovers; on a phone, sheets
+  var PANELS = { sort: sortPanel, filter: filterPanel, columns: columnsPanel };
+  function expanded(which) { Object.keys(PANELS).forEach(function (k) { var b = document.getElementById("pop-" + k); if (b) b.setAttribute("aria-expanded", which === k ? "true" : "false"); }); }
   function openPop(which) {
     var t = own(), host = document.getElementById("combo-pop"), was = t.pop;
     if (was === "filter") own().draft.value = typed();
     t.pop = was === which ? null : which;
-    ["filter", "columns"].forEach(function (k) { var b = document.getElementById("pop-" + k); if (b) b.setAttribute("aria-expanded", t.pop === k ? "true" : "false"); });
-    host.innerHTML = t.pop === "filter" ? String(filterPanel()) : t.pop === "columns" ? String(columnsPanel()) : "";
-    var first = t.pop && EK.$("input", host), opener = document.getElementById("pop-" + (t.pop || was));
+    expanded(t.pop);
+    host.innerHTML = t.pop ? String(PANELS[t.pop]()) : "";
+    // A sheet begins at its name, or where it is sorted: a field that has the focus would bring the keyboard over it.
+    var first = t.pop && EK.$(t.pop === "sort" ? '[aria-pressed="true"]' : EK.isPhone() ? "h3" : "input", host), opener = document.getElementById("pop-" + (t.pop || was));
     if (first) first.focus(); else if (opener) opener.focus();
   }
   /** Close the popover that is open; whether there was one. */
@@ -575,7 +654,14 @@
     var op = offered.some(function (x) { return x.op === d.op; }) ? d.op : (offered[0] || {}).op;
     return { cols: cols, column: col ? col.key : null, col: col, ops: offered, op: op, value: d.value, error: d.error, find: d.find };
   }
-  function filterPanel() { var d = draft(); return EK.filterPanel(Object.assign(d, { condition: EK.filterCondition(d) })); }
+  function filterPanel() { var d = draft(); return EK.filterPanel(Object.assign(d, { condition: EK.filterCondition(d), sheet: EK.isPhone() })); }
+  /** What *Sort* offers: the measures, the settings and the rest of what a card shows. */
+  function sortOf() {
+    var all = allColumns().filter(function (c) { return c.sort; }), sort = sorted(), col = columnOf(sort.key);
+    function of(groups) { return all.filter(function (c) { return groups.indexOf(c.group) >= 0; }); }
+    return { groups: [["Measures", of(["measure"])], [S.isCode() ? "Code" : "Settings", of(["setting"])], ["Other", of(["fixed", "round"])]], sort: sort, way: col ? T.wayWords(col, sort.dir) : "" };
+  }
+  function sortPanel() { return EK.sortPanel(sortOf()); }
   function columnsPanel() { var all = allColumns(); return EK.columnsPanel({ cols: choosable(all), off: offKeys(all), settings: !S.isCode(), onlyChanged: own().onlyChanged }); }
   /** The value as it stands in the popover. */
   function typed() {
@@ -593,8 +679,9 @@
   }
   function clearAll() { return { chip: "all", why: null, filters: [] }; }
   /** Redraw after `el` was pressed, with what now stands in its place where it was on the screen: a bar that comes above the
-      table moves nothing under the pointer. */
+      table moves nothing under the pointer. On a phone it went to the top of the cards: the others stay (`holdCards`). */
   function inPlace(el, selector) {
+    if (EK.isPhone()) { holdCards(S.drawView); return; }
     var y = el.getBoundingClientRect().top;
     S.drawView();
     var now = EK.$(selector);
@@ -605,18 +692,26 @@
     return {
       chip: function (el) { choose({ chip: arg(el), why: null }); },
       "reason-chip": function (el) { choose({ why: own().why === arg(el) ? null : arg(el) }); },
-      "table-clear": function () { choose(clearAll()); document.getElementById("combo-scroll").focus({ preventScroll: true }); },
+      "table-clear": function () { choose(clearAll()); listEl().focus({ preventScroll: true }); },
       sort: function (el) {
         var d = rowsDoc();
         choose({ sort: T.nextSort(d, own().sort, arg(el), study()) });
+        if (own().pop === "sort") S.redraw(document.getElementById("sort-list"), String(EK.join(EK.sortRows(sortOf()))));
         sayTable("Sorted by " + T.sortWords(d, own().sort, study()));
       },
       page: function (el) { own().page = Number(el.getAttribute("data-to")); S.drawView(); },
+      /** A phone's next page, under the one before: the first card of it has the focus. */
+      more: function (el) {
+        own().page = Number(el.getAttribute("data-to"));
+        S.drawView();
+        var card = EK.$$("#combo-rows article")[Number(el.getAttribute("data-from"))], link = card && EK.$("a", card);
+        if (link) link.focus({ preventScroll: true });
+      },
       "only-changes": function () { own().onlyChanges = !own().onlyChanges; S.drawView(); },
       /** A row, its number, a picked number: the combination's drawer. A tick box and text that is being selected are not it. */
       row: function (el, ev) {
         if (ev && ev.target && ev.target.closest && ev.target.closest(".c-pick")) return;
-        if (el.tagName === "TR") {
+        if (el.tagName !== "A") {
           if (window.getSelection && String(window.getSelection())) return;
           var link = el.querySelector("a");
           if (link) link.focus({ preventScroll: true });  // what has the focus again when the drawer closes
@@ -627,14 +722,15 @@
         var id = arg(el), gone = null;
         if (el.checked) gone = pick(id); else unpick(id);
         if (gone) EK.toast("done", "Two at most: " + numberOf(gone) + " is not picked any more");
+        if (EK.isPhone()) sayTable(numberOf(id) + (el.checked ? " is picked, on top of the list" : " is not picked any more"));
         inPlace(el, '#combo-rows input[data-arg="' + id + '"]');
       },
       pick: function (el) { fromCard(); pick(arg(el)); S.drawView(); },
       unpick: function (el) { fromCard(); unpick(arg(el)); S.drawView(); },
       "unpick-all": function () {
         S.st.picks = [];
-        S.drawView();
-        var to = document.getElementById("combo-scroll") || EK.$(".tab.is-on");
+        holdCards(S.drawView);
+        var to = listEl() || EK.$(".tab.is-on");
         if (to) to.focus({ preventScroll: true });
       },
       "find-number": function () {
@@ -646,6 +742,8 @@
       },
       pop: function (el) { openPop(arg(el)); },
       /** Cancel, or Done: a filter that was not added is let go (Escape keeps what was typed). */
+      /** A press beside a sheet: as Escape. */
+      "pop-out": function () { closePop(); },
       "pop-close": function () { var filter = own().pop === "filter"; closePop(); if (filter) own().draft = {}; },
       "filter-find": function (el) {
         var d = own().draft, was = draft().column;
@@ -708,5 +806,5 @@
   }
 
   Object.assign(S, { newTable: newTable, rowOf: rowOf, reconcileTable: reconcileTable, tableKeys: tableKeys, picks: picks, pick: pick, unpick: unpick, pickedHtml: pickedHtml,
-    combinationsHtml: combinationsHtml, drawCombinations: drawCombinations, combinationActs: combinationActs, closePop: closePop, notHere: notHere, barScale: barScale });
+    combinationsHtml: combinationsHtml, drawCombinations: drawCombinations, combinationActs: combinationActs, closePop: closePop, holdCards: holdCards, notHere: notHere, barScale: barScale });
 })();

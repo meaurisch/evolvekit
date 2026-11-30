@@ -269,6 +269,8 @@
     return isFinite(v) ? v : null;
   };
   EK.capital = function (s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); };
+  /** A name inside a sentence: "Tour length" is "tour length", "CO2" stays. */
+  EK.uncapital = function (s) { return String(s || "").replace(/^[A-Z](?=[a-z])/, function (c) { return c.toLowerCase(); }); };
   /** Figures inside a serif heading switch to Overpass 700 (the design's rule).
       The figures are found in the plain text and each piece escaped once, so an
       entity's digits (the 39 of &#39;) are never wrapped. */

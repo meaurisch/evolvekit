@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from test_app_page import STUDY_PAGE, _page_function, _study
+from test_app_page import STUDY_PAGE, _contrast, _page_function, _study
 
 STATIC = Path(__file__).resolve().parents[1] / "evolvekit" / "app" / "static"
 NODE_GLOBALS = ("var window = {}, document = {addEventListener: function () {}}, navigator = {}, "
@@ -717,3 +717,318 @@ def test_the_frozen_block_has_one_edge_at_its_right():
     assert "border-right" in edge and "clip-path" not in css[css.index(".combo-table .is-frozen"):css.index(".combo-table tbody tr {")]
     assert ".combo-table .c-why.is-first { border-left: 0; }" in css, "no second line beside it"
     assert "var(--row)" in re.search(r"\.is-frozen\.c-state::before \{([^}]*)\}", css)[1], "no seam between the frozen cells"
+
+
+
+# ---------------------------------------------------------------------------------------------- cards on a phone
+
+CSS = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+
+
+def _cards(doc: dict, *parts: str):
+    """The tab as `_tab`, on a phone."""
+    return _tab(doc, "phone(true);", *parts)
+
+
+def _card(markup: str, n: int) -> str:
+    return re.search(rf'<article data-act="row" data-arg="g000-c{n:04d}".*?</article>', markup, re.S)[0]
+
+
+def _order(markup: str) -> list[int]:
+    return [int(n) for n in re.findall(r'<article data-act="row" data-arg="g000-c(\d+)"', markup)]
+
+
+def _parts(card: str) -> dict[str, str]:
+    """A card's parts by their class."""
+    return dict(re.findall(r'<div class="cc-(\w+)"[^>]*>(.*?)</div>(?=<div class="cc-|</article>)', card, re.S))
+
+
+def _changes(card: str) -> list[str]:
+    return [_plain(x) for x in _parts(card)["changes"].split('<span class="cc-chg">')[1:]]
+
+
+def _many(n: int = 60) -> dict:
+    return {**document(), "rows": [_row(i, pct=n - i) for i in range(1, n + 1)], "counts": {"all": n, "running": 0, "full": n, "quick": 0, "failed": 0, "out": 0}}
+
+
+DRAWN = "process.stdout.write(JSON.stringify(tab()));"
+
+
+def test_a_phone_has_a_card_per_combination_in_place_of_the_table():
+    out = _cards(document(), DRAWN)
+    assert "<table" not in out and "combo-scroll" not in out and "pop-columns" not in out, "cards, no squeezed table, no columns chooser"
+    assert _order(out) == [2, 8, 12, 3, 1, 11, 7, 9, 6, 5, 4, 10], "the goal, best first, as the table"
+    chips = re.findall(r'class="seg-chip" data-act="chip" data-arg="(\w+)"[^>]*>(.*?)</button>', out, re.S)
+    assert [_plain(body) for _, body in chips] == ["All 12", "Running 1", "Full 7", "Quick 1", "Failed 2", "Left out 1"]
+    tools = out[:out.index('data-slot="combo-reasons"')]
+    said = [tools.index(x) for x in ('id="pop-sort"', 'id="pop-filter"', 'id="only-changes"', 'id="find-number"', "combo-csv")]
+    assert said == sorted(said), "Sort and Filter and the switch, then Find a number and the file"
+    assert 'aria-label="Sort: cost, best first"' in tools and "Sort: Cost ↓" in _plain(tools) and "+ Filter" not in tools
+
+
+def test_a_card_says_its_number_state_goal_round_measures_changes_and_reason():
+    doc = document()
+    doc["rows"][1]["measures"]["time"] = 39.9
+    doc["rows"][1].update(settings={"size": 1200, "mode": "slow", "keep": True, "cost": 1.5}, differs=["keep", "size", "mode"])
+    out = _cards(doc, DRAWN)
+    best = _parts(_card(out, 2))
+    assert 'href="#/study/t?run=r1&amp;view=combinations&amp;n=2"' in best["top"] and _plain(best["top"]) == "2 Full look"
+    assert 'aria-label="Pick 2"' in best["top"] and "c-pick" in best["top"]
+    assert "goal-bar" in best["goal"] and _plain(best["goal"]) == "9.5 % lower"
+    assert _plain(best["line"]) == "Round 1 · time 39.9 s"
+    assert _changes(_card(out, 2)) == ["Size 40 → 1,200", "Mode fast → slow", "Keep off → on"], "in the study's order, today's value first"
+    assert _plain(best["why"]) == ""
+    failed, quick, value, none = (_parts(_card(out, n)) for n in (4, 3, 9, 11))
+    assert _plain(failed["why"]) == "Ran out of time." and _plain(failed["goal"]) == "" and "is-failed" in _card(out, 4)
+    assert "is-hollow" in quick["goal"] and "is-few" in _card(out, 3) and "today 101 km on these 3 cases" in _card(out, 3)
+    assert "on 3 cases" in _plain(quick["line"]), "a phone has no tooltip"
+    assert _plain(value["goal"]) == "90 km", "no percent, but a value"
+    assert _plain(none["changes"]) == "", "values that were not kept are blank"
+    assert _changes(_card(out, 12)) == ["Size 40 → 5"]
+
+
+def test_only_changes_leaves_out_the_line_of_measures_and_keeps_the_reason():
+    out = _cards(document(), "S.st.table.onlyChanges = true; " + DRAWN)
+    assert 'aria-checked="true"' in out and _plain(_parts(_card(out, 2))["line"]) == ""
+    assert "9.5 % lower" in _card(out, 2) and _changes(_card(out, 2)) == ["Size 40 → 20"] and "Ran out of time." in _card(out, 4)
+
+
+def test_a_column_hidden_on_a_desktop_is_not_missing_from_the_cards():
+    out = _cards(document(), 'S.st.table.hidden = ["s:size"]; S.st.table.onlyChanged = true; ' + DRAWN)
+    assert _changes(_card(out, 2)) == ["Size 40 → 20"], "a phone has nothing to show it again with"
+
+
+def test_a_cards_names_of_any_length_and_kind_are_escaped():
+    doc = document()
+    doc["settings"][0].update(label="<em>label" + "/long" * 40, today_text="<em>today")
+    doc["measures"][1].update(label="<em>goal", unit="<em>unit")
+    doc["measures"][0].update(label="<em>time", unit="<em>s")
+    doc["rows"][0].update(why='<em>why"', id='"><em>id', texts={"size": "<em>text"}, measures={"cost": 98, "time": 3}, change_pct=None)
+    out = _cards(doc, """S.st.table.filters = [{column: "s:mode", op: "is", value: "<em>value"}]; S.st.picks = [DOC.rows[0].id, "g000-c0002"];
+      var other = tab(); S.st.table.filters = [];
+      process.stdout.write(JSON.stringify(other + tab() + EK.sortPanel({groups: [["<em>group", S.table.columns(DOC)]], sort: {key: "s:size", dir: "asc"}, way: "<em>way"})));""")
+    assert "<em" not in out
+    for said in ("&lt;em&gt;label", "&lt;em&gt;today", "&lt;em&gt;goal", "&lt;em&gt;time", "&lt;em&gt;s", "&lt;em&gt;unit", "&lt;em&gt;why&quot;", "&quot;&gt;&lt;em&gt;id", "&lt;em&gt;text", "&lt;em&gt;value", "&lt;em&gt;way"):
+        assert said in out, said
+    assert "overflow-wrap: anywhere" in re.search(r"\n\.combo-card \{([^}]*)\}", CSS)[1], "nor does one push the page sideways"
+
+
+def test_a_code_study_one_card_and_none():
+    code = code_document()
+    code["rows"][3]["diff_stat"] = None
+    out = _study(PAGE, f"var DOC = {json.dumps(code)}; open(DOC, {{code: true}}); phone(true); {DRAWN}")
+    assert _changes(_card(out, 2)) == ["Change +2 −1"] and _changes(_card(out, 4)) == [] and "only-changes" not in out
+    one = {**document(), "rows": document()["rows"][:1]}
+    out = _cards(one, DRAWN)
+    assert _order(out) == [1] and 'data-act="more"' not in out and "1 combination shown" in _plain(out)
+    out = _cards({**document(), "rows": [], "counts": {}}, DRAWN)
+    assert 'class="combos is-cards is-none"' in out and "No combination was tried." in out and not _order(out)
+    assert 'class="combos is-none"' in _tab({**document(), "rows": []}, DRAWN)
+
+
+def test_picked_cards_are_on_top_whatever_the_filter_and_the_tray_names_them():
+    out = _cards(document(), """
+      S.pick("g000-c0007"); S.pick("g000-c0003");
+      var all = tab(); S.st.table.chip = "full"; var full = tab(); S.st.table.chip = "failed"; S.st.table.why = "rule"; var failed = tab();
+      S.st.table.filters = [{column: "s:size", op: "above", value: 900}]; var nothing = tab();
+      S.unpick("g000-c0007"); var one = tab();
+      S.unpick("g000-c0003");
+      process.stdout.write(JSON.stringify({all: all, full: full, failed: failed, nothing: nothing, one: one, none: tab()}));""")
+    assert _order(out["all"]) == [7, 3, 2, 8, 12, 1, 11, 9, 6, 5, 4, 10], "in the order they were picked, and not twice"
+    assert _order(out["full"]) == [7, 3, 2, 8, 12, 1, 11, 9], "one is not a full look, and stays on top all the same"
+    assert _order(out["failed"]) == [7, 3, 10] and _order(out["nothing"]) == [7, 3] and "Nothing matches" in out["nothing"]
+    body = out["all"][out["all"].index('id="combo-rows"'):]
+    assert body.index(">Picked<") < body.index("c0007") < body.index("c0003") < body.index("Picked stay on top · then by cost") < body.index("c0002")
+    assert "Picked stay on top" not in out["nothing"] and "Picked stay on top" not in out["none"]
+    assert "12 combinations shown" in _plain(out["all"]) and "7 combinations shown" in _plain(out["full"]), "the rows the filter leaves"
+    tray = re.search(r'<div class="tray".*?</div>', out["all"], re.S)[0]
+    assert _plain(tray) == "2 picked · 7, 3 Clear" and 'data-act="unpick-all"' in tray and 'role="region" aria-label="Picked combinations"' in tray
+    assert "1 picked · 3 Clear" in _plain(out["one"]) and 'class="tray"' not in out["none"] and "picked-bar" not in out["all"]
+    assert _card(out["all"], 7).count("is-picked") == 1 and " checked" in _card(out["all"], 7) and " checked" not in _card(out["all"], 2)
+    on_cases = _cards(document(), "S.pick('g000-c0002'); S.st.view = 'cases'; process.stdout.write(JSON.stringify(String(S.pickedHtml())));")
+    assert 'class="tray"' in on_cases, "on the other tabs too"
+
+
+def test_the_first_cards_and_25_more():
+    got = _run("""var list = []; for (var i = 1; i <= 60; i++) list.push(i);
+      console.log(JSON.stringify([[1, 60], [2, 60], [3, 60], [9, 60], [1, 12], [1, 0], [0, 60], ["x", 60]].map(function (a) { var u = T.upTo(list.slice(0, a[1]), a[0], 25); return [u.rows.length, u.page, u.more]; })));""", data=document())
+    assert got == [[25, 1, 25], [50, 2, 10], [60, 3, 0], [60, 3, 0], [12, 1, 0], [0, 1, 0], [25, 1, 25], [25, 1, 25]]
+    out = _cards(_many(), """
+      var first = tab(); S.st.table.page = 2; var second = tab(); S.pick("g000-c0060"); var picked = tab(); S.st.table.page = 3;
+      process.stdout.write(JSON.stringify([first, second, picked, tab()]));""")
+    assert [len(_order(x)) for x in out] == [25, 50, 51, 60]
+    assert "Show 25 more · 25 of 60" in _plain(out[0]) and "Show 10 more · 50 of 60" in _plain(out[1]) and "Show 9 more · 51 of 60" in _plain(out[2])
+    assert 'data-act="more"' not in out[3] and "60 combinations shown" in _plain(out[3])
+    assert "Previous" not in _plain(out[1]) and "Next" not in _plain(out[1])
+
+
+def test_sort_is_a_sheet_that_stays_open_and_says_which_way():
+    out = _cards(document(), DOM, """
+      there = true; S.drawView = function () {}; S.keepAddress = function () {};
+      var acts = S.combinationActs(), t = S.st.table;
+      function pressed(arg) { return {getAttribute: function (k) { return k === "data-arg" ? arg : null; }, closest: function () { return null; }}; }
+      acts.pop(pressed("sort"));
+      var opened = el("combo-pop").innerHTML;
+      acts.sort(pressed("s:size")); var once = el("sort-list").innerHTML, said = el("table-said").textContent;
+      acts.sort(pressed("s:size")); var twice = el("sort-list").innerHTML;
+      acts["pop-out"](pressed(null));
+      process.stdout.write(JSON.stringify({opened: opened, once: once, twice: twice, said: said, sort: t.sort, pop: t.pop, shut: el("combo-pop").innerHTML, expanded: el("pop-sort").attrs["aria-expanded"]}));""")
+    assert 'role="dialog" aria-label="Sort" aria-modal="true"' in out["opened"] and "sheet-back" in out["opened"]
+    offered = re.findall(r'data-act="sort" data-arg="([^"]+)"', out["opened"])
+    assert offered == ["m:cost", "m:time", "s:size", "s:mode", "s:keep", "s:cost", "n", "state", "why", "round"], "the measures, the settings, and the rest of what a card shows"
+    on = re.findall(r'data-arg="([^"]+)" aria-pressed="true"[^>]*>(.*?)</button>', out["opened"], re.S)
+    assert [(k, _plain(v)) for k, v in on] == [("m:cost", "Cost best first ↓")]
+    assert "Size smallest first ↑" in _plain(out["once"]) and "Size largest first ↓" in _plain(out["twice"]) and out["said"] == "Sorted by size, smallest first"
+    assert out["sort"] == {"key": "s:size", "dir": "desc"} and out["pop"] is None and out["shut"] == "" and out["expanded"] == "false"
+
+
+def test_the_filter_is_a_sheet_on_a_phone_and_keeps_what_was_typed():
+    out = _cards(document(), DOM, """
+      there = true;
+      var acts = S.combinationActs(), t = S.st.table;
+      function filter() { acts.pop({getAttribute: function () { return "filter"; }}); }
+      filter();
+      var sheet = el("combo-pop").innerHTML;
+      el("filter-value").value = "12";
+      acts["pop-out"]({});
+      var left = [t.pop, t.draft.value];
+      phone(false); filter();
+      process.stdout.write(JSON.stringify([sheet, left, el("combo-pop").innerHTML]));""")
+    assert 'aria-modal="true"' in out[0] and "sheet-back" in out[0] and 'size="6"' not in out[0], "a picker, not a list of small lines"
+    assert out[1] == [None, "12"], "a press beside the sheet, as Escape, keeps it"
+    assert "aria-modal" not in out[2] and "sheet-back" not in out[2] and 'size="6"' in out[2]
+
+
+def test_the_cards_keep_everything_through_a_poll_and_the_runs_end():
+    doc = _many(30)
+    doc["live"] = True
+    out = _cards(doc, DOM, """
+      var t = S.st.table, log = [], made = {};
+      Object.assign(t, {chip: "full", sort: {key: "s:size", dir: "desc"}, page: 2, pop: null});
+      S.st.picks = ["g000-c0002"];
+      function item(id) {
+        if (made[id]) return made[id];
+        var x = made[id] = new El("item " + id);
+        x.attrs["data-arg"] = id; x.children = []; x.remove = function () { log.push("gone " + id); }; x.replaceChild = function () { log.push("part " + id); };
+        x.getBoundingClientRect = function () { return {top: 0, bottom: 10}; };
+        return x;
+      }
+      var body = el("combo-rows");
+      body.children = ["#picked", "g000-c0002", "#then"].concat(DOC.rows.map(function (r) { return r.id; }).filter(function (id) { return id !== "g000-c0002"; }).reverse()).map(item);
+      body.insertBefore = function () { log.push("put"); };
+      body.getBoundingClientRect = function () { return {top: 400}; };
+      EK.$$ = function (sel, of) { return sel === ".seg-chip" ? T.CHIPS.map(function (c) { var b = el("chip " + c); b.attrs["data-arg"] = c; return b; }) : of === body ? body.children : []; };
+      document.createElement = function () { var x = new El("made"); x.firstChild = x; x.children = []; Object.defineProperty(x, "innerHTML", {set: function (v) { log.push(/^<article data-act/.test(v) ? "new " + /data-arg="([^"]*)"/.exec(v)[1] : "parts"); }}); return x; };
+      var panel = el("panel");
+      S.drawCombinations(panel); there = true;
+      S.combinationActs().pop({getAttribute: function () { return "sort"; }});
+      S.drawCombinations(panel); writes = []; log = [];
+      var kept = JSON.stringify([t, S.st.picks]);
+      S.drawCombinations(panel);
+      var same = [writes.slice(), log.slice()]; writes = []; log = [];
+      S.st.combos = JSON.parse(JSON.stringify(DOC));
+      S.st.combos.rows.push(Object.assign({}, DOC.rows[0], {id: "g000-c0031", n: 31, settings: {size: 0}}));
+      S.st.combos.counts.all = 31; S.st.combos.counts.full = 31;
+      S.drawCombinations(panel);
+      var more = [writes.slice(), log.slice()]; writes = []; log = [];
+      body.children = body.children.concat([item("g000-c0031")]);
+      S.st.combos = JSON.parse(JSON.stringify(S.st.combos));
+      S.st.combos.live = false; S.st.status.phase = "done"; S.st.combos.rows[4].checked = "keep";
+      S.drawCombinations(panel);
+      process.stdout.write(JSON.stringify({same: same, more: more, ended: [writes, log], kept: JSON.stringify([t, S.st.picks]) === kept, pop: t.pop}));""")
+    assert out["same"] == [[], []]
+    assert set(out["more"][0]) == {"chip all part text", "chip full part text", '[data-slot="combo-foot"]'}, "the counts' words and the line under the cards"
+    assert out["more"][1] == ["new g000-c0031", "put"]
+    assert out["ended"] == [[], ["parts", "part g000-c0005"]], "the verdict's word on its one card; the sheet, the controls and the tray are not touched"
+    assert out["kept"] is True and out["pop"] == "sort"
+
+
+HOLD = """
+  var Y = {}, scrolled = [], T0 = 0;
+  function at(list) { list.forEach(function (x) { Y[x[0]] = x[1]; }); }
+  var body = {getBoundingClientRect: function () { return {top: T0}; }};
+  study(); S.st.view = "combinations"; phone(true);
+  document.getElementById = function (id) { return id === "combo-rows" ? body : null; };
+  EK.$$ = function () { return Object.keys(Y).map(function (id) { return {getAttribute: function () { return id; }, getBoundingClientRect: function () { return {top: Y[id], bottom: Y[id] + 200}; }}; }); };
+  window.innerHeight = 800;
+  window.scrollBy = function (x, y) { scrolled.push(y); };
+"""
+
+
+def test_what_is_read_stays_where_it_is_when_cards_come_go_or_move_above_it():
+    out = _study(HOLD, """
+      function move(top, from, to) { T0 = top; Y = {}; scrolled = []; at(from); S.holdCards(function () { Y = {}; at(to); }); return scrolled.slice(); }
+      phone(false);
+      var none = move(-500, [["a", 60]], [["a", 90]]);  // the rows of a table: its box scrolls, not the page
+      phone(true);
+      process.stdout.write(JSON.stringify([
+        move(-500, [["a", -300], ["b", 100], ["c", 310]], [["new", -300], ["a", -90], ["b", 310], ["c", 520]]),
+        move(-500, [["a", 60], ["b", 270], ["c", 480]], [["b", -440], ["a", 270], ["c", 480]]),
+        move(-500, [["a", 60], ["b", 270]], [["a", 60], ["b", 270], ["c", 480]]),
+        move(90, [["a", 100], ["b", 310]], [["new", 100], ["a", 310], ["b", 520]]),
+        move(-500, [["a", 60]], [["z", 60]]), none]));""")
+    assert out == [[210], [], [], [], [], []], "one above: along; one that went to the top, or came below, or the list's head in sight: nothing"
+    update = _page_function(STUDY_PAGE, "update")
+    assert "S.holdCards(drawAll)" in update and "if (moved)" in update, "a poll that redraws the strip over them too, but not another kind of case"
+    assert "holdCards(S.drawView)" in _page_function(STUDY_PAGE, "inPlace")
+
+
+def test_a_tick_on_a_phone_takes_no_one_to_the_top():
+    out = _cards(document(), """
+      var drew = 0, followed = 0, said = {textContent: ""};
+      S.drawView = function () { drew += 1; };
+      document.getElementById = function (id) { return id === "table-said" ? said : null; };
+      window.scrollBy = function () { followed += 1; };
+      S.combinationActs().tick({checked: true, getAttribute: function () { return "g000-c0007"; }, getBoundingClientRect: function () { followed += 1; return {top: 0}; }});
+      process.stdout.write(JSON.stringify([drew, followed, S.picks(), said.textContent]));""")
+    assert out == [1, 0, ["g000-c0007"], "7 is picked, on top of the list"]
+
+
+def test_turning_the_phone_keeps_what_was_chosen_typed_and_open():
+    """Below 760 px cards, above it the table: the tab is drawn anew at that width, from the same choice."""
+    out = _cards(document(), DOM, """
+      var t = S.st.table, panel = el("panel"), body = el("combo-rows");
+      body.children = []; body.insertBefore = function () {}; body.getBoundingClientRect = function () { return {top: 0}; };
+      Object.assign(t, {chip: "full", page: 2, sort: {key: "s:size", dir: "asc"}});
+      S.st.picks = ["g000-c0002"];
+      S.drawCombinations(panel); there = true;
+      var cards = panel.innerHTML;
+      S.combinationActs().pop({getAttribute: function () { return "filter"; }});
+      t.draft.column = "s:mode"; el("filter-value").value = "slow"; el("find-number").value = "12";
+      writes = []; S.drawCombinations(panel);
+      var same = writes.indexOf("panel");
+      phone(false); S.drawCombinations(panel);
+      var wide = [/<table/.test(panel.innerHTML), t.pop, t.draft.value, el("find-number").value, t.chip, t.page, t.sort.key, S.picks().length, el("pop-filter").attrs["aria-expanded"]];
+      phone(true); t.pop = "columns"; S.drawCombinations(panel);
+      process.stdout.write(JSON.stringify([/<article/.test(cards), same, wide, /<article/.test(panel.innerHTML), t.pop]));""")
+    assert out == [True, -1, [True, "filter", "slow", "12", "full", 2, "s:size", 1, "true"], True, None], "a popover the other width does not have is let go"
+
+
+def test_while_the_results_are_owed_no_card_carries_a_decision_and_best_so_far_is_the_live_ones():
+    doc = document()
+    doc["rows"][1]["checked"] = "keep"
+    out = _cards(doc, "var told = tab(); S.st.owed = true; var owed = tab(); S.st.owed = false; DOC.live = true; DOC.rows[1].checked = null; process.stdout.write(JSON.stringify([told, owed, tab()]));")
+    assert [_plain(_parts(_card(x, 2))["top"]) for x in out] == ["2 Final check: keep", "2 Full look", "2 Best so far"]
+    assert sum("Final check" in x for x in re.findall(r"<article.*?</article>", out[0], re.S)) == 1 and "better" not in _plain("".join(out))
+
+
+def test_the_cards_sizes_are_a_phones():
+    phone = CSS[CSS.index("@media (max-width: 759.98px) {\n  .combos.is-cards"):]
+    phone = phone[:phone.index("\n}\n")]
+    for selector in (".seg-chip", ".pill-btn.btn", ".combo-csv.link", ".combo-find .input", ".combo-switch", ".filter-on button", ".filter-row .link", ".combo-pop label", ".combo-pop .input"):
+        assert re.search(re.escape(selector) + r"[^{}]*\{[^}]*min-height: 44px", phone), selector
+    card = re.search(r"\n\.cc-top \.c-pick \{([^}]*)\}", CSS)[1]
+    assert "min-height: 44px" in card and "width: 44px" in card
+    assert "position: fixed" in re.search(r"\n\.tray \{([^}]*)\}", CSS)[1] and ".companion-host" in phone, "the tray is at the bottom, and Pepper over it"
+    assert re.search(r"\.combo-pop \{[^}]*position: fixed", phone) and "overflow-y: auto" in phone, "a popover is a sheet"
+    assert re.search(r"\.seg-chips[^{}]*\{[^}]*flex-wrap: wrap", CSS) and "overflow-x" not in phone, "nothing of it scrolls sideways"
+
+
+def test_the_cards_inks_are_readable_in_both_themes():
+    tokens = (STATIC / "css" / "tokens.css").read_text(encoding="utf-8")
+    for theme in (tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")]):
+        colour = dict(re.findall(r"--([a-z0-9-]+): (#[0-9A-F]{6})", theme))
+        for ground, inks in (("accent-band", ("ink-1", "ink-2", "good", "critical")), ("critical-tint", ("critical",)), ("warning-tint", ("warning",)), ("surface-panel", ("ink-2",)),
+                             ("surface-page", ("ink-3", "good", "critical", "warning")), ("ink-1", ("surface-page",)), ("surface-raised", ("accent-ink", "ink-1", "ink-2"))):
+            for ink in inks:
+                assert _contrast(colour[ink], colour[ground]) >= 4.5, (ink, ground, _contrast(colour[ink], colour[ground]))
