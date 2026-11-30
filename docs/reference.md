@@ -2771,10 +2771,13 @@ stops `wait` and `watch`, never the run.
   no bar: a round is flat when its event says `curve_changed: false`, i.e.
   when no new combination on the full cases grew the trade-off. One grows it
   when no single combination of the trade-off reaches it, on every measure,
-  within the noise (1.75 sd of one combination's mean, widened to Student's t
-  at the degrees of freedom of the estimate); the trade-off it is held against
-  is the one as of the last round that grew it, so slow progress adds up. Any
-  other round, also one that does not say, starts the count again. The search
+  within the noise: 1.75 sd of one combination's mean, with the sd as
+  estimated. That margin is not widened for an estimate of few degrees of
+  freedom, as the curve's and a limit's are: a wide margin there says less of a
+  combination, and here it would end more searches that still gain. The
+  trade-off it is held against is the one as of the last round that grew it, so
+  slow progress adds up. Any other round, also one that does not say, starts
+  the count again. The search
   ends after `max(measures + 1, ⌈rounds / 3⌉)` flat rounds in a row (at least
   3 for two measures and 4 for three: the first balances ask for each end and
   for the middle, and fewer flat rounds could mean only that one end was not
@@ -2811,7 +2814,8 @@ stops `wait` and `watch`, never the run.
 
   The same with the noise estimated: one estimate per measure with 2 degrees
   of freedom, drawn once per study, independent between measures, and kept (8
-  combinations a round, in brackets 2). **That is the ordinary study of a
+  combinations a round, in brackets 2; 2000 studies a cell, standard error at
+  most 1.1 points; the cell of 4.9 % 21 500, 0.15). **That is the ordinary study of a
   program whose results vary from run to run**: `limits.runs_per_case` is 1
   unless it is set, so nothing is measured twice but the starting point, whose
   three runs (2 degrees of freedom) stay the estimate for the whole search;
@@ -2822,21 +2826,26 @@ stops `wait` and `watch`, never the run.
 
   | | two measures, 6 rounds | two, 12 rounds | three, 6 rounds | three, 12 rounds |
   |---|--:|--:|--:|--:|
-  | flat: every combination equals the starting point | 94.2 (94.6) % | 99.5 (99.5) % | 70.3 (69.5) % | 98.8 (98.8) % |
-  | a gain of 1 sd a round on every measure | 9.5 (21.2) % | 2.0 (7.2) % | 0.1 (1.0) % | 0.3 (1.2) % |
-  | a gain of 0.5 sd a round on every measure | 53.1 (61.6) % | 42.1 (55.8) % | 7.4 (14.3) % | 20.0 (27.7) % |
-  | a gain of 0.25 sd a round on every measure | 78.7 (83.4) % | 84.6 (87.2) % | 32.0 (38.3) % | 64.3 (72.3) % |
-  | a gain of 1 sd a round on one measure only | 31.8 (48.3) % | 21.7 (32.2) % | 7.9 (14.1) % | 16.9 (25.8) % |
-  | a gain of 2 sd a round on one measure only | 3.0 (7.7) % | 0.2 (0.7) % | 0.1 (0.6) % | 0.1 (0.6) % |
-  | random points of an outward curve of radius 3 sd | 88.5 (84.1) % | 98.6 (98.3) % | 57.3 (47.6) % | 95.8 (94.5) % |
-  | random points of an outward curve of radius 10 sd | 75.3 (56.4) % | 96.1 (91.4) % | 18.2 (6.4) % | 75.1 (62.2) % |
+  | flat: every combination equals the starting point | 87.4 (86.7) % | 98.6 (98.7) % | 50.4 (50.2) % | 94.3 (94.6) % |
+  | a gain of 1 sd a round on every measure | 1.5 (6.3) % | 0 (1.0) % | 0 (0) % | 0 (0.3) % |
+  | a gain of 0.5 sd a round on every measure | 25.3 (39.2) % | 17.2 (29.6) % | 0.9 (3.7) % | 3.4 (8.1) % |
+  | a gain of 0.25 sd a round on every measure | 56.6 (66.9) % | 65.8 (73.8) % | 12.7 (20.2) % | 30.5 (44.6) % |
+  | a gain of 1 sd a round on one measure only | 11.7 (26.0) % | 4.9 (12.6) % | 1.1 (4.5) % | 2.9 (7.9) % |
+  | a gain of 2 sd a round on one measure only | 0.2 (1.5) % | 0 (0.05) % | 0 (0) % | 0 (0) % |
+  | random points of an outward curve of radius 3 sd | 77.0 (69.4) % | 97.1 (95.1) % | 32.7 (27.1) % | 86.5 (84.7) % |
+  | random points of an outward curve of radius 10 sd | 54.8 (36.5) % | 87.5 (78.3) % | 3.5 (1.3) % | 46.8 (31.3) % |
 
   What it costs: a slow gain is called settled in most studies of two
   measures, and a gain of 1 sd a round on one measure alone, over 6 rounds, in
-  12 % at 8 combinations a round, 31 % at 2, and 32 % and 48 % with the noise
+  12 % at 8 combinations a round, 31 % at 2, and 12 % and 26 % with the noise
   estimated that poorly. Three measures over 6 rounds settle in 76 % when
-  every combination equals the starting point (a known noise, 8 a round); the
-  others run their planned rounds. **A deterministic study on a smooth curve
+  every combination equals the starting point (8 a round; 50 % with the noise
+  estimated that poorly); the others run their planned rounds. In the first
+  six rows all of a round's combinations have the same true value. A search's do
+  not, and it is called settled too early more often: of 60 searches of the
+  two-measure problem of `benchmarks/tradeoff_toys.py` with a noise of 0.1 (6
+  rounds of 8) 57 % ± 6 would have ended before round 6, for 6 points less of its
+  area 10 on average (measured in review, not re-run by a test). **A deterministic study on a smooth curve
   rarely settles**: without noise every combination that is not reached grows
   the curve, however little, so it runs its planned rounds. It does settle when
   its combinations repeat one another (settings of few choices) or lie on a

@@ -436,6 +436,18 @@ def test_growth_within_the_noise_is_none_until_it_adds_up(tmp_path):
     assert entry(book, 2)["reference"] == ["s0"]
 
 
+@pytest.mark.parametrize("df", [math.inf, 11, 2])
+def test_the_settled_margin_does_not_move_with_the_degrees_of_freedom(tmp_path, df):
+    """1.75 sd of the estimate as it is. A wider one on a poor estimate would call an improving search settled more often."""
+    for moved, grew in ((0.0174, False), (0.0176, True)):
+        book, start = a_book(tmp_path, starts={"full": {"cost": 100.0, "drift": 5.0}}, measures=(COST, DRIFT)), {"cost": 100.0, "drift": 5.0}
+        rows = [a_row("s0", 0, full=start, operator=SEED)]
+        noise = Spread(df, cost=1.0)  # 1 % of 100
+        book.close_round(0, rows, noise=noise)
+        rows.append(a_row("a", 1, full={"cost": 100.0 * math.exp(-moved), "drift": 5.0}))
+        assert book.close_round(1, rows, noise=noise) is grew
+
+
 def test_closing_a_round_twice_says_what_it_said_and_writes_nothing(tmp_path):
     book = a_book(tmp_path)
     rows = [a_seed(), a_row("a", 1, full=values(90.0, 49.0))]

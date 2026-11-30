@@ -784,11 +784,11 @@ def test_how_often_a_trade_off_study_is_called_settled(monkeypatch, tmp_path):
         ("+1 sd a round on both, 6 rounds", dict(kpis=two, rounds=6, drift=(1, 1)), 0.0, 0.06),  # 0.4 %
         ("+0.5 sd a round on both, 6 rounds", dict(kpis=two, rounds=6, drift=(0.5, 0.5)), 0.25, 0.45),  # 33.8 %
         ("+1 sd a round on one of two, 12 rounds", dict(kpis=two, rounds=12, drift=(1, 0)), 0.0, 0.08),  # 1.2 %
-        ("flat, two measures, 6 rounds, 2 degrees of freedom", dict(kpis=two, rounds=6, drift=(0, 0), df=2), 0.85, 1.0),  # 94.2 %
+        ("flat, two measures, 6 rounds, 2 degrees of freedom", dict(kpis=two, rounds=6, drift=(0, 0), df=2), 0.83, 0.92),  # 87.4 %
         ("+1 sd a round on one of two, 12 rounds, 2 degrees of freedom",
-         dict(kpis=two, rounds=12, drift=(1, 0), df=2), 0.10, 0.30),  # 21.7 %
+         dict(kpis=two, rounds=12, drift=(1, 0), df=2), 0.01, 0.08),  # 4.9 % (21 500 studies)
         ("+1 sd a round on one of two, 6 rounds, 2 degrees of freedom, 2 a round",
-         dict(kpis=two, rounds=6, drift=(1, 0), df=2, each=2), 0.40, 0.55),  # 48.3 %
+         dict(kpis=two, rounds=6, drift=(1, 0), df=2, each=2), 0.20, 0.32),  # 26.0 %
         ("random points of a curve of 10 sd, two measures, 12 rounds",
          dict(kpis=two, rounds=12, drift="arc10", truth=_on_an_outward_curve(10)), 0.95, 1.0),  # 98.9 %
         ("no noise, at most 20 % or so inside a smooth curve, two measures, 6 rounds, 2 a round",

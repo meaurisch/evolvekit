@@ -50,7 +50,12 @@ LEAST_SHARE = 0.05
 
 SETTLED_Z = 1.75
 """The margin of `grows` in sd of one combination: by how much a new one must
-be ahead of each member of the curve to be more than noise."""
+be ahead of each member of the curve to be more than noise. `BalanceBook`
+takes it of the estimate as it is, not widened to Student's t as the margins of
+`beats` and of a limit are: those guard what is said of a combination, where a
+margin too small errs. This one ends a search, where a margin too large does:
+at 2 degrees of freedom a search that gains 1 sd a round on one of two measures
+was called settled two to four times as often with the widening as without."""
 
 
 @dataclass(frozen=True)
@@ -169,10 +174,11 @@ def margin_of(noise: MeasureNoise, runs: int, z: float = 2.0) -> float:
     with an sd of `sqrt 2 * sigma / sqrt(runs)`, so the margin is `z / sqrt 2`
     sd of the difference -- at the default 2 the form of
     `Cascade._noise_margin` -- and one given one of them is ahead by more than
-    it 7.9 % of the time (at the default; `1 - Phi(z / sqrt 2)`, 10.8 % at
-    `SETTLED_Z`). With unequal run counts and the margin of the smaller, as a
-    pair is compared, at most that often (3.4 % at 1 run against 5). 0 without
-    noise."""
+    it 7.9 % of the time (at the default; `1 - Phi(z / sqrt 2)`). The settled
+    rule takes `SETTLED_Z` at infinite degrees of freedom, so that nothing is
+    widened (10.8 % with a known noise, more with a poor estimate). With
+    unequal run counts and the margin of the smaller, as a pair is compared, at
+    most that often (3.4 % at 1 run against 5). 0 without noise."""
     if not noise.sigma > 0:
         return 0.0
     return z * noise.sigma / math.sqrt(max(1, runs)) * t_scale(z * math.sqrt(0.5), noise.df)

@@ -34,7 +34,7 @@ import json
 import math
 import random
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
@@ -454,8 +454,9 @@ class BalanceBook:
 
     def close_round(self, number: int, rows: Iterable[Mapping[str, Any]], *, noise: "Noise") -> bool:
         """Whether round `number` added to the curve by more than noise
-        (`tradeoff.grows` at `SETTLED_Z`), written with the curve a later round
-        must add to: the whole curve as of now (a copy of its ids) when it did,
+        (`tradeoff.grows` at `SETTLED_Z` sd of the estimate as it is, whatever
+        its degrees of freedom), written with the curve a later round must add
+        to: the whole curve as of now (a copy of its ids) when it did,
         else the one it was judged by. Moves the view. Round 0 is the starting
         point and counts as a change. A round that was closed stays as it was.
         Not for a starting point that failed: there is nothing to compare."""
@@ -508,7 +509,9 @@ class BalanceBook:
             against = [found[i] for i in reference if i in found]
             new = [each for each in found.values() if _generation(each.row) == number]
             runs = min((each.runs for each in (*new, *against)), default=1)
-            margins = self._margins(spread, runs, tradeoff.SETTLED_Z)
+            # Not widened for a poor estimate (`SETTLED_Z`).
+            plain = {kpi: replace(one, df=math.inf) for kpi, one in spread.items()}
+            margins = self._margins(plain, runs, tradeoff.SETTLED_Z)
             changed = recorded
             if changed is None:
                 changed = tradeoff.grows([each.gain for each in new], [each.gain for each in against], margins)
