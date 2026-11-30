@@ -549,7 +549,8 @@ class Cascade:
         """With `evaluate.score.measures`, what a finished command stage says
         of the traded measures, before anything counts or scores it: the seed's
         values are the stage's starting values (the last seed's stand), and any
-        other candidate whose values have no gain over them fails here. The
+        other candidate whose values have no gain over them, or a score no
+        number holds, fails here. The
         seed never does: its own value decides how a measure is read."""
         book = self.book
         if book is None or stage.kind != "command" or not outcome.ok or outcome.abandoned or outcome.raced_out:
@@ -567,27 +568,38 @@ class Cascade:
                     "be compared with it"
                 )
             return
-        for m in book.measures:
-            value = outcome.kpis[m.kpi]
-            if gain_from(m, start, bases[m.kpi], value) is not None:
-                continue
-            outcome.ok = False
-            if m.positive and value <= 0:
-                outcome.failure = f"{m.kpi} is {value:.10g} on the stage's cases, and the measure is declared positive"
-            else:  # a difference no number holds
-                outcome.failure = (
-                    f"{m.kpi} is {value:.10g} on the stage's cases, which cannot be compared with the starting "
-                    f"point's {bases[m.kpi]:.10g}"
+        values = {m.kpi: float(outcome.kpis[m.kpi]) for m in book.measures}
+        gains = {m.kpi: gain_from(m, start, bases[m.kpi], values[m.kpi]) for m in book.measures}
+        lost = next((m for m in book.measures if gains[m.kpi] is None), None)
+        if lost is None:
+            try:
+                book.score(stage.id, values)
+                return
+            except ValueError:  # no number holds the score: the measure farthest from the start, in the round's ranges
+                ranges = book.current.ranges  # type: ignore[union-attr]  # without a balance the score is 0
+                lost = max(
+                    book.measures,
+                    key=lambda m: abs(gains[m.kpi] / (ranges[m.kpi][1] - ranges[m.kpi][0])),  # type: ignore[operator]
                 )
-            return
+        outcome.ok = False
+        if lost.positive and values[lost.kpi] <= 0:
+            outcome.failure = (
+                f"{lost.kpi} is {values[lost.kpi]:.10g} on the stage's cases, and the measure is declared positive"
+            )
+        else:
+            outcome.failure = (
+                f"{lost.kpi} is {values[lost.kpi]:.10g} on the stage's cases, which cannot be compared with the "
+                f"starting point's {bases[lost.kpi]:.10g}"
+            )
 
     def _measured_score(self, result: EvalResult, outcome: StageOutcome, stage: StageConfig) -> float:
         """Keep the traded measures' values of a command stage, and score them
-        under the round's balance (0 before round 1)."""
+        under the round's balance: 0 before round 1, and for a seed whose full
+        values are not known yet (any other candidate failed before this)."""
         assert self.book is not None
         values = {m.kpi: float(outcome.kpis[m.kpi]) for m in self.book.measures}
         result.stage_measures[stage.id] = values
-        return self.book.score(stage.id, values)
+        return 0.0 if self.book.start is None else self.book.score(stage.id, values)
 
     def _given_up(self, outcome: StageOutcome, stage: StageConfig) -> str | None:
         """The first traded measure a candidate loses too much on at `stage`
@@ -597,7 +609,7 @@ class Cascade:
         once per stage."""
         book = self.book
         bases = None if book is None else book.starts.get(stage.id)
-        if book is None or book.start is None or bases is None:
+        if book is None or book.start is None or bases is None or all(m.at_worst is None for m in book.measures):
             return None
         unread = [m.says or m.kpi for m in book.measures if unread_limit(m, bases[m.kpi])]
         if unread and stage.id not in self._limits_unread:
@@ -606,8 +618,10 @@ class Cascade:
         gains = book.gains(stage.id, outcome.kpis)
         if gains is None:
             return None
-        margins = {}
+        margins = {m.kpi: 0.0 for m in book.measures}
         for m in book.measures:
+            if m.at_worst is None:
+                continue
             # One run's noise here, in gains over the stage's own start (Decision 35).
             sigma = self.noise.sd(stage.id, m.kpi) * gain_per_unit(m, book.start, bases[m.kpi])
             margins[m.kpi] = margin_of(MeasureNoise(sigma, self.noise.df(stage.id, m.kpi)), stage.seeds)
@@ -1224,12 +1238,15 @@ class Cascade:
         goals = {m.kpi: m.direction for m in self.book.measures} if self.book is not None else {}
         noisy = repeatable is False and any(self.noise.sd(stage.id, kpi) > 0 for kpi in goals or (objective,))
         skip = mode == "auto" and stage.stochastic and repeatable is not True and not noisy
+        keep = max(DEFAULT_SIGNATURE_DIGITS, evaluate.signature_digits)
         signature = behaviour_signature(
             outcome.kpis,
             outcome.vector_kpis,
             ignore=evaluate.ignored_kpis,
             digits=evaluate.signature_digits,
             kept=evaluate.kept_kpis,
+            goals=goals,
+            goal_digits=keep,
         )
         seen = compared_numbers(
             outcome, ignore=evaluate.ignored_kpis, per_instance=stage.fans_out, objective=objective,
@@ -1243,7 +1260,6 @@ class Cascade:
         # -- live or after a resume -- is the number, not a coarse rounding of it.
         measures = {kpi: float(outcome.kpis[kpi]) for kpi in goals}
         behaviour = Behaviour(seen.kpis, seen.vectors, score, measures)
-        keep = max(DEFAULT_SIGNATURE_DIGITS, digits)
         kept = Behaviour(
             {k: round_significant(v, keep) for k, v in seen.kpis.items()},
             {k: [round_significant(x, keep) for x in v] for k, v in seen.vectors.items()},

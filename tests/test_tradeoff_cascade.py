@@ -23,6 +23,7 @@ from evolvekit.evaluate.balance import BALANCE_FILE, Balance, BalanceBook
 from evolvekit.evaluate.cascade import Cascade
 from evolvekit.evaluate.process import BoundedRun
 from evolvekit.evaluate.tradeoff import MeasureNoise, margin_of
+from evolvekit.stats import t_scale
 
 COST = {"kpi": "cost", "direction": "minimize", "positive": True, "says": "waiting time"}
 SPEED = {"kpi": "speed", "direction": "maximize", "positive": True, "says": "deliveries per hour"}
@@ -36,21 +37,27 @@ class World:
     def __init__(self):
         self.apart = {}
         """Per measure, how far the two runs lie from their mean."""
+        self.says: dict[str, float] = {}
+        """What every run reports of a measure, instead of the settings'."""
         self.drift = 0.0
         """Added once more with every run: the same program on the same seed gives other numbers."""
         self.runs = 0
 
     def run(self, argv, *, stdout_path: Path, stderr_path: Path, **_):
         stage, seed, *flags = argv[1:]
+        case = Path(flags.pop(0)).stem if len(flags) % 2 else ""  # a stage that runs per case
         p = {flag[2:]: float(value) for flag, value in zip(flags[::2], flags[1::2])}
         self.runs += 1
         side = 1 if int(seed) % 2 == 0 else -1
         said = {"cost": p["cs" if stage == "screen" else "cf"], "speed": p["ss" if stage == "screen" else "sf"]}
         said = {kpi: value + side * self.apart.get(kpi, 0.0) + self.drift * self.runs for kpi, value in said.items()}
+        share = {"small": 0.5, "large": 1.5}.get(case, 1.0)  # the two cases' mean is the setting
+        said = {**{kpi: value * share for kpi, value in said.items()}, **self.says}
+        crashed = case == "large" and said["speed"] < 0
         stdout_path.parent.mkdir(parents=True, exist_ok=True)
-        stdout_path.write_text(json.dumps({**said, "trucks": 4}), encoding="utf-8")
+        stdout_path.write_text("" if crashed else json.dumps({**said, "trucks": 4}), encoding="utf-8")
         stderr_path.write_text("", encoding="utf-8")
-        return BoundedRun(0, False, 0.0)
+        return BoundedRun(3 if crashed else 0, False, 0.0)
 
     @staticmethod
     def configured(candidate_path: Path, timeout: float):
@@ -67,10 +74,11 @@ def world(monkeypatch):
     return made
 
 
-def a_config(tmp_path, measures=(COST, SPEED), *, start=START, promote=None, **evaluate):
+def a_config(tmp_path, measures=(COST, SPEED), *, start=START, promote=None, seeds=2, cases=(), **evaluate):
     def stage(name, **extra):
-        return {"id": name, "kind": "command", "kpis_from": "stdout", "timeout": 60, "seeds": 2,
-                "command": f"solver {name} {{seed}} {{params}}", **extra}
+        per_case = {"instances": list(cases)} if cases and name == "full" else {}
+        return {"id": name, "kind": "command", "kpis_from": "stdout", "timeout": 60, "seeds": seeds,
+                "command": f"solver {name} {{seed}} {'{instance} ' if per_case else ''}{{params}}", **per_case, **extra}
 
     score = {"measures": list(measures)} if measures else {"objective": "cost", "direction": "minimize"}
     return build_config({
@@ -215,16 +223,24 @@ def under_seeded(world, tmp_path, balance=ROUND, start=START, log=None, on_event
     return under(cascade, balance)
 
 
-def test_the_noise_of_the_promotion_band_is_the_round_s_score_s(world, tmp_path):
-    """With runs that differ, the band is twice the sd of the score under the round's balance: `noise.book` is set."""
+def test_the_promotion_band_is_twice_the_sd_of_the_round_s_score_widened_to_student_s_t(world, tmp_path):
     world.apart = {"cost": 0.5, "speed": 0.2}
     cascade = under_seeded(world, tmp_path)
     tried(cascade, "c1", cs=8.0)
     score = cascade.config.evaluate.score
     cascade.noise.set_repeatable("screen", False)
-    assert cascade.noise.score_sd("screen", score, 2) > 0
+    sd, df = cascade.noise.score_sd("screen", score, 2), cascade.noise.score_df("screen", score)
+    assert sd > 0 and df == 2, "two candidates of two runs"
+    assert cascade._noise_margin("screen", 2) == pytest.approx(2 * sd * t_scale(math.sqrt(2.0), 2))
     cascade.book.current = None
-    assert cascade.noise.score_sd("screen", score, 2) == 0.0
+    assert cascade._noise_margin("screen", 2) == 0.0
+
+
+def test_a_starting_point_evaluated_under_a_balance_before_its_full_values_are_known_scores_0(world, tmp_path):
+    cascade = under(a_cascade(tmp_path, a_config(tmp_path)))
+    result = seeded(cascade)
+    assert result.stage_scores["screen"] == 0.0 and result.last_failure is None
+    assert result.stage_measures["screen"] == {"cost": 10.0, "speed": 8.0}
 
 
 # -- a value that cannot be compared ------------------------------------------------
@@ -289,6 +305,23 @@ def test_a_stage_the_starting_point_has_no_values_of_fails_the_combination_and_d
     assert result.last_failure == (
         "stage screen: the starting point has no values of the goal's measures on the stage's cases, so nothing can "
         "be compared with it")
+
+
+@pytest.mark.parametrize("says, named", [
+    ({"speed": 1e308}, "speed is 1e+308"),
+    ({"speed": -1e308}, "speed is -1e+308"),
+    ({"speed": 1e308, "cost": 1e308}, "cost is 1e+308"),  # +inf and -inf together
+])
+def test_a_value_whose_score_no_number_holds_is_a_failed_combination_with_a_sentence(world, tmp_path, says, named):
+    toll = {**COST, "positive": False}
+    cascade = under_seeded(world, tmp_path, measures=(toll, DRIFT), seeds=1)
+    world.says = says
+    result = tried(cascade, "c1")
+    start = "8" if named.startswith("speed") else "10"
+    assert result.last_failure == (
+        f"stage screen: {named} on the stage's cases, which cannot be compared with the starting point's {start}")
+    assert result.score == cascade.config.evaluate.failure_score and not result.competes
+    assert result.stage_measures == {} and result.stage_scores == {}
 
 
 # -- what may be given up (`at_worst`) ---------------------------------------------
@@ -395,6 +428,13 @@ def test_a_share_of_0_is_not_applied_and_is_said_once_per_stage(world, tmp_path)
         "stage screen: the limit on deliveries per hour could not be read because the starting point has the value 0"]
 
 
+def test_the_noise_is_read_only_of_a_measure_that_has_a_limit(world, tmp_path):
+    cascade, asked = under_seeded(world, tmp_path, measures=(COST, given(SPEED, 0.5, True))), []
+    cascade.noise.df = lambda key, kpi: asked.append(kpi) or math.inf
+    tried(cascade, "c1", cs=9.0, cf=90.0)
+    assert asked == ["speed", "speed"], "once per stage"
+
+
 def test_a_number_given_up_is_applied_at_a_start_of_0(world, tmp_path):
     start, said = {**START, "ss": 0.0}, []
     cascade = under_seeded(world, tmp_path, start=start, measures=(COST, given(SPEED, 2)), log=said.append)
@@ -470,6 +510,59 @@ def test_on_a_repeatable_stage_a_twin_is_exact(world, tmp_path):
 
 def test_a_twin_s_measures_are_kept_like_anyone_s(world, tmp_path):
     assert tried(under_seeded(world, tmp_path), "c1").stage_measures == {"screen": {"cost": 10.0, "speed": 8.0}}
+
+
+def test_a_goal_measure_is_hashed_at_nine_digits_whatever_the_digits_of_the_others(world, tmp_path):
+    """At three digits 9.998 reads 10.0: a child ahead on a goal measure would be a twin of what it is ahead of."""
+    cascade = under_seeded(world, tmp_path, signature_digits=3)
+    assert cascade.noise.repeatable("screen") is True
+    assert tried(cascade, "ahead", cs=9.998, cf=90.0).behaviour_twin_id is None
+    same = tried(cascade, "same", generation=2, cs=10.0 - 1e-12)
+    assert same.kpis["cost"] != 10.0 and same.behaviour_twin_id == "seed"
+
+
+# -- a stage that runs per case ----------------------------------------------------------
+
+CASES = ["small.json", "large.json"]
+
+
+def per_case(world, tmp_path, **config):
+    for name in CASES:
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+    return under_seeded(world, tmp_path, cases=CASES, **config)
+
+
+def test_a_stage_that_runs_per_case_is_scored_by_its_means(world, tmp_path):
+    result = tried(per_case(world, tmp_path), "c1", cs=9.0, cf=80.0, sf=60.0)
+    f_cost, f_speed = math.log(100 / 80) / 0.5, math.log(60 / 50) / 0.25
+    assert result.stage_measures["full"] == {"cost": 80.0, "speed": 60.0}
+    assert result.score == pytest.approx(min(f_cost / 0.75, f_speed / 0.25) + 0.05 * (f_cost + f_speed))
+    assert result.behaviour_values["full"]["vectors"]["cost_per_instance"] == [40.0, 120.0]
+
+
+def test_the_margin_of_a_stage_that_runs_per_case_is_of_the_noise_of_its_mean(world, tmp_path):
+    cascade = per_case(world, tmp_path, measures=(given(COST, 0.1, True), SPEED))
+    noisy(cascade, full_cost=2.0)
+    edge = 110.0 * math.exp(margin_of(MeasureNoise(0.02, 10.0), 2))
+    found = tried(cascade, "in", "out", **{"in": {"cs": 9.9, "cf": edge - 1e-6}, "out": {"cs": 9.8, "cf": edge + 1e-6}})
+    assert found["in"].gated is None and found["in"].competes
+    assert found["out"].gated == "gives up more than 10 % on waiting time"
+
+
+def test_a_twin_on_a_stage_that_runs_per_case_is_within_the_noise_of_every_case_and_no_better(world, tmp_path):
+    wall_clock(world, 1.0, 1.0)
+    cascade = per_case(world, tmp_path)
+    assert cascade.noise.repeatable("full") is False
+    twin = tried(cascade, "twin", cs=5.0, cf=100.2, sf=49.8)
+    assert twin.reject_reason == "behavioural duplicate of seed at stage full"
+    ahead = tried(cascade, "ahead", generation=2, cs=4.0, cf=99.8, sf=49.8)
+    assert ahead.behaviour_twin_id is None and ahead.competes
+
+
+def test_a_case_that_fails_leaves_no_values_of_its_stage(world, tmp_path):
+    result = tried(per_case(world, tmp_path), "c1", cs=9.0, sf=-1.0)
+    assert result.last_failure.startswith("stage full: ") and not result.competes
+    assert set(result.stage_measures) == {"screen"} and set(result.stage_scores) == {"screen"}
 
 
 # -- a goal measure in `signature_ignore` -----------------------------------------------

@@ -129,8 +129,8 @@ def _canonical(value: float, digits: int) -> object:
 
 
 def kept_names(kept: Iterable[str]) -> set[str]:
-    """Both spellings of every kept measure (`evaluate.kept_kpis`): the number,
-    and the per-instance vector a stage with instances makes of it."""
+    """Both spellings of every given measure (of `evaluate.kept_kpis`): the
+    number, and the per-instance vector a stage with instances makes of it."""
     return {name for kpi in kept for name in (str(kpi), f"{kpi}_per_instance")}
 
 
@@ -141,22 +141,31 @@ def behaviour_signature(
     ignore: Iterable[str],
     digits: int,
     kept: Iterable[str] = (),
+    goals: Iterable[str] = (),
+    goal_digits: int | None = None,
 ) -> str:
     """A stable 16-hex fingerprint of one stage's reported behaviour.
 
     Returns `""` when nothing survives the ignore list: a stage that reports
     only runtime has said nothing about behaviour, and an empty signature is
     never a twin of anything. A KPI in `kept` is left out in both its spellings
-    (`kept_names`); one in `ignore` by its exact name.
+    (`kept_names`); one in `ignore` by its exact name. A measure in `goals` (a
+    run that trades measures) is read at `goal_digits` in both its spellings:
+    coarse `digits` must not make a child ahead on one a twin.
     """
     skip = set(ignore) | kept_names(kept)
+    fine = kept_names(goals) if goal_digits is not None else set()
+
+    def digits_of(name: str) -> int:
+        return goal_digits if goal_digits is not None and name in fine else digits
+
     scalars = {
-        str(k): _canonical(float(v), digits)
+        str(k): _canonical(float(v), digits_of(str(k)))
         for k, v in kpis.items()
         if str(k) not in skip
     }
     listed = {
-        str(k): [_canonical(float(x), digits) for x in v]
+        str(k): [_canonical(float(x), digits_of(str(k))) for x in v]
         for k, v in (vectors or {}).items()
         if str(k) not in skip
     }

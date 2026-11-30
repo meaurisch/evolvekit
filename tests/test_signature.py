@@ -581,6 +581,17 @@ def test_with_goal_measures_a_twin_is_at_least_as_good_on_each_and_the_score_is_
     assert index.check_values("full", unread, margins, 9, goals=GOALS).twin_id is None, "nothing to compare"
 
 
+def test_a_goal_measure_is_hashed_at_its_own_digits_in_both_spellings():
+    def three(cost, per_case, trucks=4.0):
+        return behaviour_signature({"cost": cost, "trucks": trucks}, {"cost_per_instance": per_case}, ignore=IGNORE,
+                                   digits=3, goals=("cost",), goal_digits=9)
+
+    start = three(10.0, [10.0])
+    assert three(9.998, [10.0]) != start and three(10.0, [9.998]) != start
+    assert three(10.0 - 1e-12, [10.0 + 1e-12], trucks=4.001) == start, "the others at three"
+    assert sig({"cost": 9.998}, digits=3) == sig({"cost": 10.0}, digits=3), "without goals as ever"
+
+
 def test_the_measures_of_an_entry_come_back_from_its_row_and_are_not_on_another_run_s():
     entry = _measured(99.5, 50.5, score=1.5)
     assert Behaviour.from_json(entry.to_json()) == entry

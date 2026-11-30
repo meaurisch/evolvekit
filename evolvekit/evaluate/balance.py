@@ -31,6 +31,7 @@ slow progress adds up instead of moving the bar along with itself.
 from __future__ import annotations
 
 import json
+import math
 import random
 import time
 from dataclasses import dataclass
@@ -327,14 +328,21 @@ class BalanceBook:
         """The score of a combination's values at `stage` under `balance`, the
         round's when none is given; 0 before the first. The starting point's
         is the score of zero gains at any stage. A `ValueError` when a measure
-        has no gain."""
+        has no gain, or the score is one no number holds."""
         balance = balance or self.current
         if balance is None:
             return 0.0
         gain = self.gains(stage, values)
         if gain is None:
             raise ValueError(f"{stage}: no gain on every measure, so there is no score under a balance")
-        return tradeoff.balance_score(gain, balance.ranges, balance.weights, self.measures)
+        score = math.inf
+        try:
+            score = tradeoff.balance_score(gain, balance.ranges, balance.weights, self.measures)
+        except (OverflowError, ValueError):  # a sum beyond the numbers, or of both infinities
+            pass
+        if not math.isfinite(score):
+            raise ValueError(f"{stage}: a score no number holds")
+        return score
 
     # -- the rounds ----------------------------------------------------------
 
@@ -496,12 +504,14 @@ def rescored(
     current one), and its score: that of the deepest of `stages` it has
     measures of. None for a score that stays the row's own: a failed
     combination's, or when the deepest stage gives no gain. A stage without a
-    gain has no score."""
-    scores = {
-        stage: book.score(stage, values, balance)
-        for stage, values in stage_measures.items()
-        if book.gains(stage, values) is not None
-    }
+    gain, or with a score no number holds, has no score."""
+    scores: dict[str, float] = {}
+    for stage, values in stage_measures.items():
+        if book.gains(stage, values) is not None:
+            try:
+                scores[stage] = book.score(stage, values, balance)
+            except ValueError:
+                continue
     deepest = next((stage for stage in reversed(stages) if stage in stage_measures), None)
     return scores, None if failed or deepest is None else scores.get(deepest)
 

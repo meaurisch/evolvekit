@@ -644,6 +644,17 @@ def test_rescored_scores_every_stage_and_the_deepest_one_is_the_score(tmp_path):
     assert set(scores) == {"screen"} and score is None
 
 
+def test_a_score_no_number_holds_is_an_error_and_is_left_out_of_a_rescoring(tmp_path):
+    """What passed in one round may be out of reach of another's balance: that stage has no score in it."""
+    book = a_book(tmp_path, (DRIFT, Measure("toll", "lower", says="toll")), starts={"full": {"drift": 1.0, "toll": 1.0}})
+    far = Balance(1, {"drift": 0.5, "toll": 0.5}, {"drift": (0.0, 0.1), "toll": (0.0, 0.1)})
+    for drift, toll in ((1e308, 1.0), (-1e308, 1.0), (1e308, 1e308)):
+        with pytest.raises(ValueError, match="no number holds"):
+            book.score("full", {"drift": drift, "toll": toll}, far)
+        measured = {"full": {"drift": drift, "toll": toll}}
+        assert rescored(measured, failed=False, stages=["full"], book=book, balance=far) == ({}, None)
+
+
 def test_under_view_puts_every_row_on_one_scale(tmp_path):
     book = a_viewed_run(tmp_path)
     rows = []
