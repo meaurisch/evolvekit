@@ -195,6 +195,10 @@ The estimate. At a moment during the search, with `d_1..d_k` the finished rounds
 - `time` gains `started` and `ended`, the clocks' words (`"Mon 20:00"`, with the date when it is more than six days ago: `"Mon 24 Nov 20:00"`), by Decision 17.
 - `life` gains `over_limit_of_s`, the time limit of the run `over_limit_s` speaks of (`health.over_limit_of_s`), `null` with it.
 - The status route gains `stopping`: true while a stop request is out for a live run.
+- The combinations document (from plan 3c's check): `rows[].texts` `{name: text}` for data changes only, the value in words as `new_text` writes it (one function); `rows[].reason`, the `key` of its reason (`null` for `full` and `running`); `rows[].on`, the number of cases its measures are over, and on every row that is not a full look `rows[].today` `{name: value}`, the starting point's measures on the same cases (absent measures left out, never estimated).
+- `reasons[]` gains `key` (stable and usable in an address, e.g. `time`, `twin`, `error-1`: two errors with different messages differ) and `label` of up to three words (*Out of time*, *Broke a rule*, *Same as another*, *Run stopped*, *Quick look*; an error *Ended with error*); rows and reasons agree: the rows with `reason == key` are the reason's `ids`.
+- `GET …/tries/{id}`: answers an id that has events but no row from the events (`evaluations`, no parameters) instead of 404; and gains `by_case: [{case, outcome, change_pct}]` from the function that makes the row's cells, in the study's order (`null`s where it did not run).
+- The goal row of `measures`: `outcome` follows its `change_pct` (= `mean_pct`), so the pill and the sentence agree.
 
 - [ ] **Step 1:** failing tests, one per key and per *absent/null* rule; `test_the_digests_seconds_are_the_timelines` on a run with two sessions days apart; `test_a_held_groups_results_give_no_new_figure`.
 - [ ] **Step 2:** fail. **Step 3:** implement. **Step 4:** pass, with the files' other tests. **Step 5:** docs. **Step 6: commit** `The keys the Study page's plan found missing`.
