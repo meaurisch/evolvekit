@@ -467,7 +467,7 @@ or on any gain when its score is the mean of more runs than the elite's
 noise estimate — a repeatable evaluator, or `seeds: 1` without `{seed}` — that is
 a strict `>`, as it always was. A challenger exactly as good as the elite, both
 measured with noise sd σ, takes the cell in about 24 % of trials (50 % without
-the margin; under [a balanced score](#a-trade-off-evaluatescoremeasures) it varies), whether σ is well measured or estimated from the seed's three
+the margin; another rate under [a balanced score](#a-trade-off-evaluatescoremeasures)), whether σ is well measured or estimated from the seed's three
 runs: the margin's normal quantile becomes Student's t at the estimate's
 degrees of freedom (1.22 σ̂ on a calibration's two). A re-bin of the auto axes applies the same rule, in id
 order; a resumed run rebuilds the grid with the noise as it is when it resumes.
@@ -964,7 +964,7 @@ the noise. A study writes this with [`goal.measures`](#a-study-from-the-command-
 | `direction` | `maximize` or `minimize`; there is no default |
 | `positive` | default `false`; `true`: its value is above 0 by its nature, and a gain on it is a ratio, `log(value / seed's)`, shown in percent. Otherwise, or when the seed's value on the full cases is 0 or below, a gain is a difference in the measure's units. One unit per measure for the whole run, decided by the seed |
 | `says` | the words for people (`status`, the log, the limit's sentence); default: the KPI's name. Changing them on resume is no change of problem |
-| `at_worst` | default: no limit. `{value, relative}`: the most a candidate may lose on this measure against the seed. With `relative` (default `false`) the `value` is a share of the seed's (0.2 is 20 %); otherwise it is in the measure's units |
+| `at_worst` | default: no limit. `{value, relative}`: the most a candidate may lose on this measure against the seed. With `relative` (default `false`) the `value` is a share of the seed's (0.2 is 20 %); otherwise it is in the measure's units. It must be above 0; a share of 1 or more on a `positive` measure to maximise limits nothing. Changing it on resume is a change of problem |
 
 **A round's score.** Every round has a balance, weights `w` of at least 0.05 that sum to 1, and
 scores every candidate of the run, also the earlier ones, from its recorded measures (the seed's
@@ -1003,33 +1003,41 @@ best (candidates with the same runs count once); with no replicates, from the se
 runs put at the points of the curve (2 degrees of freedom); failing that, from the measures' own
 noise to first order. A repeatable stage reads none at one run per candidate. The promotion band and the elite margin
 ([how it works](#how-it-works), [the archive](#the-archive)) are read from it, and the rates given
-there are those of a score that is one number. A balanced score has kinks, and its estimate is lower
-than the true sd: 0.74 to 1.00 times it with two measures and 0.70 to 0.97 with three, measured on
-made-up pools of 30 candidates of 3 runs, with and without losers among them (normal noise of 2 % per
-run, gains of 30 % or 4 %, balances from 0.95 and 0.05 to equal). It is lowest where a run's noise is
-half of all there is to gain, and where nearly all weight is on a measure whose gains are large
-against its noise while the other's are not. For a normal score an estimate 25 % low keeps an equal
-candidate out of the band in 14 % and gives it a cell in 30 %, and at 0.70 times it is 16 % and
-31 %. Measured directly (a simulation of such pools through `Noise.score_sd`, independent noise,
-each measure's gains spanning 4, 10 or 30 %, half of them with 18 losers far below, 150 pools a
-cell): an equal one of the 8 best is kept out of the band in 6 to 13 % with two measures and 6 to
-17 % with three, and takes a cell in 8 to 27 % and 11 to 27 %. Neither is corrected for.
+there are those of a score that is one number. A balanced score has kinks, and its estimate mostly
+lies below the true sd, so they do not hold here. Measured on made-up pools through `Noise.score_sd`
+and the two margins by `test_how_often_an_equal_combination_is_left_out_of_the_band_or_takes_a_cell_under_a_balance`
+(`tests/test_noise_small_df.py`, slow): 30 candidates of 3 runs each, with 24 losers among them in a
+third of the cells, gains of 30 % or 4 % per measure, normal noise of 2 % per run, independent between
+the measures or correlated (−0.7; with three measures −0.4), balances from 0.95 and 0.05 (three: 0.9
+and 0.05 each) to equal, 54 cells of 60 pools (standard error of a cell up to 0.08 on the ratio, 0.8
+points on the band and 1.3 on the cell taken):
+
+| | estimated over true sd | an equal one of the 8 best is left out of the band | a cell is taken by an equal |
+|---|--:|--:|--:|
+| two measures | 0.73 to 1.14 | 5 to 13 % | 8 to 28 % |
+| three measures | 0.62 to 1.04 | 5 to 16 % | 12 to 30 % |
+
+The estimate is lowest where a run's noise is half of all there is to gain and the measures' noise goes
+against each other, and, with two, where nearly all weight is on a measure whose gains are large
+against its noise while the other's are not. Nothing corrects for it.
 
 **`at_worst` is judged after every command stage** on that stage's own cases, against the seed's
 value there: a candidate that loses more than the limit, by more than the noise margin of that
 stage, is gated with `gives up more than 20 % on Waiting` and stops. The screen's cases judge it at
 the screen. With the seed's value at 0 a share of it says nothing: the limit is not applied there
-(one line in the log), and the trade-off document notes it. The seed never breaks its own `at_worst`;
+(one line in the log), and when that is its value on the full cases the trade-off document notes it
+too. The seed never breaks its own `at_worst`;
 a gate of `evaluate.gates` it can break, and a run whose seed does ends with
 `progress.tradeoff.why` saying *the starting point breaks a limit of the study*.
 
 **A failed candidate**: one whose value of a `positive` measure is 0 or below on a stage where the
-seed's is above 0, or that no gain or no finite score can be read from, fails that stage with a
+seed's is above 0, as its value on the full cases is, or that no gain or no finite score can be read
+from, fails that stage with a
 sentence (`cost is 0 on the stage's cases, and the measure is declared positive`).
 
-**Settled** means that rounds stopped adding to the curve (`stop.patience` counts the rounds whose
-`curve_changed` is false; in a study, `max(measures + 1, ⌈rounds / 3⌉)` of them):
-[what it says and how often](#a-study-from-the-command-line).
+**Settled** means that rounds stopped adding to the curve. A raw run: `stop.patience` such rounds in
+a row (`curve_changed` is false) end it. A study: `max(measures + 1, ⌈rounds / 3⌉)` of them (at least
+3), and [what that means and how often it is right](#a-study-from-the-command-line).
 
 **What it writes**: [a run that trades measures](#a-run-that-trades-measures) has the row keys, the
 events, `work/balance.json`, `archive.json` and the status document; a study ends with
@@ -1050,7 +1058,8 @@ events, `work/balance.json`, `archive.json` and the status document; a study end
 A study writes none of these, and cannot have `goal.measures` together with `goal.levels`, a code
 study, a schedule, or a run per kind of case. `evolvekit confirm` refuses a run that trades measures
 (*this run's goal is a trade-off between several measures; its points cannot be confirmed yet*, exit
-1), and `evolvekit export` refuses to pick a best one: no combination has been chosen yet.
+1), and `evolvekit export` refuses to pick a best one (no combination has been chosen yet) but exports
+one you name with `--candidate`.
 `study rerank` reorders the finished run under any goal ([re-ranking](#re-ranking-a-finished-study)).
 
 **What the score is good for, on two made-up problems** (`benchmarks/tradeoff_toys.py`: two and
@@ -1060,12 +1069,15 @@ which a mean bend gap of at least −0.03 with two measures and −0.035 with th
 combination that comes closest to the middle of the curve is ahead of it (behind: below 0) on the
 measure where it is least so. Its gap is −0.0141 ± 0.0013 and −0.0226 ± 0.0016, and a weighted sum's
 in its place −0.0374 ± 0.0030 and −0.0420 ± 0.0025 (three measures over ten seeds). It does not find
-more of the trade-off: the weighted sum covers as much area or more, because two good ends cover most of it (two measures 84.3 % against 75.9 %;
-three, over ten seeds, 51.5 % against 41.8 %) and its arms are longer (two: 95.8 and 94.7 % of the
-best against 86.8 and 85.8 %). With noise (0.03, the sd of one run's log cost, not repeatable), over 30
+more of the trade-off: the weighted sum covers as much area or more, because two good ends cover most of it (two measures 84.3 ± 1.6 % against 75.9 ± 1.3 %;
+three, over ten seeds, 51.5 ± 5.1 % against 41.8 ± 3.2 %) and its arms are longer (two: 95.8 and
+94.7 % of the best against 86.8 and 85.8 %; three, over ten seeds: 92.7, 86.0 and 81.8 % against 86.2,
+74.3 and 64.8 %). With noise (0.03, the sd of one run's log cost, not repeatable), over 30
 seeds asked before any of them was run, the score's bend gap is ahead of the weighted sum's, paired by
 seed, by +0.0229 ± 0.0035 with two measures (28 of 30), and by +0.0065 ± 0.0032 with three (21 of 30):
-2.0 standard errors, weak evidence of a small difference. All of it is
+2.0 standard errors, weak evidence of a small difference. With three measures the score's gap there,
+−0.0340 ± 0.0023, cannot be told from its bound, and the weighted sum's arms are longer there too (by
+7.0 ± 1.4, 11.0 ± 3.8 and 11.9 ± 4.1 points). All of it is
 said of these two problems, and not of trade-offs in general.
 
 ### The problem description, in named sections
@@ -2940,9 +2952,10 @@ guardrails:                                  # optional
 
 Every `kpi` is a measure of the study or of its harness. A measure the harness
 marks `changes_with_levers`, or a weighted sum with such a part, cannot be a
-goal of a study with data changes. The same file's `goal.measures` without
-`balance` is what a study says to [search along a
-trade-off](#a-trade-off-evaluatescoremeasures); `balance` is a key of this file alone.
+goal of a study with data changes. A study says the same
+`goal.measures` to [search along a trade-off](#a-trade-off-evaluatescoremeasures), but of two or three
+of its own `kpis`, where a re-rank takes one to three, also the harness's other measures; `balance` is a
+key of this file alone.
 Unknown keys are refused by name.
 
 - **Where the numbers come from.** The run's rows with their re-evaluations

@@ -72,7 +72,7 @@ def test_a_faster_day_costs_more_and_traffic_is_the_seed_s(sample, planner):
     orders = orders_of(sample)
     few, start, many = (planner.plan(orders, **{**START, "vehicles": n}, seed=0) for n in (3, 5, 12))
     per_hour = [plan["deliveries"] / plan["day_hours"] for plan in (few, start, many)]
-    assert per_hour == sorted(per_hour) and per_hour[0] < per_hour[1]
+    assert per_hour[0] < per_hour[1] < per_hour[2]
     assert few["cost"] < start["cost"] < many["cost"]
     assert planner.plan(orders, **START, seed=0) == start, "the same seed gives the same numbers"
     again = planner.plan(orders, **START, seed=1)
@@ -109,6 +109,8 @@ def test_a_study_from_the_template_ends_with_its_curve(tmp_path, capsys):
     gains = [(p["gain_pct"]["deliveries_per_hour"], p["gain_pct"]["cost"]) for p in curve]
     fastest, cheapest = max(gains), max(gains, key=lambda gain: gain[1])
     assert fastest[0] > cheapest[0] and fastest[1] < cheapest[1], "the two pull against each other"
+    for one in zip(*gains):  # measured: 76 points on the deliveries per hour and 132 on the cost
+        assert max(one) - min(one) > 10, "the curve spans both measures"
     assert all("waiting_h" in p["values"] and "km" in p["values"] for p in curve), "every measure is kept"
     book = json.loads((run / "work" / BALANCE_FILE).read_text(encoding="utf-8"))
     assert [book["rounds"][str(n)]["weights"]["deliveries_per_hour"] for n in (1, 2, 3)] == [0.95, 0.05, 0.5]
@@ -168,7 +170,7 @@ def test_the_manual_names_every_key_of_a_trade_off_and_all_that_does_not_go_with
     assert "0.95" in said and "0.132" in said and "tradeoff_toys.py" in said
     for rate in ("8 %", "24 %"):
         assert f"about {rate}" not in said, "the rates of a score that is one number"
-    for number in ("84.3", "75.9", "-0.0141", "-0.0374", "95.8", "86.8", "+0.0229", "+0.0065", "28 of 30", "21 of 30"):
+    for number in ("84.3", "75.9", "-0.0141", "-0.0374", "95.8", "86.8", "-0.0226", "-0.0420", "51.5", "41.8", "-0.0340", "92.7", "64.8", "+0.0229", "+0.0065", "28 of 30", "21 of 30"):
         assert number.replace("-", "−") in said and number.lstrip("+") in (ROOT / "benchmarks" / "tradeoff_toys.py").read_text(
             encoding="utf-8"), f"{number}: the benchmark's own"
 
@@ -183,6 +185,9 @@ def test_the_links_to_the_manual_s_trade_off_section_lead_there():
               for target in re.findall(r"\((?:[./]*(?:docs/)?reference\.md)?#([^)]+)\)", page.read_text(encoding="utf-8"))
               if target.startswith(("a-trade-off", "a-run-that-trades"))}
     assert {target for _, target in linked} <= anchors
+    section = _part(REFERENCE, "### A trade-off: `evaluate.score.measures`")
+    own = set(re.findall(r"\(#([^)]+)\)", section))
+    assert len(own) >= 5 and own <= anchors, own - anchors
     for page in ("README.md", "new-experiment.md", "app.md", "reference.md"):
         assert (page, "a-trade-off-evaluatescoremeasures") in linked, page
 

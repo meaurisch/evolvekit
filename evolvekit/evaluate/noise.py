@@ -876,13 +876,16 @@ class Noise:
         A run reaches a kink from farther off than the mean of several does,
         and that near one differs. The kinks: where two measures are worst off
         alike, and at the low end of a range, where a slope goes from `1 / w`
-        to `w`. Measured (30 candidates of 3 runs, with and without losers
-        among them, balances from 0.95 and 0.05 to equal, noise per run 2 % on
-        gains of 30 % or 4 %): 0.74 to 1.00 times the top 8's true sd (their
-        root mean square) with two measures, 0.70 to 0.97 with three. Lowest
-        where a run's noise is half of all there is to gain, and where nearly
-        all weight is on a measure whose gains are large against its noise
-        while the other's are not. The df counts draws; where one or two steep
+        to `w`. Measured
+        (`test_how_often_an_equal_combination_is_left_out_of_the_band_...`: 30
+        candidates of 3 runs, with and without losers among them, balances from
+        0.95 and 0.05 to equal, noise per run 2 % on gains of 30 % or 4 %,
+        independent or not): 0.73 to 1.14 times the top 8's true sd (their
+        root mean square) with two measures, 0.62 to 1.04 with three. Lowest
+        where a run's noise is half of all there is to gain and the measures'
+        noise goes against each other, and with two measures where nearly all
+        weight is on one whose gains are large against its noise while the
+        other's are not. The df counts draws; where one or two steep
         candidates are most of the variance (0.95 on one measure, wide gains)
         it is less in effect, and the estimate scatters by up to 0.6.
 
