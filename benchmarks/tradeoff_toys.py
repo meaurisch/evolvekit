@@ -25,27 +25,40 @@ mean and standard error over the runs:
 
 area 0, area 10   the share of the known curve's area, from a corner at the
                   starting point and 10 % below it
-bend gap          the combination nearest to the middle of the known curve: its
-                  gain there on the measure it is furthest behind on
+bend gap          per combination, how far it is ahead of the middle of the known
+                  curve (behind: below 0) on the measure where it is least so; of
+                  all combinations, the largest
 arms              per measure, the best gain as a share of the known best
 
-What it shows (160 runs, no noise, seeds 0 to 29 unless it says 0 to 9): the
-score a study searches with reaches the bend. Its bend gap is -0.0141 +- 0.0013
-with two measures and -0.0226 +- 0.0016 with three; the weighted sum's is
--0.0374 +- 0.0030 and -0.0420 +- 0.0025 (0 to 9). Paired by seed the score is
-ahead by 0.0233 +- 0.0034 with two, in 26 of 30, and by 0.0176 +- 0.0020 with
-three, in 10 of 10 (0 to 9). With two, on seeds 30 to 37 and asked before any of
-them was run, it is ahead by 0.0255 +- 0.0075, in 7 of 8.
+The grid of three measures' known curve is coarse, and its area too small:
+three's shares are up to about 2 % (area 10) or 3 % (area 0) too high, relative.
+
+What it shows, without noise (160 runs, seeds 0 to 29 unless it says 0 to 9):
+the score a study searches with reaches the bend, by which a mean bend gap of at
+least -0.03 with two measures and -0.035 with three is meant, the bounds its
+tests hold it to. Its bend gap is -0.0141 +- 0.0013 and -0.0226 +- 0.0016; the
+weighted sum's, -0.0374 +- 0.0030 and -0.0420 +- 0.0025 (0 to 9), reaches neither.
+Paired by seed the score is ahead by 0.0233 +- 0.0034 with two, in 26 of 30, and
+by 0.0176 +- 0.0020 with three, in 10 of 10 (0 to 9). With two, on seeds 30 to 37
+and asked before any of them was run, it is ahead by 0.0255 +- 0.0075, in 7 of 8.
+
+At noise 0.03 (seeds 100 to 129, asked before any of them was run; no test): with
+two measures the score's bend gap is -0.0232 +- 0.0020, inside the bound, and the
+weighted sum's -0.0461 +- 0.0029; paired, +0.0229 +- 0.0035, ahead in 28 of 30.
+With three it is -0.0340 +- 0.0023, which cannot be told from the bound, and
+-0.0406 +- 0.0017; paired, +0.0065 +- 0.0032, ahead in 21 of 30: 2.0 standard
+errors, weak evidence of a small difference.
 
 What it does not show: that the score finds more of the trade-off. The weighted
-sum covers as much area or more, because two good ends cover most of it (two
-measures, area 0: 84.3 +- 1.6 % against 75.9 +- 1.3 %; three, 0 to 9: 51.5 +-
-5.1 % against 41.8 +- 3.2 %), and its arms are longer (two: 95.8 and 94.7 %
+sum covers as much area or more without noise, because two good ends cover most
+of it (two measures, area 0: 84.3 +- 1.6 % against 75.9 +- 1.3 %; three, 0 to 9:
+51.5 +- 5.1 % against 41.8 +- 3.2 %), and its arms are longer (two: 95.8 and 94.7 %
 against 86.8 and 85.8 %; three, 0 to 9: 92.7, 86.0 and 81.8 % against 86.2, 74.3
-and 64.8 %). At noise 0.03 the paired difference of the bend gap is not
-distinguishable from 0: +0.0091 +- 0.0095 with two measures and +0.0004 +- 0.0042
-with three (0 to 9). And the paired result without noise is one of these two
-problems, not of trade-offs in general.
+and 64.8 %). At noise 0.03 the score's area less the weighted sum's, paired, in
+points: two measures -1.6 +- 2.1 (area 0) and +1.4 +- 1.3 (area 10); three -7.8 +-
+3.7 and -4.2 +- 2.5. Its arms less the weighted sum's: two -8.0 +- 1.1 and -3.8 +-
+1.6; three -7.0 +- 1.4, -11.0 +- 3.8 and -11.9 +- 4.1. And all of it is said of
+these two problems, not of trade-offs in general.
 """
 
 from __future__ import annotations
@@ -191,7 +204,9 @@ def in_process(solve: Callable[[Mapping[str, float], int], Mapping[str, float]])
 @contextlib.contextmanager
 def weighted_sum() -> Iterator[None]:
     """The round's score as a weighted sum, `sum_k w_k f_k + 0.05 sum_k f_k`,
-    and the search's estimate of that score's noise with it."""
+    and the search's estimate of that score's noise with it, except the
+    first-order last resort (`noise._first_order`): it is asked here
+    only without noise, where it is 0 in either form."""
 
     def score(gain, ranges, weights, measures) -> float:
         total = 0.0
@@ -262,17 +277,21 @@ def mean_se(values: Sequence[float]) -> tuple[float, float]:
 
 def _cell(name: str, values: Sequence[float]) -> str:
     mean, se = mean_se(values)
+    scale, digits = (1.0, "+.4f") if name == "bend gap" else (100.0, ".1f")
     if name == "runs":
         return f"{mean:.0f}"
-    return f"{mean:+.4f} ± {se:.4f}" if name == "bend gap" else f"{100 * mean:.1f} ± {100 * se:.1f}"
+    spread = "–" if math.isnan(se) else f"{scale * se:{digits.lstrip('+')}}"
+    return f"{scale * mean:{digits}} ± {spread}"
 
 
-def main() -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--problem", choices=[*PROBLEMS, "all"], default="all")
     parser.add_argument("--noise", type=float, default=0.0)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    if args.seeds < 1:
+        parser.error(f"--seeds: at least 1 run of the search is needed, got {args.seeds}")
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     for name, problem in PROBLEMS.items():

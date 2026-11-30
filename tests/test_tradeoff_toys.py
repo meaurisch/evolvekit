@@ -97,6 +97,31 @@ def test_the_bend_gap_is_the_best_combination_s_worst_measure():
     assert bend_gap(TWO, [(m[0] + 0.01, m[1] + 0.03)]) == pytest.approx(0.01)
 
 
+def test_the_standard_error_is_the_sd_over_the_root_of_the_number():
+    assert mean_se([1.0, 3.0]) == pytest.approx((2.0, 1.0))
+    assert tradeoff_toys._cell("bend gap", [-0.5]) == "-0.5000 ± –"
+    assert tradeoff_toys._cell("arm 1", [0.5, 0.7]) == "60.0 ± 10.0"
+
+
+def test_the_figures_by_round_are_of_what_was_found_by_then(monkeypatch):
+    first, second = (0.2 * TWO.best[0], 0.1), (TWO.best[0], 0.0)
+    monkeypatch.setattr(tradeoff_toys, "search", lambda *args, **kw: [(0, (0.0, 0.0)), (1, first), (2, second)])
+    early, late = tradeoff_toys.by_round(TWO, 0, rounds=(1, 2))
+    assert (early["runs"], late["runs"]) == (1.0, 2.0)
+    assert early["arm 1"] == pytest.approx(0.2) and late["arm 1"] == 1.0
+
+
+def test_the_script_needs_a_run_at_least_and_says_so(capsys, monkeypatch):
+    with pytest.raises(SystemExit) as stopped:
+        tradeoff_toys.main(["--seeds", "0"])
+    assert stopped.value.code == 2
+    assert "--seeds: at least 1 run of the search is needed, got 0" in capsys.readouterr().err
+    monkeypatch.setattr(tradeoff_toys, "search", lambda *args, **kw: [(0, (0.0, 0.0)), (1, TWO.middle)])
+    assert tradeoff_toys.main(["--seeds", "1", "--problem", "two"]) == 0
+    said = capsys.readouterr().out
+    assert "weighted sum" in said and "± –" in said and "nan" not in said
+
+
 # -- a run in this process -----------------------------------------------------
 
 
