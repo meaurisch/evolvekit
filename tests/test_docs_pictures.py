@@ -5,12 +5,17 @@ Historical plans and designs (`docs/superpowers/`) name the pictures of their da
 from __future__ import annotations
 
 import importlib.util
+import os
 import re
+import signal
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
 import made_up_studies
+from evolvekit.lock import pid_alive
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "docs" / "app"
@@ -75,20 +80,119 @@ def test_a_page_that_is_not_whole_is_photographed_again_and_never_kept(script, m
     assert [script.whole(dom) for dom in ("", page(main='<main id="main" aria-busy="true">'), page("<p>Something went wrong</p>"),
                                           page('<div class="pep-bubble">'), '<main id="main"><p class="loading">')] == [
         "it was not drawn", "it was still loading", "it could not be read", "Pepper's bubble was open", "it was not drawn"]
-    taken = iter(["", page()])
-    monkeypatch.setattr(script, "_take", lambda *_: next(taken))
-    script.take("edge", "url", (1, 1), tmp_path / "a.png")
-    monkeypatch.setattr(script, "_take", lambda *_: "")
-    with pytest.raises(SystemExit, match="a.png: it was not drawn"):
-        script.take("edge", "url", (1, 1), tmp_path / "a.png")
+    for words in ("No tries to show.", "No combinations to show."):
+        assert script.whole(page(f"<p>{words}</p>")) == "its documents had not arrived", words
+    early = page("<p>No answer yet</p>")
+    assert script.whole(early) == "" and script.whole(early, finished=True) == "its answer had not arrived"
+
+    def photographs(*doms):
+        pages = iter(doms)
+
+        def one(browser, url, window, target):
+            target.write_bytes(b"picture")
+            return next(pages)
+        monkeypatch.setattr(script, "_take", one)
+
+    target = tmp_path / "a.png"
+    target.write_bytes(b"committed")
+    photographs("", early, page())
+    script.take("edge", "url", (1, 1), target, finished=True)
+    assert target.read_bytes() == b"picture", "the third one was whole"
+    target.write_bytes(b"committed")
+    for dom, why in (("", "it was not drawn"), (early, "its answer had not arrived")):
+        photographs(dom, dom, dom)
+        with pytest.raises(SystemExit, match=f"a.png: {why}"):
+            script.take("edge", "url", (1, 1), target, finished=True)
+        assert target.read_bytes() == b"committed", "the picture that is there is kept"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.png"], "and nothing is left beside it"
+
+
+def test_a_picture_of_a_study_with_an_answer_is_known_to_be_one(script):
+    """Not of a running one, whose strip says *No answer yet* in its final check, nor of Home, where one that runs is too."""
+    finished = {shot.name for shot in script.SHOTS if shot.finished}
+    assert {"overview-use", "overview-keep", "phone-use", "combinations", "combination", "combinations-big", "the-run"} <= finished
+    assert not finished & {"home", "start", "setup", "compare", "overview-running", "phone-running", "silent", "gone"}
+
+
+BROWSER = """
+import pathlib, subprocess, sys, time
+mode, profile, folder = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+hold = ("import os, pathlib, sys, time; f = open(sys.argv[1] + '/held', 'w'); "
+        "pathlib.Path(sys.argv[2], 'child').write_text(str(os.getpid())); time.sleep(90)")
+subprocess.Popen([sys.executable, "-c", hold, str(profile), str(folder)])
+while not (folder / "child").is_file() or not (folder / "child").read_text():
+    time.sleep(0.05)
+if mode == "hangs":
+    time.sleep(90)
+"""
+
+
+@pytest.mark.parametrize(("mode", "why"), [("hangs", "the browser did not end"), ("returns", "a.png was not written")])
+def test_a_browser_that_gives_no_picture_is_ended_whole_and_its_profile_is_gone(script, monkeypatch, tmp_path, mode, why):
+    """Made up: one that hangs, and a launcher that returns at once, as Edge's does; a child of either holds the profile."""
+    profiles = []
+
+    def command(browser, url, window, target, profile):
+        profiles.append(profile)
+        return [sys.executable, str(tmp_path / "browser.py"), mode, str(profile), str(tmp_path)]
+
+    (tmp_path / "browser.py").write_text(BROWSER, encoding="utf-8")
+    monkeypatch.setattr(script, "_command", command)
+    monkeypatch.setattr(script, "ENDS_S", 3.0 if mode == "hangs" else 30.0)
+    monkeypatch.setattr(script, "WRITTEN_S", 1.0)
+    try:
+        with pytest.raises(SystemExit, match=why):
+            script._take("edge", "url", (1, 1), tmp_path / "a.png")
+        child = int((tmp_path / "child").read_text())
+        until = time.monotonic() + 5
+        while pid_alive(child) and time.monotonic() < until:
+            time.sleep(0.05)
+        assert not pid_alive(child) and len(profiles) == 1 and not profiles[0].exists()
+    finally:
+        if (tmp_path / "child").is_file() and pid_alive(int((tmp_path / "child").read_text())):
+            os.kill(int((tmp_path / "child").read_text()), signal.SIGTERM)
+
+
+def test_a_library_whose_children_do_not_end_is_left_with_its_stop_file(script, monkeypatch, tmp_path):
+    """The file is what still ends them."""
+    class Made:
+        def __init__(self, home, **how):
+            self.home = home
+            home.mkdir()
+
+        def write(self, states):
+            pass
+
+        def close(self):
+            (self.home / "stop").write_text("stop\n", encoding="utf-8")
+            raise RuntimeError("still running: [7]; the file is left in place to end them")
+
+    monkeypatch.setattr(script, "Library", Made)
+    monkeypatch.setattr(script.tempfile, "tempdir", str(tmp_path))
+    with pytest.raises(RuntimeError, match="still running"), script.made_up(("running",)) as home:
+        pass
+    assert (home / "stop").is_file()
+
+
+@pytest.mark.parametrize("given", [["--study", "a"], ["--running", "a"], ["--compare", "a"], ["--only", "home", "--study", "a"],
+                                   ["--home", "lib"], ["--home", "lib", "--study", "a", "--only", "combinations-big"],
+                                   ["--home", "lib", "--study", "a", "--only", "overview-running"]])
+def test_flags_that_would_take_nothing_or_be_ignored_are_an_error(script, monkeypatch, capsys, given):
+    monkeypatch.setattr(script, "photograph", lambda *_: pytest.fail("a picture"))
+    monkeypatch.setattr(script, "made_up", lambda *_: pytest.fail("a library"))
+    with pytest.raises(SystemExit) as ended:
+        script.main([*given, "--browser", "none"])
+    assert ended.value.code == 2 and "error: " in capsys.readouterr().err
 
 
 def test_the_library_and_the_server_end_when_a_picture_fails(script, monkeypatch, tmp_path):
-    ended = []
+    ended, homes = [], []
 
     class Made:
         def __init__(self, home, **how):
             self.home, self.how = home, how
+            homes.append(home)
+            assert home.parent.is_dir()
 
         def write(self, states):
             self.states = states
@@ -116,3 +220,4 @@ def test_the_library_and_the_server_end_when_a_picture_fails(script, monkeypatch
     with pytest.raises(SystemExit):
         script.main(["--out", str(tmp_path), "--browser", "none"])
     assert ended[-2:] == ["server", ("library", "running")]
+    assert homes and not homes[0].parent.exists(), "the temporary folder is gone"

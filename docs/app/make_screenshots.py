@@ -10,8 +10,9 @@ removes the folder when it is done, also when a picture fails. With `--home` the
 finished study SLUG, optionally a second finished one (Compare, and what *keep* looks like) and one that runs right now;
 the pictures of states it names no study for are left out. Such pictures show what the studies say: look before you
 commit them. The app is served on a free port inside this process, and a Chromium browser (Edge or Chrome) in headless
-mode takes each picture, with a profile of its own and without motion. A picture of a page that was not whole yet (it
-loads, it could not be read, Pepper's bubble is open) is taken again, three times at most.
+mode takes each picture, with a profile of its own and without motion. A picture of a page that was not whole yet (`whole`:
+it loads, it could not be read, its documents have not arrived, Pepper's bubble is open) is taken again, three times at
+most; until one is, the picture that is there stays. A browser that gives no picture is ended, with all it started.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parents[1]), str(HERE.parents[1] / "tests")]
 
 from evolvekit.app.server import TOKEN_HEADER, AppServer  # noqa: E402
+from evolvekit.evaluate.process import _spawn  # noqa: E402
 from made_up_studies import Library  # noqa: E402
 
 BROWSERS = (
@@ -45,6 +47,8 @@ DESKTOP, PHONE = 1280, 500
 """PHONE is the narrowest window a headless Edge or Chrome lays out at (about 490
 px): given less, it lays the page out that wide anyway and crops the picture.
 The page itself is checked down to 360 px in a browser that emulates a phone."""
+ENDS_S, WRITTEN_S = 120.0, 60.0
+"""How long the browser may take to end, and how long after that its picture to be there."""
 
 
 class Shot(NamedTuple):
@@ -56,6 +60,11 @@ class Shot(NamedTuple):
     window: tuple[int, int] = (DESKTOP, 900)
     themes: tuple[str, ...] = ("light",)
     library: int = 0
+
+    @property
+    def finished(self) -> bool:
+        """Of a study that has its answer."""
+        return bool(re.match(r"#/study/\{(use|keep|big)\}", self.route))
 
 
 LIBRARIES = (("running", "use", "keep"), ("big", "silent", "gone"))
@@ -116,8 +125,9 @@ def _settled(path: Path, ready, timeout: float = 60.0) -> bool:
     return False
 
 
-def whole(dom: str) -> str:
-    """What the page that was photographed lacks, by its markup; empty when it is whole."""
+def whole(dom: str, *, finished: bool = False) -> str:
+    """What the page that was photographed lacks, by its markup; empty when it is whole. `finished`: of a study that has
+    its answer."""
     main = re.search(r'<main id="main"[^>]*>', dom)
     if not main or 'id="page-title"' not in dom:
         return "it was not drawn"
@@ -125,17 +135,33 @@ def whole(dom: str) -> str:
         return "it was still loading"
     if "Something went wrong" in dom or "could not be read" in dom:
         return "it could not be read"
+    if "No tries to show" in dom or "No combinations to show" in dom:
+        return "its documents had not arrived"
+    if finished and "No answer yet" in dom:
+        return "its answer had not arrived"
     return "Pepper's bubble was open" if 'class="pep-bubble"' in dom else ""
 
 
-def take(browser: str, url: str, window: tuple[int, int], target: Path) -> None:
-    """The page at `url`, whole, as a picture."""
-    for _ in range(3):
-        lacks = whole(_take(browser, url, window, target))
-        if not lacks:
-            return
-        print(f"{target.name}: {lacks}, again", flush=True)
+def take(browser: str, url: str, window: tuple[int, int], target: Path, *, finished: bool = False) -> None:
+    """The page at `url`, whole, as a picture. The one at `target` is replaced by a whole one only."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".taking-", dir=target.parent, ignore_cleanup_errors=True) as folder:
+        picture = Path(folder).resolve() / target.name
+        for _ in range(3):
+            lacks = whole(_take(browser, url, window, picture), finished=finished)
+            if not lacks:
+                picture.replace(target)
+                return
+            print(f"{target.name}: {lacks}, again", flush=True)
     sys.exit(f"{target.name}: {lacks}")
+
+
+def _command(browser: str, url: str, window: tuple[int, int], target: Path, profile: Path) -> list[str]:
+    return [
+        browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
+        "--force-prefers-reduced-motion", "--force-device-scale-factor=1", f"--user-data-dir={profile}",
+        f"--window-size={window[0]},{window[1]}", "--virtual-time-budget=15000", "--dump-dom", f"--screenshot={target}", url,
+    ]
 
 
 def _take(browser: str, url: str, window: tuple[int, int], target: Path) -> str:
@@ -144,37 +170,73 @@ def _take(browser: str, url: str, window: tuple[int, int], target: Path) -> str:
     # A profile of its own each time: a browser that finds its profile in use
     # hands the page to that instance. And Edge's launcher returns at once, the
     # picture a few seconds later: wait for the file, then for the browser to
-    # let go of the profile.
-    profile = Path(tempfile.mkdtemp(prefix="evk-shot-"))
+    # let go of the profile. What it says goes to files, so that nothing waits
+    # on a pipe, and all it started ends with it (`process._spawn`).
+    folder = Path(tempfile.mkdtemp(prefix="evk-shot-"))
+    profile, said, wrong = folder / "profile", folder / "said", folder / "wrong"
+    profile.mkdir()
     try:
-        done = subprocess.run([
-            browser, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--disable-extensions",
-            "--force-prefers-reduced-motion", "--force-device-scale-factor=1", f"--user-data-dir={profile}",
-            f"--window-size={window[0]},{window[1]}", "--virtual-time-budget=15000", "--dump-dom", f"--screenshot={target}",
-            url,
-        ], capture_output=True, encoding="utf-8", errors="replace", timeout=120)
-        if not _settled(target, lambda: target.is_file() and target.stat().st_size > 0):
-            sys.exit(f"{target.name} was not written: {(done.stderr or done.stdout).strip()[-300:]}")
-        _settled(profile, lambda: not (profile / "lockfile").exists())
-        return done.stdout
+        with said.open("wb") as out, wrong.open("wb") as err:
+            tree = _spawn(_command(browser, url, window, target, profile), stdin=subprocess.DEVNULL, stdout=out, stderr=err)
+        try:
+            _ended(tree, ENDS_S)
+            if not _settled(target, lambda: target.is_file() and target.stat().st_size > 0, WRITTEN_S):
+                words = wrong.read_text(encoding="utf-8", errors="replace") or said.read_text(encoding="utf-8", errors="replace")
+                sys.exit(f"{target.name} was not written: {words.strip()[-300:]}")
+            _settled(profile, lambda: not (profile / "lockfile").exists())
+            return said.read_text(encoding="utf-8", errors="replace")
+        except subprocess.TimeoutExpired:
+            sys.exit(f"{target.name}: the browser did not end in {ENDS_S:.0f} s")
+        finally:
+            tree.watch()
+            tree.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                tree.proc.wait(timeout=10)
+            tree.close()
     finally:
-        shutil.rmtree(profile, ignore_errors=True)
+        _remove(folder)
+
+
+def _ended(tree, timeout: float) -> None:
+    """Wait for the process that was started, following what it starts; `subprocess.TimeoutExpired` when it does not end."""
+    until = time.monotonic() + timeout
+    while True:
+        try:
+            tree.proc.wait(timeout=max(0.0, min(until - time.monotonic(), tree.watch_interval())))
+            return
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= until:
+                raise
+            tree.watch()
+
+
+def _remove(folder: Path) -> None:
+    """Remove it, as soon as what was ended has let go of its files."""
+    for _ in range(40):
+        shutil.rmtree(folder, ignore_errors=True)
+        if not folder.exists():
+            return
+        time.sleep(0.25)
 
 
 @contextlib.contextmanager
 def made_up(states: tuple[str, ...]) -> Iterator[Path]:
     """A library of these made-up studies. Its running ones go on slowly, so that every picture is of nearly the state
-    they were written in, and end with it."""
+    they were written in, and end with it. Where one does not, the library is left, with the `stop` file that ends it."""
     folder = Path(tempfile.mkdtemp(prefix="evk-pictures-"))
+    left = False
     try:
         library = Library(folder / "home", pace_s=45, minutes=60)
-        library.write(list(states))
         try:
+            library.write(list(states))
             yield folder / "home"
         finally:
+            left = True
             library.close()
+            left = False
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        if not left:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def photograph(home: Path, shots: list[Shot], studies: dict[str, str], browser: str, out: Path) -> None:
@@ -187,7 +249,7 @@ def photograph(home: Path, shots: list[Shot], studies: dict[str, str], browser: 
             for theme in shot.themes:
                 target = out / f"{shot.name}-{theme}.png"
                 route = shot.route.format(best=best, **studies)
-                take(browser, f"{server.url}?theme={theme}&token={server.token}{route}", shot.window, target)
+                take(browser, f"{server.url}?theme={theme}&token={server.token}{route}", shot.window, target, finished=shot.finished)
                 print(target.name, flush=True)
     finally:
         server.stop()
@@ -203,13 +265,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=HERE)
     parser.add_argument("--browser", default=next((b for b in BROWSERS if Path(b).exists()), None))
     args = parser.parse_args(argv)
-    if not args.browser:
-        sys.exit("no Chromium browser found: give --browser PATH")
+    named = {"use": args.study, "running": args.running, "keep": args.compare}
+    if not args.home and any(named.values()):
+        parser.error("--study, --running and --compare are of a person's own library: they need --home")
     if args.home and not args.study:
         parser.error("--home needs --study")
+    shots = [shot for shot in taken(named) if not args.only or shot.name in args.only]
+    if args.home and not shots:
+        parser.error(f"no study is named for {', '.join(args.only)}: nothing to take")
+    if not args.browser:
+        sys.exit("no Chromium browser found: give --browser PATH")
     if args.home:
-        named = {"use": args.study, "running": args.running, "keep": args.compare}
-        shots = [shot for shot in taken(named) if not args.only or shot.name in args.only]
         photograph(args.home, shots, {state: slug for state, slug in named.items() if slug}, args.browser, args.out)
         return 0
     for number, states in enumerate(LIBRARIES):
