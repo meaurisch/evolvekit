@@ -26,12 +26,17 @@ built the same way for any harness:
   starting point's runs of the same cases and stage; positive when better,
   `None` without a result. `pct`, the mean of each case's change, stays for
   older readers;
-* `best_line` is the best so far in that figure, one `{h, id, n, round,
+* `best_line` is the best so far in that figure, one `{h, s, id, n, round,
   change_pct}` per finished round: the first of `leaderboard.rank` over the
   rows up to that round, pooled as of now, so its last point is
   `verdict.best_so_far`'s combination and figure. A round still running adds
   no point. It can fall where a later best is better by the search's own
   ranking but not on the plain averages;
+* beside the wall hours (`*_h`, `restarts`) the same moments are in the
+  timeline's active seconds, the time between sessions left out: `end_s` of a
+  combination (`combinations`' `finished_s`), `start_s` of a round (the
+  timeline's) and of a running try, `restarts_s` and `best_line`'s `s`; `None`
+  where the events do not say when;
 * in a code study (a run whose `evolvekit.yaml` has `problem.tree`) each
   combination carries `diff_stat`, the lines its diff adds and removes and
   the files it touches; `None` in any other run.
@@ -186,12 +191,16 @@ class Reading:
     ended: bool = False
     """Whether any session wrote `run_finished`."""
     restarts_h: list[float] = field(default_factory=list)
+    restarts_s: list[float] = field(default_factory=list)
+    """When each later session began, in active seconds: where the one before it ended."""
     stage_order: list[str] = field(default_factory=list)
     stage_cases: dict[str, set[str]] = field(default_factory=dict)
     begun_h: dict[str, float] = field(default_factory=dict)
     finished_h: dict[str, float] = field(default_factory=dict)
     ended_s: dict[str, float] = field(default_factory=dict)
     """Per combination: when its last run finished, in active seconds."""
+    begun_s: dict[str, float] = field(default_factory=dict)
+    """Per combination: when its first run started, in active seconds."""
     pending: dict[tuple[str, str, str, Any], float] = field(default_factory=dict)
     results: dict[str, dict[tuple[str, str], list[float]]] = field(default_factory=dict)
     """combination -> (stage, case) -> the goal's values."""
@@ -375,6 +384,8 @@ def _read(run_dir: Path) -> Reading:
         if now_s is not None:
             out.active_s = now_s
         if kind == "run_started":
+            if e is not out.started[0] and now_s is not None:
+                out.restarts_s.append(now_s)
             out.closed = out.session_ran = False
             stage_runs.clear()
         elif kind in TERMINAL_EVENTS:
@@ -401,6 +412,8 @@ def _read(run_dir: Path) -> Reading:
         elif kind == "eval_started":
             cid = str(e.get("candidate_id") or "")
             out.begun_h.setdefault(cid, hours(e))
+            if now_s is not None:
+                out.begun_s.setdefault(cid, now_s)
             out.pending[(cid, str(e.get("stage")), str(e.get("instance")), e.get("seed"))] = hours(e)
         elif kind == "eval_finished":
             cid, stage, case = str(e.get("candidate_id") or ""), str(e.get("stage") or ""), str(e.get("instance") or "")
@@ -453,15 +466,15 @@ def _best_line(reading: Reading, goal: dict[str, Any]) -> list[dict[str, Any]]:
     finished; it ends at its `generation_finished`, else when its last run did."""
     from evolvekit.app import verdict
 
-    out, h = [], 0.0
+    out, h, s = [], 0.0, 0.0
     for number in sorted({round_of(r) for r in reading.rows}):
-        ends = [reading.finished_h[str(r.get("id"))] for r in reading.rows
-                if round_of(r) == number and str(r.get("id")) in reading.finished_h]
-        h = reading.round_end_h.get(number, max(ends, default=h))
+        ids = [str(r.get("id")) for r in reading.rows if round_of(r) == number]
+        h = reading.round_end_h.get(number, max((reading.finished_h[c] for c in ids if c in reading.finished_h), default=h))
+        s = reading.round_end_s.get(number, max((reading.ended_s[c] for c in ids if c in reading.ended_s), default=s))
         ranked = rank([r for r in reading.rows if round_of(r) <= number], 1)
         pct = verdict._learned_pct(reading.seed_row, ranked[0], goal) if ranked else None
         if pct is not None:
-            out.append({"h": round(h, 4), "id": ranked[0].get("id"), "n": number_of(ranked[0].get("id")), "round": number,
+            out.append({"h": round(h, 4), "s": s, "id": ranked[0].get("id"), "n": number_of(ranked[0].get("id")), "round": number,
                         "change_pct": pct + 0.0})
     return out
 
@@ -473,7 +486,7 @@ def _build(run_dir: Path) -> dict[str, Any]:
     started, t0 = reading.started, reading.t0
     empty: dict[str, Any] = {"available": False, "combinations": [], "cases": [], "rounds": [], "best": [], "best_line": [],
                              "running": [], "parameters": [], "now_h": 0.0, "end_h": 0.0, "done": False, "restarts": [],
-                             "check": None}
+                             "restarts_s": [], "check": None}
     if t0 is None:
         return empty
     last = [reading.last] if reading.last else []
@@ -519,6 +532,7 @@ def _build(run_dir: Path) -> dict[str, Any]:
             "id": cid, "n": int(number) if number.isdigit() else len(combos) + 1,
             "round": int(row.get("generation") or 0) if isinstance(row.get("generation"), int) else 0,
             "parent": row.get("parent_id"), "start_h": round(begun.get(cid, end), 4), "end_h": round(end, 4),
+            "end_s": _second(reading.ended_s.get(cid)),
             "pct": None if failed else round(fmean(gains), 4), "change_pct": change_of(reading, cid, pooled.get(cid), goal),
             "full": full, "failed": failed, "excluded": excluded,
             "cases": {stage: per[stage] for stage in reached}, "params": row.get("params") or {},
@@ -549,22 +563,30 @@ def _build(run_dir: Path) -> dict[str, Any]:
     stages_need = {s: len(stage_cases.get(s, ())) for s in stage_order}
     running: dict[str, dict[str, Any]] = {}
     for (cid, stage, case, _seed), at in pending.items():
-        running.setdefault(cid, {"id": cid, "stage": stage, "since_h": round(begun.get(cid, at), 4), "done": 0,
+        running.setdefault(cid, {"id": cid, "stage": stage, "since_h": round(begun.get(cid, at), 4),
+                                 "start_s": _second(reading.begun_s.get(cid)), "done": 0,
                                  "need": max(1, stages_need.get(stage, 1))})
     for cid, item in running.items():
         item["done"] = len({case for (stage, case) in results.get(cid) or {} if stage == item["stage"]})
         item["full"] = item["stage"] == full_stage
     rounds = sorted({c["round"] for c in combos})
     starts = {r: reading.round_start_h.get(r, min(c["start_h"] for c in combos if c["round"] == r)) for r in rounds}
+    starts_s = {r: reading.round_start_s.get(r, min((reading.begun_s[c["id"]] for c in combos if c["round"] == r and
+                                                     c["id"] in reading.begun_s), default=None)) for r in rounds}
     return {
         "available": True, "objective": objective, "minimize": minimize, "base": base,
         "full_stage": full_stage, "quick_cases": len(stage_cases.get(stage_order[0], ())) if stage_order else 0,
         "cases": cases, "combinations": combos, "best": best, "best_line": _best_line(reading, goal),
-        "rounds": [{"round": r, "start_h": round(starts[r], 4)} for r in rounds],
+        "rounds": [{"round": r, "start_h": round(starts[r], 4), "start_s": starts_s[r]} for r in rounds],
         "running": sorted(running.values(), key=lambda r: r["since_h"]), "restarts": reading.restarts_h,
+        "restarts_s": reading.restarts_s,
         "parameters": parameters, "now_h": round(now, 4), "end_h": round(max(now, max(c["end_h"] for c in combos)), 4),
         "done": done, "check": _check(run_dir, objective, minimize),
     }
+
+
+def _second(value: float | None) -> float | None:
+    return None if value is None else round(value, 3)
 
 
 def _now_h(t0: datetime, events: list[dict[str, Any]]) -> float:

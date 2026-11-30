@@ -738,3 +738,112 @@ def test_a_continuations_card_says_how_much_more_time_it_was_given(tmp_path, mon
     (run_dir / "job.json").write_text(json.dumps({**job, "resumed_at": moment}), encoding="utf-8")
     card = jobs.run_line(root, load_study(root), run_dir)
     assert card["continued"] and card["added_h"] is None and card["restarted"] is True
+
+
+# -- what the Study page's plan found missing (stage 3a)
+
+
+def _answered(tmp_path: Path, decision: str = "keep"):
+    from test_verdict import _searched
+
+    return _searched(tmp_path, decision)
+
+
+def _best_of_it(_run_dir: Path) -> dict:
+    return {"progress": {"best": {"id": "g001-c0003"}}}
+
+
+def test_the_results_say_which_measure_the_answer_is_read_on(tmp_path):
+    from evolvekit.app.verdict import build_verdict
+
+    root, run = _answered(tmp_path)
+    page, document = jobs.results(root, run, _best_of_it), build_verdict(root, run)
+    assert page["measure"] == document["measure"] == {"kpi": "tour_length", "label": "Tour length", "unit": "km", "direction": "lower"}
+    assert "numbers_from" not in page and "numbers_from" not in document, "only with goals in order of importance"
+
+
+def test_the_results_held_back_rows_say_their_outcome(tmp_path):
+    from evolvekit.app.verdict import build_verdict
+
+    root, run = _answered(tmp_path)
+    page, document = jobs.results(root, run, _best_of_it), build_verdict(root, run)
+    assert [(r["case"], r["outcome"]) for r in page["by_case"]["held"]] == [(r["name"], r["outcome"]) for r in document["by_case"]]
+    assert sorted(r["outcome"] for r in page["by_case"]["held"]) == ["better", "same"]
+    assert all("outcome" not in r for r in page["by_case"]["learned"])
+
+
+def test_while_a_run_goes_again_its_old_answers_rows_say_no_outcome(tmp_path, monkeypatch):
+    import json
+
+    root, run = _answered(tmp_path, "use")
+    path = root / "runs" / run / "job.json"
+    job = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**job, "phase": "check"}), encoding="utf-8")
+    monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: True)
+    page = jobs.results(root, run, _best_of_it)
+    assert page["by_case"]["held"] and all("outcome" not in r for r in page["by_case"]["held"])
+    assert not any("change_pct" in row for row in page["kpis"])
+
+
+def test_the_guardrails_are_rules_in_the_tables_words(tmp_path):
+    from evolvekit.app import combinations
+
+    root, run = _answered(tmp_path)
+    page = jobs.results(root, run, _best_of_it)
+    assert page["rules"] == ["neighbours at most 20", "Longest leg at most 5 km."]
+    why = next(r["why"] for r in combinations.document(root, run)["rows"] if r["n"] == 7)
+    assert why == "Broke a rule: " + page["rules"][1], "one function"
+    assert "Rules a combination had to keep: neighbours at most 20; Longest leg at most 5 km.\n" in page["summary_text"]
+    report = jobs.report_html(page)
+    assert "<h2>Rules a combination had to keep</h2>" in report and "<li>Longest leg at most 5 km.</li>" in report
+
+
+def test_a_study_without_rules_has_none(tmp_path):
+    root, _ = study_with_runs(tmp_path)
+    finished_run(root / "runs" / "20260101-000000")
+    page = jobs.results(root, "20260101-000000", document_of)
+    assert page["rules"] == [] and "Rules" not in page["summary_text"]
+
+
+def test_the_set_up_is_the_runs_own_never_todays(tmp_path):
+    """The study was pointed at another application and other cases after the run, and its harness is a newer one."""
+    from dataclasses import replace
+
+    from evolvekit.harness.manifest import load_harness
+    from evolvekit.harness.study import load_study, save_study
+
+    root, run = _answered(tmp_path)
+    copy = root / "runs" / run
+    study, harness = load_study(copy), load_harness(root / "harness")
+    save_study(replace(study, application_path="C:\\Program Files\\Solver\\solver.py", application_version="2.1"), copy)
+    cases = {"training": list(study.training), "test": list(study.test)}
+    save_study(replace(load_study(root), application_path="D:/other.py", application_version="9", training=[], test=[]), root)
+    context = jobs.results(root, run, _best_of_it)["context"]
+    assert context["application"] == {"name": harness.application.label, "version": "2.1"}
+    assert context["harness"] == {"title": "Demo tour", "version": harness.version} and context["cases"] == cases
+    manifest = root / "harness" / "harness.yaml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(f"version: {harness.version}", "version: 9.9.9")
+                        .replace("title: Demo tour", "title: Renamed"), encoding="utf-8")
+    context = jobs.results(root, run, _best_of_it)["context"]
+    assert context["harness"] == {"title": "demo-tour", "version": harness.version}, "another version's words are not its own"
+    assert context["application"] == {"name": "solver.py", "version": "2.1"}
+
+
+def test_a_set_up_the_run_did_not_record_is_null(tmp_path):
+    from dataclasses import replace
+
+    from evolvekit.harness.study import load_study, save_study
+
+    root, _ = study_with_runs(tmp_path)
+    save_study(replace(load_study(root), application_path="D:/solver.py", application_version="9"), root)
+    copy = root / "runs" / "20260101-000000"
+    finished_run(copy)  # from before a run kept its own study.yaml
+
+    def context() -> dict:
+        return jobs.results(root, copy.name, document_of)["context"]
+
+    assert [context()[key] for key in ("application", "harness", "cases")] == [None] * 3
+    save_study(replace(load_study(root), application_path="", application_version=""), copy)
+    assert context()["application"] is None and context()["harness"]["title"] == "Demo tour"
+    save_study(replace(load_study(root), application_path="D:/solver.py", application_version=""), copy)
+    assert context()["application"]["version"] is None and context()["application"]["name"]

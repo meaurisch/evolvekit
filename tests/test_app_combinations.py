@@ -701,9 +701,11 @@ def test_the_reasons_count_what_the_table_shows(tmp_path, monkeypatch):
     assert by["stopped", "out"]["combinations"] == 1
     assert by["error", "failed"]["runs"] == 1 and by["error", "failed"]["words"] == "Runs ended with an error: exit code 1."
     assert by["error", "out"] == {"kind": "error", "state": "out", "runs": 0, "combinations": 1, "todo": by["error", "failed"]["todo"],
-                                  "words": "Could not be tried: could not apply response: no code."}
+                                  "words": "Could not be tried: could not apply response: no code.",
+                                  "key": by["error", "out"]["key"], "label": "Ended with error", "ids": [{"id": cid_of(12), "n": 12}]}
     assert by["retried", None] == {"kind": "retried", "state": None, "runs": 1, "combinations": 0, "todo": "",
-                                   "words": "Failed, then worked on a second try."}
+                                   "words": "Failed, then worked on a second try.", "key": "retried", "label": "Worked on retry",
+                                   "ids": []}
     assert by["time", "failed"]["todo"].startswith("Your time limit is applied")
     assert not [r for r in said if ENGINE_WORDS.search(r["words"])]
     assert not [r for r in document["rows"] if any(key.startswith("_") for key in r)], "the failure as data is not served"
@@ -853,3 +855,133 @@ def test_settings_are_never_read_per_row_from_the_disk(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, "_read", lambda path: opened.append(path.name) or read(path))
     combinations.document(root, RUN)
     assert not [name for name in opened if name.endswith(".params.json")], "the rows carry them"
+
+
+# ---------------------------------------------------------------------------
+# what the page's table asks of a row
+# ---------------------------------------------------------------------------
+
+
+def test_a_row_and_its_reason_agree(tmp_path):
+    root = a_study(tmp_path)
+    other = row(15, reached=("static",), last_failure=f"stage screen: exit code 7 (instance {A})")
+    run_dir = a_run(root, phase="stopped", more_events=a_second_round(), more_rows=[other])
+    document = combinations.document(root, RUN)
+    said = combinations.reasons(combinations.core(root, run_dir, jobs.phase(run_dir)), combinations.failed_runs(run_dir))
+    assert len({r["key"] for r in said}) == len(said), "a key each"
+    for reason in said:
+        assert reason["ids"] == [{"id": r["id"], "n": r["n"]} for r in document["rows"] if r["reason"] == reason["key"]]
+        assert len(reason["ids"]) == reason["combinations"]
+        assert re.fullmatch(r"[a-z]+(-[0-9a-z]+)?", reason["key"]), "usable in an address"
+        assert 1 <= len(reason["label"].split()) <= 3
+    labels = {r["key"]: r["label"] for r in said if r["kind"] != "error"}
+    assert labels == {"time": "Out of time", "rule": "Broke a rule", "twin": "Same as another", "stopped": "Run stopped",
+                      "retried": "Worked on retry"}
+    errors = {r["words"]: r["key"] for r in said if r["kind"] == "error"}
+    assert len(errors) == len(set(errors.values())) == 3, "two errors with different messages differ"
+    assert {r["label"] for r in said if r["kind"] == "error"} == {"Ended with error"}
+    assert {r["reason"] for r in document["rows"]} == ({r["key"] for r in said} | {"quick", None}) - {"retried"}
+    assert all((r["reason"] is None) == (r["state"] in ("full", "running")) for r in document["rows"])
+    assert {r["reason"] for r in document["rows"] if r["state"] == "quick"} == {"quick"}
+
+
+def test_an_errors_key_stays_while_the_run_goes_on(tmp_path):
+    """Whatever comes before it in the table later: it is in the address of a page somebody kept open."""
+    root = a_study(tmp_path)
+    run_dir = a_run(root)
+    before = by_number(combinations.document(root, RUN))[11]["reason"]
+    earlier = row(0, reached=("static",), last_failure=f"stage screen: exit code 5 (instance {A})")
+    write(run_dir / "runs.jsonl", [earlier, *(
+        json.loads(line) for line in (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines())])
+    after = by_number(combinations.document(root, RUN))
+    assert after[11]["reason"] == before != after[0]["reason"]
+
+
+def test_a_running_row_has_no_reason(tmp_path, monkeypatch):
+    root = a_study(tmp_path)
+    a_run(root, phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
+    rows = by_number(combinations.document(root, RUN))
+    assert [rows[n]["reason"] for n in (15, 16, 19)] == [None, "quick", "twin"]
+    assert rows[15]["on"] is None and rows[15]["today"] == {} and rows[15]["texts"] == {}
+
+
+def test_a_row_says_on_how_many_cases_its_measures_are_and_todays_on_the_same(tmp_path):
+    root = a_study(tmp_path)
+    run_dir = a_run(root)
+    document = combinations.document(root, RUN)
+    rows = by_number(document)
+    assert rows[3]["on"] == 3 and "today" not in rows[3], "a full look is read against the starting point's own"
+    assert rows[2]["on"] == 2 and rows[2]["today"] == {"tour_length": pytest.approx(150.0), "longest_leg": pytest.approx(3.5)}
+    assert rows[2]["today"] == document["start"]["quick_measures"]
+    assert rows[10]["on"] == 2 and rows[10]["today"] == {"tour_length": pytest.approx(150.0), "longest_leg": pytest.approx(4.0)}, \
+        "raced out on the full look: the starting point's on those two cases there"
+    for n in (4, 6, 11, 12):
+        assert rows[n]["measures"] == {} and rows[n]["on"] is None and rows[n]["today"] == {}, n
+    assert rows[13]["state"] == "out" and rows[13]["on"] == 3 and rows[13]["today"] == document["start"]["measures"], \
+        "kept out after a full look: its figures are over every case"
+    for r in rows.values():
+        assert ("today" in r) is (r["state"] != "full") and set(r.get("today", {})) <= set(r["measures"])
+    events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    for e in events:
+        if e.get("candidate_id") == "g000-c0001" and e.get("stage") == "screen" and e.get("instance") == B and e.get("ok"):
+            del e["kpis"]["longest_leg"]
+    write(run_dir / "events.jsonl", events)
+    assert by_number(combinations.document(root, RUN))[2]["today"] == {"tour_length": pytest.approx(150.0)}, \
+        "not measured on one of the cases: left out, never estimated"
+
+
+def test_a_row_without_events_says_only_what_its_row_does(tmp_path):
+    root = a_study(tmp_path)
+    a_run(root, events=[])
+    rows = by_number(combinations.document(root, RUN))
+    assert rows[3]["state"] == "full" and rows[3]["on"] == 3 and rows[3]["measures"]
+    assert rows[2]["measures"] and rows[2]["on"] is None and rows[2]["today"] == {}, "on which cases is not known"
+
+
+def data_study(root: Path) -> None:
+    """Two data changes beside the settings: one with values on the smallest case, one without."""
+    import sqlite3
+
+    import yaml
+
+    study = yaml.safe_load((root / "study.yaml").read_text(encoding="utf-8"))
+    change = {"lever": "stop_weights", "column": "weight", "mode": "scale", "low": 0.5, "high": 2.0, "start": 1.0}
+    study["vary"]["data"] = {name: {**change, "where": f"tag = '{name}'"} for name in ("north", "south")}
+    (root / "study.yaml").write_text(yaml.safe_dump(study, sort_keys=False), encoding="utf-8")
+    (root / "preview").mkdir(exist_ok=True)
+    with sqlite3.connect(root / "preview" / "tables.sqlite") as db:
+        db.execute("CREATE TABLE orig_stops (tag TEXT, weight REAL)")
+        db.executemany("INSERT INTO orig_stops VALUES (?, ?)", [("north", 2.0), ("north", 3.0)])
+    db.close()
+
+
+def test_a_data_change_is_in_words_as_the_results_write_it(tmp_path):
+    from evolvekit.app import verdict
+
+    root = a_study(tmp_path)
+    data_study(root)
+    neutral, chosen = {"north": 1.0, "south": 1.0}, {"north": 1.5, "south": 0.75}
+    a_run(root, rows=[row(1, (100, 200, 300), round_=0, operator="human-seed", parent_id=None, params=neutral),
+                      row(3, (99, 196, 291), params={**chosen, "neighbours": 1200}),
+                      row(6, reached=(), rejected=True, novelty="duplicate", reject_reason="duplicate") | {"params": None}])
+    rows = by_number(combinations.document(root, RUN))
+    assert rows[3]["texts"] == {"north": "3–4.5 (×1.5)", "south": "0.75"}, "data changes only"
+    assert rows[6]["texts"] == {}, "no values were kept"
+    study, harness = load_study(root), load_harness(root / "harness")
+    written = verdict._changed(root, study, harness, {"params": {**TODAY, **neutral}}, {"params": rows[3]["settings"]})
+    assert {c["name"]: c["new_text"] for c in written if c["name"] in chosen} == rows[3]["texts"], "one function"
+
+
+def test_a_study_without_data_changes_writes_no_texts(tmp_path):
+    root = a_study(tmp_path)
+    a_run(root)
+    assert {json.dumps(r["texts"]) for r in combinations.document(root, RUN)["rows"]} == {"{}"}
+
+
+def test_the_served_document_gives_the_same_reasons(tmp_path):
+    root = a_study(tmp_path)
+    run_dir = a_run(root)
+    failures = combinations.failed_runs(run_dir)
+    served = combinations.reasons(combinations.document(root, RUN), failures)
+    core = combinations.reasons(combinations.core(root, run_dir, jobs.phase(run_dir)), failures)
+    assert {r["key"]: (r["runs"], r["ids"]) for r in served} == {r["key"]: (r["runs"], r["ids"]) for r in core}

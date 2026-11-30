@@ -1051,8 +1051,24 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     if folder != run_dir:  # the group's own events: its dashboard (server: `runs/<id>/groups/<slug>/dashboard/`)
         out["dashboard"] = f"/studies/{root.name}/runs/{run}/groups/{folder.name}/dashboard/"
     out.update({"phase": state, "error": job.get("error"), "group": {**words, "phase": own.get("phase"), "cases": cases},
-                "can_check": False, "can_resume": False, "can_continue": False})
+                "stopping": _stopping(run_dir, job), "can_check": False, "can_resume": False, "can_continue": False})
     return out
+
+
+def _stopping(run_dir: Path, job: dict[str, Any]) -> bool:
+    """Whether a stop request is out for a run that is live. One left from the session before is none for the one that
+    starts: its process removes it when it runs."""
+    if job.get("phase") not in ACTIVE:
+        return False
+    try:
+        asked = (run_dir / STOP_REQUEST).stat().st_mtime
+    except OSError:
+        return False
+    if job.get("phase") != "starting":
+        return True
+    launch = _read(run_dir / LAUNCH) or {}
+    launched = _moment(launch.get("at") or launch.get("started_at"))
+    return launched is None or asked >= _utc(launched).timestamp()
 
 
 def _stage_cases(stage: dict[str, Any], study: Study) -> int:
@@ -1183,7 +1199,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "error": job.get("error"),
         "time": {"used_s": used, "left_s": left, "finish_at": finish_at, "used": _duration(used),
                  "left": None if unknown else _duration(left),
-                 "hours": hours, **{key: now_keys.pop(key) for key in ("now_s", "started_at", "ended_at")}},
+                 "hours": hours, **{key: now_keys.pop(key) for key in ("now_s", "started_at", "ended_at", "started", "ended")}},
         "rounds": {**rounds, "current": now_keys.pop("current")},
         "goal": goal,
         # `says` is the figure in `study status`'s words ("6.1 % lower tour length"), so the page never
@@ -1202,6 +1218,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         # After the first round: how many of the planned rounds the pace so far buys, when fewer (`pace`).
         "pace": pace(progress.get("series") or [], plan, job),
         "now": now_line,
+        # Whether it was asked to stop and has not ended yet.
+        "stopping": _stopping(run_dir, job),
         # While a round's changes are being written: how many of how many (`writing`); else None.
         "writing": written,
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
@@ -1472,7 +1490,7 @@ def _summary_text(data: dict[str, Any]) -> str:
     if side:
         lines.append("Other measures on the held-back cases: " + "; ".join(side) + ".")
     if data.get("rules"):
-        lines.append("Rules every combination kept: " + "; ".join(data["rules"]) + ".")
+        lines.append("Rules a combination had to keep: " + "; ".join(rule.rstrip(".") for rule in data["rules"]) + ".")
     changed = [c for c in data["changed"] if c["changed"]]
     kept = [c for c in data["changed"] if not c["changed"]]
     if changed:
@@ -1519,6 +1537,10 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
             "line": own.get("line") or "", "advice": own.get("advice") or "",
         }
         verdict_doc.withhold(data)
+        # With goals in order of importance, the level it is read on says which one decided.
+        data.pop("numbers_from", None)
+        data["measure"] = verdict_doc._measure_of(run_study_of(root, picked[1]), load_harness(root / "harness"),
+                                                  data["goal"]["kpi"], data["goal"]["direction"])
     data["final"]["recheck"] = None  # a per-group run is not checked again (D37)
     data["can_continue"] = False
     if job.get("phase") == "done":
@@ -1539,9 +1561,29 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
     return data
 
 
+def _set_up(run_dir: Path, study: Study, harness: Harness) -> dict[str, Any]:
+    """What the run itself recorded of its set-up, in the copy of `study.yaml` it keeps (`study`): `application`
+    (`{name, version}`, None when it recorded none), `harness` (`{title, version}`) and `cases` (`{training, test}`).
+    All None for a run from before runs kept that copy: today's study is not what it ran with. The harness's own words
+    (its title, what it calls the application) are said while its version is the run's, else the name recorded."""
+    if not (run_dir / "study.yaml").is_file():
+        return {"application": None, "harness": None, "cases": None}
+    own = (harness.id, harness.version) == (study.harness_id, study.harness_version)
+    path, version = study.application_path, study.application_version
+    name = (own and harness.application.label) or re.split(r"[\\/]", path)[-1]
+    return {
+        "application": {"name": name or None, "version": version or None} if path or version else None,
+        "harness": ({"title": harness.title if own else study.harness_id, "version": study.harness_version or None}
+                    if study.harness_id else None),
+        "cases": {"training": list(study.training), "test": list(study.test)},
+    }
+
+
 def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], document_of: DocumentOf) -> dict[str, Any]:
     """`results` of the run read from `run_dir` -- the run's folder, or one
     group's folder of a per-group run -- in the phase `job` says."""
+    from evolvekit.app import combinations  # it reads runs through this module
+
     study, harness = run_study_of(root, run_dir), load_harness(root / "harness")
     plan = _plan(run_dir, job)
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
@@ -1612,7 +1654,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
             "test": {"start": held_start.get(name), "best": held_best.get(name)},
         })
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
-    rules = [c.says for c in study.constraints]
+    rules = [c.says for c in study.constraints] + [f"{combinations.guardrail_text(study, harness, g)}." for g in study.guardrails]
 
     changed = verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best))
     kinds = {"settings"} if study.tuned_settings() else set()
@@ -1629,6 +1671,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         "started_at": started.astimezone().strftime("%Y-%m-%d %H:%M") if started else None,
         "took": _duration(used_s) if used_s is not None else None,
         "compared_with": baseline,
+        **_set_up(run_dir, study, harness),
     }
     # The headline, the advice, the decision and its numbers are the verdict
     # document's, so the page and `build_verdict` cannot say two things.
@@ -1638,8 +1681,12 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     if verdict.get("why_keep"):  # why a keep whose held-back cases all improved is still keep (persona p4, H2)
         final["why_keep"] = verdict["why_keep"]
     # The held-back table's change is the document's: the paired mean over the final check's runs.
-    paired = {row["name"]: row["change_pct"] for row in verdict["by_case"]}
-    by_case["held"] = [{**row, "change_pct": paired.get(row["case"], row["change_pct"])} for row in by_case["held"]]
+    # So is the outcome, not while a check runs: until it ends, nothing says better.
+    said = {row["name"]: row for row in verdict["by_case"]}
+    live = job.get("phase") in ACTIVE
+    by_case["held"] = [{**row, "change_pct": said.get(row["case"], row)["change_pct"],
+                        **({"outcome": said[row["case"]]["outcome"]} if row["case"] in said and not live else {})}
+                       for row in by_case["held"]]
     if "decision" in final:
         final["decision"] = verdict["decision"]
     for key, name in (("mean", "mean_pct"), ("ci95", "ci95_pct"), ("range90", "range90_pct"), ("worst_pct", "worst_pct"),
@@ -1658,7 +1705,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         "run": run, "phase": job.get("phase"), "study": study.name, "harness": harness.title,
         "headline": headline, "improvement_pct": pct, "learned_pct": learned_pct, "goal": goal, "final": final, "kpis": kpis,
         "guardrails": guardrails, "rules": rules, "changed": changed, "downloads": downloads, "by_case": by_case,
-        "context": context,
+        "context": context, "measure": verdict["measure"],
         "best_id": (best or {}).get("id"), "is_seed": bool(best and seed and best.get("id") == seed.get("id")),
         "cases": {"training": list(study.training), "test": list(study.test)},
         "can_continue": can_continue(run_dir, job),
@@ -1668,13 +1715,13 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         if verdict.get(key):
             data[key] = verdict[key]
     # beside the answer: when the best was found, what came near, the held-back cases and every measure on them,
-    # why keep when the search showed a gain, the check, and what stayed as it was
-    data.update({key: verdict[key] for key in ("found", "near", "held_back", "measures", "why_not_search", "check", "unchanged")
-                 if key in verdict})
-    outcomes = {m["name"]: m["outcome"] for m in verdict.get("measures") or []}
+    # why keep when the search showed a gain, the check, what stayed as it was, and the level the figures are of
+    data.update({key: verdict[key] for key in ("found", "near", "held_back", "measures", "why_not_search", "check", "unchanged",
+                                               "numbers_from") if key in verdict})
+    compared = {m["name"]: m for m in verdict.get("measures") or []}
     for row in kpis:
-        if row["name"] in outcomes:
-            row["outcome"] = outcomes[row["name"]]
+        if row["name"] in compared:
+            row.update({key: compared[row["name"]][key] for key in ("change_pct", "outcome")})
     if (verdict.get("converged") or {}).get("line"):
         data["saved_line"] = verdict["converged"]["line"]  # a settled search: where the time it saved went
     if "candidates" in verdict:  # a bake-off: every branch with its own decision and line
@@ -1853,7 +1900,7 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
                      + (f"<div class='help'>{esc(str(against['note']))}</div>" if against.get("note") else "") + rule_note)
     check_note = (f"<p class='help'>The best and the starting point, each run {'once' if seeds == 1 else f'{seeds} times'} on every "
                   "held-back case: cases the search never saw.</p>") if seeds else ""
-    rules_html = ("<h2>Rules every combination kept</h2><div class='card'><ul>"
+    rules_html = ("<h2>Rules a combination had to keep</h2><div class='card'><ul>"
                   + "".join(f"<li>{esc(rule)}</li>" for rule in data.get("rules") or []) + "</ul></div>") if data.get("rules") else ""
     learned = ", ".join(Path(c).stem for c in data["cases"]["training"])
     held = ", ".join(Path(c).stem for c in data["cases"]["test"]) or "none"

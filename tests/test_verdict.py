@@ -786,7 +786,8 @@ def test_the_ai_spend_is_a_fact_of_the_verdict_the_report_and_the_status(tmp_pat
                      for usd in SPENT])
     v = build_verdict(root, run)
     assert v["spent"] == {"usd": pytest.approx(sum(SPENT)), "cap_usd": 1.0, "line": "AI: $0.87 of $1.00",
-                          "requests": len(SPENT), "tokens_in": 1000 * len(SPENT), "tokens_out": 50 * len(SPENT)}
+                          "requests": len(SPENT), "tokens_in": 1000 * len(SPENT), "tokens_out": 50 * len(SPENT),
+                          "tokens": 1050 * len(SPENT)}
     assert "- AI: $0.87 of $1.00" in render_report(v).split("## How it ran", 1)[1]
     assert jobs.results(root, run, document_of)["spent"] == v["spent"], "the page's Details read the same"
     home = str(root.parents[1])
@@ -797,7 +798,8 @@ def test_the_ai_spend_is_a_fact_of_the_verdict_the_report_and_the_status(tmp_pat
     # A run that counts requests, not dollars: how many; a run without AI says nothing of it.
     _usage(run_dir, [{"operator": "diff", "provider": "copilot-cli", "usd": 0.0, "requests": 1.0, "input_tokens": 7}] * 3
            + [{"operator": "diff", "provider": "copilot-cli", "usd": 0.0}])
-    assert build_verdict(root, run)["spent"] == {"requests": 4.0, "line": "AI: 4 requests", "tokens_in": 21, "tokens_out": 0}
+    assert build_verdict(root, run)["spent"] == {"requests": 4.0, "line": "AI: 4 requests", "tokens_in": 21, "tokens_out": 0,
+                                               "tokens": 21}
     assert "spent" not in build_verdict(*_short_run(tmp_path / "b", ai=False, stop="no improvement for 3 rounds"))
 
 
@@ -816,7 +818,7 @@ def test_a_live_search_carries_its_ai_spend(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: True)
     _usage(run_dir, [{"operator": "agent_patch", "provider": "claude-cli", "usd": 0.42}])
     assert jobs.status(root, run, document_of)["spent"] == {
-        "usd": 0.42, "cap_usd": 1.0, "line": "AI: $0.42 of $1.00", "requests": 1, "tokens_in": 0, "tokens_out": 0}
+        "usd": 0.42, "cap_usd": 1.0, "line": "AI: $0.42 of $1.00", "requests": 1, "tokens_in": 0, "tokens_out": 0, "tokens": 0}
     copy = run_dir / "study.yaml"
     data = yaml.safe_load(copy.read_text(encoding="utf-8"))
     data["budget"]["ai"] = {"enabled": False}
@@ -1614,11 +1616,14 @@ def test_every_measure_is_compared_on_the_held_back_cases_the_goal_first(tmp_pat
     v, page = build_verdict(root, run), jobs.results(root, run, _document_of)
     goal, leg = v["measures"][0], next(m for m in v["measures"] if m["name"] == "longest_leg")
     assert goal == {"name": "tour_length", "label": goal["label"], "unit": goal["unit"], "direction": "lower", "goal": True,
-                    "start": pytest.approx(50.0), "best": pytest.approx(49.4), "outcome": "better"}
+                    "start": pytest.approx(50.0), "best": pytest.approx(49.4), "change_pct": pytest.approx(1.2),
+                    "outcome": "better"}
     assert [m["goal"] for m in v["measures"]] == [True] + [False] * (len(v["measures"]) - 1)
     assert (leg["start"], leg["best"], leg["outcome"]) == (pytest.approx(3.0), pytest.approx(3.1), "worse")
     assert page["measures"] == v["measures"]
     assert {k["name"]: k["outcome"] for k in page["kpis"]} == {m["name"]: m["outcome"] for m in v["measures"]}
+    assert leg["change_pct"] == pytest.approx(-100 / 30), "higher, and lower is better"
+    assert {k["name"]: k["change_pct"] for k in page["kpis"]} == {m["name"]: m["change_pct"] for m in v["measures"]}
     for row in page["kpis"]:
         said = next(m for m in v["measures"] if m["name"] == row["name"])
         assert (said["start"], said["best"]) == (row["test"]["start"], row["test"]["best"])
@@ -1628,7 +1633,71 @@ def test_every_measure_is_compared_on_the_held_back_cases_the_goal_first(tmp_pat
     ((3.0, 3.001), "same"), ((3.0, 2.9), "better"), ((0.0, 0.0), "same"), ((0.0, 1.0), "worse"), ((3.0, None), None)])
 def test_a_measures_outcome_is_by_its_own_direction(tmp_path, legs, outcome):
     v = build_verdict(*_searched(tmp_path, legs=legs))
-    assert next(m for m in v["measures"] if m["name"] == "longest_leg")["outcome"] == outcome
+    leg = next(m for m in v["measures"] if m["name"] == "longest_leg")
+    assert leg["outcome"] == outcome
+    change = (legs[0] - legs[1]) / legs[0] * 100 if legs[0] and legs[1] is not None else None
+    assert leg["change_pct"] == (None if change is None else pytest.approx(change)), "none from 0, none without both values"
+
+
+def _held_back_mean(root: Path, run: str, mean: float) -> None:
+    from test_app_combinations import cid_of
+
+    _edit(root / "runs" / run / "confirm" / "final" / "comparison.json",
+          lambda c: c["per_candidate"][cid_of(3)]["summary"].update(mean=mean, worst=mean - 1, ci95=[mean - 1, mean + 1]))
+
+
+@pytest.mark.parametrize("mean, outcome", [(0.9, "better"), (0.02, "same"), (-0.4, "worse")])
+def test_the_goals_row_is_the_decisions_own_figure(tmp_path, mean, outcome):
+    """The answer is the mean of the cases' paired changes, which the plain averages (1.2 %) are not: the row shows
+    the strip's number, and its word follows it."""
+    root, run = _searched(tmp_path)
+    _held_back_mean(root, run, mean)
+    v, page = build_verdict(root, run), jobs.results(root, run, _document_of)
+    goal = v["measures"][0]
+    assert goal["change_pct"] == v["mean_pct"] == page["final"]["mean"] == mean and goal["outcome"] == outcome
+    assert (goal["start"], goal["best"]) == (pytest.approx(50.0), pytest.approx(49.4)), "the averages stay"
+    row = next(k for k in page["kpis"] if k["name"] == "tour_length")
+    assert (row["change_pct"], row["outcome"]) == (mean, outcome)
+
+
+def _two_goals(root: Path, run: str) -> None:
+    import yaml
+
+    copy = root / "runs" / run / "study.yaml"
+    data = yaml.safe_load(copy.read_text(encoding="utf-8"))
+    data["goal"] = {"levels": [{"kpi": "tour_length", "direction": "lower", "equal_within": "1%"},
+                               {"kpi": "longest_leg", "direction": "lower"}]}
+    copy.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def _first_level(root: Path, run: str, **fields) -> None:
+    from test_app_combinations import cid_of
+
+    _edit(root / "runs" / run / "confirm" / "final" / "comparison.json",
+          lambda c: c["per_candidate"][cid_of(3)]["levels"]["levels"][0].update(fields))
+
+
+@pytest.mark.parametrize("read_on", [1, 2])
+def test_with_goals_in_order_each_goals_row_is_its_own_levels_figure(tmp_path, read_on):
+    root, run = _searched(tmp_path)  # the plain averages: 1.2 % lower, the longest leg 3.3 % higher
+    _two_goals(root, run)
+    _level_rows(root, run, read_on)
+    _first_level(root, run, mean_difference=0.7)
+    v, page = build_verdict(root, run), jobs.results(root, run, _document_of)
+    goal, leg = v["measures"][:2]
+    assert (goal["change_pct"], leg["change_pct"]) == (0.7, 1.2) and leg["outcome"] == "better"
+    assert v["mean_pct"] == (0.7, 1.2)[read_on - 1], "the row of the level it is read on is the strip's number"
+    assert page["numbers_from"] == v["numbers_from"] and page["numbers_from"]["level"] == read_on
+    assert page["measure"] == v["measure"] and page["measure"]["kpi"] == ("tour_length", "longest_leg")[read_on - 1]
+
+
+def test_a_goal_compared_in_its_own_units_has_no_percent(tmp_path):
+    root, run = _searched(tmp_path)
+    _two_goals(root, run)
+    _level_rows(root, run, 1)
+    _first_level(root, run, unit="absolute")
+    v = build_verdict(root, run)
+    assert v["mean_pct"] is None and v["measures"][0]["change_pct"] is None and v["measures"][0]["outcome"] == "better"
 
 
 @pytest.mark.parametrize("direction, outcome", [("higher", "better"), ("lower", "worse")])
@@ -1653,12 +1722,14 @@ def test_a_goal_to_raise_is_better_when_it_rises(tmp_path):
     import yaml
 
     root, run = _searched(tmp_path, mean=-1.2)
+    _held_back_mean(root, run, 1.2)  # as a check that reads the goal upwards writes it
     copy = root / "runs" / run / "study.yaml"
     data = yaml.safe_load(copy.read_text(encoding="utf-8"))
     data["goal"] = {"levels": [{"kpi": "tour_length", "direction": "higher"}]}
     copy.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     goal = build_verdict(root, run)["measures"][0]
     assert (goal["direction"], goal["outcome"]) == ("higher", "better"), "the study's own goal, as the line reads it"
+    assert goal["change_pct"] == 1.2
 
 
 @pytest.mark.parametrize("decision", ["pending", "stopped", "skipped", "none"])
@@ -1758,3 +1829,14 @@ def test_a_file_that_means_nothing_takes_no_answer_with_it(tmp_path, monkeypatch
     monkeypatch.setattr(combinations, "core", broken)
     v = build_verdict(root, run)
     assert v["decision"] == "keep" and "near" not in v and "found" in v
+
+
+@pytest.mark.parametrize("decision", ["use", "keep", "worse", "single", "none", "pending", "stopped", "skipped"])
+def test_the_change_of_a_measure_is_there_only_with_the_answers_figures(tmp_path, decision):
+    root, run = _searched(tmp_path, decision)
+    v, page = build_verdict(root, run), jobs.results(root, run, _document_of)
+    if decision in MEANS:
+        assert v["measures"][0]["change_pct"] == v["mean_pct"]
+        assert all("change_pct" in row for row in page["kpis"])
+    else:
+        assert "measures" not in v and not any("change_pct" in row for row in page["kpis"])

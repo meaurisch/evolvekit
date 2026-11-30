@@ -214,7 +214,7 @@ def test_a_run_far_past_its_limit_last_reported_with_its_last_event(scene):
     scene.round_2()
     scene.beat(35.9, generation=2)  # 4 min past its 5 min limit; the process itself still beats
     life = scene.status(36)["life"]
-    assert life["note"] == "silent" and life["over_limit_s"] == 300.0
+    assert life["note"] == "silent" and life["over_limit_s"] == 300.0 and life["over_limit_of_s"] == 300.0
     assert life["words"] == f"last report {clock_of(27)}" and life["silent_s"] == 9 * 60
 
 
@@ -562,9 +562,11 @@ def test_a_finished_run_says_how_it_ran_in_one_line(scene):
     scene.job(phase="done", finished_at=at(37), search={"generations": 1},
               final={"candidate": cid_of(3), "comparison": "confirm/final/comparison.json"})
     status = scene.status(60)
-    count = combinations.core(scene.root, scene.run_dir, jobs.phase(scene.run_dir))["counts"]["all"]
+    count = sum(1 for r in tries.reading_of(scene.run_dir).rows if not r["rejected"])
     assert status["ran"] == {"line": f"1 of 4 rounds · {count} combinations · 35 min", "rounds_done": 1, "rounds_planned": 4,
-                             "combinations": count}
+                             "combinations": count, "used_s": 35 * 60, "used": "35 min"}
+    assert count == combinations.core(scene.root, scene.run_dir, jobs.phase(scene.run_dir))["counts"]["all"] + 1 - 4, \
+        "measured, the starting point among them; the table also has the four that were refused"
     assert [s["state"] for s in status["timeline"]] == ["done", "done", "done"], "two rounds and the check"
     assert status["timeline"][-1]["end_s"] == status["time"]["now_s"] == 35 * 60
     assert status["life"]["note"] == "ok" and status["life"]["words"] == "" and status["time"]["ended_at"] == at(37)
@@ -599,7 +601,7 @@ def test_a_run_with_no_files_yet_has_every_key(scene, phase):
     status = scene.status(1)
     assert KEYS <= set(status) and status["life"]["note"] == "ok" and status["in_flight"] == []
     assert set(status["life"]) == {"note", "state", "last_event_at", "quiet_s", "heartbeat_interval_s", "typical_run_s", "longest",
-                                   "over_limit_s", "words", "last_s", "silent_s", "ended"}
+                                   "over_limit_s", "over_limit_of_s", "words", "last_s", "silent_s", "ended"}
     assert status["runs"] == {"total": None, "finished": None, "failed": None, "reasons": []}
     assert {"now_s", "started_at", "ended_at"} <= set(status["time"]) and {"found", "steps"} <= set(status["best"])
     assert status["rounds"]["current"] is None and status["ran"] is None
@@ -681,3 +683,119 @@ def test_nothing_in_the_status_says_use_or_better_while_it_runs(scene):
     for path, text in strings({key: value for key, value in status.items() if key != "sentence"}):
         assert not re.search(r"\buse it\b|\bbetter\b|\bimprove", text, re.I), (path, text)
     assert re.match(r"So far [\d.]+ % lower tour length than ", status["best"]["line"]), "the direction's word"
+
+
+# ---------------------------------------------------------------------------
+# what the page's plan found missing
+# ---------------------------------------------------------------------------
+
+
+def test_the_line_of_a_run_and_how_it_ran_count_the_same_combinations(scene):
+    scene.more([{"type": "run_finished", "ts": at(29)}])
+    scene.job(phase="done", finished_at=at(29), search={"generations": 1, "stop_reason": "time limit reached: 0.8 h"},
+              final={"skipped": "the starting point stayed the best"})
+    ran = scene.status(60)["ran"]
+    said = jobs.results(scene.root, RUN, lambda folder: build_status(folder, now=moment(60)))
+    assert said["how_it_ran"] == f"Ran 1 of the 4 planned rounds ({ran['combinations']} combinations): the search time was used."
+    assert said["context"]["tried"] == ran["combinations"] and f" · {ran['combinations']} combinations · " in ran["line"]
+
+
+def test_a_run_that_is_over_says_what_it_used_not_the_time_since(scene):
+    """Continued a day later and stopped: the day between is not in it."""
+    day = 24 * 60
+    first = tries.reading_of(scene.run_dir).active_s
+    add(scene.run_dir / "events.jsonl", [{"type": "run_started", "ts": moment(day).isoformat(), "objective": "tour_length"},
+                                         {"type": "run_interrupted", "ts": moment(day + 10).isoformat()}])
+    scene.session("s2")
+    scene.job(phase="stopped", finished_at=moment(day + 10).isoformat())
+    status = scene.status(day + 60)
+    assert status["ran"]["used_s"] == status["time"]["now_s"] == first + 10 * 60
+    assert status["ran"]["used"] == jobs._duration(first + 10 * 60) and status["ran"]["line"].endswith(" · " + status["ran"]["used"])
+
+
+def test_the_clocks_of_start_and_end_are_in_words(scene):
+    monday = datetime(2025, 11, 24, 20, 0).astimezone()
+    scene.job(phase="done", started_at=monday.isoformat(), finished_at=(monday + timedelta(hours=17, minutes=42)).isoformat())
+
+    def said(later: timedelta) -> tuple:
+        scene.monkeypatch.setattr(jobs, "_now", lambda: monday + later)
+        time = jobs.status(scene.root, RUN, lambda folder: build_status(folder))["time"]
+        return time["started"], time["ended"]
+
+    assert said(timedelta(days=1)) == ("Mon 20:00", "Tue 13:42")
+    assert said(timedelta(days=6)) == ("Mon 20:00", "Tue 13:42"), "six days ago is no other Monday"
+    assert said(timedelta(days=6, hours=1)) == ("Mon 24 Nov 20:00", "Tue 13:42")
+    assert said(timedelta(days=300)) == ("Mon 24 Nov 20:00", "Tue 25 Nov 13:42"), "English, whatever the machine's language"
+    early = datetime(2026, 3, 3, 9, 5).astimezone()
+    assert progress.dated_clock(early, early + timedelta(days=30)) == "Tue 3 Mar 09:05"
+
+
+def test_a_live_run_has_no_end_in_words(scene):
+    time = live(scene)["time"]
+    assert time["ended"] is None and time["started"] == progress.dated_clock(START, moment(27.5))
+    scene.job(started_at=None)
+    assert scene.status(27.5)["time"]["started"] is None
+
+
+def test_the_limit_of_the_run_past_it_is_null_when_none_is(scene):
+    life = live(scene)["life"]
+    assert life["over_limit_s"] is None and life["over_limit_of_s"] is None
+
+
+def test_the_run_past_its_limit_by_the_most_is_the_one_whose_limit_is_said(scene):
+    scene.round_2()
+    scene.more([{**run_of(cid_of(18, 2), "screen", A, 0, 28)[0], "timeout_s": 20.0}])
+    scene.beat(35.9, generation=2)
+    life = scene.status(36)["life"]
+    assert (life["over_limit_s"], life["over_limit_of_s"]) == (520.0, 20.0), "not the one 300 s past its 300 s"
+
+
+@pytest.mark.parametrize("phase", ["search", "check"])
+def test_a_stop_request_out_for_a_live_run_is_said(scene, phase):
+    scene.job(phase=phase)
+    assert scene.status(27)["stopping"] is False
+    (scene.run_dir / "stop-request").write_text("stop\n", encoding="utf-8")
+    assert scene.status(27)["stopping"] is True
+
+
+@pytest.mark.parametrize("phase", ["done", "stopped", "failed"])
+def test_a_run_that_ended_is_not_stopping(scene, phase):
+    (scene.run_dir / "stop-request").write_text("stop\n", encoding="utf-8")
+    scene.job(phase=phase)
+    assert scene.status(27)["stopping"] is False
+
+
+def test_a_run_whose_process_is_gone_is_not_stopping(tmp_path, monkeypatch):
+    scene = Scene(tmp_path, monkeypatch, alive=False)
+    (scene.run_dir / "stop-request").write_text("stop\n", encoding="utf-8")
+    status = scene.status(27)
+    assert status["phase"] == "failed" and status["stopping"] is False
+
+
+def test_the_stop_request_of_the_session_before_is_none_for_the_check_that_starts(scene):
+    """A final check started again after a stop: its process takes the old request away, once it runs."""
+    request, launched = scene.run_dir / "stop-request", datetime.now(timezone.utc)
+    request.write_text("stop\n", encoding="utf-8")
+    scene.job(phase="stopped")
+    (scene.run_dir / "launch.json").write_text(json.dumps({"pending": True, "at": launched.isoformat()}), encoding="utf-8")
+    scene.monkeypatch.setattr(jobs, "_now", lambda: launched)
+
+    def asked(seconds: float) -> dict:
+        when = (launched + timedelta(seconds=seconds)).timestamp()
+        os.utime(request, (when, when))
+        return jobs.status(scene.root, RUN, lambda folder: build_status(folder))
+
+    before = asked(-300)
+    assert before["phase"] == "starting" and before["stopping"] is False
+    assert asked(1)["stopping"] is True, "asked for while it starts"
+
+
+def test_every_kind_of_case_of_a_run_that_is_stopping_says_so(tmp_path, monkeypatch):
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("use", 2)})
+    job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
+    (run_dir / "job.json").write_text(json.dumps({**job, "phase": "search"}), encoding="utf-8")
+    monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: True)
+    assert jobs.status(root, "r1", lambda folder: {}, group="small")["stopping"] is False
+    jobs.stop(root, "r1")
+    for group in ("small", "large"):
+        assert jobs.status(root, "r1", lambda folder: {}, group=group)["stopping"] is True, "also one that has ended"

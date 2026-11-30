@@ -941,6 +941,41 @@ def test_a_held_groups_document_gives_no_new_figure(tmp_path, monkeypatch, phase
     assert any(row.get("outcome") == "better" for row in page["kpis"])
 
 
+@pytest.mark.parametrize("phase", ["search", "check", "stopped", "failed"])
+def test_a_held_groups_results_give_no_new_figure(tmp_path, monkeypatch, phase):
+    """Nothing new beside the held answer's own words says which way it went, or which goal decided it."""
+    monkeypatch.setattr(jobs, "run_alive", lambda *args, **kwargs: True)  # the run's process lives
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("keep", 2)})
+    folder = run_dir / "groups" / "small"
+    path = folder / "study.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["goal"] = {"levels": [{"kpi": "tour_length", "direction": "lower", "equal_within": "1%"},
+                               {"kpi": "longest_leg", "direction": "lower"}]}
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    level = {"direction": "minimize", "unit": "percent", "n": 2, "ci95": [1.0, 3.0], "range90": [1.5, 2.5], "worst": 1.5,
+             "chance": 0.99, "state": "better", "clear": True, "mean_difference": 2.0}
+    path = folder / "confirm" / "final" / "comparison.json"
+    comparison = json.loads(path.read_text(encoding="utf-8"))
+    comparison["per_candidate"]["c1"]["levels"] = {
+        "levels": [{**level, "level": 1, "kpi": "tour_length", "state": "equal"}, {**level, "level": 2, "kpi": "longest_leg"}],
+        "deciding": 2, "read_on": 2, "decision": "use", "confirmed": True, "verdict": "better on level 2"}
+    path.write_text(json.dumps(comparison), encoding="utf-8")
+    _run_phase(run_dir, phase)
+    page = jobs.results(root, "r1", document_of, group="small")
+    assert page["final"]["decision"] == "pending" and page["by_case"]["held"]
+    assert not {"numbers_from", "measures"} & set(page)
+    assert page["measure"] == {"kpi": "tour_length", "label": "Tour length", "unit": "km", "direction": "lower"}, \
+        "the first goal, not the one that decided"
+    assert all("outcome" not in row for row in page["by_case"]["held"])
+    assert not any({"change_pct", "outcome"} & set(row) for row in page["kpis"])
+    read = jobs.results(root, "r1", document_of, group="large")
+    assert {r["outcome"] for r in read["by_case"]["held"]} == {"better"} and read["kpis"][0]["change_pct"] is not None
+    _run_phase(run_dir, "done")
+    page = jobs.results(root, "r1", document_of, group="small")
+    assert page["numbers_from"]["level"] == 2 and page["measure"]["kpi"] == "longest_leg"
+    assert all("outcome" in r for r in page["by_case"]["held"]) and [m["change_pct"] for m in page["measures"][:2]] == [2.0, 2.0]
+
+
 @pytest.mark.parametrize("provider, requests", [("claude-cli", 4), ("copilot-cli", 4.0)])
 def test_what_every_kind_of_case_spent_is_added_up(tmp_path, provider, requests):
     root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("use", 2)})
@@ -951,7 +986,7 @@ def test_what_every_kind_of_case_spent_is_added_up(tmp_path, provider, requests)
             row = {"provider": provider, "usd": 0.25, "input_tokens": 100, "output_tokens": 7}
             (folder / "usage.jsonl").write_text((json.dumps(row) + "\n") * 2, encoding="utf-8")
     doc = build_verdict(root, "r1")
-    said = {"requests": requests, "tokens_in": 400, "tokens_out": 28}
+    said = {"requests": requests, "tokens_in": 400, "tokens_out": 28, "tokens": 428}
     assert {key: doc["spent"][key] for key in said} == said
     assert ("usd" in doc["spent"]) is (provider == "claude-cli")
 

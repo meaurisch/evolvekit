@@ -64,7 +64,7 @@ from evolvekit.lock import lock_owner_alive, pid_alive
 from evolvekit.search.params import current_values, declared_ranges
 from evolvekit.stats import log_gain, paired_summary, pct_from_log, per_instance_means, ranks, spearman
 
-__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "heartbeat_stale", "life_note", "render_text",
+__all__ = ["SCHEMA", "build_status", "candidate_detail", "candidate_details", "candidate_events", "heartbeat_stale", "life_note", "render_text",
            "round_spread_s"]
 
 SCHEMA = 2
@@ -811,6 +811,7 @@ class _Run:
         )
         elapsed = self._elapsed(sessions, live)
         open_typical = (stage_now or {}).get("typical_run_s")
+        over_s, over_of_s = self._over_limit(in_flight)
         health = {
             "state": state,
             "detail": detail,
@@ -848,7 +849,8 @@ class _Run:
             "eta": self._budget_capped(self._eta(last_planned, done_generations, live is not None, stage_now), elapsed),
             "limits": self._limits(last_planned, done_generations, elapsed),
             "longest": self._longest(in_flight),
-            "over_limit_s": self._over_limit_s(in_flight),
+            "over_limit_s": over_s,
+            "over_limit_of_s": over_of_s,
             "quiet_s": self._quiet_s(sessions.get(live, []) if live else None),
             "typical_run_s": open_typical if open_typical is not None else self._last_typical_run_s(),
         }
@@ -869,9 +871,12 @@ class _Run:
         return {"running_s": pick["running_s"], "timeout_s": pick.get("timeout_s")}
 
     @staticmethod
-    def _over_limit_s(in_flight: Sequence[Mapping[str, Any]]) -> float | None:
-        over = [f["running_s"] - f["timeout_s"] for f in in_flight if f.get("timeout_s")]
-        return max(over) if over and max(over) > 0 else None
+    def _over_limit(in_flight: Sequence[Mapping[str, Any]]) -> tuple[float | None, float | None]:
+        """By how much the worst run in flight is past its own limit, and that
+        limit; `(None, None)` when none is."""
+        past, limit = max(((f["running_s"] - f["timeout_s"], f["timeout_s"]) for f in in_flight if f.get("timeout_s")),
+                          default=(0.0, None))
+        return (past, limit) if past > 0 else (None, None)
 
     def _quiet_s(self, items: Sequence[Mapping[str, Any]] | None) -> float | None:
         """Seconds since the live session last finished a run, or since its
@@ -2216,16 +2221,6 @@ def _candidate_detail(
     row = rows[candidate_id]
     parent = rows.get(str(row.get("parent_id")))
     block = str(row.get("block") or "")
-    evaluations = [
-        {
-            key: event.get(key)
-            for key in (
-                "ts", "stage", "instance", "attempt", "seed", "private", "ok", "duration_s", "host_busy", "cached", "kpis", "failure",
-                "stderr_tail", "stdout_tail", "argv", "stdout_log", "stderr_log",
-            )
-        }
-        for event in finished
-    ]
     seed_block = str((seed or {}).get("block") or "")
     detail = {
         "id": candidate_id,
@@ -2263,9 +2258,42 @@ def _candidate_detail(
             else ""
         ),
         "parameters": space.diff(row),
-        "evaluations": evaluations,
+        "evaluations": _evaluations(finished),
     }
     return _jsonable(detail)
+
+
+def _evaluations(finished: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Every evaluator run of a candidate, from its `eval_finished` events."""
+    return [
+        {
+            key: event.get(key)
+            for key in (
+                "ts", "stage", "instance", "attempt", "seed", "private", "ok", "duration_s", "host_busy", "cached", "kpis", "failure",
+                "stderr_tail", "stdout_tail", "argv", "stdout_log", "stderr_log",
+            )
+        }
+        for event in finished
+    ]
+
+
+def candidate_events(run_dir: str | Path, candidate_id: str) -> dict[str, Any] | None:
+    """What the event log alone says of a candidate that `runs.jsonl` does not
+    name (yet): the keys of `candidate_detail` it can fill -- its runs, where
+    it came from, why it was refused when drawn -- and no parameters, KPIs or
+    stages. `None` when no event names it."""
+    events = read_events(Path(run_dir))
+    own = [e for e in events if e.get("candidate_id") == candidate_id]
+    if not own:
+        return None
+    bred = next((e for e in own if e.get("type") == "candidate_bred"), {})
+    refused = bred.get("ok") is False
+    return _jsonable({
+        "id": candidate_id, "generation": bred.get("generation"), "operator": bred.get("operator"),
+        "parent_id": bred.get("parent_id"), "rejected": refused, "reject_reason": bred.get("reason") if refused else None,
+        "last_failure": None, "gated": None, "stages_reached": [], "kpis": {}, "parameters": [],
+        "evaluations": _evaluations([e for e in own if e.get("type") == "eval_finished"]),
+    })
 
 
 def _first_line(text: Any) -> str | None:

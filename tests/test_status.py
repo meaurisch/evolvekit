@@ -263,7 +263,7 @@ def test_an_old_heartbeat_of_a_live_process_is_silent(tmp_path):
     run.heartbeat(1800, phase="evaluating")
     health = build_status(tmp_path, now=NOW)["health"]
     assert health["state"] == "stalled" and health["note"] == "silent"
-    assert health["over_limit_s"] is None
+    assert health["over_limit_s"] is None and health["over_limit_of_s"] is None
 
 
 def test_a_run_a_minute_past_its_limit_is_silent(tmp_path):
@@ -272,6 +272,16 @@ def test_a_run_a_minute_past_its_limit_is_silent(tmp_path):
               private=False, timeout_s=600)
     health = build_status(tmp_path, now=NOW)["health"]
     assert health["note"] == "silent" and health["over_limit_s"] == pytest.approx(61.0)
+    assert health["over_limit_of_s"] == 600, "the limit of that run"
+
+
+def test_the_limit_said_is_of_the_run_past_its_own_by_the_most(tmp_path):
+    run = _live_run(tmp_path)
+    for cid, running, limit in (("g001-c0002", 700, 600), ("g001-c0003", 150, 30), ("g001-c0004", 900, None)):
+        run.event("eval_started", running, candidate_id=cid, stage="full", seed=0, private=False,
+                  **({"timeout_s": limit} if limit else {}))
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["over_limit_s"] == pytest.approx(120.0) and health["over_limit_of_s"] == 30
 
 
 def test_a_process_that_is_gone_is_gone(tmp_path):

@@ -38,7 +38,7 @@ those of the latest study that started from the harness defaults (`against_defau
 information about the same runs, by the same rule, never another answer. `spent`, on a run
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
 `{requests, line}` for a provider that counts requests; both with `requests`,
-`tokens_in` and `tokens_out`.
+`tokens_in`, `tokens_out` and `tokens`, the two together.
 
 What a finished run's page shows beside its answer is here too, all of it
 absent while the run is live and where its files do not say it: `found`
@@ -90,8 +90,8 @@ from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, RU
 from evolvekit.stats import Posterior, pct_from_log
 
 __all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran",
-           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "why_keep", "why_not_search",
-           "with_ranges", "withhold"]
+           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "tried_of", "why_keep",
+           "why_not_search", "with_ranges", "withhold"]
 
 SCHEMA = 2
 """Bumped when a key of the document changes meaning."""
@@ -458,7 +458,13 @@ def _run_facts(run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
         except (TypeError, ValueError):
             used_s = None
     return {"started": started, "finished_at": finished, "used_s": used_s,
-            "tried": sum(1 for r in jobs._rows(run_dir) if not r.get("rejected"))}
+            "tried": tried_of(jobs._rows(run_dir))}
+
+
+def tried_of(rows: list[dict[str, Any]]) -> int:
+    """How many combinations a search measured, the starting point among them, from its rows (`jobs._rows`):
+    the count of `how_it_ran` and of the status route's `ran`."""
+    return sum(1 for r in rows if not r.get("rejected"))
 
 
 def _by_case(run_dir: Path, goal: dict[str, Any], seed_id: str, best_id: str, candidate: str,
@@ -501,18 +507,28 @@ def _changed(root: Path, study: Any, harness: Any, seed: dict[str, Any] | None,
             label = change.says or f"{lever.label if lever else change.lever}: {column} where {change.where or 'all rows'}"
             help_text = lever.help if lever else ""
             today = jobs._today(root, harness, change)
-            factor = {"scale": "×", "add": "+"}.get(change.mode, "=")
             if today and jobs._finite(new):
                 # The values it makes, not the factor: "3 → 2.82 (×0.939)".
                 changed.append({"name": name, "label": label, "old": old, "new": new, "changed": old != new,
                                 "help": f"{help_text} Today's value on the smallest case, and what the change makes of it.".strip(),
                                 "old_text": jobs._span_text(today),
-                                "new_text": f"{jobs._span_text(jobs._changed_values(today, change.mode, new))} ({factor}{float(new):,.3g})"})
+                                "new_text": data_text(today, change.mode, new)})
                 continue
         changed.append({"name": name, "label": label, "help": help_text, "old": old, "new": new,
                         "old_text": jobs._describe_value(old), "new_text": jobs._describe_value(new),
                         "changed": old != new})
     return changed
+
+
+def data_text(today: list[float], mode: str, value: Any) -> str:
+    """The value of a data change in words: the values it makes of `today`'s (`jobs._today`), "2.82 (×0.939)"; the
+    value itself where those are not known."""
+    from evolvekit.app import jobs
+
+    if not today or not jobs._finite(value):
+        return jobs._describe_value(value)
+    factor = {"scale": "×", "add": "+"}.get(mode, "=")
+    return f"{jobs._span_text(jobs._changed_values(today, mode, value))} ({factor}{float(value):,.3g})"
 
 
 def _code_row(study: Any, harness: Any, seed: dict[str, Any] | None, best: dict[str, Any] | None) -> dict[str, Any]:
@@ -858,9 +874,13 @@ def _near(root: Path, run_dir: Path, job: dict[str, Any], kpi: str) -> dict[str,
 def measures_of(study: Any, harness: Any, goal: dict[str, Any], document: dict[str, Any], candidate: str | None,
                 check_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every measure of the study on the held-back cases, the goal first: `{"name", "label", "unit", "direction",
-    "goal", "start", "best", "outcome"}`, `start` and `best` the averages over the final check's runs both sides
-    finished, `outcome` `better`, `worse` or `same` (less than `SAME_PCT` apart) by its `direction`, and None without
-    both. `direction` is the one the study gives a goal, every one of them, else the measure's own. Empty without
+    "goal", "start", "best", "change_pct", "outcome"}`, `start` and `best` the averages over the final check's runs
+    both sides finished, `change_pct` by how many percent it is better by its `direction` (negative when worse), and
+    `outcome` `better`, `worse` or `same` (less than `SAME_PCT` apart), which follows it. A goal's `change_pct` is the
+    decision's own figure, the document's `mean_pct` -- with goals in order of importance, its level's, None when that
+    was compared in the measure's own units -- which the plain averages need not give; another measure's is the change
+    of the averages, None when the starting point's is 0, and then the sign says the outcome. Both are None without
+    both averages. `direction` is the one the study gives a goal, every one of them, else the measure's own. Empty without
     figures: the document has none (no answer, a change no run told from today's, a bake-off with no branch named),
     or the check's runs are gone."""
     from evolvekit.app import jobs
@@ -871,6 +891,8 @@ def measures_of(study: Any, harness: Any, goal: dict[str, Any], document: dict[s
     if not start:
         return []
     chosen = {level.kpi: level.direction for level in reversed(study.goal)}
+    levels = document.get("levels")
+    decided = ({row["kpi"]: row["mean_pct"] for row in reversed(levels)} if levels else {goal["kpi"]: document.get("mean_pct")})
     out = []
     for name in study.kpis:
         try:
@@ -878,19 +900,25 @@ def measures_of(study: Any, harness: Any, goal: dict[str, Any], document: dict[s
         except KeyError:
             continue
         direction = chosen.get(name) or resolved.get("direction", "lower")
+        old, new = start.get(name), best.get(name)
+        change = None
+        if old is not None and new is not None:
+            change = _number(decided[name] if name in decided else jobs._improvement(old, new, direction))
         out.append({"name": name, "label": resolved.get("says") or name, "unit": resolved.get("unit") or "",
-                    "direction": direction, "goal": name == goal["kpi"], "start": start.get(name), "best": best.get(name),
-                    "outcome": _measure_outcome(start.get(name), best.get(name), direction)})
+                    "direction": direction, "goal": name == goal["kpi"], "start": old, "best": new,
+                    "change_pct": None if change is None else change + 0.0,  # never -0.0
+                    "outcome": _measure_outcome(old, new, direction, change)})
     return sorted(out, key=lambda m: not m["goal"])
 
 
-def _measure_outcome(start: float | None, best: float | None, direction: str) -> str | None:
+def _measure_outcome(start: float | None, best: float | None, direction: str, change: float | None) -> str | None:
+    """The outcome `change` says; of the two averages without one (a start of 0, a goal in its own units)."""
     if start is None or best is None:
         return None
-    gain = best - start if direction == "higher" else start - best
-    if gain == 0 or (start != 0 and abs(gain / start) * 100.0 < SAME_PCT):
-        return "same"
-    return "better" if gain > 0 else "worse"
+    if change is None:
+        gain = best - start if direction == "higher" else start - best
+        change = gain / abs(start) * 100.0 if start else gain * math.inf if gain else 0.0
+    return "same" if abs(change) < SAME_PCT else "better" if change > 0 else "worse"
 
 
 def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str) -> dict[str, Any] | None:
@@ -937,14 +965,18 @@ def with_ranges(root: Path, run_dir: Path, study: Any, harness: Any, changed: li
 
 def withhold(document: dict[str, Any]) -> None:
     """Takes from `document` (a kind of case's, or its results) what says anything of an answer that the run still
-    holds back: the keys of `WITHHELD`, `held_back`'s counts, and each measure's `outcome` (the results' `kpis`).
-    When the best was found says nothing of it."""
+    holds back: the keys of `WITHHELD`, `held_back`'s counts, and of the results each measure's `outcome` and
+    `change_pct` (`kpis`) and each held-back case's `outcome`. When the best was found says nothing of it."""
     for key in WITHHELD:
         document.pop(key, None)
     for key in OUTCOMES:
         (document.get("held_back") or {}).pop(key, None)
     for row in document.get("kpis") or []:
         row.pop("outcome", None)
+        row.pop("change_pct", None)
+    if isinstance(document.get("by_case"), dict):  # the results'
+        for row in document["by_case"]["held"]:
+            row.pop("outcome", None)
 
 
 def _repeated(run_dir: Path) -> int:
@@ -1143,8 +1175,8 @@ def ai_spent(run_dir: Path, study: Any, job: dict[str, Any] | None = None) -> di
     the one the run was compiled with, `compile.ai_cap_usd`); for a provider
     that counts requests, `{"requests", "line"}`, "AI: 14 requests" (a record
     from before records said so counts one). Both also say `requests` (for a
-    provider that counts dollars, the number of records), `tokens_in` and
-    `tokens_out`; only the first kind has `usd`. None for a run without AI (a
+    provider that counts dollars, the number of records), `tokens_in`,
+    `tokens_out` and `tokens`, their sum; only the first kind has `usd`. None for a run without AI (a
     study without AI help, a bake-off). A fact, not a claim about any result."""
     from evolvekit.harness.compile import ai_cap_usd
     from evolvekit.ledger import read_jsonl
@@ -1154,6 +1186,7 @@ def ai_spent(run_dir: Path, study: Any, job: dict[str, Any] | None = None) -> di
     rows = list(read_jsonl(run_dir / "usage.jsonl"))
     tokens = {key: sum(int(_number(r.get(name)) or 0) for r in rows)
               for key, name in (("tokens_in", "input_tokens"), ("tokens_out", "output_tokens"))}
+    tokens["tokens"] = tokens["tokens_in"] + tokens["tokens_out"]
     if any(str(r.get("provider")) in COUNTS_REQUESTS for r in rows):
         requests = sum(float(r["requests"]) if _number(r.get("requests")) is not None else 1.0
                        for r in rows if str(r.get("provider")) in COUNTS_REQUESTS)
@@ -1488,7 +1521,7 @@ def _per_group_verdict(root: Path, run_dir: Path, study: Any, harness: Any, job:
         document["held_back"].update(_counts(document["by_case"]))
     if getattr(study.budget, "ai_enabled", False):
         spent = [d["spent"] for d in docs.values() if d.get("spent")]
-        counts = {key: sum(s.get(key) or 0 for s in spent) for key in ("requests", "tokens_in", "tokens_out")}
+        counts = {key: sum(s.get(key) or 0 for s in spent) for key in ("requests", "tokens_in", "tokens_out", "tokens")}
         if any("usd" not in s for s in spent):  # a provider that counts requests
             requests = float(counts["requests"])
             document["spent"] = {**counts, "requests": requests,

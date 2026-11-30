@@ -18,8 +18,9 @@ own files (`GET .../combinations`, `docs/app.md` "For developers"):
 * `counts` -- `{all, running, full, quick, failed, out}`; every row has exactly
   one state, so they add up to `all`;
 * `rows` -- one per combination, the starting point left out:
-  `{id, n, round, state, why, why_kind, came_from, came_from_start, by,
-  finished_s, best, checked, change_pct, measures, settings, differs, cases}`.
+  `{id, n, round, state, why, why_kind, reason, came_from, came_from_start, by,
+  finished_s, best, checked, change_pct, measures, on, today, settings, texts,
+  differs, cases}`.
 
 A row's `state` is the first that holds:
 
@@ -42,11 +43,17 @@ A row's `state` is the first that holds:
 
 `why` is one plain sentence (empty for `full` and `running`), from what the
 engine recorded and never invented; `why_kind` is `time`, `error`, `rule`,
-`twin`, `quick`, `stopped` or `None`, the kinds `reasons` counts.
+`twin`, `quick`, `stopped` or `None`, the kinds `reasons` counts. `reason` is
+the `key` of its reason (`reason_key`): the rows of a reason are its `ids`.
 
 `change_pct` is the one figure of a combination everywhere (`tries.change_of`),
 positive when better; `measures` are the averages on the same cases, a missing
-one left out and never estimated. `cases` counts the study's cases by the goal's
+one left out and never estimated. `on` is the number of cases they are over
+(`None` without measures, and where the events do not say). Every row but a
+`full` one also has `today`, the starting point's `measures` on those very
+cases: one it does not have on each of them is left out. `texts` are the values
+of the data changes in words, as the results document writes `new_text`
+(`verdict.data_text`). `cases` counts the study's cases by the goal's
 value against the starting point's (`lower`, `higher`, `same`, not better and
 worse), or `failed`, at the furthest stage it reached; `by_case` has them in the
 study's own order. `finished_s` is when its last run finished, in the seconds
@@ -62,6 +69,7 @@ it is cached on the stamps of the run's files. `document` adds `checked`.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import re
 import threading
@@ -79,7 +87,7 @@ from evolvekit.harness.manifest import load_harness
 from evolvekit.harness.study import resolve_kpi
 from evolvekit.leaderboard import replay_veto, seed_private
 
-__all__ = ["core", "declared", "document", "failed_runs", "reasons", "to_csv"]
+__all__ = ["by_case", "core", "declared", "document", "failed_runs", "guardrail_text", "reason_key", "reasons", "to_csv"]
 
 STATES = ("running", "full", "quick", "failed", "out")
 DECIDED = ("use", "keep", "worse", "single")
@@ -162,6 +170,24 @@ def _kind_of(failure: Any) -> str:
     return "rule" if re.search(r"\bexit code 2\b", low) else "error"
 
 
+def reason_key(kind: str, state: str | None = None, message: str = "") -> str:
+    """The key of a reason, for an address: its kind, and for an error also what tells one message (and whether a run
+    of it started) from another. It is made from the message, so it stays while a live run finds more reasons."""
+    if kind != "error":
+        return kind
+    return "error-" + hashlib.sha1(f"{state}\n{message}".encode("utf-8", "backslashreplace")).hexdigest()[:8]
+
+
+def guardrail_text(study: Any, harness: Any, rail: Any) -> str:
+    """A guardrail of the study as people read it: *Longest leg at most 5 km*."""
+    try:
+        resolved = resolve_kpi(study, harness, rail.kpi)
+    except KeyError:
+        resolved = {}
+    bound = f"at most {rail.max:g}" if rail.max is not None else f"at least {rail.min:g}"
+    return " ".join(part for part in (resolved.get("says") or rail.kpi, bound, resolved.get("unit")) if part)
+
+
 def _count(number: int, of: int) -> str:
     return f"{number} of {of} case{'s' if of != 1 else ''}"
 
@@ -196,6 +222,8 @@ class _Run:
         self.measures = self._measures()
         self.settings = [] if self.code else self._settings()
         self.today = {s["name"]: s["today"] for s in self.settings}
+        self.changes = {name: (change.mode, jobs._today(root, self.harness, change)) for name, change in self.study.data.items()}
+        self._start_values: dict[tuple[str, str], dict[str, float]] = {}
 
     # -- the head of the document ------------------------------------------
 
@@ -234,14 +262,26 @@ class _Run:
 
     # -- what a row shows --------------------------------------------------
 
-    def at_stage(self, cid: str, stage: str | None) -> dict[str, float]:
-        """Every measure `cid` has at `stage`: the average over the cases it finished there."""
-        out = {}
+    def at_stage(self, cid: str, stage: str) -> tuple[dict[str, float], dict[str, float]]:
+        """Every measure `cid` has at `stage`, the average over the cases it finished there, and the starting point's
+        over the same cases, where it has it on each of them."""
+        own, today = {}, {}
         for name in (m["name"] for m in self.measures):
-            values = self.reading.case_values(cid, stage, name) if stage else {}
-            if values:
-                out[name] = fmean(values.values())
-        return out
+            values = self.reading.case_values(cid, stage, name)
+            if not values:
+                continue
+            own[name] = fmean(values.values())
+            base = self.start_values(stage, name)
+            if all(case in base for case in values):
+                today[name] = fmean(base[case] for case in values)
+        return own, today
+
+    def start_values(self, stage: str, name: str) -> dict[str, float]:
+        """The starting point's `case_values` of a measure at a stage: every row of that stage asks for them."""
+        key = (stage, name)
+        if key not in self._start_values:
+            self._start_values[key] = self.reading.case_values(self.start_id, stage, name) if self.start_id else {}
+        return self._start_values[key]
 
     def in_row(self, row: dict[str, Any]) -> dict[str, float]:
         """Every measure a row keeps, the plain one (`<name>_raw`) before a goal kept as a share of the start."""
@@ -252,22 +292,35 @@ class _Run:
                 out[name] = value
         return out
 
-    def measured(self, cid: str, row: dict[str, Any]) -> dict[str, float]:
+    def measured(self, cid: str, row: dict[str, Any]) -> tuple[dict[str, float], int | None, dict[str, float]]:
+        """`(measures, on, today)` of a row."""
         if row.get("last_failure"):
-            return {}  # what it keeps is an earlier stage's
-        stage = self.reading.furthest(cid)
-        return self.in_row(row) if stage is None or self.reading.full_look(cid, row) else self.at_stage(cid, stage)
+            return {}, None, {}  # what it keeps is an earlier stage's
+        stage, ran = self.reading.furthest(cid), self.reading.runs.get(cid) or {}
+        if self.reading.full_look(cid, row):
+            own, start = self.in_row(row), self.in_row(self.seed or {})
+            on, today = len(ran.get(self.final) or self.names), {name: start[name] for name in own if name in start}
+        elif stage is None:  # on which cases nobody says
+            return self.in_row(row), None, {}
+        else:
+            own, today = self.at_stage(cid, stage)
+            on = len(ran[stage])
+        return own, on if own else None, today
 
-    def cases(self, cid: str | None) -> dict[str, Any]:
+    def cells(self, cid: str | None) -> list[tuple[str, str | None, float | None, float | None]]:
+        """`(case, outcome, start, value)` per study case in the study's order, at the furthest stage `cid` reached."""
         units = self.reading.units.get(cid or "") or {}
         ran = {stage for stage, _case, _run in units}
         stage = next((s for s in reversed(self.reading.stage_order) if s in ran), None)
         failed = {case for (at, case, run), unit in units.items() if at == stage and not unit["ok"] and not run[1]}
         # A case with a value is not failed because another run of it was.
         own = self.reading.case_values(cid, stage, self.goal["kpi"]) if cid and stage else {}
-        base = self.reading.case_values(self.start_id, stage, self.goal["kpi"]) if self.start_id and stage else {}
-        by_case = [{"case": case, "outcome": _outcome(base[case], own[case]) if case in own and case in base else
-                    "failed" if case in failed and case not in own else None} for case in self.names]
+        base = self.start_values(stage, self.goal["kpi"]) if stage else {}
+        return [(case, _outcome(base[case], own[case]) if case in own and case in base else
+                 "failed" if case in failed and case not in own else None, base.get(case), own.get(case)) for case in self.names]
+
+    def cases(self, cid: str | None) -> dict[str, Any]:
+        by_case = [{"case": case, "outcome": outcome} for case, outcome, _start, _value in self.cells(cid)]
         outcomes = [c["outcome"] for c in by_case]
         return {"of": len(self.names), **{k: outcomes.count(k) for k in ("lower", "higher", "same", "failed")},
                 "by_case": by_case}
@@ -331,12 +384,7 @@ class _Run:
                 for kpis in by_run.values()]
         texts, broken = [], []
         for rail in self.study.guardrails:
-            try:
-                resolved = resolve_kpi(self.study, self.harness, rail.kpi)
-            except KeyError:
-                resolved = {}
-            bound = f"at most {rail.max:g}" if rail.max is not None else f"at least {rail.min:g}"
-            text = " ".join(part for part in (resolved.get("says") or rail.kpi, bound, resolved.get("unit")) if part)
+            text = guardrail_text(self.study, self.harness, rail)
             texts.append(text)
             values = [kpis[rail.kpi] for kpis in runs if rail.kpi in kpis]
             if any((rail.max is not None and v > rail.max) or (rail.min is not None and v < rail.min) for v in values):
@@ -455,16 +503,22 @@ class _Run:
         settings = {name: params[name] for name in self.today if name in params}
         parent = row.get("parent_id")
         ended = self.reading.ended_s.get(cid)
+        measures, on, today = ({}, None, {}) if running else self.measured(cid, row)
         out = {
             "id": cid, "n": tries.number_of(cid), "round": tries.round_of(row), "state": state, "why": why, "why_kind": kind,
+            "reason": reason_key(kind, state, (error or {}).get("message", "")) if kind else None,
             "came_from": {"id": parent, "n": tries.number_of(parent)} if parent and parent not in self.starts else None,
             "came_from_start": bool(parent) and parent in self.starts, "by": _drawn_by(row.get("operator")),
             "finished_s": None if running or ended is None else round(ended, 3), "best": cid == best,
             "change_pct": None if running else tries.change_of(self.reading, cid, row, self.goal),
-            "measures": {} if running else self.measured(cid, row),
-            "settings": settings, "differs": [name for name, value in settings.items() if value != self.today[name]],
+            "measures": measures, "on": on, "settings": settings,
+            "texts": {name: verdict.data_text(values, mode, settings[name]) for name, (mode, values) in self.changes.items()
+                      if name in settings},
+            "differs": [name for name, value in settings.items() if value != self.today[name]],
             "cases": self.cases(cid),
         }
+        if state != "full":
+            out["today"] = today
         if self.code:
             out["diff_stat"] = self._diff_stat(row)
         if error:
@@ -486,7 +540,7 @@ class _Run:
         order = self.reading.stage_order
         quick = order[0] if order and order[0] != self.final else None
         return {"id": self.start_id, "n": tries.number_of(self.start_id), "measures": self.in_row(self.seed or {}),
-                "quick_measures": self.at_stage(self.start_id, quick) if self.start_id else {},
+                "quick_measures": self.at_stage(self.start_id, quick)[0] if self.start_id and quick else {},
                 "settings": dict(self.today), "cases": self.cases(self.start_id)}
 
 
@@ -570,6 +624,20 @@ def _build(root: Path, run_dir: Path, job: dict[str, Any], live: bool, searching
     })
 
 
+def by_case(root: Path, run_dir: Path, job: dict[str, Any], cid: str) -> list[dict[str, Any]]:
+    """`[{case, outcome, change_pct}]` of one combination: its row's cells, in the study's order, with by how many
+    percent the goal's value is better than the starting point's on the case; `None` where it was not run, where its
+    run failed, and where no percent can be said."""
+    run = _Run(Path(root), Path(run_dir), job, False)
+    return verdict._clean([{"case": case, "outcome": outcome, "change_pct": None if outcome in (None, "failed") else
+                            _positive_zero(jobs._improvement(start, value, run.goal["direction"]))}
+                           for case, outcome, start, value in run.cells(cid)])
+
+
+def _positive_zero(value: float | None) -> float | None:
+    return None if value is None else value + 0.0  # never -0.0
+
+
 def document(root: Path, run: str, group: str | None = None) -> dict[str, Any]:
     """The combinations document of `run`; a run per kind of case is read from one group's folder (`group`, else
     the one `jobs._group_folder` picks), and a *use* it still holds back is on no row."""
@@ -617,40 +685,48 @@ _REASON_WORDS = {
     "stopped": "The run stopped before they were measured.",
     "retried": "Failed, then worked on a second try.",
 }
+_REASON_LABELS = {"time": "Out of time", "error": "Ended with error", "rule": "Broke a rule", "twin": "Same as another",
+                  "stopped": "Run stopped", "retried": "Worked on retry"}
 
 
 def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """What went wrong, `[{kind, state, words, todo, runs, combinations}]`, most combinations first: one per kind
-    of `why_kind` (never `quick`), and within `error` one per message. `document` is `core`'s, whose rows keep
-    their failure as data; of the served one each `error` sentence is a reason of its own, without its runs.
-    `combinations` are the document's rows of that kind, so it equals what the table shows filtered (`state` and
-    `kind`); `runs` are the failed runs (`failures`: `failed_runs`) of that kind and message, each in exactly one
+    """What went wrong, `[{key, label, kind, state, words, todo, runs, combinations, ids}]`, most combinations first:
+    one per kind of `why_kind` (never `quick`), and within `error` one per message. `key` (`reason_key`) tells them
+    apart and `label` says each in up to three words. `document` is `core`'s, whose rows keep their failure as data;
+    of the served one an `error` no run had is said in its row's sentence.
+    `ids` are the document's rows whose `reason` is the key, `{id, n}` in the table's order, and `combinations` how
+    many; `runs` are the failed runs (`failures`: `failed_runs`) of that kind and message, each in exactly one
     reason, so they add up to the runs that failed: a run that worked on its retry is in `retried` (no state, no
     combination), and one of the starting point or of the round in progress counts as a run and in no
     combination. `todo` is `jobs._failures_in_words`'s."""
-    runs: dict[tuple[str, str | None, str], int] = {}
-    combos: dict[tuple[str, str | None, str], int] = {}
-    ran: set[tuple[str, str | None, str]] = set()  # a run of the combination did start
-    verbatim: set[tuple[str, str | None, str]] = set()  # the row's sentence is all there is
+    about: dict[str, tuple[str, str | None, str]] = {}  # key -> its kind, its state, an error's message
+    runs: dict[str, int] = {}
+    ids: dict[str, list[dict[str, Any]]] = {}
+    ran: set[str] = set()  # a run of the combination did start
+    verbatim: set[str] = set()  # the row's sentence is all there is
     for failure in failures:
         kind = "retried" if failure["retried"] else _kind_of(failure["failure"])
         state = {"retried": None, "rule": "out"}.get(kind, "failed")
-        key = (kind, state, _message(failure["failure"]) if kind == "error" else "")
-        runs[key] = runs.get(key, 0) + 1
+        message = _message(failure["failure"]) if kind == "error" else ""
+        key = reason_key(kind, state, message)
+        about[key], runs[key] = (kind, state, message), runs.get(key, 0) + 1
     for row in document["rows"]:
-        if row["why_kind"] in (None, "quick"):
+        key, kind, error = row["reason"], row["why_kind"], row.get(ERROR) or {}
+        if kind in (None, "quick"):
             continue
-        error = row.get(ERROR) or {}
-        key = (row["why_kind"], row["state"], error.get("message", row["why"]) if row["why_kind"] == "error" else "")
-        combos[key] = combos.get(key, 0) + 1
+        if key not in about:
+            about[key] = (kind, row["state"], error.get("message", row["why"]) if kind == "error" else "")
+            if kind == "error" and not error:
+                verbatim.add(key)
+        ids.setdefault(key, []).append({"id": row["id"], "n": row["n"]})
         if error.get("ran"):
             ran.add(key)
-        elif row["why_kind"] == "error" and not error:
-            verbatim.add(key)
-    out = [{"kind": key[0], "state": key[1], "todo": _todo(key[0], key[2]),
-            "runs": runs.get(key, 0), "combinations": combos.get(key, 0),
-            "words": key[2] if key in verbatim else _reason_words(key[0], key[2], key in ran or key in runs)}
-           for key in dict.fromkeys([*combos, *runs])]
+    out = []
+    for key in dict.fromkeys([*ids, *runs]):
+        kind, state, message = about[key]
+        out.append({"key": key, "label": _REASON_LABELS[kind], "kind": kind, "state": state, "todo": _todo(kind, message),
+                    "runs": runs.get(key, 0), "combinations": len(ids.get(key, [])), "ids": ids.get(key, []),
+                    "words": message if key in verbatim else _reason_words(kind, message, key in ran or key in runs)})
     return sorted(out, key=lambda r: (-r["combinations"], -r["runs"], r["kind"], r["words"]))
 
 

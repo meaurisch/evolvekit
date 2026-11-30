@@ -88,7 +88,7 @@ from evolvekit.harness.plan import CHECK_SEEDS, converged
 from evolvekit.status import heartbeat_stale, life_note, round_spread_s
 from evolvekit.stopping import STOP_REQUEST
 
-__all__ = ["build", "clock", "day_clock", "end_of", "last_check", "left_of", "planned_rounds", "process_gone"]
+__all__ = ["build", "clock", "dated_clock", "day_clock", "end_of", "last_check", "left_of", "planned_rounds", "process_gone"]
 
 CHECK_OFF = 0.10
 """By how much of its length the final check's first read may be off what the plan says."""
@@ -98,6 +98,9 @@ ETA_KEYS = ("at", "words", "spread_s", "at_s", "from_s", "to_s", "basis", "basis
 
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 """English whatever the machine's language, which `strftime("%a")` follows."""
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+WEEKDAY_SAYS = timedelta(days=6)
+"""For how long a weekday alone names a moment: after it, the same weekday comes round again."""
 
 
 def clock(moment: datetime, now: datetime) -> str:
@@ -110,6 +113,15 @@ def day_clock(moment: datetime) -> str:
     """The local weekday and time of `moment`, `"Tue 02:56"`."""
     local = moment.astimezone()
     return f"{WEEKDAYS[local.weekday()]} {local:%H:%M}"
+
+
+def dated_clock(moment: datetime, now: datetime) -> str:
+    """`day_clock`, with the date when `moment` is more than six days before `now`: `"Mon 24 Nov 20:00"`."""
+    moment = jobs._utc(moment)
+    if jobs._utc(now) - moment <= WEEKDAY_SAYS:
+        return day_clock(moment)
+    local = moment.astimezone()
+    return f"{WEEKDAYS[local.weekday()]} {local.day} {MONTHS[local.month - 1]} {local:%H:%M}"
 
 
 def process_gone(run_dir: Path, job: dict[str, Any]) -> bool:
@@ -208,7 +220,7 @@ def build(root: Path, run_dir: Path, job: dict[str, Any], *, study: Any, plan: d
     """The keys of the run read from `run_dir` (a run's folder, or one group's of a per-group run) in the phase
     `job` says: `document` is its status document, `rounds` the route's `{done, planned}`, `ended` when the job
     ended, `gone` whether the run's process is (`process_gone`). `current`, `now_s`, `started_at`, `ended_at`,
-    `found` and `steps` belong in the route's `rounds`, `time` and `best`. `now` is the window clock (`jobs.status`)."""
+    `started`, `ended`, `found` and `steps` belong in the route's `rounds`, `time` and `best`. `now` is the window clock (`jobs.status`)."""
     return verdict._clean(_Now(root, run_dir, job, study, plan, document, document_of, rounds, ended, gone, now).keys())
 
 
@@ -328,7 +340,7 @@ class _Now:
     def life(self) -> dict[str, Any]:
         h, reported = self.health, self._reported()
         if self.stale:  # the lock is the new process's, the runs and the silence the dead session's
-            h = {**h, "quiet_s": None, "longest": None, "over_limit_s": None}
+            h = {**h, "quiet_s": None, "longest": None, "over_limit_s": None, "over_limit_of_s": None}
         quiet = _num(h.get("quiet_s"))
         lost = self.note in ("silent", "gone")
         words = ""
@@ -341,7 +353,8 @@ class _Now:
         return {
             "note": self.note, "state": h.get("state"), "last_event_at": h.get("last_event_at"), "quiet_s": quiet,
             "heartbeat_interval_s": h.get("heartbeat_interval_s"), "typical_run_s": h.get("typical_run_s"),
-            "longest": h.get("longest"), "over_limit_s": h.get("over_limit_s"), "words": words, "last_s": self._last_s(),
+            "longest": h.get("longest"), "over_limit_s": h.get("over_limit_s"), "over_limit_of_s": h.get("over_limit_of_s"),
+            "words": words, "last_s": self._last_s(),
             "silent_s": self._since(reported) if self.note == "silent" else None,
             "ended": day_clock(reported) if self.note == "gone" and reported else None,
         }
@@ -649,27 +662,19 @@ class _Now:
     # -- the best so far -----------------------------------------------------
 
     def steps(self) -> list[dict[str, Any]]:
-        return [{"s": s, "pct": point["change_pct"]} for s, point in self._best_line()]
+        return [{"s": point["s"], "pct": point["change_pct"]} for point in self._best_line()]
 
-    def _best_line(self) -> list[tuple[float, dict[str, Any]]]:
-        """The digest's `best_line`, each point with the active second its round ended: at its
-        `generation_finished`, else when the last of its runs did."""
-        if self.bakeoff or self.reading.t0 is None:
-            return []
-        out, s = [], 0.0
-        for point in tries.digest(self.run_dir)["best_line"]:
-            ids = [str(r.get("id")) for r in self.reading.rows if tries.round_of(r) == point["round"]]
-            own = [self.reading.ended_s[cid] for cid in ids if cid in self.reading.ended_s]
-            s = self.reading.round_end_s.get(point["round"], max(own, default=s))
-            out.append((s, point))
-        return out
+    def _best_line(self) -> list[dict[str, Any]]:
+        """The digest's `best_line`."""
+        return [] if self.bakeoff or self.reading.t0 is None else tries.digest(self.run_dir)["best_line"]
 
     def found(self) -> dict[str, Any] | None:
         """When the best was found; None while the starting point is the best."""
         line = self._best_line()
-        if not line or line[-1][1]["id"] == self.reading.start_id:
+        if not line or line[-1]["id"] == self.reading.start_id:
             return None
-        s, point = next((s, p) for s, p in line if p["id"] == line[-1][1]["id"])
+        point = next(p for p in line if p["id"] == line[-1]["id"])
+        s = point["s"]
         since = max(0, self.rounds["done"] - point["round"])
         until = self._last_s() if self.note == "silent" and not self.in_check else self.search_s
         flat = f"flat since round {point['round']} ({_span(max(0.0, (until or 0.0) - s))})"
@@ -679,32 +684,36 @@ class _Now:
     # -- how it ran ----------------------------------------------------------
 
     def ran(self) -> dict[str, Any] | None:
-        if self.phase not in ("done", "stopped", "failed") or self.bakeoff or not self.reading.round_start_s or not self.table:
+        if self.phase not in ("done", "stopped", "failed") or self.bakeoff or not self.reading.round_start_s:
             return None
-        done, planned, count = self.rounds["done"], self.rounds["planned"], self.table["counts"]["all"]
+        # Counted as `how_it_ran`'s sentence counts them, so that the two agree.
+        done, planned, count = self.rounds["done"], self.rounds["planned"], verdict.tried_of(self.reading.rows)
+        used = jobs._duration(self.now_s)
         if planned and done >= planned and done > 1:
             rounds = f"All {done} rounds"
         else:
             rounds = f"{done} of {planned} round{'s' if planned != 1 else ''}" if planned else f"{done} round{'s' if done != 1 else ''}"
-        return {"line": f"{rounds} · {count} combination{'s' if count != 1 else ''} · {jobs._duration(self.now_s)}",
-                "rounds_done": done, "rounds_planned": planned, "combinations": count}
+        return {"line": f"{rounds} · {count} combination{'s' if count != 1 else ''} · {used}",
+                "rounds_done": done, "rounds_planned": planned, "combinations": count, "used_s": self.now_s, "used": used}
 
     def _current(self) -> int | None:
         current = (self.search.get("generation") or {}).get("current")
         return current if self.searching and not self.stale and isinstance(current, int) else None
 
-    def _ended_at(self) -> str | None:
-        ended = self._reported() or self.ended if self.gone else self.ended
-        return ended.isoformat() if ended and not self.live else None
+    def _ended_at(self) -> datetime | None:
+        if self.live:
+            return None
+        return (self._reported() or self.ended) if self.gone else self.ended
 
     def keys(self) -> dict[str, Any]:
-        started = jobs._started(self.job, self.run_dir)
+        started, ended, now = jobs._started(self.job, self.run_dir), self._ended_at(), jobs._now()
         return {
             "stage": _try(self.stage), "life": self.life(), "eta": _try(self.eta, dict.fromkeys(ETA_KEYS)), "in_flight": _try(self.in_flight, []),
             "runs": {**self.runs(), "reasons": _try(self.reasons, [])}, "timeline": _try(self.timeline, []),
             "kept": _try(self.kept), "ran": _try(self.ran), "current": self._current(),
             "now_s": self.now_s if self.reading.t0 or self.check.t0 else None,
-            "started_at": started.isoformat() if started else None, "ended_at": self._ended_at(),
+            "started_at": started.isoformat() if started else None, "ended_at": ended.isoformat() if ended else None,
+            "started": dated_clock(started, now) if started else None, "ended": dated_clock(ended, now) if ended else None,
             "found": _try(self.found), "steps": _try(self.steps, []),
         }
 

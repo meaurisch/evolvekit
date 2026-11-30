@@ -106,7 +106,7 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `unchanged` | the labels of the tuned settings that stayed as they were |
 | `found` | when the search found its best: `round`, `of`, `rounds_since`, `line`; a fact about the search, never about the result |
 | `near` | how many other combinations came about as close, on the cases the search learned from: `count`, `within_pct` (how much one run varies), `floor_pct`, `line`; absent when that was not measured |
-| `measures` | every measure on the held-back cases, the goal first: `name`, `label`, `unit`, `direction`, `goal`, `start`, `best`, `outcome` (by `direction`: the study's for a goal, else the measure's own); the run's answer is `decision`, not these |
+| `measures` | every measure on the held-back cases, the goal first: `name`, `label`, `unit`, `direction`, `goal`, `start`, `best`, `change_pct` (positive when better by `direction`: the study's for a goal, else the measure's own; on the goal it is `mean_pct`), `outcome` (as `change_pct` says); the run's answer is `decision`, not these |
 | `check` | `elapsed_s`, `runs_per_case`, `reads` (how often the answer was read), `line`: how much the final check ran |
 | `why_not_search` | only on a `keep` whose search showed a larger gain than the held-back cases: the sentence that says the held-back figure is the answer, not the search's |
 | `candidates` | only on a `study bakeoff` run: one entry per branch in the order given (`ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance`, or `same: true` and no figures when every run of the branch gave exactly today's result; `by_case`, the branch's held-back rows as in `by_case` above); the run's own `line` names the chosen branch as one of N, or says none is shown to beat the starting point, or -- when no run of any branch differed -- says so; a branch at the starting commit says it is today's code |
@@ -116,7 +116,7 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `planned` | `rounds`, `combinations`: what the plan said the search would try (not on a bake-off) |
 | `how_it_ran` | only when fewer rounds ran than planned (or all of them, but some combinations repeated one already tried): the sentence that says how much of the plan ran, and why |
 | `why_keep` | only on a `keep` whose held-back cases all moved the goal's way while the range still allows a loss: one sentence that says why it is still keep ("Every held-back case was lower (3.1 % and 8.2 %), but with only 2 cases the range is too wide to rule out a loss: hold back more cases for a firmer answer.") |
-| `spent` | only on a run with AI help: what its AI spent, `usd`, `cap_usd` and `line` ("AI: $0.87 of $1.00"), or `requests` and `line` for a provider that counts requests; both also say `requests` (else the number of AI calls), `tokens_in` and `tokens_out`, so tell the two apart by `usd` |
+| `spent` | only on a run with AI help: what its AI spent, `usd`, `cap_usd` and `line` ("AI: $0.87 of $1.00"), or `requests` and `line` for a provider that counts requests; both also say `requests` (else the number of AI calls), `tokens_in`, `tokens_out` and `tokens` (their sum), so tell the two apart by `usd` |
 
 The `decision` values:
 
