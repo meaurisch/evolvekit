@@ -158,8 +158,46 @@
   };
   /** An integer with thousands separators. */
   EK.int = function (v) { return v == null ? "" : Math.round(v).toLocaleString("en-GB"); };
+  /** A setting's value as people write it, by the server's `jobs._describe_value` rule (pinned against it by a
+      test): on/off, thousands (1,248,920), six significant digits (0.923184), three under 0.0001 (5e-05), text as
+      it is. A whole number is written whole below 1e15. A missing value (null) is "", never a word. */
+  EK.value = function (v) {
+    if (v == null) return "";
+    if (typeof v === "boolean") return v ? "on" : "off";
+    if (typeof v === "string") return v;
+    if (typeof v !== "number") return String(v);
+    if (isNaN(v)) return "nan";
+    if (!isFinite(v)) return v < 0 ? "-inf" : "inf";
+    var commas = function (digits) { return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
+    if (Math.floor(v) === v && Math.abs(v) < 1e15) return (v < 0 ? "-" : "") + commas(String(Math.abs(v)));
+    var p = Math.abs(v) >= 1e-4 ? 6 : 3, x = Math.abs(v), digits, e;
+    // The exact decimal expansion rounded half to even, as Python does (toPrecision rounds a tie up).
+    if (x < 1e21 && x >= 1e-30) {
+      var exact = x.toFixed(100), dot = exact.indexOf("."), all = exact.slice(0, dot) + exact.slice(dot + 1), first = all.search(/[1-9]/);
+      e = dot - 1 - first;
+      digits = all.slice(first, first + p);
+      var rest = all.slice(first + p), up = rest.charAt(0) > "5" || (rest.charAt(0) === "5" && (/[1-9]/.test(rest.slice(1)) || Number(digits.charAt(p - 1)) % 2 === 1));
+      if (up) {
+        var next = String(Number(BigInt(digits) + 1n));
+        if (next.length > p) { e += 1; next = next.slice(0, p); }
+        digits = next;
+      }
+    } else {
+      var parts = x.toExponential(p - 1).split("e");
+      digits = parts[0].replace(".", ""); e = Number(parts[1]);
+    }
+    var body;
+    if (e >= -4 && e < p) {
+      var whole = e >= 0 ? digits.slice(0, e + 1) : "0", frac = (e >= 0 ? digits.slice(e + 1) : "0".repeat(-e - 1) + digits).replace(/0+$/, "");
+      body = commas(whole) + (frac ? "." + frac : "");
+    } else {
+      var tail = digits.slice(1).replace(/0+$/, "");
+      body = digits.charAt(0) + (tail ? "." + tail : "") + "e" + (e < 0 ? "-" : "+") + (Math.abs(e) < 10 ? "0" : "") + Math.abs(e);
+    }
+    return (v < 0 ? "-" : "") + body;
+  };
   /** A signed percentage as "1.23 %". */
-  EK.pct = function (v, digits) { return EK.num(Math.abs(v), digits == null ? 2 : digits) + " %"; };
+  EK.pct =function (v, digits) { return EK.num(Math.abs(v), digits == null ? 2 : digits) + " %"; };
   /** An improvement in percent (positive = better) in words: "1.23 % better", "0.54 % worse", "about the same". */
   EK.better = function (v, digits) {
     if (v == null || !isFinite(v)) return "did not finish";
