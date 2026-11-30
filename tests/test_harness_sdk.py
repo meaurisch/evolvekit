@@ -6,10 +6,12 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -302,7 +304,7 @@ def test_the_sdk_runs_on_the_standard_library_alone_and_on_python_3_9():
         for line in source.splitlines()
         if line.startswith(("import ", "from ")) and not line.startswith("from __future__")
     }
-    assert imported <= {"argparse", "ast", "copy", "csv", "inspect", "json", "math", "os", "sqlite3", "sys",
+    assert imported <= {"argparse", "ast", "copy", "csv", "inspect", "io", "json", "math", "os", "sqlite3", "sys",
                         "threading", "time", "traceback"}
 
 
@@ -459,6 +461,9 @@ HANGING = {
     "prints JSON objects": "import json\n    while True:\n        print(json.dumps({'kpis': {'total': -1.0}}), flush=True)",
     "prints to the stream it found":
         "import sys\n    out = sys.__stdout__\n    while True:\n        out.write('{\"kpis\": {\"total\": -1.0}}\\n'); out.flush()",
+    "prints lines to the stream it found": "import sys\n    while True:\n        print('progress', file=sys.__stdout__)",
+    "lets go of the interpreter every now and then":
+        "import os\n    while True:\n        for _ in range(3000): pass\n        os.write(1, b'.')",
     "writes to the descriptor": "import os\n    while True:\n        os.write(1, b'{\"kpis\": {\"total\": -1.0}}\\n')",
 }
 
@@ -474,6 +479,93 @@ def test_a_hook_that_hangs_is_left_behind_and_never_takes_the_result_with_it(har
     values = result["kpis"]
     assert values["kept_count"] == 3 and "picked_count" not in values and values["total"] == pytest.approx(15.5)
     assert '{"kpis": {"total": -1.0}}' not in (harness / "out.log").read_text()
+
+
+def test_a_hook_left_behind_shares_no_lock_and_no_stream_with_the_rest_of_the_run(tmp_path, monkeypatch):
+    """The main thread writes the result while the hook still prints. A hook that lets go of the
+    interpreter for a moment again and again (a file it prints to does, every 8 KB) can keep the main
+    thread from getting it back for seconds on Linux, so what it prints goes to an object that never
+    lets go, and the interpreter is handed over at the shortest interval."""
+    touched, stop = {}, threading.Event()
+
+    class Counted(evk._Nowhere):
+        def write(self, text):
+            me = threading.current_thread()
+            touched[me] = touched.get(me, 0) + 1
+            return super().write(text)
+
+        def flush(self):
+            me = threading.current_thread()
+            touched[me] = touched.get(me, 0) + 1
+
+    spinning = []
+
+    def hook(case, solution, tables):
+        spinning.append(threading.current_thread())
+        while not stop.is_set():
+            print("progress")
+
+    real, interval, out = os.dup(1), sys.getswitchinterval(), tmp_path / "out.log"
+    monkeypatch.setattr(evk, "_Nowhere", Counted)
+    monkeypatch.setattr(evk, "_ASIDE", [])
+    with open(out, "w", encoding="utf-8") as stream, monkeypatch.context() as patched:
+        patched.setattr(sys, "stdout", stream)
+        try:
+            aside = evk._Aside(hook, None, None, {}, 0.2)
+            assert aside.left_behind and isinstance(sys.stdout, Counted)
+            assert sys.getswitchinterval() < 1e-4
+            aside.emit('{"kpis": {}}')
+            by = dict(touched)  # now: closing the stream for good, later, is not part of the run
+        finally:
+            stop.set()
+            for thread in spinning:
+                thread.join(10)
+            sys.setswitchinterval(interval)
+            os.dup2(real, 1)
+            os.close(real)
+    assert out.read_text().strip() == '{"kpis": {}}'
+    assert threading.main_thread() not in by and sum(by.values()) > 100
+
+
+def test_a_hook_that_finishes_gives_back_the_stream_and_the_interval(tmp_path, monkeypatch):
+    interval, real = sys.getswitchinterval(), os.dup(1)
+    monkeypatch.setattr(evk, "_ASIDE", [])
+    said = []
+
+    def hook(case, solution, tables):
+        sys.stdout.reconfigure(encoding="utf-8")
+        said.append(sys.stdout.write("x→") + sys.stdout.buffer.write(b"abc"))
+        said.append((sys.stdout.writable(), sys.stdout.isatty(), sys.stdout.encoding))
+        said.append((sys.stdout.name, sys.stdout.mode, sys.stdout.line_buffering))
+        os.write(sys.stdout.fileno(), b"nowhere")
+        return {"picked_count": 2}
+
+    with open(tmp_path / "out.log", "w", encoding="utf-8") as stream, monkeypatch.context() as patched:
+        patched.setattr(sys, "stdout", stream)
+        try:
+            aside = evk._Aside(hook, None, None, {}, 5.0)
+            assert sys.stdout is stream
+        finally:
+            os.dup2(real, 1)
+            os.close(real)
+    assert aside.measured == {"picked_count": 2} and not aside.left_behind
+    assert said == [5, (True, False, "utf-8"), (os.devnull, "w", False)] and sys.getswitchinterval() == pytest.approx(interval)
+    assert (tmp_path / "out.log").read_text() == ""
+
+
+def test_what_the_application_wrote_to_stderr_is_out_before_the_hook_starts(monkeypatch):
+    """The process may end at once after the hook; a file's stderr is not written line by line everywhere."""
+    flushed, seen, real = [], [], os.dup(1)
+    monkeypatch.setattr(evk, "_ASIDE", [])
+    monkeypatch.setattr(sys, "stderr", argparse.Namespace(flush=lambda: flushed.append(1)))
+    try:
+        evk._Aside(lambda case, solution, tables: seen.extend(flushed), None, None, {}, 5.0)
+        monkeypatch.setattr(sys, "stderr", None)  # nothing to flush costs nothing
+        assert evk._Aside(lambda case, solution, tables: {"a": 1}, None, None, {}, 5.0).measured == {"a": 1}
+    finally:
+        os.dup2(real, 1)
+        os.close(real)
+    assert seen == [1]
 
 
 FINISHED = {
