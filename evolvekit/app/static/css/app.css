@@ -626,6 +626,7 @@ body.drawer-dims main { opacity: .5; }
 .chg-keep .type-body { max-width: calc(100% - 34px); }
 .ov-card .info-note { padding: 6px 0; }
 #went-wrong { scroll-margin-top: 80px; }
+#study-notices:empty { display: none; }
 .next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .next-row h2 { font: var(--type-heading); }
 
@@ -753,6 +754,7 @@ body.drawer-dims main { opacity: .5; }
 .fold-btn { min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--ink-1); font: var(--type-heading); text-align: left; display: flex; align-items: center; gap: 8px; }
 .fold-btn::before { content: "▸"; font: 400 14px/1 var(--sans); color: var(--ink-2); transition: transform var(--dur-fast); }
 .fold-btn[aria-expanded="true"]::before { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .fold-btn::before { transition: none; } }
 .fold-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .fold-body[hidden] { display: none; }
 .fold.is-small .fold-btn { position: relative; min-height: 24px; color: var(--accent-ink); font: 600 14px/20px var(--sans); text-decoration: underline; text-underline-offset: 3px; }

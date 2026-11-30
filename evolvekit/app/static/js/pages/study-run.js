@@ -104,8 +104,9 @@
     line(r.how_it_ran, " ");
     line(r.saved_line, " ");
     if (rounds.planned || rounds.done) {
-      out.push(EK.planRow({ label: "Rounds", ticks: true, done: rounds.done || 0, planned: rounds.planned, now: rounds.current,
-        words: EK.int(rounds.done || 0) + (rounds.planned && !(rounds.done > rounds.planned) ? " of " + EK.int(rounds.planned) : "") }));
+      var planned = S.plannedRounds();
+      out.push(EK.planRow({ label: "Rounds", ticks: true, done: rounds.done || 0, planned: planned, now: rounds.current,
+        words: EK.int(rounds.done || 0) + (planned && !(rounds.done > planned) ? " of " + EK.int(planned) : "") }));
     }
     var tried = (s.ran || {}).combinations != null ? s.ran.combinations : (r.context || {}).tried, about = (r.planned || {}).combinations;
     if (tried && !S.isBakeoff()) {
@@ -143,7 +144,8 @@
     if (base) out.push(html`<p class="type-small ink-2">The starting point has failed runs: their output.</p><div class="actions">${EK.button("The starting point’s runs", { kind: "secondary", size: "s", act: "details", arg: base.id })}</div>`);
     var failing = failures.length ? tries.filter(function (c) { return c.failed_runs && !c.base; }).slice(-12).reverse() : [];
     if (failing.length) out.push(html`<p class="type-small ink-2">Show the output of a combination with failed runs:</p><div class="actions">${failing.map(function (c) { return combinationButton(c); })}</div>`);
-    if (s.gated_line) out.push(html`<p class="type-small ink-2">${s.gated_line}</p>`);
+    // What broke a rule is a reason's row: the line says it where no reason does.
+    if (s.gated_line && !reasons.some(function (x) { return x.kind === "rule"; })) out.push(html`<p class="type-small ink-2">${s.gated_line}</p>`);
     var checkStopped = S.finalOf().state === "stopped" || (s.timeline || []).some(function (x) { return x.check && x.state === "cut"; });
     if (!out.length && runs.total && runs.failed === 0 && s.phase !== "failed" && !checkStopped) out.push(html`<p class="type-small">Nothing went wrong${S.isLive() ? " so far" : ""}</p>`);
     return EK.card({ id: "wrong", place: "went-wrong", title: ofKind("What went wrong") }, out.length ? html`${out}` : "");

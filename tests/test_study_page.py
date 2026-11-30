@@ -271,6 +271,18 @@ def test_a_round_beyond_the_planned_ones_is_not_of_them(study_documents):
     assert _reads(got["none"]["strip"])["Now"] == "After round 5"
 
 
+def test_the_planned_rounds_are_not_said_beside_a_timeline_of_more(study_documents):
+    """The time buys more rounds than the plan had: *Round 4* alone beside planned rounds 5 to 9; on The run too. A round
+    that a finished run began beyond its plan, and that was cut off, changes nothing."""
+    d = study_documents["running"]
+    more = _changed(d, rounds={"done": 3, "planned": 4, "current": 4})
+    shown = _strips({"more": more, "fits": d})
+    assert _reads(shown["more"]["strip"])["Now"].startswith("Round 4 ") and "of 4 " not in _words(shown["more"]["strip"]) and "of 4 " not in _words(shown["more"]["compact"])
+    assert "Round 6 of 14" in _words(shown["fits"]["strip"])
+    runs = _runs({"more": more, "fits": d, "cut": study_documents["use"]})
+    assert "3 of 4" not in _words(runs["more"]["slots"]["ran"]) and "5 of 14" in _words(runs["fits"]["slots"]["ran"]) and "14 of 14" in _words(runs["cut"]["slots"]["ran"])
+
+
 def test_before_there_is_a_best_it_says_nothing_yet(study_documents):
     none = _changed(study_documents["running"], best={"pct": None, "id": None, "says": None, "found": None, "steps": []})
     got = _strips({"none": none})["none"]
@@ -446,7 +458,7 @@ def test_a_kind_of_case_that_has_ended_says_so_while_the_run_goes_on(study_docum
     reads = _reads(got["g"]["strip"])
     assert reads["Now"] == "Done this kind of case, Sun 20:20; the run goes on"
     assert "best so far" not in got["g"]["strip"].lower() and "Not checked yet" not in got["g"]["strip"], "it was checked: its answer is in the list"
-    assert _reads(got["live"]["strip"])["Now"].startswith("Round 3 of 4 ")
+    assert _reads(got["live"]["strip"])["Now"].startswith("Round 3 15 of 33 runs"), "its timeline has rounds beyond the 4 planned"
 
 
 def test_the_strip_of_a_bakeoff_keeps_its_words(study_documents):
@@ -1488,7 +1500,7 @@ def test_everything_details_said_is_on_the_run(run_tabs):
             r = {"context": r.get("context")}
         c, f = r.get("context") or {}, r.get("final") or {}
         lines = [c.get("compared_with"), r.get("how_it_ran"), r.get("saved_line"), f.get("next"), f.get("read_twice"), r.get("time_note"),
-                 (f.get("recheck") or {}).get("label"), (f.get("recheck") or {}).get("why"), s.get("gated_line"), (r.get("check") or {}).get("line"),
+                 (f.get("recheck") or {}).get("label"), (f.get("recheck") or {}).get("why"), (r.get("check") or {}).get("line"),
                  *(x["says"] for x in r.get("kpis") or [] if x["training"]["start"] is not None), *(r.get("rules") or []), (s.get("ran") or {}).get("used")]
         for line in filter(None, lines):
             assert line in said, (state, line)
@@ -1505,6 +1517,7 @@ def test_everything_details_said_is_on_the_run(run_tabs):
             assert f"{len(c['cases']['training'])} to learn from · {len(c['cases']['test'])} held back" in said, state
         if c.get("application"):
             assert f"{c['application']['name']} {c['application']['version']}" in said and f"{c['harness']['title']} {c['harness']['version']}" in said, state
+        assert "guardrail" not in said and not (s.get("gated_line") and s["gated_line"] in said), (state, "the reason's row says it")
     use, keep = _words(got["use"]["markup"]), _words(got["keep"]["markup"])
     assert "5 min a case · 18 h in total · 1 run a case" in use and "Tour length, lower is better" in use
     assert "16 h 36 min of 18 h" in use and "1,298 in the search · 15 failed" in use and "159 of about 168" in use and "14 of 14" in use
@@ -1717,13 +1730,13 @@ def test_the_run_tab_of_a_live_run_counts_as_it_goes(run_tabs):
 def test_what_went_wrong_says_nothing_only_when_nothing_did(run_tabs):
     documents, got = run_tabs
     clean = _changed(documents["use"], runs={"total": 10, "failed": 0, "reasons": []}, failures=[], gated_line="")
-    gated = _changed(clean, gated_line="2 combinations broke a guardrail and do not count.")
+    gated = _changed(clean, gated_line="2 combinations broke a rule and do not count.")
     failed = _changed(documents["failed"], runs={"reasons": [], "failed": 0}, failures=[], gated_line="")
     before = copy.deepcopy(documents["use"])
     before["status"].pop("runs")
     page = _runs({"clean": clean, "gated": gated, "failed": failed, "before": before})
     assert _words(page["clean"]["slots"]["wrong"]) == "What went wrong Nothing went wrong"
-    assert "2 combinations broke" in page["gated"]["slots"]["wrong"] and "Nothing" not in page["gated"]["slots"]["wrong"]
+    assert "2 combinations broke a rule" in page["gated"]["slots"]["wrong"] and "Nothing" not in page["gated"]["slots"]["wrong"], "no reason says it: the line does"
     assert "wrong" not in page["failed"]["slots"], "its strip says what went wrong: the card does not say that nothing did"
     for f in documents["use"]["status"]["failures"]:
         assert f["message"] in _words(page["before"]["slots"]["wrong"]) and f["todo"] in _words(page["before"]["slots"]["wrong"])

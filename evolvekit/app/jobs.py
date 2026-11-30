@@ -1236,7 +1236,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
                                        float((_read(run_dir / STUDY_RUN) or {}).get("time_limit_s") or study.limits.time_per_case_s)),
         "gated": gated,
-        "gated_line": (f"{gated} combination{'s' if gated != 1 else ''} broke a guardrail and {'do' if gated != 1 else 'does'} not count."
+        "gated_line": (f"{gated} combination{'s' if gated != 1 else ''} broke a rule and {'do' if gated != 1 else 'does'} not count."
                        if gated else ""),
         "busy_line": ("Other programs kept this computer busy during the study. A run with a time limit then finds a "
                       "little less than it would alone, so close heavy programs while a study runs." if busy else ""),

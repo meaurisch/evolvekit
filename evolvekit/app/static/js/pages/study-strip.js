@@ -277,10 +277,15 @@
     var s = S.st.status, g = s.group;
     return !!g && g.name !== g.current && g.phase !== "done" && !(s.rounds || {}).done && !(s.timeline || []).some(function (t) { return !t.check; });
   }
+  /** The rounds of the plan; null when the timeline has rounds to come beyond them (the time buys more). */
+  function plannedRounds() {
+    var s = S.st.status, planned = (s.rounds || {}).planned;
+    return planned && !(s.timeline || []).some(function (t) { return !t.check && t.round > planned && (t.state === "planned" || t.state === "running"); }) ? planned : null;
+  }
   /** "Round 6 of 14", or the starting point; without a round in progress, after which one. */
   function roundRead() {
-    var r = S.st.status.rounds || {};
-    if (r.current > 0) return { value: "Round " + r.current, of: r.planned && r.current <= r.planned ? "of " + r.planned : "" };
+    var r = S.st.status.rounds || {}, planned = plannedRounds();
+    if (r.current > 0) return { value: "Round " + r.current, of: planned && r.current <= planned ? "of " + planned : "" };
     return { value: r.current === 0 ? "Starting point" : r.done ? "After round " + r.done : "Getting ready" };
   }
   /** Now: the round, and the runs of its open stage on as many cases; without one, what happens instead. */
@@ -475,5 +480,5 @@
     return [EK.change(f.mean, measureOf().direction), f.chance_words].filter(Boolean).join(" · ");
   }
 
-  Object.assign(S, { openNote: openNote, runFacts: runFacts, cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip, said: said });
+  Object.assign(S, { openNote: openNote, runFacts: runFacts, plannedRounds: plannedRounds, cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip, said: said });
 })();

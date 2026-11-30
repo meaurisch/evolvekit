@@ -2392,3 +2392,56 @@ def test_a_folds_focus_and_its_state_outlive_a_poll():
       process.stdout.write(JSON.stringify([one, String(S.viewHtml("run"))]));""")
     for page in out:
         assert 'data-arg="figures-measures"' in page and 'aria-expanded="true"' in page and "hidden" not in page.split("fold-body")[1][:40]
+
+
+# ---------------------------------------------------------------------------
+# the look: gaps, motion, focus
+# ---------------------------------------------------------------------------
+
+def test_no_gap_stands_where_there_is_no_notice():
+    assert "display: none" in _css("#study-notices:empty")
+    assert '<div id="study-notices">${notices()}</div>' in _page_function(STUDY_PAGE, "draw"), "nothing stands in it without a notice"
+
+
+def test_with_reduced_motion_nothing_of_the_study_page_moves():
+    """Every animation and transition of app.css lasts a token that is 0 ms then, or is switched off by name."""
+    css, tokens = ((STATIC / "css" / name).read_text(encoding="utf-8") for name in ("app.css", "tokens.css"))
+    still = tokens[tokens.index("@media (prefers-reduced-motion: reduce)"):]
+    zero = set(re.findall(r"--(dur-[a-z]+): 0ms", still))
+    off = " ".join(re.findall(r"@media \(prefers-reduced-motion: reduce\) \{(.*?\}) \}", css))
+    for selector, kind, value in re.findall(r"([^{}]+)\{[^{}]*?\b(animation|transition): ([^;}]+)", css):
+        name = selector.strip().splitlines()[-1].strip()
+        if value.strip() == "none" or name == ".undo-line":  # the seconds left to undo, which are no decoration
+            continue
+        durations = re.findall(r"var\(--(dur-[a-z]+)\)", value)
+        assert (durations and set(durations) <= zero) or name.split(":")[0] in off or name in off, (name, value)
+    assert ".breathe" in off and ".fold-btn::before" in off
+    assert 'class="pulse breathe"' in SOURCE, "the pulse is that animation"
+
+
+def test_every_control_has_a_visible_focus_in_both_themes():
+    """One ring for everything (`:focus-visible`); where a control takes its own away, what stands in its place has one; and
+    the ring reads on every ground a control of the page stands on."""
+    css, tokens = ((STATIC / "css" / name).read_text(encoding="utf-8") for name in ("app.css", "tokens.css"))
+    assert "outline: 2px solid var(--focus)" in _css("\n:focus-visible")
+    taken = [sel.strip() for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if re.search(r"outline: (none|0)\b", body)]
+    for name in ("tab", "fold-btn", "link", "btn", "compact-link", "note-btn", "chip-close", "plot", "best-chart"):
+        for sel in taken:
+            for one in sel.split(","):
+                if re.search(rf"\.{name}(?![\w-])", one.split(" ")[-1] if " " in one else one):
+                    assert name == "note-btn", one
+    assert "outline: 2px solid var(--focus)" in _css(".note-btn:focus-visible .note-ring")
+    assert "var(--focus)" in _css(".plot .dot:focus-visible .dot-ring")
+    for theme in (tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")]):
+        colour = dict(re.findall(r"--([a-z0-9-]+): (#[0-9A-F]{6})", theme))
+        for ground in ("surface-page", "surface-panel", "surface-raised", "warning-tint", "critical-tint"):
+            assert _contrast(colour["focus"], colour[ground]) >= 3, (ground, _contrast(colour["focus"], colour[ground]))
+        assert _contrast(colour["on-accent"], colour["accent"]) >= 3
+    for strip in (".study-strip.is-accent :focus-visible", ".compact-strip.is-accent :focus-visible"):
+        assert "outline-color: var(--on-accent)" in _css(strip)
+
+
+def test_the_figures_tables_wrap_on_a_phone():
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert "overflow-wrap: anywhere" in _css(".is-figures td:first-child") and "overflow-wrap: normal" in _css(".is-figures")
+    assert ".changed-table.is-figures td, .changed-table.is-figures th { padding-right: 6px; }" in css

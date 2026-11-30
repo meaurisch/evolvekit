@@ -211,7 +211,7 @@
     S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
     if ((s.phase === "done" || s.phase === "stopped") && !s.group) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
-    // Of a run that stopped or failed the strip offers it; a finished one's strip has the answer's buttons.
+    // Once on the screen: a run that stopped or failed has it in its strip (study-strip.js), a finished one here.
     if (S.isCode() && s.phase === "done") out.push(EK.button("Compare branches", { kind: "secondary", act: "branches" }));
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
     if (!s.group) out.push(EK.link("Compare with…", { href: "#/compare?a=" + EK.q(S.st.slug + "/" + S.st.run) }));
