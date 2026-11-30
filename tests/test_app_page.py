@@ -2171,6 +2171,57 @@ def test_what_is_left_out_is_called_left_out():
     assert "xcluded:" not in SOURCE and "· excluded" not in SOURCE
 
 
+ROWS = r"""
+  function c(n, o) { return Object.assign({id: "c" + n, n: n, round: 2, end_s: n, full: true, pct: 9, change_pct: 2, params: {a: n}, cases: {quick: {"a.json": 1}, full: {"a.json": 2, "b.json": 3}}}, o); }
+  function row(n, state, o) { return Object.assign({id: "c" + n, n: n, round: 2, state: state, why: "", change_pct: 2, on: 2}, o); }
+  var P = {name: "a", type: "int", low: 1, high: 9, default: 1};
+  study({tries: {available: true, base: "s", cases: ["a.json", "b.json"], full_stage: "full", quick_cases: 1, rounds: [], running: [], parameters: [P],
+    combinations: [{id: "s", base: true, n: 0, end_s: 0, full: true, change_pct: 0, cases: {}, params: {a: 1}}, c(2), c(3), c(4), c(5), c(6)]},
+    combos: {measures: [], settings: [], counts: {}, start: {}, rows: [row(2, "full"), row(3, "quick", {on: 1}), row(4, "running", {change_pct: null, on: null}),
+      row(5, "failed", {change_pct: null, on: null}), row(6, "out", {why: "Broke a rule: at most 8 km."})]}});
+  function drawnOf(n) {
+    var t = S.triesNow(), one = Object.assign({}, t, {combinations: t.combinations.filter(function (x) { return x.base || x.n === n; })});
+    return [EK.bestChart(one, {W: 800, H: 300, segments: [], now_s: 9}).svg, EK.settingsPanel(one, P, {W: 300}).svg, EK.casesView(one, {W: 800}).svg].map(function (svg) {
+      return (/class="bc-full"|opacity=".85"/.test(svg) ? "full" : "") + (/class="bc-quick"|<circle[^>]*stroke-width="1.3"/.test(svg) ? "hollow" : "") + (/bc-cross/.test(svg) ? "cross" : "");
+    });
+  }
+"""
+
+
+def test_the_plots_and_their_cards_say_the_state_of_the_row():
+    """The tries say `full` of any result at the last stage; a row's `state` is the truth, and where there is no row the tries are."""
+    out = _study(ROWS, """
+      var seen = {}, cards = {};
+      [2, 3, 4, 5, 6].forEach(function (n) { seen[n] = drawnOf(n); cards[n] = [S.cardLines({id: "c" + n}).slice(1), S.cardLines({id: "c" + n, cs: "b.json"}).slice(1)]; });
+      var legend = String(EK.chartLegend(S.triesNow(), {W: 800})), cases = String(S.viewHtml("cases"));
+      S.st.combos.rows[4].change_pct = null; var none = [drawnOf(6)[0], S.cardLines({id: "c6"})];
+      S.st.combos = null; var bare = [drawnOf(4)[0], S.cardLines({id: "c4"})];
+      process.stdout.write(JSON.stringify({seen: seen, cards: cards, legend: legend, cases: cases, none: none, bare: bare}));""")
+    assert out["seen"] == {"2": ["full", "full", "full"], "3": ["hollow", "hollow", "hollow"], "4": ["", "", "hollow"], "5": ["cross", "", "hollow"], "6": ["cross", "cross", "cross"]}
+    cards = out["cards"]
+    assert cards["2"] == [["2.0 % lower (not checked)", "Full look, 2 cases"], ["b: 3.0 % lower (not checked)", "Full look, 2 cases"]]
+    assert cards["3"] == [["2.0 % lower (not checked)", "Quick look, 1 case"], ["b: 3.0 % lower (not checked)", "Quick look, 1 case"]], "on as many as its row says"
+    assert cards["4"] == [["Running", ""], ["Running", ""]], "no figure, as its row"
+    assert cards["5"] == [["Did not finish", ""], ["b: 3.0 % lower (not checked)", "Did not finish"]]
+    assert cards["6"] == [["Broke a rule: at most 8 km.", "2.0 % lower (not checked)"]] * 2, "the row's own sentence"
+    assert all(word in out["legend"] for word in ("Full look", "Quick look", "left out"))
+    assert "quick look, or still running" in out["cases"] and "left out" in out["cases"] and ">1 of 1<" in out["cases"], "a tally is of full looks"
+    assert out["none"] == ["cross", ["Combination 6 · round 2 · left out", "Broke a rule: at most 8 km.", ""]]
+    assert out["bare"] == ["full", ["Combination 4 · round 2", "2.0 % lower (not checked)", "Full look, 2 cases"]]
+    assert "S.triesNow()" in _page_function(STUDY_PAGE, "chartCard") and "t = triesNow()" in _page_function(STUDY_PAGE, "viewBody")
+
+
+def test_the_code_tab_marks_the_picked_rows():
+    out = _study("""
+      study({code: true, status: {phase: "done"}, tries: {available: true, base: "s", cases: ["a"], parameters: [], combinations: [{id: "s", base: true, n: 0},
+        {id: "c2", n: 2, round: 1, full: true, cases: {}, diff_stat: {added: 1, removed: 0, files: ["a.py"]}}, {id: "c3", n: 3, round: 1, full: true, cases: {}, diff_stat: {added: 2, removed: 0, files: ["a.py"]}}]}});
+      S.st.picks = ["c3"];
+      process.stdout.write(JSON.stringify(String(S.viewHtml("code"))));""")
+    rows = re.findall(r"<tr.*?</tr>", out, re.S)[1:]
+    assert 'class="is-picked"' in rows[0] and "picked" in re.sub(r"<[^>]*>", "", rows[0]) and "is-picked" not in rows[1] and "picked" not in re.sub(r"<[^>]*>", "", rows[1])
+    assert ".changed-table tr.is-picked" in (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+
+
 def test_a_settings_panel_says_the_goals_direction_and_not_checked():
     out = _study("""
       var t = {combinations: [], parameters: []}, p = {name: "a", type: "int", low: 1, high: 9, default: 1};
@@ -2209,7 +2260,7 @@ def test_a_click_on_a_dot_pins_its_card_with_the_mouse_too():
     assert "S.st.hover.pinned" in _page_function(STUDY_PAGE, "watchPresses")
     out = _study("""
       study({status: {phase: "done"}, tries: {available: true, cases: ["a"], quick_cases: 1, full_stage: "full", base: "s", combinations: [{id: "c1", n: 7, round: 2, full: true, change_pct: 3.8, cases: {}}, {id: "c2", n: 8, round: 2, full: true, change_pct: 1, cases: {}}]},
-        combos: {rows: [{id: "c1", n: 7, round: 2, checked: "keep"}, {id: "c2", n: 8, round: 2, checked: null}], measures: [], settings: [], counts: {}}});
+        combos: {rows: [{id: "c1", n: 7, round: 2, state: "full", change_pct: 3.8, checked: "keep"}, {id: "c2", n: 8, round: 2, state: "full", change_pct: 1, checked: null}], measures: [], settings: [], counts: {}}});
       var checked = S.cardLines({id: "c1"}), other = S.cardLines({id: "c2"});
       S.st.owed = true;
       process.stdout.write(JSON.stringify([checked, other, S.cardLines({id: "c1"})]));""")

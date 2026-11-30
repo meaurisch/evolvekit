@@ -1452,6 +1452,44 @@ def test_no_label_of_the_chart_stands_on_a_dot_or_on_the_zero_line(overviews, st
         assert "check " in _words(overviews[1][state]["slots"]["chart"]) or f"{abs(documents[state]['results']['final']['mean']):.1f} %" in overviews[1][state]["slots"]["chart"], state
 
 
+def test_no_plot_and_no_card_says_a_full_look_of_a_row_that_is_not_one(study_documents):
+    """The dots and their cards on Overview, Settings and Cases, against the state of each row of the table."""
+    documents = {k: v for k, v in study_documents.items() if v["combinations"]["rows"]}
+    got = _study(DRAW, f"var docs = {json.dumps(documents)};", r"""
+      var out = {};
+      Object.keys(docs).forEach(function (state) {
+        var d = docs[state], seen = out[state] = {};
+        open(d);
+        var t = S.triesNow();
+        d.combinations.rows.forEach(function (r) {
+          if (!t.combinations.some(function (c) { return c.id === r.id; })) return;
+          var one = Object.assign({}, t, {combinations: t.combinations.filter(function (c) { return c.base || c.id === r.id; })});
+          var svgs = EK.bestChart(one, {W: 800, H: 300, segments: d.status.timeline, now_s: d.status.time.now_s}).svg + EK.casesView(one, {W: 800}).svg
+            + d.tries.parameters.map(function (p) { return EK.settingsPanel(one, p, {W: 300}).svg; }).join("");
+          seen[r.id] = {n: r.n, state: r.state, filled: /class="bc-full"|opacity=".85"/.test(svgs), hollow: /class="bc-quick"|<circle[^>]*stroke-width="1.3"/.test(svgs), cross: /bc-cross/.test(svgs), cards: []};
+        });
+        ["overview", S.isCode() ? "code" : "settings", "cases"].forEach(function (view) {
+          S.viewHtml(view);
+          S.plotPoints.forEach(function (g) { g.points.forEach(function (p) { seen[p.id].cards.push(S.cardLines(p).join(" / ")); }); });
+        });
+      });
+      process.stdout.write(JSON.stringify(out));""")
+    states = set()
+    for state, rows in got.items():
+        for x in rows.values():
+            said = " | ".join(x["cards"]).lower()
+            states.add(x["state"])
+            assert x["filled"] == (x["state"] == "full"), (state, x)
+            assert x["state"] == "full" or "full look" not in said, (state, x)
+            if x["state"] == "out":
+                assert x["cross"] and not x["hollow"] and "left out" in said and "look" not in said, (state, x)
+            elif x["state"] == "running":
+                assert not x["cross"] and "look" not in said and "%" not in said and (not x["cards"] or "running" in said), (state, x)
+            elif x["state"] == "failed":
+                assert "look" not in said and "did not finish" in said, (state, x)
+    assert states == {"full", "quick", "running", "failed", "out"}
+
+
 def _count(markup: str) -> int:
     """The words of an Overview, what is drawn apart: the chart with its axis' title and its signs, the bars, the settings' rows."""
     for cls in ("chg", "case-bars", "meas", "plot-legend"):

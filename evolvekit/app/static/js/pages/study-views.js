@@ -11,9 +11,26 @@
   function combo(id) { return S.st.tries && S.st.tries.combinations.filter(function (c) { return c.id === id; })[0]; }
   function paramOf(name) { return (S.st.tries.parameters || []).filter(function (p) { return p.name === name; })[0]; }
   function labelOf(name) { var s = (S.st.h.settings || []).filter(function (x) { return x.name === name; })[0]; return s ? s.label || name : name; }
+  /** A combination of the tries as its row of the table says it is: `full`, `failed`, `running` and `excluded` by the row's
+      `state` (the tries call `full` whatever has a result at the last stage), its figure, and on how many cases (`on`). Where
+      there is no row, and the starting point: as the tries say. */
+  function laid(c, row) {
+    if (!c || c.base || !row) return c;
+    var now = Object.assign({}, c, { full: row.state === "full", failed: row.state === "failed", running: row.state === "running", change_pct: row.change_pct, on: row.on });
+    now.excluded = row.state === "out" ? row.why || EK.stateWord("out") : null;
+    return now;
+  }
+  /** The tries with each combination as its row says: what every plot and card reads. */
+  function triesNow() {
+    var t = S.st.tries, rows = {};
+    if (!t || !S.st.combos) return t;
+    S.st.combos.rows.forEach(function (r) { rows[r.id] = r; });
+    return Object.assign({}, t, { combinations: (t.combinations || []).map(function (c) { return laid(c, rows[c.id]); }) });
+  }
   function lookWords(c) {
     var t = S.st.tries;
-    return c.full ? "Full look, " + EK.plural(t.cases.length, "case") : "Quick look, " + EK.plural(t.quick_cases || 0, "case");
+    if (c.failed) return "Did not finish";
+    return c.full ? "Full look, " + EK.plural(t.cases.length, "case") : "Quick look, " + EK.plural(c.on || t.quick_cases || 0, "case");
   }
   /** What a code study's combination changes, from its `diff_stat`: "+3 −1 lines in solver.py"; of a row of the
       combinations, whose `files` is a count, "+3 −1 lines in 2 files". */
@@ -54,12 +71,14 @@
     return EK.change(v, (S.goalOf() || {}).direction) + " (not checked)";
   }
   function cardLines(p) {
-    var c = combo(p.id);
+    var row = S.rowOf(p.id), c = laid(combo(p.id), row);
     if (!c) return ["", ""];
     // Once the final check decided, the one it checked carries its word, and no other card a judgement.
-    var pct = EK.changeOf(c), row = S.rowOf(c.id) || c, word = S.unread() ? "" : EK.checkedWord(row.checked);
+    row = row || c;
+    var pct = EK.changeOf(c), word = S.unread() ? "" : EK.checkedWord(row.checked), change = c.diff_stat ? diffWords(c.diff_stat) : "";
     var head = "Combination " + c.n + " · round " + row.round + (word ? " · " + word : "");
-    if (c.excluded) return [head + " · left out", c.excluded, pct == null ? lookWords(c) : searchChange(pct)];
+    if (c.running) return [head, EK.stateWord("running"), change];
+    if (c.excluded) return [head + " · left out", c.excluded, pct == null ? "" : searchChange(pct)];
     if (p.cs) {
       var per = (c.cases[S.st.tries.full_stage] || {})[p.cs];
       if (per == null) { var stages = Object.keys(c.cases); for (var i = stages.length - 1; i >= 0; i--) if (c.cases[stages[i]][p.cs] != null) { per = c.cases[stages[i]][p.cs]; break; } }
@@ -69,8 +88,8 @@
       var meta = paramOf(p.setting) || { type: "" };
       return [head, labelOf(p.setting) + ": " + EK.valueText(meta, c.params[p.setting]), "Today: " + EK.valueText(meta, meta.default)];
     }
-    var said = c.failed || pct == null ? "Did not finish" : word ? EK.change(pct, (S.goalOf() || {}).direction) + " on the cases it learned from" : searchChange(pct);
-    return [head, said, c.diff_stat ? diffWords(c.diff_stat) : lookWords(c)];
+    var lost = c.failed || pct == null, said = lost ? "Did not finish" : word ? EK.change(pct, (S.goalOf() || {}).direction) + " on the cases it learned from" : searchChange(pct);
+    return [head, said, change || (lost ? "" : lookWords(c))];
   }
 
   // ------------------------------------------------------------------ the views
@@ -103,7 +122,7 @@
     return { picks: S.picks(), checked: row ? row.id : null, use: !!row && row.checked === "use" };
   }
   function viewBody(view) {
-    var t = S.st.tries, phone = EK.isPhone(), W = viewWidth(), plotPoints = S.plotPoints, marks = marksNow();
+    var t = triesNow(), phone = EK.isPhone(), W = viewWidth(), plotPoints = S.plotPoints, marks = marksNow();
     var empty = noTries();
     if (empty) return empty;
     if (view === "cases") {
@@ -111,9 +130,11 @@
       plotPoints.push({ el: "cases", points: cv.points });
       var weakest = null;
       Object.keys(cv.tallies).forEach(function (cs) { var v = cv.tallies[cs]; if (v[1] >= 6 && (!weakest || v[0] / v[1] < weakest[1])) weakest = [cs, v[0] / v[1], v]; });
+      function some(test) { return t.combinations.some(function (c) { return !c.base && test(c); }); }
       return html`<div class="cases-wrap">${EK.raw(cv.svg)}</div>
         <div class="plot-legend"><span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.2" style="fill:var(--ink-1)"/></svg>full look</span>
-        <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/></svg>quick look</span>
+        <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/></svg>quick look${some(function (c) { return c.running; }) ? ", or still running" : ""}</span>
+        ${some(function (c) { return c.excluded; }) ? html`<span><svg width="10" height="10" aria-hidden="true"><path class="bc-cross" d="M1.5 1.5l7 7m0-7l-7 7"/></svg>left out</span>` : ""}
         <span>right column: tries ahead of today on that case (not checked)</span></div>
         ${weakest ? html`<p class="type-small ink-2">Hardest case: ${EK.shortCase(weakest[0])}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked).</p>` : ""}`;
     }
@@ -153,8 +174,9 @@
     return html`<p class="type-small ink-2">${EK.plural(all.length, "combination")} tried, each a change to today’s code; its diff is one click away.</p>
       <div class="cases-wrap"><table class="changed-table"><thead><tr><th>Combination</th><th>What it changed</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>
       ${shown.map(function (c) {
-        var mark = c.id === bestId ? (done ? " · the one the final check checked" : " · best so far, not checked") : "";
-        return html`<tr><td>No. ${c.n} · round ${c.round}${c.failed ? " · did not finish" : ""}${mark ? html`<br><span class="ink-2">${mark.slice(3)}</span>` : ""}</td>
+        var picked = S.picks().indexOf(c.id) >= 0, state = c.failed ? " · did not finish" : c.excluded ? " · left out" : c.running ? " · running" : "";
+        var mark = [c.id === bestId ? (done ? "the one the final check checked" : "best so far, not checked") : "", picked ? "picked" : ""].filter(Boolean).join(" · ");
+        return html`<tr${EK.raw(picked ? ' class="is-picked"' : "")}><td>No. ${c.n} · round ${c.round}${state}${mark ? html`<br><span class="ink-2">${mark}</span>` : ""}</td>
           <td>${diffWords(c.diff_stat)}</td><td>${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n })}</td></tr>`;
       })}</tbody></table></div>
       ${all.length > shown.length ? html`<p class="type-small ink-2">${all.length - shown.length} older not shown.</p>` : ""}`;
@@ -235,6 +257,6 @@
     return true;
   }
 
-  Object.assign(S, { combo: combo, labelOf: labelOf, cardLines: cardLines, viewWidth: viewWidth, noTries: noTries, viewHtml: viewHtml,
+  Object.assign(S, { combo: combo, triesNow: triesNow, labelOf: labelOf, cardLines: cardLines, viewWidth: viewWidth, noTries: noTries, viewHtml: viewHtml,
     drawPlots: drawPlots, hoverEscape: hoverEscape, diffWords: diffWords, diffView: diffView });
 })();

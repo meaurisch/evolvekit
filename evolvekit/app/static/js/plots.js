@@ -61,7 +61,7 @@
 
   /** BestChart: every combination by when its last run finished (the timeline's active seconds) and by its one figure
       (`EK.changeOf`: the change against the starting point on the cases it learned from), with the best so far as a line.
-      d is the digest (GET …/tries). o: {W, H, phone, segments (the status document's `timeline`), now_s, eta, steps
+      d is the digest (GET …/tries), each combination as its row says (`EK.study.triesNow`). o: {W, H, phone, segments (the status document's `timeline`), now_s, eta, steps
       (`best.steps`; the digest's `best_line` without them), live, last_s, started, ended (the labels at the axis' ends), bestWords
       (at the end of the line), picks (the ids of those that are ringed), family (draw the checked one's), checked ({id, n}: the combination the final check checked), use (the
       verdict says use: the accent), found (the label under the checked one), near ({floor, words}: the band of the close
@@ -91,7 +91,8 @@
       var own = said(c), s = own == null ? starts.filter(function (x) { return x.round === c.round && x.start_s != null && x.end_s != null; })[0] : null;
       return own != null ? own : s ? (s.start_s + s.end_s) / 2 : c.end_h != null && d.end_h > 0 ? Math.min(1, c.end_h / d.end_h) * end : null;
     }
-    var placed = combos.filter(function (c) { return time(c) != null; });
+    // One that is still being tried has no figure: what runs is a ring.
+    var placed = combos.filter(function (c) { return !c.running && time(c) != null; });
 
     var chk = o.check && check ? o.check : null, marked = o.checked && byId[o.checked.id];
     var must = [0].concat(steps.map(function (p) { return p.pct; }), chk ? [chk.mean].concat(chk.range || []) : [], o.near ? [o.near.floor] : [],
@@ -290,7 +291,7 @@
 
   /** What the chart's signs are: those that are on it. `o` is the chart's. */
   EK.chartLegend = function (d, o) {
-    var combos = (d.combinations || []).filter(function (c) { return !c.base; }), n = (d.cases || []).length, quick = d.quick_cases, it = [];
+    var combos = (d.combinations || []).filter(function (c) { return !c.base && !c.running; }), n = (d.cases || []).length, quick = d.quick_cases, it = [];
     function any(test) { return combos.some(test); }
     function cases(k) { return k ? ", " + EK.int(k) + (k === 1 ? " case" : " cases") : ""; }
     it.push(["full", "Full look" + (o.phone ? "" : cases(n))]);
@@ -314,7 +315,7 @@
     return EK.raw('<div class="plot-legend">' + it.map(function (x) { return "<span>" + g[x[0]] + esc(x[1]) + "</span>"; }).join("") + "</div>");
   };
 
-  /** The latest result per (try, case): a full look replaces a quick look. */
+  /** The latest result per (try, case): the last stage's replaces another's, and is `full` where the try is a full look. */
   EK.caseResults = function (d) {
     var out = {}, full = d.full_stage;
     d.combinations.forEach(function (c) {
@@ -325,8 +326,8 @@
           var v = per[cs];
           if (v == null) return;
           var k = c.id + "|" + cs;
-          if (out[k] && out[k].full && stage !== full) return;
-          out[k] = { c: c, cs: cs, pct: v, full: stage === full };
+          if (out[k] && out[k].last && stage !== full) return;
+          out[k] = { c: c, cs: cs, pct: v, last: stage === full, full: stage === full && !!c.full };
         });
       });
     });
@@ -374,7 +375,7 @@
       var p = res[k], i = cases.indexOf(p.cs);
       if (i < 0) return;
       var jit = ((p.c.n * 37) % 13 - 6) * (rowH / 34) * 1.3, x = X(p.pct), y = Y(i) + jit;
-      out.push(p.full ? '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="3.2" style="fill:var(--ink-1)" opacity=".85"/>'
+      out.push(p.c.excluded ? cross(x, y) : p.full ? '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="3.2" style="fill:var(--ink-1)" opacity=".85"/>'
         : '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/>');
       points.push({ id: p.c.id, x: x, y: y, cs: p.cs });
     });
@@ -464,7 +465,7 @@
     var picks = o.picks || [];
     function rank(q) { return picks.indexOf(q[2].id) >= 0 ? 2 : q[2].id === o.checked ? 1 : 0; }
     pts.sort(function (a, b) { return rank(a) - rank(b); }).forEach(function (q) {
-      out.push(q[2].full ? '<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="3.4" style="fill:var(--ink-1)" opacity=".85"/>'
+      out.push(q[2].excluded ? cross(q[0], q[1]) : q[2].full ? '<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="3.4" style="fill:var(--ink-1)" opacity=".85"/>'
         : '<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/>');
       if (q[2].id === o.checked) out.push(checkedMark(q[0], q[1], o.use));
       if (picks.indexOf(q[2].id) >= 0) out.push(ringed(q[0], q[1]));

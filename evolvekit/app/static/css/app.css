@@ -1218,6 +1218,7 @@ td.is-changed span { display: inline-block; max-width: 100%; padding: 0 6px; fon
 .changed-table td, .changed-table th { padding: 8px 12px 8px 0; border-top: 1px solid var(--line-rule); text-align: left; vertical-align: top; }
 .changed-table th { font: var(--type-label); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); border-top: 0; }
 .changed-table .new { font-weight: 700; }
+.changed-table tr.is-picked td { background: color-mix(in srgb, var(--accent-band) 45%, var(--surface-page)); }
 .more-row { display: flex; gap: 4px 28px; flex-wrap: wrap; border-top: 1px solid var(--line-rule); padding-top: 6px; }
 .run-list { list-style: none; margin: 0; padding: 0; }
 .run-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 8px; color: var(--ink-1); text-decoration: none; border-radius: var(--radius-1); flex-wrap: wrap; }

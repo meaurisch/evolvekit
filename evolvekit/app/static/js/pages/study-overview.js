@@ -54,7 +54,7 @@
   function chartCard(beside) {
     var title = shownOver() ? "How the search got there" : "Best so far, over time", empty = S.noTries();
     if (empty) return EK.card({ id: "chart", title: title }, empty);
-    var s = S.st.status, t = S.st.tries, r = results(), f = S.finalOf(), time = s.time || {}, phone = EK.isPhone(), d = answer(), live = goesOn(), goal = S.goalOf() || {};
+    var s = S.st.status, t = S.triesNow(), r = results(), f = S.finalOf(), time = s.time || {}, phone = EK.isPhone(), d = answer(), live = goesOn(), goal = S.goalOf() || {};
     // Of a run per kind of case the end is the whole run's: the axis ends with the kind's own last segment, and says the end only where they are one.
     var eta = s.eta || {}, lastEnd = ((s.timeline || []).slice(-1)[0] || {}).end_s;
     if (s.group) eta = eta.at_s != null && eta.at_s <= lastEnd ? { words: eta.words, spread_s: eta.spread_s } : {};
@@ -69,7 +69,7 @@
     var p = EK.bestChart(t, o), say = sayLine(o.checked, family, !!o.check);
     S.plotPoints.push({ el: "tries", points: p.points });
     // A quick look higher than the line is no mistake: the question stands under the chart, on a phone beside its heading.
-    var hollow = t.combinations.some(function (c) { return !c.base && !c.full && !c.failed && !c.excluded; });
+    var hollow = t.combinations.some(function (c) { return !c.base && !c.full && !c.failed && !c.excluded && !c.running; });
     var why = hollow ? html`<span class="chart-why">${phone ? "" : html`<span>Why is a higher dot not the best?</span> `}${S.openNote("higher-dot", "Why is a higher dot not the best?",
       "Hollow dots are quick looks on a few cases. Only a full look, on every study case, can become the best so far.")}</span>` : "";
     var sub = "% " + (goal.direction === "higher" ? "higher" : "lower") + (goal.says ? " " + goal.says : "") + " than today · cases it learned from" + (d ? "" : " · not checked");
