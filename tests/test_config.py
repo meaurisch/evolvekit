@@ -669,6 +669,8 @@ def test_a_config_without_measures_has_none(minimal_raw, tmp_path):
          r"evaluate\.score\.measures\[1\]\.at_worst\.value: must be > 0"),
         (_traded(COST, {**LATE, "at_worst": {"value": float("nan")}}),
          r"evaluate\.score\.measures\[1\]\.at_worst\.value: expected a finite number"),
+        (_traded(COST, {**LATE, "at_worst": {"value": 10 ** 400}}),
+         r"evaluate\.score\.measures\[1\]\.at_worst\.value: expected a finite number"),
         (_traded(COST, {**LATE, "at_worst": {"value": 1, "per": 1}}),
          r"evaluate\.score\.measures\[1\]\.at_worst: unknown key"),
         (_traded(score={"objective": "late"}), r"evaluate\.score\.objective: with `measures` .*'cost'\), got 'late'"),
@@ -727,6 +729,7 @@ def test_a_source_tree_and_measures_do_not_go_together(tmp_path):
 def test_the_prompt_says_the_trade_off(tmp_path):
     said = problem_sections(build(_traded(), tmp_path))
     assert "Objective: a trade-off between `cost` (lower is better) and `late` (higher is better). " in said
+    assert "so a larger score is better within a round" in said
     assert "The score is the round's balance of them" in said and "Objective KPI" not in said
     three = problem_sections(build(_traded(COST, LATE, {"kpi": "solve_s", "direction": "minimize"}), tmp_path))
     assert "`cost` (lower is better), `late` (higher is better) and `solve_s` (lower is better). " in three
@@ -743,7 +746,10 @@ def _driver(raw, tmp_path, **kwargs):
 def test_the_measures_are_part_of_what_a_run_is_only_when_there_are_any(tmp_path):
     driver = _driver(_traded(), tmp_path)
     described = [m.describe() for m in driver.config.evaluate.score.measures]
-    assert driver._problem_identity()["measures"] == described
+    assert driver._problem_identity()["measures"] == [
+        {"kpi": "cost", "direction": "minimize", "positive": True, "at_worst": None},
+        {"kpi": "late", "direction": "maximize", "positive": False, "at_worst": {"value": 0.1, "relative": True}},
+    ], "the words are no part of what a run is"
     assert driver._describe_run(first_generation=1, planned=2)["measures"] == described
     raw = _traded()
     raw["evaluate"]["score"] = {"objective": "cost", "direction": "minimize"}
@@ -768,6 +774,13 @@ def test_a_run_does_not_go_on_under_other_measures(tmp_path, change):
     with pytest.raises(ValueError, match=r"the measures changed \(evaluate\.score\.measures\), so earlier combinations "
                                          r"were scored by other rules"):
         _driver(now, tmp_path)._check_same_problem()
+
+
+def test_a_run_goes_on_when_only_the_words_of_a_measure_changed(tmp_path):
+    started = _driver(_traded(), tmp_path)
+    started.ledger.record_run({"id": "g000-c0001", "generation": 0, "block": "", "operator": "human-seed"})
+    started.events.emit("run_started", **started._describe_run(first_generation=0, planned=1))
+    _driver(_traded({**COST, "says": "What it costs"}, LATE), tmp_path)._check_same_problem()
 
 
 def test_a_trade_off_s_points_cannot_be_confirmed_yet(tmp_path):

@@ -324,7 +324,8 @@ def problem_sections(config: Config) -> str:
         scoring = (
             f"Objective: a trade-off between {', '.join(named[:-1])} and {named[-1]}. The score is the round's "
             "balance of them: the gain against the starting point on the measure that is worst off under the "
-            "round's weights. The weights change every round, so a score says something only within its round. "
+            "round's weights. The weights change every round, so a larger score is better within a round, and "
+            "scores of two rounds do not compare. "
             "A gain on one measure that costs nothing on the others always counts."
         )
     return f"""\

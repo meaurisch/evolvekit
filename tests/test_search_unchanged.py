@@ -1,8 +1,8 @@
 """Today's search, pinned: three small searches with one score against their golden.
 
 A change that is not about them (a trade-off between several measures) may not
-draw from their random stream, change one of their numbers or write a new key
-on their rows. `golden/one_measure_search.json` was made on the commit before
+draw from their random stream, change one of their numbers, write a new key on
+their rows or say more in their events. `golden/one_measure_search.json` was made on the commit before
 the trade-offs; a change that means to change the search makes it anew:
 
     python tests/test_search_unchanged.py
@@ -17,6 +17,7 @@ import json
 import math
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -100,18 +101,23 @@ def _raw(score: dict) -> dict:
 
 
 def _searched(score: dict, folder: Path) -> dict:
-    """The rows and the finished rounds of one search, in their JSON form."""
+    """The rows and the finished rounds of one search, in their JSON form, how often
+    each type of event was written, and the keys of what the run said it is."""
     run = folder / "run"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(stages, "run_bounded", _run_here)
         patch.setattr(stages, "_resolve_parameters", _configured_here)
         Driver(build_config(_raw(score), base_dir=folder), run_dir=run, log=lambda line: None).run()
     rows = [json.loads(line) for line in (run / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
-    rounds = [e for e in read_events(run) if e.get("type") == "generation_finished"]
+    events = list(read_events(run))
+    rounds = [e for e in events if e.get("type") == "generation_finished"]
+    started = next(e for e in events if e.get("type") == "run_started")
     return {
         "row_keys": [list(keys) for keys in sorted({tuple(sorted(row)) for row in rows})],
         "rows": [{k: v for k, v in row.items() if k not in PASSING} for row in rows],
         "rounds": [{k: v for k, v in e.items() if k not in PASSING_EVENT} for e in rounds],
+        "events": dict(sorted(Counter(e["type"] for e in events).items())),
+        "problem_keys": sorted(started["problem"]),
     }
 
 

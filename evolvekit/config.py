@@ -938,9 +938,12 @@ def _parse_at_worst(raw: Any, path: str) -> tuple[float, bool] | None:
         return None
     data = _as_mapping(raw, path)
     _reject_unknown(data, {"value", "relative"}, path)
-    value = _as_positive(_require(data, "value", path), f"{path}.value")
+    try:
+        value = _as_positive(_require(data, "value", path), f"{path}.value")
+    except OverflowError:  # a whole number no float holds
+        value = math.inf
     if not math.isfinite(value):
-        raise ConfigError(f"{path}.value: expected a finite number, got {value}")
+        raise ConfigError(f"{path}.value: expected a finite number, got {data['value']}")
     return value, _as_flag(data.get("relative", False), f"{path}.relative")
 
 

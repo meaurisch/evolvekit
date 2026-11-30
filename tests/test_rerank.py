@@ -765,6 +765,20 @@ def test_a_measure_the_data_changes_distort_cannot_be_a_goal_of_a_study_that_tri
         assert str(said.value).startswith(f"{where}: Value moved changes with the data changes this study tries")
 
 
+def test_a_sum_with_a_measure_the_data_changes_distort_cannot_be_a_goal_either(loaded):
+    from evolvekit.harness.study import MOVED_BY_DATA, DataChange, StudyKpi
+
+    study, harness = loaded
+    study.kpis = {**study.kpis, "value_moved": StudyKpi("harness"),
+                  "both": StudyKpi("weighted", says="Both", weighted={"total": 1.0, "value_moved": 0.5})}
+    raw = {"goal": {"measures": [{"kpi": "both", "direction": "lower"}]}}
+    assert [m.kpi for m in parse_goal(raw, study, harness)[0].measures] == ["both"]
+    study.data = {"a": DataChange("item_values", "scale", 0.5, 2.0, 1.0, column="value")}
+    with pytest.raises(HarnessError) as said:
+        parse_goal(raw, study, harness)
+    assert str(said.value) == f"goal.measures[0].kpi: Both {MOVED_BY_DATA}"
+
+
 def test_the_study_s_own_measures_come_first_and_a_reserved_name_is_none(loaded):
     study, harness = loaded
     from dataclasses import replace

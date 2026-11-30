@@ -60,7 +60,7 @@ PER_GROUP_SCHEDULE = "per_group: a campaign runs one search; leave out schedule,
 PER_GROUP_TUNE = "per_group: tune at least one setting"
 MOVED_BY_DATA = ("changes with the data changes this study tries, so a gain in it may only mean that the application "
                  "saw different data; take a measure of the untouched request")
-"""Why a measure the study's own data changes move is no goal of a trade-off; `<measure> <this>`."""
+"""Why a measure the study's own data changes move (`moved_by_data`) is no goal; `<measure> <this>`."""
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -119,6 +119,17 @@ def parse_within(text: Any) -> tuple[float, bool] | None:
     if not value > 0:
         raise ValueError(f"a tolerance must be above 0, got {text!r}")
     return value, relative
+
+
+def finite_within(text: Any) -> tuple[float, bool] | None:
+    """`parse_within`, refusing a number that is not finite as well."""
+    try:
+        found = parse_within(text)
+        if found is None or math.isfinite(found[0]):
+            return found
+    except OverflowError:  # a whole number no float holds
+        pass
+    raise ValueError(f"expected a finite number, got {text!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -662,6 +673,20 @@ def resolve_kpi(study: Study, harness: Harness, name: str) -> dict[str, Any]:
             "positive": False, "changes_with_levers": False, **({"rows_sql": kpi.rows_sql} if kpi.rows_sql else {})}
 
 
+def moved_by_data(study: Study, harness: Harness, name: str) -> bool:
+    """Whether a data change of the study moves what `name` is measured with:
+    the harness's own measure, or a part of a weighted sum of them."""
+    if not study.data:
+        return False
+    own = study.kpis.get(name)
+    for part in own.weighted if own is not None and own.kind == "weighted" else [name]:
+        given = study.kpis.get(part)
+        kpi = harness.kpis.get(part) if given is None or given.kind == "harness" else None
+        if kpi is not None and kpi.changes_with_levers:
+            return True
+    return False
+
+
 def _is_absolute(path: str) -> bool:
     return PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute()
 
@@ -729,20 +754,15 @@ def _measure_problems(study: Study, harness: Harness) -> list[str]:
         add("goal.measures: a trade-off is between two or three measures; for one, use goal.levels")
     for index, measure in enumerate(study.measures):
         where = f"goal.measures[{index}]"
-        own = study.kpis.get(measure.kpi)
-        if own is None:
+        if measure.kpi not in study.kpis:
             add(f"{where}.kpi: {measure.kpi!r} is not a measure of the study")
-        elif study.data and own.kind == "harness" and measure.kpi in harness.kpis:
-            kpi = harness.kpis[measure.kpi]
-            if kpi.changes_with_levers:
-                add(f"{where}.kpi: {kpi.label} {MOVED_BY_DATA}")
+        elif moved_by_data(study, harness, measure.kpi):
+            add(f"{where}.kpi: {resolve_kpi(study, harness, measure.kpi)['says']} {MOVED_BY_DATA}")
         if measure.direction not in ("lower", "higher"):
             add(f"{where}.direction: must be 'lower' or 'higher'")
         try:
-            within = parse_within(measure.at_worst)
-            if within is not None and not math.isfinite(within[0]):
-                raise ValueError(f"expected a finite number, got {measure.at_worst!r}")
-        except (ValueError, OverflowError) as exc:
+            finite_within(measure.at_worst)
+        except ValueError as exc:
             add(f"{where}.at_worst: {exc}")
     if len({measure.kpi for measure in study.measures}) != len(study.measures):
         add("goal.measures: each is a different measure")

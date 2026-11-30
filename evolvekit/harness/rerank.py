@@ -40,7 +40,7 @@ from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG
 from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, run_study_of, study_harness
 from evolvekit.harness.manifest import Harness
-from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, parse_within, resolve_kpi
+from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, finite_within, moved_by_data, resolve_kpi
 from evolvekit.leaderboard import read_reevaluations, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 
@@ -90,12 +90,9 @@ def _amount(value: Any, path: str) -> float:
 
 def _within(value: Any, path: str) -> tuple[float, bool] | None:
     try:
-        found = parse_within(value)
-        if found is not None and not math.isfinite(found[0]):
-            raise ValueError(f"expected a finite number, got {value!r}")
-    except (ValueError, OverflowError) as exc:
+        return finite_within(value)
+    except ValueError as exc:
         raise HarnessError(f"{path}: {exc}") from None
-    return found
 
 
 def measures_of(study: Study, harness: Harness) -> dict[str, Measure]:
@@ -113,13 +110,6 @@ def measures_of(study: Study, harness: Harness) -> dict[str, Measure]:
         if name not in found and not reserved_kpi(name):
             found[name] = Measure(name, kpi.direction, kpi.label, kpi.unit, kpi.positive)
     return found
-
-
-def _changes_with_data(study: Study, harness: Harness, name: str) -> bool:
-    """Whether a data change of the study moves what `name` is measured with."""
-    own = study.kpis.get(name)
-    kpi = harness.kpis.get(name) if own is None or own.kind == "harness" else None
-    return bool(study.data) and kpi is not None and kpi.changes_with_levers
 
 
 def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list[Guardrail] | None]:
@@ -153,9 +143,8 @@ def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list
             m = measure(entry, path)
             if any(m.kpi == other.kpi for other, _ in found):
                 raise HarnessError(f"{path}.kpi: {m.kpi} is named twice")
-            if _changes_with_data(study, harness, m.kpi):
-                raise HarnessError(
-                    f"{path}.kpi: {m.says} {MOVED_BY_DATA}")
+            if moved_by_data(study, harness, m.kpi):
+                raise HarnessError(f"{path}.kpi: {m.says} {MOVED_BY_DATA}")
             if entry.get("direction") not in ("lower", "higher"):
                 raise HarnessError(f"{path}.direction: must be 'lower' or 'higher', got {entry.get('direction')!r}")
             within = _within(entry.get(also), f"{path}.{also}")

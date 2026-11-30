@@ -367,7 +367,9 @@ class Driver:
             ],
         }
         if config.evaluate.score.measures:  # only for a trade-off, so any other run's identity reads as it always did
-            identity["measures"] = [measure.describe() for measure in config.evaluate.score.measures]
+            # Not the words: a run goes on when only they changed.
+            identity["measures"] = [{k: v for k, v in measure.describe().items() if k != "says"}
+                                    for measure in config.evaluate.score.measures]
         if tree_problem is not None:
             # Only for a tree, so a skeleton run's identity reads as it always did.
             # `build` and `app` change what a command runs, so what a score means; so does

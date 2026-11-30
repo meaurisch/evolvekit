@@ -13,6 +13,7 @@ from evolvekit.harness import HarnessError
 from evolvekit.harness.manifest import load_harness
 from evolvekit.harness.schedule import Schedule
 from evolvekit.harness.study import (
+    MOVED_BY_DATA,
     CodeVary,
     GoalMeasure,
     Study,
@@ -263,6 +264,8 @@ TWO_OR_THREE = "goal.measures: a trade-off is between two or three measures; for
      "goal.measures[1].at_worst: a tolerance must be above 0, got 0"),
     ([{"kpi": "total", "direction": "lower"}, {"kpi": "heavy", "direction": "lower", "at_worst": "inf"}],
      "goal.measures[1].at_worst: expected a finite number, got 'inf'"),
+    ([{"kpi": "total", "direction": "lower"}, {"kpi": "heavy", "direction": "lower", "at_worst": 10 ** 400}],
+     f"goal.measures[1].at_worst: expected a finite number, got {10 ** 400}"),
 ])
 def test_what_is_wrong_with_a_trade_off(tmp_path, harness, measures, problem):
     study = Study.parse(_trading(*measures))
@@ -277,6 +280,19 @@ def test_a_measure_its_own_data_changes_move_cannot_be_traded(tmp_path, harness)
     assert study_problems(Study.parse(moved), harness, root=_study_folder(tmp_path)) == [said]
     moved["vary"]["data"], moved["constraints"] = {}, []
     assert study_problems(Study.parse(moved), harness, root=_study_folder(tmp_path)) == []
+
+
+def test_a_sum_of_a_measure_its_own_data_changes_move_cannot_be_traded(tmp_path, harness):
+    moved = _trading({"kpi": "total", "direction": "lower"}, {"kpi": "both", "direction": "lower"},
+                     kpis__value_moved={"from": "harness"},
+                     kpis__both={"says": "Heavy weight and value moved", "weighted": {"heavy": 1.0, "value_moved": 0.5}})
+    root = _study_folder(tmp_path)
+    said = f"goal.measures[1].kpi: Heavy weight and value moved {MOVED_BY_DATA}"
+    assert study_problems(Study.parse(moved), harness, root=root) == [said]
+    moved["vary"]["data"], moved["constraints"] = {}, []
+    assert study_problems(Study.parse(moved), harness, root=root) == []
+    untouched = _trading({"kpi": "total", "direction": "lower"}, {"kpi": "penalty", "direction": "lower"})
+    assert study_problems(Study.parse(untouched), harness, root=root) == [], "a sum of other measures may be traded"
 
 
 def test_a_goal_is_needed_in_one_form_or_the_other(tmp_path, harness):
