@@ -1399,8 +1399,12 @@ class _Run:
             return nothing("the run trades no measures (evaluate.score.measures)")
         if self.held:
             return nothing(HELD_OPEN)
-        unfinished = ("the run ended before the starting point had finished the full cases" if self._session_ended else
-                      "the starting point has not finished the full cases yet")
+        unfinished = "the starting point has not finished the full cases yet"
+        if self._session_ended:
+            seed = self.seed or {}
+            broke = seed.get("gated") and not (seed.get("rejected") or seed.get("last_failure"))
+            unfinished = ("the starting point breaks a limit of the study" if broke else
+                          "the run ended before the starting point had finished the full cases")
         if not any(row.get("stage_measures") for row in self.rows):
             return nothing(unfinished)
         book = self.book

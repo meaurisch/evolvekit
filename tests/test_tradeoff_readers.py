@@ -374,6 +374,31 @@ def test_a_starting_point_that_failed_has_no_scale(stage, world, tmp_path, capsy
         assert main([command, "--run-dir", str(tmp_path / "run")]) == 0
 
 
+@pytest.mark.parametrize("stage", ["screen", "full"])
+def test_a_starting_point_that_breaks_a_limit_has_no_curve_and_the_status_says_why(stage, world, tmp_path, capsys):
+    """Its limits are judged stage by stage; whichever it breaks is the reason, not cases it had no chance to finish."""
+    raw = raw_config()
+    raw["evaluate"]["gates"] = [{"kpi": "trucks", "max": 0}]
+    if stage == "full":  # the screen's own values never break it
+        solve = Shop.solve
+        world.solve = lambda name, seed, p: {**solve(world, name, seed, p), **({"trucks": 0} if name == "screen" else {})}
+    run = tmp_path / "run"
+    Driver(build_config(raw, base_dir=tmp_path), run_dir=run).run()
+    seed = next(row for row in the_rows(run) if row["operator"] == SEED_OPERATOR)
+    assert seed["gated"].startswith("trucks = ") and ("full" in seed["stages_reached"]) == (stage == "full")
+    document = build_status(run)
+    assert document["errors"] == []
+    assert document["progress"]["tradeoff"] == {
+        "available": False, "why": "the starting point breaks a limit of the study", **NOTHING}
+    assert main(["status", "--run-dir", str(run)]) == 0
+    # A session that runs it again has not judged it yet.
+    events = run / "events.jsonl"
+    started = next(json.loads(line) for line in events.read_text(encoding="utf-8").splitlines() if '"run_started"' in line)
+    with events.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({**started, "seq": 10_000, "session": "again"}) + "\n")
+    assert build_status(run)["progress"]["tradeoff"]["why"] == "the starting point has not finished the full cases yet"
+
+
 @pytest.fixture
 def held(monkeypatch):
     """`work/balance.json` is held open by another program, as Windows says it."""
