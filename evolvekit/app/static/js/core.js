@@ -168,12 +168,14 @@
     return EK.pct(v, d) + (v >= 0 ? " better" : " worse");
   };
   /** A change in percent of the starting point (positive = a gain) as the verdict and the report
-      write it: one decimal and the measure's own direction, "4.8 % lower", "0.3 % higher", "the same". */
-  EK.change = function (v, direction) {
+      write it: one decimal (`digits`: a range from before A1 has its own) and the measure's own direction,
+      "4.8 % lower", "0.3 % higher", "the same". */
+  EK.change = function (v, direction, digits) {
+    var d = digits == null ? 1 : digits;
     if (v == null || !isFinite(v)) return "-";
-    if (Math.abs(v) < 0.05) return "the same";
+    if (Math.abs(v) < 0.5 / Math.pow(10, d)) return "the same";
     var toward = direction === "higher" ? "higher" : "lower", away = toward === "higher" ? "lower" : "higher";
-    return Math.abs(v).toFixed(1) + " % " + (v > 0 ? toward : away);
+    return Math.abs(v).toFixed(d) + " % " + (v > 0 ? toward : away);
   };
   /** The chance of a gain in whole percent; under the rule's 95 % it never rounds up to read like a pass,
       and just over worse's 5 % it says so. A comparison written before A1 (`posterior === false`) guards

@@ -78,7 +78,8 @@ COMPONENTS = [
     "planBar", "tuneDrawer", "settingRow", "infoTip", "goalPicker", "serviceChoice", "numberUnit", "statusStrip",
     "runTimeline", "intervalStrip", "verdictMark", "triesPlot", "casesView", "settingsPanel", "hoverCard", "chosenChip",
     "companion", "assistantDrawer", "proposalCard", "chatBubble", "compareView", "casePair", "runList", "lockedPage",
-    "viewTabs", "textInput", "pepper", "mark", "compactStrip", "reservedPlace",
+    "viewTabs", "textInput", "pepper", "mark", "compactStrip", "reservedPlace", "readouts", "meter", "infoNote", "liveTimeline",
+    "ranTimeline", "rangeBand",
 ]
 
 
@@ -195,8 +196,7 @@ STUDY_PAGE = "".join(p.read_text(encoding="utf-8") for p in sorted((STATIC / "js
 
 def _strip_branches(source: str) -> str:
     """The body of the status strip's `strip()`: where the headline is chosen."""
-    start = source.index("function strip()")
-    return source[start:source.index("function foundWords()", start)]
+    return _page_function(source, "strip")
 
 
 def test_the_study_page_headline_is_the_verdict_line_and_advice():
@@ -342,11 +342,13 @@ def test_the_study_page_notices_a_new_run_and_a_runs_end():
 def test_the_strip_shows_the_one_best_so_far_in_study_status_words():
     """Persona round 1, F3: the strip said "Best so far: 8.99 % better" (the Tries digest's figure) while
     `study status` said "0.4 % lower". The strip reads the status document's `best` -- `pct` to decide,
-    `says` to say it -- and labels it as the chip does; the Tries line is labelled as what it is."""
+    `says` to say it -- and says on which cases it is; the Tries line is labelled as what it is."""
     best = _page_function(STUDY_PAGE, "bestPct")
     assert "S.st.status.best" in best and "S.st.tries" not in best and "t.best" not in best
     body = _strip_branches(STUDY_PAGE)
-    assert "bestSays()" in body and "on the cases it learned from" in _page_function(STUDY_PAGE, "bestSays")
+    assert "bestSays()" in body and ", on cases it learned from" in _page_function(STUDY_PAGE, "bestSays")
+    read = _page_function(STUDY_PAGE, "bestRead")
+    assert "bestPct()" in read and "EK.better" not in read and "Not checked yet" in read
     assert "EK.better(b)" not in body and "EK.better(b2)" not in body
     words = (STATIC / "js" / "words.js").read_text(encoding="utf-8")
     card = words[words.index("EK.cardOf = function"):]
@@ -468,18 +470,14 @@ def test_the_strip_says_the_ai_spend_and_the_pace_while_a_run_searches():
 
 def test_while_the_ai_writes_a_rounds_changes_the_strip_says_so():
     """Persona round 2, D4: for 3.5 minutes the strip said "Getting ready: preparing the runs" while the AI
-    wrote 12 changes. While `writing` is set the strip's sentence is the status document's `now`
-    ("Writing changes: 7 of 12."), even when a best so far was found in an earlier round."""
-    out = _node(_page_function(STUDY_PAGE, "searchSub"), """
-      var w = {phase: "search", writing: {done: 7, planned: 12}, now: "Writing changes: 7 of 12.", sentence: "Searching for better code."};
-      var r = {phase: "search", writing: null, now: "Round 2: 12 combinations on 5 cases, 3 of 60 runs done.", sentence: "Searching for better code."};
-      process.stdout.write(JSON.stringify({
-        writing: searchSub(w, "Found 3 min ago, on the 5 study cases."), first: searchSub(w, ""),
-        runs: searchSub(r, "Found 3 min ago, on the 5 study cases."), nothing: searchSub(r, "")}));""")
-    assert out == {"writing": "Writing changes: 7 of 12.", "first": "Writing changes: 7 of 12.",
-                   "runs": "Found 3 min ago, on the 5 study cases.",
-                   "nothing": "Round 2: 12 combinations on 5 cases, 3 of 60 runs done."}, out
-    assert "searchSub(s, foundWords())" in _strip_branches(STUDY_PAGE)
+    wrote 12 changes. While `writing` is set the strip's state word is the status document's `now`
+    ("Writing changes: 7 of 12"), even when a best so far was found in an earlier round."""
+    out = _study("""
+      var best = {pct: 3.8, says: "3.8 % lower tour length", found: {words: "found in round 1"}};
+      function word(o) { study({status: Object.assign({best: best, sentence: "Searching for better code."}, o)}); return S.strip().word; }
+      process.stdout.write(JSON.stringify({writing: word({writing: {done: 7, planned: 12}, now: "Writing changes: 7 of 12."}),
+        runs: word({writing: null, now: "Round 2: 12 combinations on 5 cases, 3 of 60 runs done."})}));""")
+    assert out == {"writing": "Writing changes: 7 of 12", "runs": "Searching"}, out
 
 
 def test_the_tab_counts_follow_the_plot_and_the_chip_ends_with_the_verdict():
@@ -1047,13 +1045,14 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
     """Fix round 1: a campaign that finished while the Study page was open said so only after a
     reload. Each runs poll brings the campaign (its line, when its runs ran); the notice and the
     strip are drawn again when it changed, even with the runs the same."""
-    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "watchRuns", "stripNow", "drawStrip",
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "watchRuns", "stripNow", "drawSaid", "drawStrip",
                                                           "drawHead", "drawNotices", "placeOf", "redraw")), """
       var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}};
       document.getElementById = function (id) { return els[id] || null; };
       function isLive() { return false; }
       function header() { return "head"; }
       function notices() { drawn.notices += 1; return "notice:" + (S.st.doc.state.campaign || {}).line; }
+      S.said = function () { return "said"; };
       S.statusStrip = function () { drawn.strip += 1; return "strip:" + ((S.st.doc.campaign || {}).history_by_run || {}).r1; };
       function runsBody() { return ""; }
       function follow() {}
@@ -1403,7 +1402,7 @@ def test_the_compact_strip_has_the_state_the_headline_and_one_button():
                    mean: 3.1, chance: 0.97, chance_words: "about 97 %", range90: [0.9, 5.3], n: 5};
       function r(f, more) { return Object.assign({final: Object.assign({}, final, f), downloads: [{name: "settings_json"}],
         measure: {direction: "lower"}, best_id: "c1"}, more); }
-      function strip(o, small) { phone(!!small); study(o); S.st.view = "cases"; var h = String(S.compactStrip()); phone(false); return h; }
+      function strip(o, small) { phone(!!small); study(o); S.st.status.rounds.current = 3; S.st.view = "cases"; var h = String(S.compactStrip()); phone(false); return h; }
       var done = {phase: "done"};
       process.stdout.write(JSON.stringify({
         live: strip({status: {best: {pct: 3.8, says: "3.8 % lower tour length"}}}),
@@ -1420,11 +1419,11 @@ def test_the_compact_strip_has_the_state_the_headline_and_one_button():
         kinds: strip({status: done, results: r({}, {per_group: {decision: "keep", line: "Per kind of case: not every group.", groups: [{}, {}]}})}, true),
         skipped: strip({status: done, results: r({state: "skipped", decision: null, line: "Nothing beat the starting point."})}, true)}));""")
     said = {k: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", v)).strip() for k, v in out.items()}
-    assert said["live"] == "Searching · round 3 of 4 Best so far: 3.8 % lower tour length on the cases it learned from Not checked yet Stop"
-    assert "pulse" in out["live"] and "verdict-mark" not in out["live"] and "aria-live" in out["live"]
-    assert said["none"] == "Searching · round 3 of 4 Nothing better yet Stop"
+    assert said["live"] == "Searching · round 3 of 4 Best so far: 3.8 % lower tour length, on cases it learned from Not checked yet Stop"
+    assert "pulse" in out["live"] and "verdict-mark" not in out["live"] and "aria-live" not in out["live"]
+    assert said["none"] == "Searching · round 3 of 4 Best so far: nothing yet Stop"
     assert said["livePhone"] == said["live"], "only a decision is shortened on a phone"
-    assert said["queued"] == "Waiting in the queue Starts after Other Remove from queue" and "pulse" not in out["queued"]
+    assert said["queued"] == "Queued Starts after Other Remove from queue" and "pulse" not in out["queued"]
     assert said["check"].startswith("Final check") and said["check"].endswith("No answer yet Stop the check")
     assert said["use"] == "Use it · final check on 5 cases Probably better: 3.1 % lower tour length. Save settings file"
     assert "is-accent" in out["use"] and 'data-act="save-settings"' in out["use"] and "copy-summary" not in out["use"]
@@ -1511,3 +1510,166 @@ def test_a_poll_redraws_only_the_part_that_changed_and_keeps_the_focus():
       redraw(box, "newer");
       process.stdout.write(JSON.stringify({first: first, html: box.innerHTML, then: fresh.map(function (f) { return f.focused; })}));""")
     assert out == {"first": [None, {"preventScroll": True}], "html": "newer", "then": [None, None]}
+
+
+# ---------------------------------------------------------------------------
+# the live strip's components (the strip itself: `test_study_page.py`)
+# ---------------------------------------------------------------------------
+
+def _timeline(rounds: int, done: int, *, check: bool = True, round_s: float = 100.0) -> str:
+    """The segments of `rounds` rounds and the starting point, `done` of them done, as the status document has them (JSON)."""
+    segments = [{"round": n, "start_s": n * round_s, "end_s": (n + 1) * round_s,
+                 "state": "done" if n <= done else "running" if n == done + 1 else "planned",
+                 "runs_done": 9 if n <= done + 1 else None, "runs_planned": 9 if n <= done else 12 if n == done + 1 else None}
+                for n in range(rounds + 1)]
+    end = (rounds + 1) * round_s
+    if check:
+        segments.append({"check": True, "start_s": end, "end_s": end + 4 * round_s, "state": "planned", "runs_done": None, "runs_planned": None})
+    return json.dumps(segments)
+
+
+def _labels(markup: str, width: float) -> list[tuple[float, float, str]]:
+    """`(left, right, text)` of the timeline's labels in pixels, at the width of a character it was drawn for."""
+    out = []
+    for style, text in re.findall(r'<span class="tl-label[^"]*" style="([^"]*)">([^<]*)</span>', markup):
+        w = len(text) * 7.3
+        if "right:0" in style:
+            out.append((width - w, width, text))
+            continue
+        left = float(re.search(r"left:([\d.]+)%", style)[1]) / 100 * width
+        shift = float((re.search(r"translateX\(-([\d.]+)%\)", style) or [0, 0])[1]) / 100
+        out.append((left - shift * w, left - shift * w + w, text))
+    return sorted(out)
+
+
+@pytest.mark.parametrize("width", [1168, 326])
+@pytest.mark.parametrize("rounds,done", [(0, -1), (1, 0), (1, 1), (14, 5), (60, 3), (60, 58)])
+def test_timelines_of_0_1_and_60_rounds_draw(rounds, done, width):
+    """Every segment is there and wide enough to be seen, a number only where it fits, and no two labels of a row overlap."""
+    phone = width < 760
+    now = (done + 1.4) * 100
+    end = (rounds + 5) * 100
+    out = _node(f"""process.stdout.write(JSON.stringify(String(EK.liveTimeline({{segments: {_timeline(rounds, done)}, now_s: {now},
+      eta: {{at_s: {end}, from_s: {end - 80}, to_s: {end + 80}, spread_s: 80, words: "Tue 13:50"}}, steps: [{{s: 100, pct: 0}}, {{s: 150, pct: 2}}],
+      started: "Mon 20:00", words: {{now: "now", best: "flat since round 4 (1 h 12 min)"}}, width: {width}, phone: {json.dumps(phone)}}}))));""")
+    assert out.count('class="tl-seg') == rounds + 2 and "NaN" not in out and "undefined" not in out
+    assert 'role="img"' in out and "min-width" in _css(".tl-seg")
+    for seg, text in re.findall(r'class="tl-seg[^"]*" style="[^"]*width:calc\(([\d.]+)%[^"]*">(\d*)</span>', out):
+        assert not text or float(seg) / 100 * width >= len(text) * 7, (seg, text)
+    if rounds == 60:
+        assert not re.search(r'class="tl-seg[^>]*>\d\d</span>', out), "no number in a segment too narrow for it"
+    rows: dict[str, list] = {}
+    for style, text in re.findall(r'<span class="tl-label([^"]*)"[^>]*>([^<]*)</span>', out):
+        rows.setdefault("above" if "is-above" in style else "below", []).append(text)
+    below = [x for x in _labels(out, width) if x[2] in rows["below"]]
+    for a, b in zip(below, below[1:]):
+        assert a[1] <= b[0] + 0.01, (a, b)
+    for left, right, text in _labels(out, width):
+        assert left >= -0.01 and right <= width + 0.01, (text, left, right)
+
+
+def test_a_timeline_without_segments_or_without_an_end_draws_nothing_wrong():
+    out = _node(f"""
+      function line(o) {{ return String(EK.liveTimeline(Object.assign({{started: "Mon 20:00", words: {{}}}}, o))); }}
+      process.stdout.write(JSON.stringify({{none: line({{segments: []}}), missing: line({{}}),
+        noend: line({{segments: {_timeline(3, 1)}, now_s: 250, eta: {{at_s: null}}, steps: []}}),
+        one: line({{segments: {_timeline(3, 1)}, now_s: 250, steps: [{{s: 100, pct: 1}}, {{s: 200, pct: null}}]}}),
+        flat: line({{segments: {_timeline(3, 1)}, now_s: 250, steps: [{{s: 100, pct: 0}}, {{s: 200, pct: 0}}]}}),
+        last: line({{segments: {_timeline(3, 2)}, now_s: 350, eta: {{at_s: 900, words: "Tue 13:50"}}, words: {{now: "now"}}}})}}));""")
+    assert out["none"] == out["missing"] == ""
+    assert "tl-end" not in out["noend"] and "tl-band" not in out["noend"] and "tl-rider" not in out["noend"]
+    assert "tl-rider" in out["one"] and "tl-rider" in out["flat"]
+    for key, markup in out.items():
+        assert "NaN" not in markup and "undefined" not in markup and "Infinity" not in markup, key
+    assert "about Tue 13:50" in out["last"], "no give or take: about"
+
+
+def test_the_timeline_is_said_in_a_sentence_of_the_same_words():
+    out = _node(f"""process.stdout.write(JSON.stringify(String(EK.liveTimeline({{segments: {_timeline(14, 5)}, now_s: 640,
+      eta: {{at_s: 1900, from_s: 1800, to_s: 2000, spread_s: 3000, words: "Tue 13:50"}}, steps: [], started: "Mon 20:00",
+      words: {{now: "now", best: "flat since round 4 (1 h 12 min)"}}}}))));""")
+    aria = re.search(r'aria-label="([^"]*)"', out)[1]
+    assert aria == ("Timeline: the starting point and rounds 1 to 5 done, round 6 running, rounds 7 to 14 and the final check to come; "
+                    "ends Tue 13:50 give or take 50 min. Best so far: flat since round 4 (1 h 12 min).")
+
+
+def test_a_finished_timeline_says_its_rounds_and_dates():
+    segments = json.loads(_timeline(3, 3))
+    segments[-1]["state"] = "done"
+    out = _node(f"""process.stdout.write(JSON.stringify([String(EK.ranTimeline({{segments: {json.dumps(segments)}, started: "Mon 20:00", ended: "Tue 13:42"}})),
+      String(EK.ranTimeline({{segments: []}})), String(EK.ranTimeline({{segments: {json.dumps(segments[:2])}}}))]));""")
+    assert 'aria-label="The starting point and rounds 1 to 3 and the final check done, Mon 20:00 to Tue 13:42."' in out[0]
+    assert out[0].count('class="rtl-seg') == 5 and "is-check" in out[0] and "Mon 20:00" in out[0] and "Tue 13:42" in out[0]
+    assert out[1] == "" and "undefined" not in out[2]
+
+
+def test_the_readouts_the_meter_and_the_note():
+    out = _node("""process.stdout.write(JSON.stringify({
+      reads: String(EK.readouts([{label: "Now", value: "Round 6", of: "of 14", sub: "58 of <b> runs done"}, {label: "Ends", pre: "about", value: "Tue 13:50",
+        info: {id: "eta", label: "How the end is estimated", text: "From the plan."}}, null, {label: "Best so far", value: "3.8 %", of: "lower", tag: "Not checked yet"}])),
+      long: String(EK.readouts([{label: "Starts", value: "after " + "a study with a long name ".repeat(4)}, {label: "Longest run", value: "4:50", meter: [290, 300]}])),
+      meter: [[43, 100], [9, 3], [-1, 3], [1, 0], [null, 3]].map(function (m) { return String(EK.meter(m[0], m[1])); }),
+      shut: String(EK.infoNote("eta", "How the end is estimated", "From <the> plan.")), open: String(EK.infoNote("eta", "How", "From <the> plan.", true)),
+      none: String(EK.infoNote("eta", "How", ""))}));""")
+    assert out["reads"].count('class="read"') == 3 and "n3" in out["reads"] and "58 of &lt;b&gt; runs done" in out["reads"]
+    text = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out["reads"]))
+    assert "Round 6 of 14" in text and "about Tue 13:50" in text and "3.8 % lower Not checked yet" in text
+    assert "is-long" in out["long"] and 'width:96.67%' in out["long"] and "is-long" not in out["reads"]
+    assert [re.search(r"width:([\d.]+)%", m)[1] if m else "" for m in out["meter"]] == ["43.00", "100.00", "0.00", "", ""]
+    assert all('aria-hidden="true"' in m for m in out["meter"] if m), "the figure is beside it"
+    assert 'aria-expanded="false"' in out["shut"] and "From" not in out["shut"] and 'data-act="note"' in out["shut"]
+    assert 'aria-controls="note-eta"' in out["open"] and 'id="note-eta"' in out["open"] and "From &lt;the&gt; plan." in out["open"] and out["none"] == ""
+    css = _css(".note-btn")
+    assert "width: 44px" in css and "height: 44px" in css and "24px" in _css(".note-ring")
+
+
+def test_the_range_band_prints_both_ends_in_the_directions_words():
+    out = _node("""function band(r, o) { return String(EK.rangeBand(r, Object.assign({direction: "lower", says: "tour length"}, o))); }
+      process.stdout.write(JSON.stringify({use: band([3.1, 0.9, 5.3, "90 % range", 1]), keep: band([1.2, -0.6, 3.0, "90 % range", 1]),
+        higher: band([1.2, -0.6, 3.0, "90 % range", 1], {direction: "higher"}), old: band([1.234, 0.456, 2.001, "95 % range", 2]), one: band([1.2, null, null]),
+        none: String(EK.rangeBand(null, {}))}));""")
+    said = {k: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", v)) for k, v in out.items()}
+    assert "0.9 % lower" in said["use"] and "5.3 % lower" in said["use"] and "3.1 % lower" in said["use"] and "is-losing" not in out["use"]
+    assert "lower tour length →" in said["use"] and "better" not in said["use"]
+    assert "0.6 % higher" in said["keep"] and "is-losing" in out["keep"] and "0.6 % lower" in said["higher"] and "3.0 % higher" in said["higher"]
+    assert "0.46 % lower" in said["old"] and "2.00 % lower" in said["old"] and "95 % range from" in out["old"]
+    assert "rb-range" not in out["one"] and "1.2 % lower" in said["one"] and out["none"] == ""
+    assert "today" in said["use"]
+
+
+def test_the_spoken_line_of_the_strip_is_outside_what_a_poll_redraws():
+    """A live region that is replaced is not spoken: it stays, and its words change when the state or the headline does."""
+    out = _node(_page_function(STUDY_PAGE, "drawSaid"), """
+      var sets = 0, text = "Searching", el = {get textContent() { return text; }, set textContent(v) { sets += 1; text = v; }};
+      document.getElementById = function (id) { return id === "strip-said" ? el : null; };
+      S.st = {status: {}}; S.said = function () { return "Searching"; };
+      drawSaid();
+      S.said = function () { return "Final check. No answer yet"; };
+      drawSaid(); drawSaid();
+      process.stdout.write(JSON.stringify([sets, text]));""")
+    assert out == [1, "Final check. No answer yet"]
+    draw = _page_function(STUDY_PAGE, "draw")
+    assert 'id="strip-said"' in draw and 'class="sr-only"' in draw and draw.index("strip-said") < draw.index('id="strip-slot"')
+    assert "aria-live" not in STUDY_PAGE, "no part that is redrawn is a live region"
+
+
+def test_an_open_note_stays_open_when_a_poll_redraws():
+    acts = STUDY_PAGE[STUDY_PAGE.index("note: function (el)"):][:300]
+    assert "S.st.openNotes[" in acts and "drawStrip()" in acts
+    assert "openNotes: {}" in _page_function(STUDY_PAGE, "render")
+
+
+def test_the_live_strip_fits_every_width():
+    """Two by two below 1100 px, one column of words and buttons that wrap, and errors, names and figures that break."""
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert "overflow-wrap: anywhere" in _css(".strip-error") and "pre-wrap" in _css(".strip-error")
+    assert "overflow-wrap: anywhere" in _css(".read-value") and "min-width: 0" in _css(".read")
+    assert "@media (max-width: 759.98px)" in css and "grid-template-columns: repeat(2, minmax(0, 1fr))" in css[css.index(".reads"):]
+
+
+def _css(selector: str) -> str:
+    """The declarations of `selector`'s first rule in app.css."""
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    found = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    assert found, selector
+    return found[1]

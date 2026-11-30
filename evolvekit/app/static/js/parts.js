@@ -447,11 +447,174 @@
       state word (o.word), the headline (o.head, with o.tag), and one button or one link. */
   EK.compactStrip = function (o) {
     var acc = !!o.accent, size = EK.isPhone() ? 28 : 32;
-    return html`<section class="compact-strip${acc ? " is-accent" : ""}" aria-label="Status" aria-live="polite" aria-atomic="true">
+    return html`<section class="compact-strip${acc ? " is-accent" : ""}" aria-label="Status">
       ${o.live ? html`<span class="pulse breathe" aria-hidden="true"></span>` : EK.verdictMark(o.mark, size, acc)}
       <div class="compact-words"><span class="type-label${o.tone === "accent" && !acc ? " accent-ink" : o.tone === "critical" ? " tone-critical" : ""}">${o.word}</span>
         ${o.head ? html`<p class="compact-head">${EK.figures(o.head)}${o.tag ? html` <span class="strip-tag">${o.tag}</span>` : ""}</p>` : ""}</div>
       ${o.button ? EK.button(o.button.text, Object.assign({}, o.button, { size: "s", onAccent: acc })) : o.link ? EK.link(o.link.text, Object.assign({ cls: "compact-link" }, o.link)) : ""}</section>`;
+  };
+
+  // ------------------------------------------------------------------ the strip's parts
+  /** Meter: a bar filled by `part` of `whole`, for the eye only (the figure is beside it); nothing without both. o: {accent}. */
+  EK.meter = function (part, whole, o) {
+    if (part == null || !(whole > 0)) return "";
+    return html`<span class="meter" aria-hidden="true"><i class="${o && o.accent ? "is-accent" : ""}" style="width:${share(part, whole)}%"></i></span>`;
+  };
+  /** Where `part` lies on an axis from 0 to `whole`, in percent of the axis. */
+  function share(part, whole) { return (Math.max(0, Math.min(1, part / whole)) * 100).toFixed(2); }
+
+  /** InfoNote: the (i), a 24 px ring in a 44 px target, and its note in place while it is open. Pressing it
+      is the page's act "note", with the note's id; `label` is what the button is called. */
+  EK.infoNote = function (id, label, text, open) {
+    if (!text) return "";
+    return html`<button type="button" class="note-btn"${attrs({ "aria-label": label, "aria-expanded": open ? "true" : "false", "aria-controls": open ? "note-" + id : null,
+      "data-act": "note", "data-arg": id })}><span class="note-ring" aria-hidden="true">i</span></button>${open ? html`<span class="info-note type-small" role="note" id="note-${id}">${text}</span>` : ""}`;
+  };
+
+  /** Readouts: the strip's two to four figures. list: [{label, pre (a word before the value), value, of (smaller, after
+      it), sub, info ({id, label, text, open}), tag, meter ([part, whole])}]; null entries are left out. A value of words
+      that would wrap (a study's name, *No answer yet* as one of four) is set smaller. o.cls: "is-hero", "is-pair" or "is-after" on a phone. */
+  EK.readouts = function (list, o) {
+    var reads = (list || []).filter(Boolean);
+    if (!reads.length) return "";
+    return html`<dl class="reads n${reads.length} ${(o && o.cls) || ""}">${reads.map(function (r) {
+      var note = r.info ? EK.infoNote(r.info.id, r.info.label, r.info.text, r.info.open) : "";
+      return html`<div class="read"><dt class="type-label">${r.label}</dt><dd>
+        <span class="read-value${r.pre ? " has-pre" : ""}${String(r.value).length > (reads.length > 3 ? 12 : 22) ? " is-long" : ""}">${r.pre ? html`<span class="of">${r.pre}</span> ` : ""}${r.value}${r.of ? html` <span class="of">${r.of}</span>` : ""}</span>
+        ${r.meter ? EK.meter(r.meter[0], r.meter[1], { accent: true }) : ""}${r.sub || note ? html`<span class="read-sub">${r.sub || ""} ${note}</span>` : ""}
+        ${r.tag ? html`<span class="strip-tag">${r.tag}</span>` : ""}</dd></div>`;
+    })}</dl>`;
+  };
+
+  /** The width of a character of the timelines' labels (12 px mono), and where a label as wide as its text stands so
+      that its middle is at `x` percent of an axis `width` px wide and no end is off it: {left, right (px), style}. */
+  var CHAR = 7.3;
+  function labelAt(x, text, width) {
+    var w = text.length * CHAR, mid = x / 100 * width, left = Math.max(0, Math.min(width - w, mid - w / 2));
+    return { left: left, right: left + w, style: "left:" + x + "%;transform:translateX(-" + ((mid - left) / w * 100).toFixed(1) + "%)" };
+  }
+  /** "rounds 1 to 5", "round 6", from the segments of one state in their order; the starting point and the final check by name. */
+  function segmentWords(segments) {
+    var out = [], rounds = segments.filter(function (s) { return !s.check && s.round > 0; });
+    if (segments.some(function (s) { return s.round === 0; })) out.push("the starting point");
+    if (rounds.length) out.push(rounds.length === 1 ? "round " + rounds[0].round : "rounds " + rounds[0].round + " to " + rounds[rounds.length - 1].round);
+    if (segments.some(function (s) { return s.check; })) out.push("the final check");
+    return out.join(" and ");
+  }
+  function inState(segments, state) { return segments.filter(function (s) { return s.state === state; }); }
+
+  /** LiveTimeline: the run to scale in time (the status document's `timeline`): the rounds done filled, the running one
+      filled as its stage's runs finish, the planned ones dashed, the final check hatched; *now*, and the end with its band
+      as wide as give or take; the best so far per round (`steps`) riding above.
+      o: {segments, now_s, eta, steps, started (the label on the left), words ({now: the label where it stands, best:
+      since when the best has stood}), last_s, note (`life.note`), width (px, for the labels: one that would overlap
+      another is left out), phone}. On a phone there are no numbers, and the right label says where the check is. */
+  EK.liveTimeline = function (o) {
+    var segments = o.segments || [], eta = o.eta || {}, words = o.words || {}, width = o.width || 1168, phone = !!o.phone;
+    var axis = Math.max.apply(null, segments.map(function (s) { return s.end_s; }).concat([eta.to_s, eta.at_s, o.now_s, 0]).filter(isFinite));
+    if (!segments.length || !(axis > 0)) return "";
+    function at(s) { return share(s, axis); }
+    var out = [], hasEnd = eta.at_s != null && !!eta.words, give = eta.spread_s != null ? EK.duration(eta.spread_s) : "";
+    var check = segments.filter(function (s) { return s.check; })[0];
+
+    // The best so far: a line above the segments, up to now (while the check runs, up to where the search ended).
+    var until = o.now_s != null && check && check.state !== "planned" ? Math.min(o.now_s, check.start_s) : o.now_s;
+    var steps = (o.steps || []).filter(function (p) { return p.pct != null && p.s != null; });
+    if (steps.length) {
+      var pcts = steps.map(function (p) { return p.pct; }), low = Math.min.apply(null, pcts), high = Math.max.apply(null, pcts);
+      var top = phone ? 3 : 4, foot = phone ? 24 : 34;
+      var y = function (pct) { return high > low ? foot - (pct - low) / (high - low) * (foot - top) : foot; };
+      var last = steps[steps.length - 1], to = until != null && until > last.s ? until : last.s, path = "M" + at(steps[0].s) + "," + y(steps[0].pct).toFixed(1);
+      steps.slice(1).forEach(function (p) { path += "H" + at(p.s) + "V" + y(p.pct).toFixed(1); });
+      out.push(html`<svg class="tl-rider" viewBox="0 0 100 ${phone ? 26 : 36}" preserveAspectRatio="none" aria-hidden="true" focusable="false"><path d="${path + "H" + at(to)}"></path></svg>
+        <span class="tl-dot" style="left:${at(to)}%;top:${y(last.pct).toFixed(1)}px"></span>`);
+      var said = words.best ? "best so far · " + words.best : "", dot = at(to) / 100 * width + 14;
+      if (said && !phone && dot + said.length * CHAR <= width) out.push(html`<span class="tl-note" style="left:calc(${at(to)}% + 14px);top:${(y(last.pct) - 8).toFixed(1)}px">${said}</span>`);
+    }
+
+    if (hasEnd && eta.from_s != null && eta.to_s != null) out.push(html`<span class="tl-band" style="left:${at(eta.from_s)}%;width:${share(eta.to_s - eta.from_s, axis)}%"></span>`);
+    segments.forEach(function (s) {
+      var w = share(s.end_s - s.start_s, axis), px = w / 100 * width, gap = px > 12 ? 3 : 1;
+      var number = !s.check && s.round > 0 && !phone && px - gap - 4 >= String(s.round).length * CHAR ? s.round : "";
+      var fill = s.state === "running" && s.runs_done != null && s.runs_planned > 0 ? html`<i style="width:${share(s.runs_done, s.runs_planned)}%"></i>` : "";
+      out.push(html`<span class="tl-seg is-${s.state}${s.check ? " is-check" : ""}" style="left:${at(s.start_s)}%;width:calc(${w}% - ${gap}px)">${fill}${fill && number ? html`<b>${number}</b>` : number}</span>`);
+    });
+    if (o.now_s != null) out.push(html`<span class="tl-now" style="left:${at(o.now_s)}%"></span>`);
+    if (hasEnd) out.push(html`<span class="tl-end" style="left:${at(eta.at_s)}%"></span>`);
+
+    // The labels, the most important first: the end, now, the start.
+    var taken = [];
+    function label(text, place, cls) {
+      if (!text || taken.some(function (t) { return place.left < t.right + CHAR && place.right + CHAR > t.left; })) return;
+      taken.push(place);
+      out.push(html`<span class="tl-label${cls || ""}" style="${place.style}">${text}</span>`);
+    }
+    var endWords = phone ? (check ? "check" : "") : hasEnd ? (give ? eta.words + " ± " + give : "about " + eta.words) : "";
+    label(endWords, { left: width - endWords.length * CHAR, right: width, style: "right:0" }, phone ? "" : " is-strong");
+    if (o.now_s != null && words.now) label(words.now, labelAt(at(o.now_s), words.now, width), " is-strong");
+    if (o.started) label(o.started, labelAt(0, o.started, width));
+    if (check && !phone) {
+      // Above the check, clear of the now line that reaches up to it.
+      var name = "final check", over = labelAt(at((check.start_s + check.end_s) / 2), name, width), now = o.now_s != null ? at(o.now_s) / 100 * width : -CHAR;
+      if (now > over.left - CHAR && now < over.right + CHAR) {
+        over = now + CHAR + name.length * CHAR <= width ? { style: "left:" + at(o.now_s) + "%;margin-left:" + CHAR + "px" }
+          : { style: "left:" + at(o.now_s) + "%;margin-left:-" + CHAR + "px;transform:translateX(-100%)" };
+      }
+      out.push(html`<span class="tl-label is-above" style="${over.style}">${name}</span>`);
+    }
+
+    var told = [["done", "done"], ["cut", "cut off"], ["running", "running"], ["planned", "to come"]].map(function (k) {
+      var is = inState(segments, k[0]);
+      return is.length ? segmentWords(is) + " " + k[1] : "";
+    }).filter(Boolean).join(", ");
+    var aria = "Timeline: " + told + (hasEnd ? "; ends " + (give ? eta.words + " give or take " + give : "about " + eta.words) : "") + "." + (words.best ? " Best so far: " + words.best + "." : "");
+    return html`<div class="tl${phone ? " is-phone" : ""}" role="img" aria-label="${aria}">${out}</div>`;
+  };
+
+  /** RanTimeline: how a run that is over ran, to scale: its rounds, then the final check, with when it started and ended.
+      o: {segments, started, ended}; what is planned and never ran is left out. */
+  EK.ranTimeline = function (o) {
+    var ran = (o.segments || []).filter(function (s) { return s.state !== "planned"; });
+    if (!ran.length) return "";
+    var axis = ran[ran.length - 1].end_s, cut = inState(ran, "cut"), done = inState(ran, "done");
+    var dates = [o.started, o.ended].filter(Boolean).join(" to ");
+    var aria = [EK.capital(segmentWords(done) && segmentWords(done) + " done"), segmentWords(cut) && segmentWords(cut) + " cut off", dates].filter(Boolean).join(", ") + ".";
+    return html`<div class="rtl" role="img" aria-label="${aria}">${ran.map(function (s) {
+      return html`<span class="rtl-seg is-${s.state}${s.check ? " is-check" : ""}" style="left:${share(s.start_s, axis)}%;width:calc(${share(s.end_s - s.start_s, axis)}% - 2px)"></span>`;
+    })}${o.started ? html`<span class="tl-label" style="left:0">${o.started}</span>` : ""}${o.ended ? html`<span class="tl-label" style="right:0">${o.ended}</span>` : ""}</div>`;
+  };
+
+  /** RangeBand: the range of a final check as a band through *today*: the estimate's dot with its figure above, both ends as
+      figures under it, in the direction's words, the end on the losing side in the critical ink. `range` is a `shownRange`
+      (improvements in percent: positive is a gain, drawn to the right); one case has an estimate and no ends.
+      o: {direction, says (the measure), width, onAccent}. */
+  EK.rangeBand = function (range, o) {
+    if (!range || range[0] == null) return "";
+    o = o || {};
+    var mean = range[0], lo = range[1], hi = range[2], has = lo != null && hi != null, digits = range[4] == null ? 1 : range[4], width = o.width || 440;
+    var vals = [0, mean].concat(has ? [lo, hi] : []), a = Math.floor(Math.min.apply(null, vals) - 0.6), b = Math.ceil(Math.max.apply(null, vals) + 0.6);
+    var step = b - a <= 8 ? 1 : b - a <= 16 ? 2 : b - a <= 40 ? 5 : 10, ticks = [], out = [];
+    function at(v) { return share(v - a, b - a); }
+    function says(v) { return EK.change(v, o.direction, digits); }
+    function figure(v, cls, text) { return html`<span class="rb-label ${cls}" style="${labelAt(at(v), text, width).style}">${text}</span>`; }
+    for (var v = a; v <= b; v++) if (v % step === 0 && v !== 0) ticks.push(html`<span class="rb-tick" style="left:${at(v)}%"></span>`);
+    if (has) {
+      out.push(html`<span class="rb-range" style="left:${at(lo)}%;width:${share(hi - lo, b - a)}%"></span>`);
+      if (lo < 0) out.push(html`<span class="rb-range is-losing" style="left:${at(lo)}%;width:${share(Math.min(0, hi) - lo, b - a)}%"></span>`);
+    }
+    out.push(html`<span class="rb-today" style="left:${at(0)}%"></span><span class="rb-dot" style="left:${at(mean)}%"></span>`);
+    out.push(figure(0, "is-today", "today"), figure(mean, "is-mean", says(mean)));
+    if (has) {
+      // Two ends too close for their figures side by side: one label holds both.
+      var l = labelAt(at(lo), says(lo), width), r = labelAt(at(hi), says(hi), width), both = labelAt(at((lo + hi) / 2), says(lo) + " to " + says(hi), width);
+      var low = html`<span class="${lo < 0 ? "is-losing" : ""}">${says(lo)}</span>`, high = html`<span class="${hi < 0 ? "is-losing" : ""}">${says(hi)}</span>`;
+      if (l.right + CHAR > r.left) out.push(html`<span class="rb-label is-end" style="${both.style}">${low} to ${high}</span>`);
+      else out.push(html`<span class="rb-label is-end" style="${l.style}">${low}</span><span class="rb-label is-end" style="${r.style}">${high}</span>`);
+    }
+    var gain = o.direction === "higher" ? "higher" : "lower", loss = gain === "higher" ? "lower" : "higher";
+    var aria = "Most likely " + says(mean) + (has ? ", " + (range[3] || EK.RANGE_NAME) + " from " + says(lo) + " to " + says(hi) : ", no range from one case") + "; today at 0.";
+    return html`<div class="range-band${o.onAccent ? " on-accent" : ""}"><div class="rb" role="img" aria-label="${aria}"><span class="rb-axis"></span>${ticks}${out}</div>
+      <div class="rb-sides type-small"><span>← ${loss}</span><span>${gain}${o.says ? " " + o.says : ""} →</span></div></div>`;
   };
 
   /** ReservedPlace: a tab whose content is designed next: one sentence. */

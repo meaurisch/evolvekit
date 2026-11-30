@@ -21,7 +21,7 @@
   function render(main, slug, query, gen) {
     S.st = { slug: slug, gen: gen, run: query.run || "", view: "overview",
       chosen: null, chosenSet: false, doc: null, h: null, status: null, results: null, tries: null, hover: null, lastStrip: "", lastPlot: "", slots: null, phase: null,
-      showAllSettings: false, openRuns: query.runs === "1", group: query.group || "" };
+      showAllSettings: false, openNotes: {}, openRuns: query.runs === "1", group: query.group || "" };
     // Everything at once: the study, its harness and the run (status, tries, results) in one round.
     return Promise.all([EK.get(EK.studyPath(slug)), EK.get(EK.studyPath(slug, "/harness")), load(true).catch(function () { return "no run"; })]).then(function (r) {
       if (!EK.isCurrent(gen)) return;
@@ -308,13 +308,15 @@
     })}</div>`;
   }
   function draw(main) {
+    var said = S.said();
     EK.mount(main, html`<div class="page"><div class="page-inner"><div id="study-head">${header()}</div><div id="study-notices">${notices()}</div>
-      <div id="strip-slot">${EK.raw(stripNow())}</div>
+      <p class="sr-only" id="strip-said" role="status">${S.st.said == null ? said : S.st.said}</p><div id="strip-slot">${EK.raw(stripNow())}</div>
       <div class="sub-section">${groupChips()}<div class="view-head"><div id="tabs-slot">${tabsHtml()}</div><div id="chip-slot" class="actions">${S.chipHtml()}</div></div>
         <div class="view-panel" id="view-panel" role="tabpanel" aria-labelledby="tab-${S.st.view}"></div></div></div></div>`, acts(main));
     S.st.lastHead = String(header());
     S.st.lastNotices = String(notices());
     S.st.lastStrip = stripNow();
+    drawSaid();
     S.st.tabs = viewKeys().join(" ");
     S.st.tabSeen = null;
     S.st.lastPlot = "";
@@ -359,7 +361,15 @@
   }
   /** The strip of the tab on screen: whole on Overview, compact on every other. */
   function stripNow() { return String(S.st.view === "overview" ? S.statusStrip() : S.compactStrip()); }
+  /** The strip's spoken line, which stays on the page while the strip is redrawn: its words change when the state or the
+      headline does, and never with the figures. */
+  function drawSaid() {
+    var el = document.getElementById("strip-said");
+    S.st.said = S.said();
+    if (el && el.textContent !== S.st.said) el.textContent = S.st.said;
+  }
   function drawStrip() {
+    if (S.st.status) drawSaid();
     var slot = document.getElementById("strip-slot"), strip = slot && S.st.status ? stripNow() : S.st.lastStrip;
     if (strip === S.st.lastStrip) return;
     redraw(slot, strip);
@@ -435,6 +445,12 @@
         S.st.chosen = null; S.st.chosenSet = false; S.st.paramOrder = null; S.st.lastPlot = "";
         keepAddress();
         load(true).then(function () { if (EK.isCurrent(S.st.gen)) drawAgain(main); }).catch(EK.fail);
+      },
+      note: function (el) {
+        var id = el.getAttribute("data-arg");
+        S.st.openNotes[id] = !S.st.openNotes[id];
+        drawStrip();
+        drawView();
       },
       choose: function (el) { S.choose(el.getAttribute("data-arg")); },
       unchoose: function () { S.unchoose(); var t = EK.$(".tab.is-on", main); if (t) t.focus(); },

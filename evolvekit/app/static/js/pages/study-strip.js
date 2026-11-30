@@ -1,7 +1,12 @@
-/* evolvekit app: the Study page's status strip (a live region). It says the
-   study's one answer right now and turns into the verdict once the final check
-   decides. Whole on Overview (`statusStrip`), in one row on every other tab
-   (`compactStrip`). */
+/* evolvekit app: the Study page's status strip. It says the study's one answer
+   right now and turns into the verdict once the final check decides. Whole on
+   Overview (`statusStrip`), in one row on every other tab (`compactStrip`).
+   What it says is `strip()`. While nothing has an answer (queued, starting,
+   searching, the final check, stopped by you, stopped by an error) it has a
+   state word, and is drawn as a state row with the buttons, readouts, the run's
+   timeline and the facts (`liveStrip`); with an answer it is the verdict. Every
+   figure is a key of the status document (docs/app.md). No part of it is a live
+   region: what is spoken is `said`, the state and the headline alone. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -19,21 +24,21 @@
     var r = S.st.status.rounds || {}, now = Math.min((r.done || 0) + 1, r.planned || 99);
     return r.planned ? "round " + now + " of " + r.planned : "round " + now;
   }
+  /** The timeline of a strip with an answer that has no range to show. */
   function timeline() {
-    var r = S.st.status.rounds || {}, s = S.st.status, ch = check();
+    var r = S.st.status.rounds || {}, ch = checkRuns();
     var o = { rounds: Math.max(1, r.planned || (r.done || 0) + 1), done: Math.min(r.done || 0, r.planned || 999) };
-    if (s.phase === "search" || s.phase === "starting") o.running = (r.done || 0) + 1;
-    if (s.phase === "queued") o.queued = true;
-    if (s.phase === "failed") { o.running = (r.done || 0) + 1; o.failed = true; }
-    if (s.phase === "stopped" && !ch) o.stoppedAt = (r.done || 0) + 1;
-    if (s.phase === "check" || (ch && ch.pairs)) { o.done = o.rounds; if (ch) o.check = [ch.pairs, ch.planned || ch.pairs]; }
+    if (ch) { o.done = o.rounds; o.check = [ch.runs_done, ch.runs_planned || ch.runs_done]; }
     return o;
   }
-  function check() {
-    var c = S.st.tries && S.st.tries.check;
-    if (!c) return null;
-    var planned = c.runs_per_case && S.heldCount() ? c.runs_per_case * S.heldCount() : null;
-    return Object.assign({}, c, { planned: planned });
+  /** The final check's range so far, from the tries. */
+  function check() { return (S.st.tries && S.st.tries.check) || null; }
+  /** The final check's runs: `{runs_done, runs_planned}` of its stage while it runs, else of its place on the timeline
+      (none planned on one that was cut off); null before it has any. */
+  function checkRuns() {
+    var s = S.st.status, seg = (s.timeline || []).filter(function (t) { return t.check; })[0];
+    if (s.stage && s.stage.kind === "check") return s.stage;
+    return seg && seg.runs_done != null ? seg : null;
   }
   /** The best so far: one figure, the status document's (`verdict.best_so_far`), the very number
       `study status` prints; positive is better, and nothing is shown until it beats today. */
@@ -41,11 +46,11 @@
     var b = (S.st.status.best || {}).pct;
     return b != null && b > 0 ? b : null;
   }
-  /** That figure in `study status`'s words ("6.1 % lower tour length", the server's `says`), labelled as the chip labels it. */
+  /** That figure in `study status`'s words ("6.1 % lower tour length", the server's `says`), and on which cases it is. */
   function bestSays() {
     var b = S.st.status.best || {}, goal = S.goalOf() || {};
     var says = b.says || EK.change(b.pct, goal.direction) + (goal.says ? " " + goal.says : "");
-    return says + " on the cases it learned from";
+    return says + ", on cases it learned from";
   }
   /** What a stopped run per kind of case says under its strip: it starts again (D37). */
   var PER_GROUP_STOPPED = "A run per kind of case cannot carry on yet: start the study again.";
@@ -53,40 +58,42 @@
   var BRANCHES_WHEN = ["done", "stopped", "failed"];
   function strip() {
     var s = S.st.status, d = S.decisionOf(), f = (S.st.results && S.st.results.final) || {}, keep = EK.keepWords({ what: S.whatOf() });
+    // A `word` makes it a live strip: {word, place (beside the word in the compact strip), life, title, reads, error}.
     var x = { tone: "panel", mark: "open", kickerTone: "accent", tag: "", right: "timeline", range: null, caption: "", acts: [], rule: false };
-    var ch = check();
-    var left = s.time && s.time.left ? s.time.left + " left" : "";
+    var ch = check(), t = s.time || {}, b = bestPct();
+    var best = "Best so far: " + (b ? bestSays() : "nothing yet"), tag = b ? "Not checked yet" : "", stop = { text: "Stop", kind: "secondary", act: "stop" };
     if (s.phase === "queued") {
-      Object.assign(x, { kicker: "Waiting in the queue", head: s.sentence ? s.sentence.replace(/^Waiting for '(.+)' to finish\.$/, "Starts after $1") : "Waits for its turn",
-        sub: "It starts by itself. You can close this page.", caption: s.time && s.time.hours ? "About " + EK.hours(s.time.hours) + " once it starts" : "",
+      var after = /^Waiting for '(.+)' to finish\.$/.exec(s.sentence || ""), itself = "It starts by itself. You can close this page.";
+      Object.assign(x, { word: "Queued", head: after ? "Starts after " + after[1] : "Waits for its turn", sub: itself,
+        reads: [{ label: "Starts", value: after ? "after " + after[1] : "when its turn comes", sub: itself, at: "hero" }, takesRead("once it starts")],
         acts: [{ text: "Remove from queue", kind: "secondary", act: "stop" }] });
     } else if (s.phase === "starting") {
-      Object.assign(x, { kicker: "Starting", head: "Measuring " + keep.replace(/^Keep /, "").replace("today’s", "today’s"), sub: s.now || "Getting ready.",
-        caption: S.isBakeoff() ? "Then " + branchCount() + " against it on the held-back cases, with no search"
-          : (s.rounds || {}).planned ? "Then " + EK.plural(s.rounds.planned, "round") + " and the final check" : "Then the search and the final check", acts: [{ text: "Stop", kind: "secondary", act: "stop" }] });
+      var what = "Measuring " + keep.replace(/^Keep /, "");
+      Object.assign(x, { word: "Starting", life: lifeWords() || s.now, head: what, sub: s.now || "Getting ready.",
+        reads: [{ label: "Now", value: what, sub: S.isBakeoff() ? "Then " + branchCount() + " against it on the held-back cases, with no search"
+          : (s.rounds || {}).planned ? "Then " + EK.plural(s.rounds.planned, "round") + " and the final check" : "Then the search and the final check" },
+          endsRead() || takesRead()], acts: [stop] });
+    } else if (s.phase === "search" && groupOver()) {
+      Object.assign(x, { word: searchWord(), head: "This kind of case is done", sub: s.sentence,
+        reads: [{ label: "Now", value: "Done", sub: "this kind of case" + (t.ended ? ", " + t.ended : "") + "; the run goes on" }, leftRead()], acts: [stop] });
     } else if (s.phase === "search") {
-      var b = bestPct();
-      Object.assign(x, { kicker: (cardState().continued ? "Searching again · " : "Searching · ") + roundWord(), head: b ? "Best so far: " + bestSays() : "Nothing better yet",
-        tag: b ? "Not checked yet" : "", sub: searchSub(s, foundWords()),
-        caption: EK.capital(roundWord()) + (s.time && s.time.finish_at ? " · done around " + s.time.finish_at : left ? " · " + left : ""),
-        acts: [{ text: "Stop", kind: "secondary", act: "stop" }] });
+      var round = roundRead();
+      Object.assign(x, { word: searchWord(), place: lower(round.value) + (round.of ? " " + round.of : ""), life: lifeWords(), head: best, tag: tag, sub: s.now,
+        reads: [nowRead(), leftRead(), endsRead(), bestRead()], acts: [stop] });
     } else if (s.phase === "check") {
-      Object.assign(x, { kicker: (S.isBakeoff() ? "Comparing branches" : "Final check") + (ch && ch.planned ? " · " + ch.pairs + " of " + ch.planned + " runs" : ""), head: "No answer yet",
-        sub: S.isBakeoff() ? "Running the starting point and " + branchCount() + " on " + EK.plural(S.heldCount(), "held-back case") + "."
-          : "Adding runs on " + EK.plural(S.heldCount(), "held-back case") + " while time remains.", right: ch && ch.mean != null ? "both" : "timeline",
-        range: ch && ch.mean != null ? EK.shownRange(ch) || [ch.mean, null, null] : null, caption: "So far, on held-back cases",
-        acts: [{ text: "Stop the check", kind: "quiet", act: "stop" }] });
+      Object.assign(x, { word: S.isBakeoff() ? "Comparing branches" : "Final check", life: lifeWords(), head: "No answer yet", sub: checkSub(),
+        reads: [checkRead(), leftRead(), endsRead(), { label: "Answer", value: "No answer yet", at: "after" }],
+        range: rangeSoFar(ch), caption: "So far, on held-back cases", acts: [{ text: "Stop the check", kind: "quiet", act: "stop" }] });
     } else if (s.phase === "failed") {
-      Object.assign(x, { mark: "error", kickerTone: "critical", kicker: "Stopped by an error",
-        head: S.isBakeoff() ? "The branches were not compared" : "The study stopped in " + roundWord().replace(/ of \d+$/, ""),
-        sub: String(s.error || "No reason recorded.").split("\n")[0].slice(0, 140),
-        caption: S.isBakeoff() ? (s.time && s.time.used ? "Stopped at " + s.time.used : "") : EK.capital(roundWord()) + (s.time && s.time.used ? " · stopped at " + s.time.used : ""),
+      var error = String(s.error || "No reason recorded."), failed = S.isBakeoff() ? "The branches were not compared" : "The study stopped" + endedWords();
+      Object.assign(x, { word: "Stopped by an error", mark: "error", kickerTone: "critical", life: ranFor(), head: failed, title: failed, error: error,
+        sub: error.split("\n")[0].slice(0, 140),
         acts: [s.can_resume ? { text: "Continue where it stopped", act: "resume" } : null, { text: "Start it again", kind: "secondary", act: "restart" }].filter(Boolean) });
-    } else if (s.phase === "stopped" && !(f.state === "stopped")) {
-      var b2 = bestPct();
-      Object.assign(x, { kickerTone: "", kicker: "Stopped by you · " + roundWord().replace(/ of \d+$/, ""), head: b2 ? "Best so far: " + bestSays() : "Stopped before a better one",
-        tag: b2 ? "Not checked yet" : "", sub: s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.",
-        caption: EK.capital(roundWord()) + (s.time && s.time.used ? " · stopped at " + s.time.used : ""), stoppedAt: true,
+    } else if (s.phase === "stopped" && f.state !== "stopped") {
+      var ended = endedRead(), notCompared = S.isBakeoff() ? "The branches were not compared" : "";
+      x.sub = s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.";
+      Object.assign(x, { word: "Stopped by you", kickerTone: "", place: ended ? lower(ended.value) : "", life: [x.sub, notCompared && ranFor()].filter(Boolean).join(" · "), head: notCompared || best, title: notCompared,
+        tag: notCompared ? "" : tag, reads: notCompared ? [] : [ended, keptRead(), bestRead()],
         acts: [s.can_check ? { text: "Run the final check", act: "check" } : null, s.can_resume ? { text: "Carry on", kind: s.can_check ? "secondary" : "primary", act: "resume" } : null].filter(Boolean) });
     } else if (S.perGroup() && s.phase === "done") {
       // A run per kind of case: the run's own line and advice; each group's verdict is listed below.
@@ -128,11 +135,12 @@
         head: verdictHead(f), sub: verdictSub(f),
         caption: EK.capital(roundWord()) + " · no final check", stoppedAt: true,
         acts: S.continueActs("Search for longer") });
-    } else if (d === "stopped") {
-      Object.assign(x, { kickerTone: "", kicker: "Final check stopped" + (ch && ch.planned ? " · " + ch.pairs + " of " + ch.planned + " runs" : ""), head: verdictHead(f),
-        sub: verdictSub(f), right: ch && ch.mean != null ? "both" : "timeline",
-        range: ch && ch.mean != null ? EK.shownRange(ch) || [ch.mean, null, null] : null, caption: "So far, on the final check",
-        acts: [{ text: "Continue the check", act: "check" }] });
+    } else if (d === "stopped" || s.phase === "stopped") {
+      // The final check was stopped (the run's phase is `stopped`, and so is its check's state): what it has so far.
+      var runs = checkRuns();
+      Object.assign(x, { kickerTone: "", kicker: "Final check stopped" + (runs ? " · " + EK.int(runs.runs_done) + (runs.runs_planned ? " of " + EK.int(runs.runs_planned) : "") + " runs" : ""),
+        head: verdictHead(f), sub: verdictSub(f), right: ch && ch.mean != null ? "both" : "timeline", range: rangeSoFar(ch), caption: "So far, on the final check",
+        acts: s.can_check ? [{ text: "Continue the check", act: "check" }] : [] });
     } else {
       Object.assign(x, { mark: "none", kickerTone: "", kicker: "Finished", head: verdictHead(f), sub: verdictSub(f), acts: [] });
     }
@@ -140,7 +148,7 @@
     if (s.phase === "done" && f.why_keep) x.why = f.why_keep;
     if (s.group && s.phase === "stopped") {
       // A run per kind of case cannot carry on, nor check again (D37): it starts again.
-      x.sub = PER_GROUP_STOPPED;
+      x.sub = x.life = PER_GROUP_STOPPED;
       x.acts = [{ text: "Start it again", act: "restart" }];
     }
     if (S.isCode() && BRANCHES_WHEN.indexOf(s.phase) >= 0) {
@@ -149,13 +157,16 @@
       if (S.isBakeoff() && s.phase === "done") x.acts.push({ text: "See the branches side by side", kind: "secondary", act: "candidates" });
       x.acts.push({ text: "Compare branches", kind: "secondary", act: "branches" });
     }
+    if (s.stopping && S.isLive()) {
+      // Asked to stop, and not stopped yet: it is not asked again.
+      x.word = "Stopping";
+      x.acts = x.acts.map(function (a) { return a.act === "stop" ? Object.assign({}, a, { disabled: true }) : a; });
+    }
+    if (x.word) x.kicker = x.word + (x.place ? " · " + x.place : "");
     return x;
   }
-  /** The searching strip's sentence: while the AI writes a round's changes, the status document's `now`
-      ("Writing changes: 7 of 12."); else when the best so far was found, or what runs now. */
-  function searchSub(s, found) {
-    return s.writing ? s.now : found || s.now || s.sentence;
-  }
+  /** The final check's range so far as `EK.rangeBand` takes it; null before there is an estimate. */
+  function rangeSoFar(ch) { return EK.shownRange(ch) || (ch && ch.mean != null ? [ch.mean, null, null] : null); }
   /** Facts said under a live run's strip, as the status document gives them: the AI's spend of its cap
       while it searches or checks, and while it searches, how many planned rounds its pace buys. They
       claim nothing about the result: that is the verdict's alone. */
@@ -175,34 +186,133 @@
       its `advice` the sentence under it, verbatim, so the page and the terminal say the same. */
   function verdictHead(f) { return f.line || "No answer yet"; }
   function verdictSub(f) { return f.advice || ""; }
-  /** "Found 14 min ago, on the 10 study cases." for the best so far, from the tries. */
-  function foundWords() {
-    var t = S.st.tries, best = t && (t.best || []).slice(-1)[0];
-    if (!best || best.id === t.base) return "";
-    var ago = Math.max(0, t.now_h - best.h);
-    return "Found " + (ago < 1 ? Math.max(1, Math.round(ago * 60)) + " min" : EK.hours(ago)) + " ago, on the " + EK.plural(t.cases.length, "study case") + ".";
+
+  // ------------------------------------------------------------------ the readouts
+  // Each is an entry of EK.readouts, from the status document; null when it has nothing to say. `at` is its place on a
+  // phone: "hero", the largest, on top; "after", under the timeline; else in pairs between them.
+  function lower(text) { return text.charAt(0).toLowerCase() + text.slice(1); }
+  /** The life line: "last run done 40 s ago". */
+  function lifeWords() { return (S.st.status.life || {}).words || ""; }
+  /** The state word while it searches; while the AI writes a round's changes, the status document's own line. */
+  function searchWord() {
+    var s = S.st.status;
+    return s.writing && s.now ? s.now.replace(/\.$/, "") : cardState().continued ? "Searching again" : "Searching";
+  }
+  /** Whether the kind of case shown has ended while the run goes on with another. */
+  function groupOver() { var g = S.st.status.group; return !!g && g.phase === "done" && g.name !== g.current; }
+  /** "Round 6 of 14", or the starting point; without a round in progress, after which one. */
+  function roundRead() {
+    var r = S.st.status.rounds || {};
+    if (r.current > 0) return { value: "Round " + r.current, of: r.planned && r.current <= r.planned ? "of " + r.planned : "" };
+    return { value: r.current === 0 ? "Starting point" : r.done ? "After round " + r.done : "Getting ready" };
+  }
+  /** Now: the round, and the runs of its open stage on as many cases; without one, what happens instead. */
+  function nowRead() {
+    var s = S.st.status, st = s.stage || {};
+    var runs = st.runs_planned ? EK.int(st.runs_done) + " of " + EK.int(st.runs_planned) + " runs done" + (st.cases ? " · on " + EK.plural(st.cases, "case") : "") : "";
+    return Object.assign({ label: "Now", sub: runs || (s.writing ? "" : String(s.now || "").replace(/\.$/, "")) }, roundRead());
+  }
+  function checkSub() {
+    var cases = EK.plural((S.st.status.stage || {}).cases || S.heldCount(), "held-back case");
+    return S.isBakeoff() ? "Running the starting point and " + branchCount() + " on " + cases : "adding runs on " + cases;
+  }
+  /** Now, in the final check: its runs, of those planned so far. */
+  function checkRead() {
+    var runs = checkRuns();
+    return runs && runs.runs_planned ? { label: "Now", value: EK.int(runs.runs_done), of: "of " + EK.int(runs.runs_planned) + " runs", sub: checkSub() }
+      : { label: "Now", value: S.isBakeoff() ? "Comparison" : "Final check", sub: checkSub() };
+  }
+  /** Left, with the time used; the time used alone when nothing says when it ends. */
+  function leftRead() {
+    var t = S.st.status.time || {}, check = (S.st.status.timeline || []).some(function (x) { return x.check; });
+    if (!t.left) return t.used ? { label: "Used", value: t.used } : null;
+    return { label: "Left", value: t.left, sub: [t.used ? t.used + " used" : "", check ? "check included" : ""].filter(Boolean).join(" · ") };
+  }
+  /** Ends: the day and time, and how sure: give or take, or *about* before there is a range; what it is based on in its note. */
+  function endsRead() {
+    var s = S.st.status, eta = s.eta || {}, words = eta.words || (s.time || {}).finish_at;
+    if (!words) return null;
+    var give = eta.spread_s != null ? "give or take " + EK.duration(eta.spread_s) : "";
+    return { label: "Ends", pre: give ? "" : "about", value: words, sub: give, at: "hero",
+      info: eta.basis_words ? { id: "eta", label: "How the end is estimated", text: eta.basis_words, open: !!(S.st.openNotes || {}).eta } : null };
+  }
+  /** Takes: the study's hours, before it has an end. */
+  function takesRead(from) {
+    var hours = (S.st.status.time || {}).hours;
+    return hours ? { label: "Takes", value: "About " + EK.hours(hours), of: from, at: "after" } : null;
+  }
+  /** Best so far: the figure in the direction's word, its measure and its cases, and never without *Not checked yet*. */
+  function bestRead() {
+    var b = bestPct(), goal = S.goalOf() || {};
+    if (b == null) return { label: "Best so far", value: "Nothing yet", at: "after" };
+    var words = EK.change(b, goal.direction).split(" % ");
+    return { label: "Best so far", value: words[1] ? words[0] + " %" : EK.capital(words[0]), of: words[1], at: "after", tag: "Not checked yet",
+      sub: (goal.says ? goal.says + ", " : "") + "on cases it learned from", found: foundWords() };
+  }
+  /** Since when the best has stood: "flat since round 4 (1 h 12 min)". */
+  function foundWords() { var best = S.st.status.best || {}; return bestPct() != null && best.found ? best.found.words : ""; }
+  /** Where a run that is over ended: the round (or the check) that was cut off, else after the last finished round. */
+  function endedRead() {
+    var s = S.st.status, cut = (s.timeline || []).filter(function (x) { return x.state === "cut"; }).slice(-1)[0], done = (s.rounds || {}).done;
+    if (!cut && !done) return null;
+    return { label: cut ? "Ended in" : "Ended", value: !cut ? "After round " + done : cut.check ? "The final check" : cut.round ? "Round " + cut.round : "The starting point", sub: ranFor() };
+  }
+  /** " in round 5", " in the final check", " after round 4"; nothing when it is not known. */
+  function endedWords() { var e = endedRead(); return !e ? "" : (e.label === "Ended in" ? " in " : " ") + lower(e.value); }
+  /** "stopped at 5 h 17 min": what a run that is over ran (`ran.used`). */
+  function ranFor() { var s = S.st.status, used = (s.ran || {}).used || (s.time || {}).used; return used ? "stopped at " + used : ""; }
+  /** Kept: the finished rounds and the combinations of a run that is over. */
+  function keptRead() {
+    var k = S.st.status.kept;
+    return k ? { label: "Kept", value: EK.int(k.rounds), of: k.rounds === 1 ? "round" : "rounds", sub: EK.plural(k.combinations, "combination") } : null;
   }
 
   // ------------------------------------------------------------------ the strip
+  /** The strip while nothing has an answer: the state row (a pulse or the mark, the state word, the life line, a title, the
+      buttons), the error or the readouts, the timeline, the final check's range so far, the facts. */
+  function liveStrip(x, facts) {
+    var s = S.st.status, t = s.time || {}, phone = EK.isPhone(), width = phone ? Math.max(260, window.innerWidth - 64) : Math.min(1280, window.innerWidth) - 112;
+    var line = EK.liveTimeline({ segments: s.timeline, now_s: t.now_s, eta: s.eta, steps: (s.best || {}).steps, started: t.started, last_s: (s.life || {}).last_s,
+      note: (s.life || {}).note, words: { now: t.ended || (S.isLive() ? "now" : ""), best: foundWords() }, width: width, phone: phone });
+    // Since when the best has stood is said on the timeline, or under the figure when there is no room for it there.
+    var onLine = String(line).indexOf('class="tl-note"') >= 0;
+    var reads = (x.reads || []).filter(Boolean).map(function (r) { return r.found && !onLine ? Object.assign({}, r, { sub: r.sub + " · " + r.found }) : r; });
+    function at(place) { return EK.readouts(reads.filter(function (r) { return (r.at || "pair") === place; }), { cls: "is-" + place }); }
+    var acts = x.acts.map(function (a) { return EK.button(a.text, Object.assign({ kind: "primary" }, a)); }), measure = measureOf();
+    return html`<section class="study-strip" aria-label="Status"><div class="strip-row">
+      ${S.isLive() && s.phase !== "queued" ? html`<span class="pulse breathe" aria-hidden="true"></span>` : EK.verdictMark(x.mark, 28)}
+      <div class="strip-state"><span class="type-label${x.kickerTone === "critical" ? " tone-critical" : ""}">${x.word}</span>
+        ${x.life ? html`<span class="strip-life">${x.life}</span>` : ""}${x.title ? html`<p class="strip-title">${EK.figures(x.title)}</p>` : ""}</div>
+      ${acts.length ? html`<div class="actions">${acts}</div>` : ""}</div>
+      ${x.error ? html`<pre class="strip-error">${x.error}</pre>` : phone ? html`${at("hero")}${at("pair")}` : EK.readouts(reads)}
+      ${line}${phone && !x.error ? at("after") : ""}
+      ${x.range ? html`<div class="strip-range"><span class="type-label">${[x.caption, x.range[3]].filter(Boolean).join(" · ")}</span>${EK.rangeBand(x.range, { direction: measure.direction, says: measure.says, width: phone ? width : 440 })}</div>` : ""}${facts}</section>`;
+  }
   function statusStrip() {
     var x = strip(), acc = x.tone === "accent", phone = EK.isPhone();
+    var facts = liveFacts(S.st.status).concat(runFacts());
+    var factLine = facts.length ? html`<div class="strip-facts${acc ? "" : " ink-2"}">${facts.map(function (f) { return html`<span>${f}</span>`; })}</div>` : "";
+    if (x.word) return liveStrip(x, factLine);
     var tl = timeline();
     if (x.stoppedAt) tl.stoppedAt = (tl.done || 0) + 1;
     var w = phone ? Math.max(280, window.innerWidth - 64) : 440;
     var vis = x.right === "timeline" ? EK.runTimeline(Object.assign({ width: w }, tl))
-      : x.right === "both" ? html`${EK.runTimeline(Object.assign({ width: w }, tl))}<div style="height:8px"></div>${EK.rangeStrip(x.range, { width: w })}`
+      : x.right === "both" ? html`${EK.runTimeline(Object.assign({ width: w }, tl))}${EK.rangeBand(x.range, { direction: measureOf().direction, says: measureOf().says, width: w })}`
       : x.range ? EK.rangeStrip(x.range, { width: w, onAccent: acc }) : "";
     var acts = x.acts.map(function (a) { return EK.button(a.text, Object.assign({ kind: "primary", onAccent: acc }, a)); });
     var rule = x.rule ? html`<p class="type-small strip-rule${acc ? "" : " ink-2"}">${S.st.results && S.st.results.final && S.st.results.final.posterior === false ? "The rule: use it at a 90 % chance or better, worst within 1 %." : "The rule: use it at a 95 % chance or better."} ${EK.link("Why", { act: "why", cls: acc ? "on-accent-link" : "" })}</p>` : "";
-    var facts = liveFacts(S.st.status).concat(runFacts());
-    var factLine = facts.length ? html`<div class="strip-facts${acc ? "" : " ink-2"}">${facts.map(function (f) { return html`<span>${f}</span>`; })}</div>` : "";
-    return html`<section class="status-strip${acc ? " is-accent" : ""}" aria-label="Status" aria-live="polite" aria-atomic="true">
+    return html`<section class="status-strip${acc ? " is-accent" : ""}" aria-label="Status">
       <div class="strip-main">${EK.verdictMark(x.mark, phone ? 36 : 44, acc)}<div class="strip-words">
         <span class="type-label${x.kickerTone === "accent" && !acc ? " accent-ink" : x.kickerTone === "critical" ? " tone-critical" : ""}">${x.kicker}</span>
         <p class="${acc ? "type-display" : "strip-head"}">${EK.figures(x.head)}${x.tag ? html` <span class="strip-tag">${x.tag}</span>` : ""}</p>
         ${x.why ? html`<p class="type-body strip-why">${x.why}</p>` : ""}<p class="type-body${acc ? "" : " ink-2"}">${x.sub || ""}</p>${againstDefaults(acc)}${factLine}${branchLines(acc)}</div></div>
       <div class="strip-side">${vis}${x.caption ? html`<span class="type-small${acc ? "" : " ink-2"}">${x.caption}</span>` : ""}
         ${acts.length ? html`<div class="actions">${acts}</div>` : ""}${rule}</div></section>`;
+  }
+  /** What is spoken when it changes: the state word and the headline, never the figures of every second. */
+  function said() {
+    var x = strip(), word = x.word && S.st.status.writing ? x.word.split(":")[0] : x.word || x.kicker;
+    return [word, String(x.head || "").replace(/\.$/, ""), x.tag].filter(Boolean).join(". ");
   }
   /** A warm-started study: the same held-back runs against the harness defaults, the verdict
       document's own line and note under the answer, verbatim (as `study verdict` prints it):
@@ -235,13 +345,18 @@
       button: short ? null : x.acts.filter(function (a) { return a.act === "stop" || a.act === "save-settings"; })[0],
       link: short ? { text: "The answer", act: "view", arg: "overview" } : null });
   }
+  /** The measure that decided, or will: the results document's, else the goal; `says` is what a sentence calls it. */
+  function measureOf() {
+    var goal = S.goalOf() || {}, measure = (S.st.results || {}).measure || goal;
+    return { direction: measure.direction, says: measure.says || (!measure.kpi || measure.kpi === goal.kpi ? goal.says : "") || measure.label };
+  }
   /** The verdict's two figures, "3.1 % lower · about 97 %": its `mean` in the direction of the measure that decided, and
       its `chance_words`. None without a mean, nor when they are those of another level than the goal (`numbers_from`). */
   function answerFigures() {
     var r = S.st.results || {}, f = r.final || {};
     if (f.mean == null || (r.numbers_from && r.numbers_from.level !== 1)) return "";
-    return [EK.change(f.mean, (r.measure || S.goalOf() || {}).direction), f.chance_words].filter(Boolean).join(" · ");
+    return [EK.change(f.mean, measureOf().direction), f.chance_words].filter(Boolean).join(" · ");
   }
 
-  Object.assign(S, { cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip });
+  Object.assign(S, { cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip, said: said });
 })();
