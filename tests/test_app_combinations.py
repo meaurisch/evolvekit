@@ -702,7 +702,7 @@ def test_the_reasons_count_what_the_table_shows(tmp_path, monkeypatch):
     assert by["error", "failed"]["runs"] == 1 and by["error", "failed"]["words"] == "Runs ended with an error: exit code 1."
     assert by["error", "out"] == {"kind": "error", "state": "out", "runs": 0, "combinations": 1, "todo": by["error", "failed"]["todo"],
                                   "words": "Could not be tried: could not apply response: no code.",
-                                  "key": by["error", "out"]["key"], "label": "Ended with error", "ids": [{"id": cid_of(12), "n": 12}]}
+                                  "key": by["error", "out"]["key"], "label": "Could not try", "ids": [{"id": cid_of(12), "n": 12}]}
     assert by["retried", None] == {"kind": "retried", "state": None, "runs": 1, "combinations": 0, "todo": "",
                                    "words": "Failed, then worked on a second try.", "key": "retried", "label": "Worked on retry",
                                    "ids": []}
@@ -879,10 +879,10 @@ def test_a_row_and_its_reason_agree(tmp_path):
                       "retried": "Worked on retry"}
     errors = {r["words"]: r["key"] for r in said if r["kind"] == "error"}
     assert len(errors) == len(set(errors.values())) == 3, "two errors with different messages differ"
-    assert {r["label"] for r in said if r["kind"] == "error"} == {"Ended with error"}
-    assert {r["reason"] for r in document["rows"]} == ({r["key"] for r in said} | {"quick", None}) - {"retried"}
-    assert all((r["reason"] is None) == (r["state"] in ("full", "running")) for r in document["rows"])
-    assert {r["reason"] for r in document["rows"] if r["state"] == "quick"} == {"quick"}
+    assert {(r["state"], r["label"]) for r in said if r["kind"] == "error"} == {("failed", "Ended with error"), ("out", "Could not try")}
+    assert {r["reason"] for r in document["rows"]} == ({r["key"] for r in said} | {None}) - {"retried"}
+    assert all((r["reason"] is None) == (r["state"] in ("full", "running", "quick")) for r in document["rows"]), \
+        "a quick look is no reason"
 
 
 def test_an_errors_key_stays_while_the_run_goes_on(tmp_path):
@@ -897,11 +897,11 @@ def test_an_errors_key_stays_while_the_run_goes_on(tmp_path):
     assert after[11]["reason"] == before != after[0]["reason"]
 
 
-def test_a_running_row_has_no_reason(tmp_path, monkeypatch):
+def test_a_running_row_and_a_quick_look_have_no_reason(tmp_path, monkeypatch):
     root = a_study(tmp_path)
     a_run(root, phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
     rows = by_number(combinations.document(root, RUN))
-    assert [rows[n]["reason"] for n in (15, 16, 19)] == [None, "quick", "twin"]
+    assert [rows[n]["reason"] for n in (15, 16, 19)] == [None, None, "twin"]
     assert rows[15]["on"] is None and rows[15]["today"] == {} and rows[15]["texts"] == {}
 
 
@@ -928,6 +928,20 @@ def test_a_row_says_on_how_many_cases_its_measures_are_and_todays_on_the_same(tm
     write(run_dir / "events.jsonl", events)
     assert by_number(combinations.document(root, RUN))[2]["today"] == {"tour_length": pytest.approx(150.0)}, \
         "not measured on one of the cases: left out, never estimated"
+
+
+@pytest.mark.parametrize("number, stage", [(2, "screen"), (3, "full")])
+def test_a_row_whose_measures_are_over_different_cases_says_no_number_of_them(tmp_path, number, stage):
+    root = a_study(tmp_path)
+    run_dir = a_run(root)
+    events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    for e in events:
+        if e.get("candidate_id") == cid_of(number) and e.get("stage") == stage and e.get("instance") == B and e.get("ok"):
+            del e["kpis"]["longest_leg"]
+    write(run_dir / "events.jsonl", events)
+    rows = by_number(combinations.document(root, RUN))
+    assert len(rows[number]["measures"]) == 2 and rows[number]["on"] is None
+    assert rows[5]["on"] == 3 and rows[10]["on"] == 2, "the others are as they were"
 
 
 def test_a_row_without_events_says_only_what_its_row_does(tmp_path):

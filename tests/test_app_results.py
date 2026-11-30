@@ -790,12 +790,12 @@ def test_the_guardrails_are_rules_in_the_tables_words(tmp_path):
 
     root, run = _answered(tmp_path)
     page = jobs.results(root, run, _best_of_it)
-    assert page["rules"] == ["neighbours at most 20", "Longest leg at most 5 km."]
+    assert page["rules"] == ["neighbours at most 20", "Longest leg at most 5 km"]
     why = next(r["why"] for r in combinations.document(root, run)["rows"] if r["n"] == 7)
-    assert why == "Broke a rule: " + page["rules"][1], "one function"
+    assert why == f"Broke a rule: {page['rules'][1]}.", "one function"
     assert "Rules a combination had to keep: neighbours at most 20; Longest leg at most 5 km.\n" in page["summary_text"]
     report = jobs.report_html(page)
-    assert "<h2>Rules a combination had to keep</h2>" in report and "<li>Longest leg at most 5 km.</li>" in report
+    assert "<h2>Rules a combination had to keep</h2>" in report and "<li>Longest leg at most 5 km</li>" in report
 
 
 def test_a_study_without_rules_has_none(tmp_path):

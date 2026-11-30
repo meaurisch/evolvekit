@@ -842,7 +842,7 @@ Clocks are local, with an English weekday.
 | `time.left_s`, `time.left`, `time.finish_at` | what is left until `eta.at`, in seconds and in words, and its local clock time (`13:50`): one calculation, which Home's card and `study status` say too. Without an end `left_s` and `finish_at` are `null` and `left` is `""`; `left` is `null` too while the run is `silent` or `gone` |
 | `time.used_s` | the seconds since the run, or its continuation, started; of a resumed search and of a run whose process died, the seconds it ran |
 | `in_flight` | the runs going, the longest first: `{combination, n, case, running_s, timeout_s}`; `combination` and `n` are `null` for the starting point. The final check's own while it runs |
-| `runs` | `{total, finished, failed, reasons}` of the search; `reasons` is `combinations.reasons`, whose `runs` add up to `failed`: `{key, label, kind, state, words, todo, runs, combinations, ids}`. `key` is stable and fits an address (its kind, such as `time` or `twin`; an error's `error-` and a short code made from its message, so two errors with different messages differ), `label` says it in up to three words (*Out of time*, *Broke a rule*, *Same as another*, *Run stopped*, *Ended with error*, *Worked on retry*), and `ids` are its combinations, `{id, n}` in the table's order: the rows of `combinations` whose `reason` is the key, `combinations` of them. A quick look is no reason |
+| `runs` | `{total, finished, failed, reasons}` of the search; `reasons` is `combinations.reasons`, whose `runs` add up to `failed`: `{key, label, kind, state, words, todo, runs, combinations, ids}`. `key` is stable and fits an address (its kind, such as `time` or `twin`; an error's `error-` and a short code made from its message, so two errors with different messages differ), `label` says it in up to three words (*Out of time*, *Broke a rule*, *Same as another*, *Run stopped*, *Ended with error*, *Could not try* for an error that kept it from being run, *Worked on retry*), and `ids` are its combinations, `{id, n}` in the table's order: the rows of `combinations` whose `reason` is the key, `combinations` of them. A quick look is no reason |
 | `timeline` | `{round, start_s, end_s, state, runs_done, runs_planned}` per round, 0 the starting point, then `{check: true, start_s, …}`, the final check; `state` is `done`, `running`, `planned` or `cut` (the run ended in it). A running round has its stage's runs, a planned one none (`null`), a cut one no `runs_planned`. `end_s` of a running or planned segment is expected: a round takes the median of the finished ones, else the plan's `round_s`, no round ends after the check begins, and the last segment ends where `eta` says the run does: when a campaign's window ends it first, at the window, in the round that is cut there and with no check after it. Planned rounds are there while the run searches and when its process died: only as many as the end counts on, which the time or a search that settles makes fewer than `rounds.planned`. The check is absent when no case is held back, and on a finished run that had nothing to check; a bake-off has it alone. Empty on a queued run and on one that ended before its first event |
 | `best.found` | `{elapsed_s, round, rounds_since, words}`: when the best was found, the finished rounds since, and *found in round 6* or *flat since round 4 (1 h 12 min)*; `null` while the starting point is the best |
 | `best.steps` | `[{s, pct}]`, the best so far per finished round: `tries`' `best_line` on the timeline's seconds |
@@ -869,7 +869,7 @@ A row has `id`, `n` (the number people see), `round` and:
 |---|---|
 | `state` | the first that holds: `running` (of the round a live search is in, and not yet measured), `out` (never measured, or measured and not counted), `failed` (its runs did not finish; a run that worked on its retry makes nothing failed), `quick` (stopped before every study case, or cut off by a stop with a result), `full` |
 | `why`, `why_kind` | one plain sentence (empty for `full` and `running`) and its kind: `time`, `error`, `rule`, `twin`, `quick`, `stopped` or `null` |
-| `reason` | the `key` of its reason in `status`' `runs.reasons`, `quick` for a quick look; `null` for `full` and `running` |
+| `reason` | the `key` of its reason in `status`' `runs.reasons`; `null` for `full`, `running` and `quick` |
 | `came_from`, `came_from_start` | the parent's `{id, n}`; `null` for a child of the starting point, and then `came_from_start` is `true` |
 | `by` | `search` for values drawn without a model, `ai` for a model's, else `null` (also an operator the engine does not know) |
 | `finished_s` | when its last run finished, in the seconds the run had been running (the time between sessions left out); `null` while it runs or when it never ran |
@@ -877,7 +877,7 @@ A row has `id`, `n` (the number people see), `round` and:
 | `checked` | the verdict document's decision (`use`, `keep`, `worse`, `single`) on the combination the final check checked; `null` on every other row, while the check runs, without an answer, and for a kind of case whose *use* the run still holds back |
 | `change_pct` | the goal's change against the starting point on the cases it was run on, positive when better, as in `tries`; `null` while it runs, without a result and for `failed` |
 | `measures` | `{name: value}`, the averages on the same cases; a missing one is left out, never estimated |
-| `on` | on how many cases its `measures` are; `null` without measures, and where the run's events do not say |
+| `on` | on how many cases its `measures` are; `null` without measures, where the run's events do not say, and when they are not all over as many |
 | `today` | on every row but a `full` one: `{name: value}`, the starting point's `measures` on those very cases; one it does not have on each of them is left out |
 | `texts` | `{name: text}`, the values of its data changes in words, as `results` writes `new_text` (*2.82 (×0.939)*); of no other setting |
 | `settings`, `differs` | `{name: value}` of the tuned ones, and the names that are not the starting point's; empty when the run kept none (a repeat, an answer that could not be applied) |
@@ -951,7 +951,7 @@ names. `results` carries `measure`, `numbers_from`, `found`, `near`, `measures`,
 `check`, `why_not_search` and `unchanged` under the same names; none of the last
 six has a say in `decision`, `line` or `advice`. Its `by_case.held` rows have the
 `outcome` of the document's `by_case` (not while the run is live), its `rules`
-one sentence per guardrail after the study's rules (*Longest leg at most 5 km.*,
+one sentence per guardrail after the study's rules (*Longest leg at most 5 km*,
 the words the combinations table says it broke), and its `context` the set-up as
 the run itself recorded it in the `study.yaml` it keeps: `application`
 (`{name, version}`), `harness` (`{title, version}`) and `cases`

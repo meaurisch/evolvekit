@@ -91,7 +91,7 @@ from evolvekit.stats import Posterior, pct_from_log
 
 __all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran",
            "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "tried_of", "why_keep",
-           "why_not_search", "with_ranges", "withhold"]
+           "why_not_search", "with_ranges", "withhold", "withhold_results"]
 
 SCHEMA = 2
 """Bumped when a key of the document changes meaning."""
@@ -786,6 +786,9 @@ def why_keep(decision: str, words: dict[str, Any], rows: list[dict[str, Any]], d
 RANGE_KEYS = ("low", "high", "choices")
 WITHHELD = ("near", "measures", "why_not_search", "check")
 """The keys a kind of case has not while the run holds its answer back (`withhold`)."""
+HELD_FIGURES = ("mean", "ci95", "range90", "worst_pct", "chance", "chance_words", "chance_margin", "why_keep", "levels",
+                "read_twice", "next")
+"""What its results' `final` drops then (`withhold_results`): its figures and their words."""
 
 
 def _counts(rows: list[dict[str, Any]]) -> dict[str, int]:
@@ -964,19 +967,29 @@ def with_ranges(root: Path, run_dir: Path, study: Any, harness: Any, changed: li
 
 
 def withhold(document: dict[str, Any]) -> None:
-    """Takes from `document` (a kind of case's, or its results) what says anything of an answer that the run still
-    holds back: the keys of `WITHHELD`, `held_back`'s counts, and of the results each measure's `outcome` and
-    `change_pct` (`kpis`) and each held-back case's `outcome`. When the best was found says nothing of it."""
+    """Takes from `document` (a kind of case's) what says anything of an answer that the run still holds back: the keys
+    of `WITHHELD` and `held_back`'s counts. When the best was found says nothing of it."""
     for key in WITHHELD:
         document.pop(key, None)
     for key in OUTCOMES:
         (document.get("held_back") or {}).pop(key, None)
-    for row in document.get("kpis") or []:
+
+
+def withhold_results(data: dict[str, Any], own: dict[str, Any], study: Any, harness: Any) -> None:
+    """Takes from a kind of case's results (`jobs.results`) what says anything of an answer that the run still holds
+    back, whose document is `own`: what `withhold` does, each measure's `outcome` and `change_pct` (`kpis`), each
+    held-back case's `outcome`, and the level the answer is read on, which says the goal that decided: `measure` is the
+    first goal's. `final` has the document's words and no figure."""
+    withhold(data)
+    for row in data["kpis"]:
         row.pop("outcome", None)
         row.pop("change_pct", None)
-    if isinstance(document.get("by_case"), dict):  # the results'
-        for row in document["by_case"]["held"]:
-            row.pop("outcome", None)
+    for row in data["by_case"]["held"]:
+        row.pop("outcome", None)
+    data.pop("numbers_from", None)
+    data["measure"] = _measure_of(study, harness, data["goal"]["kpi"], data["goal"]["direction"])
+    data["final"] = {**{k: v for k, v in data["final"].items() if k not in HELD_FIGURES}, "decision": "pending",
+                     "state": "missing", "confirmed": False, "line": own.get("line") or "", "advice": own.get("advice") or ""}
 
 
 def _repeated(run_dir: Path) -> int:

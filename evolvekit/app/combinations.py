@@ -44,12 +44,14 @@ A row's `state` is the first that holds:
 `why` is one plain sentence (empty for `full` and `running`), from what the
 engine recorded and never invented; `why_kind` is `time`, `error`, `rule`,
 `twin`, `quick`, `stopped` or `None`, the kinds `reasons` counts. `reason` is
-the `key` of its reason (`reason_key`): the rows of a reason are its `ids`.
+the `key` of its reason (`reason_key`): the rows of a reason are its `ids`. A
+`full`, a `running` and a `quick` row have none.
 
 `change_pct` is the one figure of a combination everywhere (`tries.change_of`),
 positive when better; `measures` are the averages on the same cases, a missing
 one left out and never estimated. `on` is the number of cases they are over
-(`None` without measures, and where the events do not say). Every row but a
+(`None` without measures, where the events do not say, and when they are not
+all over as many). Every row but a
 `full` one also has `today`, the starting point's `measures` on those very
 cases: one it does not have on each of them is left out. `texts` are the values
 of the data changes in words, as the results document writes `new_text`
@@ -299,13 +301,16 @@ class _Run:
         stage, ran = self.reading.furthest(cid), self.reading.runs.get(cid) or {}
         if self.reading.full_look(cid, row):
             own, start = self.in_row(row), self.in_row(self.seed or {})
-            on, today = len(ran.get(self.final) or self.names), {name: start[name] for name in own if name in start}
+            at, today = self.final, {name: start[name] for name in own if name in start}
         elif stage is None:  # on which cases nobody says
             return self.in_row(row), None, {}
         else:
             own, today = self.at_stage(cid, stage)
-            on = len(ran[stage])
-        return own, on if own else None, today
+            at = stage
+        # Over how many cases each measure is: the events' word, else every study case of a full look.
+        over = {sum(1 for by_run in (ran.get(at) or {}).values() if any(name in kpis for kpis in by_run.values())) for name in own}
+        over = over - {0} or {len(self.names)}
+        return own, over.pop() if own and len(over) == 1 else None, today
 
     def cells(self, cid: str | None) -> list[tuple[str, str | None, float | None, float | None]]:
         """`(case, outcome, start, value)` per study case in the study's order, at the furthest stage `cid` reached."""
@@ -506,7 +511,7 @@ class _Run:
         measures, on, today = ({}, None, {}) if running else self.measured(cid, row)
         out = {
             "id": cid, "n": tries.number_of(cid), "round": tries.round_of(row), "state": state, "why": why, "why_kind": kind,
-            "reason": reason_key(kind, state, (error or {}).get("message", "")) if kind else None,
+            "reason": reason_key(kind, state, (error or {}).get("message", "")) if kind not in (None, "quick") else None,
             "came_from": {"id": parent, "n": tries.number_of(parent)} if parent and parent not in self.starts else None,
             "came_from_start": bool(parent) and parent in self.starts, "by": _drawn_by(row.get("operator")),
             "finished_s": None if running or ended is None else round(ended, 3), "best": cid == best,
@@ -685,6 +690,8 @@ _REASON_WORDS = {
     "stopped": "The run stopped before they were measured.",
     "retried": "Failed, then worked on a second try.",
 }
+_NOT_TRIED = "Could not try"
+"""The label of an error that kept a combination from being run."""
 _REASON_LABELS = {"time": "Out of time", "error": "Ended with error", "rule": "Broke a rule", "twin": "Same as another",
                   "stopped": "Run stopped", "retried": "Worked on retry"}
 
@@ -712,7 +719,7 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
         about[key], runs[key] = (kind, state, message), runs.get(key, 0) + 1
     for row in document["rows"]:
         key, kind, error = row["reason"], row["why_kind"], row.get(ERROR) or {}
-        if kind in (None, "quick"):
+        if key is None:
             continue
         if key not in about:
             about[key] = (kind, row["state"], error.get("message", row["why"]) if kind == "error" else "")
@@ -724,7 +731,7 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
     out = []
     for key in dict.fromkeys([*ids, *runs]):
         kind, state, message = about[key]
-        out.append({"key": key, "label": _REASON_LABELS[kind], "kind": kind, "state": state, "todo": _todo(kind, message),
+        out.append({"key": key, "label": _NOT_TRIED if (kind, state) == ("error", "out") else _REASON_LABELS[kind], "kind": kind, "state": state, "todo": _todo(kind, message),
                     "runs": runs.get(key, 0), "combinations": len(ids.get(key, [])), "ids": ids.get(key, []),
                     "words": message if key in verbatim else _reason_words(kind, message, key in ran or key in runs)})
     return sorted(out, key=lambda r: (-r["combinations"], -r["runs"], r["kind"], r["words"]))

@@ -1490,7 +1490,7 @@ def _summary_text(data: dict[str, Any]) -> str:
     if side:
         lines.append("Other measures on the held-back cases: " + "; ".join(side) + ".")
     if data.get("rules"):
-        lines.append("Rules a combination had to keep: " + "; ".join(rule.rstrip(".") for rule in data["rules"]) + ".")
+        lines.append("Rules a combination had to keep: " + "; ".join(data["rules"]) + ".")
     changed = [c for c in data["changed"] if c["changed"]]
     kept = [c for c in data["changed"] if not c["changed"]]
     if changed:
@@ -1506,9 +1506,6 @@ PER_GROUP_DOWNLOADS = (
     {"name": "rule", "label": f"Which cases get which settings ({RULE_MD})"},
 )
 """The two files of a finished per-group run, beside its group's own downloads."""
-HELD_FIGURES = ("mean", "ci95", "range90", "worst_pct", "chance", "chance_words", "chance_margin", "why_keep", "levels",
-                "read_twice", "next")
-"""What a group's `final` drops while the verdict holds its "use" (`results`): its figures and their words."""
 
 
 def results(root: Path, run: str, document_of: DocumentOf, group: str | None = None) -> dict[str, Any]:
@@ -1531,16 +1528,7 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
     own = (document.get("groups") or {}).get(picked[0]) or {}
     if own.get("decision") == "pending" and data["final"].get("decision") == "use":
         # Held until every kind of case is read (Holm): the page says the document's words, and no figure.
-        data["final"] = {
-            **{k: v for k, v in data["final"].items() if k not in HELD_FIGURES},
-            "decision": "pending", "state": "missing", "confirmed": False,
-            "line": own.get("line") or "", "advice": own.get("advice") or "",
-        }
-        verdict_doc.withhold(data)
-        # With goals in order of importance, the level it is read on says which one decided.
-        data.pop("numbers_from", None)
-        data["measure"] = verdict_doc._measure_of(run_study_of(root, picked[1]), load_harness(root / "harness"),
-                                                  data["goal"]["kpi"], data["goal"]["direction"])
+        verdict_doc.withhold_results(data, own, run_study_of(root, picked[1]), load_harness(root / "harness"))
     data["final"]["recheck"] = None  # a per-group run is not checked again (D37)
     data["can_continue"] = False
     if job.get("phase") == "done":
@@ -1654,7 +1642,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
             "test": {"start": held_start.get(name), "best": held_best.get(name)},
         })
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
-    rules = [c.says for c in study.constraints] + [f"{combinations.guardrail_text(study, harness, g)}." for g in study.guardrails]
+    rules = [c.says for c in study.constraints] + [combinations.guardrail_text(study, harness, g) for g in study.guardrails]
 
     changed = verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best))
     kinds = {"settings"} if study.tuned_settings() else set()
