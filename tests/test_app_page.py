@@ -78,7 +78,7 @@ COMPONENTS = [
     "planBar", "tuneDrawer", "settingRow", "infoTip", "goalPicker", "serviceChoice", "numberUnit", "statusStrip",
     "runTimeline", "intervalStrip", "verdictMark", "triesPlot", "casesView", "settingsPanel", "hoverCard", "chosenChip",
     "companion", "assistantDrawer", "proposalCard", "chatBubble", "compareView", "casePair", "runList", "lockedPage",
-    "viewTabs", "textInput", "pepper", "mark",
+    "viewTabs", "textInput", "pepper", "mark", "compactStrip", "reservedPlace",
 ]
 
 
@@ -325,7 +325,8 @@ def test_the_study_page_notices_a_new_run_and_a_runs_end():
     assert "if (!S.st.status || !isLive()) return;" not in STUDY_PAGE, "the poll no longer stops once no run is live"
     watch = _page_function(STUDY_PAGE, "watchRuns")
     assert "newerRun(" in watch and "follow(" in watch and 'EK.drawerKind() === "runs"' in watch
-    assert "study-head" in watch and "notices()" in watch
+    assert "drawHead()" in watch and "drawNotices()" in watch
+    assert "study-head" in _page_function(STUDY_PAGE, "drawHead") and "notices()" in _page_function(STUDY_PAGE, "drawNotices")
     drawer = _page_function(STUDY_PAGE, "runsDrawer")
     assert 'kind: "runs"' in drawer and "watchRuns(" in drawer, "the drawer opens on what is known, then brings it up to date"
     out = _node(_page_function(STUDY_PAGE, "newerRun"), _page_function(STUDY_PAGE, "runsKey"), """
@@ -360,11 +361,11 @@ def test_a_code_study_speaks_of_code_not_settings():
     "SETTING / TODAY / NEW" table. Its third view is Code (what each combination changed), the Tries
     plot's line is today's code, and the hand-over shows the change against today's code."""
     out = _node("""process.stdout.write(JSON.stringify({
-      code: String(EK.viewTabs("code", {tries: 3, cases: 5, code: 2}, ["tries", "cases", "code"])),
-      plain: String(EK.viewTabs("tries", null))}));""")
+      code: String(EK.viewTabs("code", {cases: 5, code: 2}, ["overview", "code", "cases", "run"])),
+      plain: String(EK.viewTabs("overview", null, ["overview", "settings", "cases", "run"]))}));""")
     assert ">Code<" in out["code"] and "Settings" not in out["code"] and 'data-arg="code"' in out["code"]
-    assert ">Settings<" in out["plain"], "a settings study keeps its three views"
-    assert "function viewKeys" in STUDY_PAGE and "EK.viewTabs(S.st.view, phone ? null : counts, viewKeys())" in STUDY_PAGE
+    assert ">Settings<" in out["plain"] and ">Code<" not in out["plain"], "a settings study keeps its Settings"
+    assert "EK.viewTabs(S.st.view, " in STUDY_PAGE and "viewKeys())" in _page_function(STUDY_PAGE, "tabsHtml")
     view = _page_function(STUDY_PAGE, "codeView")
     assert "diffWords(c.diff_stat)" in view and 'act: "details"' in view and "EK.better" not in view and ".pct" not in view, \
         "the Code view lists the changes; the figures stay in Tries, on one base"
@@ -460,7 +461,7 @@ def test_the_strip_says_the_ai_spend_and_the_pace_while_a_run_searches():
     assert "r.spent" in spent and "s.spent" in spent, "the verdict's spend once finished, the live one before"
     details = _page_function(STUDY_PAGE, "details")
     assert "spentNow()" in details and "AI spend" in details, "Details' facts carry the spend"
-    assert "details-spent" in _page_function(STUDY_PAGE, "update"), "an open Details follows the live spend"
+    assert "drawView()" in _page_function(STUDY_PAGE, "update"), "The run follows the live spend, as every tab"
     for word in ("better", "gain"):
         assert word not in _page_function(STUDY_PAGE, "liveFacts")
 
@@ -482,7 +483,7 @@ def test_while_the_ai_writes_a_rounds_changes_the_strip_says_so():
 
 
 def test_the_tab_counts_follow_the_plot_and_the_chip_ends_with_the_verdict():
-    """Persona round 2, D5: the Tries and Code tabs said "0" while dots and a best so far were on the plot;
+    """Persona round 2, D5: the Tries (now Overview, without a count) and Code tabs said "0" while dots and a best so far were on the plot;
     after the verdict the chip still read "7.4 % lower on the cases it learned from, not checked". The
     counts are redrawn with the plot; once the final check has decided, the chip says the decision on the
     checked combination and no figure on any."""
@@ -498,8 +499,8 @@ def test_the_tab_counts_follow_the_plot_and_the_chip_ends_with_the_verdict():
         chipLive: String(EK.chosenChip(c, {pct: 7.4, direction: "lower"})),
         chipDone: String(EK.chosenChip(c, {after: chipAfter("keep", "c1", c)})),
         chipOther: String(EK.chosenChip(c, {after: chipAfter("keep", "c9", c)}))}));""")
-    assert out["counts"] == {"tries": 3, "cases": 2, "settings": 0, "code": 2}, out["counts"]
-    assert out["none"] is None and out["empty"] == {"tries": 0, "cases": 0, "settings": 0, "code": 0}
+    assert out["counts"] == {"cases": 2, "settings": 0, "code": 2}, out["counts"]
+    assert out["none"] is None and out["empty"] == {"cases": 0, "settings": 0, "code": 0}
     assert out["live"] is None and out["liveSearch"] is None, "no decision: the figure, labelled as not checked"
     assert out["stopped"] == out["skipped"] == out["missing"] == out["failed"] == "", "no check, no figure either"
     assert out["checked"] == "final check: keep" and out["use"] == "final check: use it" and out["other"] == ""
@@ -508,8 +509,8 @@ def test_the_tab_counts_follow_the_plot_and_the_chip_ends_with_the_verdict():
         assert "not checked" not in done and "%" not in done and "17" in done, done
     assert "final check: keep" in out["chipDone"]
     draw_view = _page_function(STUDY_PAGE, "drawView")
-    assert "syncCounts()" in draw_view, "the counts are redrawn with the plot"
-    assert "tabCounts(" in _page_function(STUDY_PAGE, "syncCounts") and "tabCounts(" in _page_function(STUDY_PAGE, "draw")
+    assert "syncTabs()" in draw_view, "the counts are redrawn with the plot"
+    assert "tabCounts(" in _page_function(STUDY_PAGE, "syncTabs") and "tabCounts(" in _page_function(STUDY_PAGE, "tabsHtml")
     assert "chipAfter(" in _page_function(STUDY_PAGE, "chipFigure")
 
 
@@ -1046,7 +1047,8 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
     """Fix round 1: a campaign that finished while the Study page was open said so only after a
     reload. Each runs poll brings the campaign (its line, when its runs ran); the notice and the
     strip are drawn again when it changed, even with the runs the same."""
-    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "watchRuns")), """
+    out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "watchRuns", "stripNow", "drawStrip",
+                                                          "drawHead", "drawNotices", "placeOf", "redraw")), """
       var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}};
       document.getElementById = function (id) { return els[id] || null; };
       function isLive() { return false; }
@@ -1060,7 +1062,7 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
         history_line: "Ran in its windows: Sat 00:04 – Sun 09:27", history_by_run: {r1: "Ran in its windows: Sat 00:04 – Sun 09:27"}}};
       EK.get = function () { return Promise.resolve(answer); };
       EK.isCurrent = function () { return true; };
-      S.st = {gen: 1, slug: "w", run: "r1", status: {phase: "done"},
+      S.st = {gen: 1, slug: "w", run: "r1", view: "overview", status: {phase: "done"},
         doc: {runs: runs, state: {campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}},
               campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}}};
       watchRuns().then(function () {
@@ -1252,3 +1254,260 @@ def test_the_tries_legend_says_one_case_not_1_cases():
     legend = legend[:legend.index("};")]
     assert '(d.cases.length === 1 ? " case" : " cases")' in legend
     assert '(d.quick_cases === 1 ? " case" : " cases")' in legend
+
+
+# ---------------------------------------------------------------------------
+# v2 stage 3b: one strip, tabs under it
+# ---------------------------------------------------------------------------
+
+STUDY_SCRIPTS = ["plots.js", *(f"pages/{p.name}" for p in sorted((STATIC / "js" / "pages").glob("study*.js")))]
+
+
+def _study(*parts: str):
+    """`parts` under node with the whole Study page loaded: `S` is the page's `EK.study`, `study(o)` gives it a run
+    (a study of one goal, searching, without AI help, unless `o` says otherwise), `phone(true)` a narrow window."""
+    scripts = [(STATIC / "js" / name).read_text(encoding="utf-8") for name in STUDY_SCRIPTS]
+    return _node(*scripts, """
+      S = EK.study;
+      var narrow = false;
+      function phone(on) { narrow = on; }
+      window.matchMedia = function () { return {matches: narrow}; };
+      window.innerWidth = 1280;
+      document.getElementById = function () { return null; };
+      function study(o) {
+        o = o || {};
+        S.st = {slug: "t", run: "r1", group: "", view: "overview", chosen: null, h: {settings: []},
+          doc: {study: {name: "Tours", goal: {levels: o.levels || [{kpi: "length", direction: "lower"}]}, vary: o.code ? {code: {}} : {settings: {a: "tune"}},
+                        cases: {training: ["a.json", "b.json"], test: ["c.json"]}, budget: {hours: 1}},
+                runs: [{id: "r1", started_at: "2026-11-08T17:19:00"}], state: {}},
+          status: Object.assign({phase: "search", rounds: {done: 2, planned: 4}, time: {}, best: {}, spent: null,
+                                 goal: {kpi: "length", says: "tour length", label: "Tour length", direction: "lower"}}, o.status),
+          tries: o.tries || null, results: o.results || null};
+      }
+      """, *parts)
+
+
+def test_the_study_page_opens_on_overview_and_reads_old_addresses():
+    """`?view=` as it was written down before (`tries`), as 3c will write it (`combinations`), as a code study's and a
+    settings study's links say it, and anything else: the tab it opens."""
+    out = _study("""
+      study();
+      var plain = {};
+      [undefined, "", "tries", "combinations", "nonsense", "overview", "settings", "code", "cases", "run", "tradeoff", "ai"]
+        .forEach(function (v) { plain[String(v)] = S.viewOf(v); });
+      study({code: true, levels: [{kpi: "a"}, {kpi: "b"}], status: {spent: {line: "AI: $0.50"}}});
+      process.stdout.write(JSON.stringify({plain: plain, code: ["settings", "code", "tradeoff", "ai"].map(S.viewOf)}));""")
+    assert out["plain"] == {"undefined": "overview", "": "overview", "tries": "overview", "combinations": "overview",
+                            "nonsense": "overview", "overview": "overview", "settings": "settings", "code": "settings",
+                            "cases": "cases", "run": "run", "tradeoff": "overview", "ai": "overview"}
+    assert out["code"] == ["code", "code", "tradeoff", "ai"]
+    assert "viewOf(query.view)" in _page_function(STUDY_PAGE, "render")
+
+
+def test_the_tabs_of_a_study_with_one_goal_and_no_ai_show_no_reserved_tab():
+    out = _study("""
+      var both = [{kpi: "a"}, {kpi: "b"}], ai = {spent: {line: "AI: $0.00 of $1.50"}};
+      function keys(o) { study(o); return S.viewKeys().join(" "); }
+      study();
+      process.stdout.write(JSON.stringify({plain: keys(), goals: keys({levels: both}), ai: keys({status: ai}),
+        all: keys({levels: both, status: ai, code: true}),
+        words: (String(EK.viewTabs("run", {cases: 2}, ["overview", "combinations", "settings", "code", "cases", "run", "tradeoff", "ai"]))
+          .match(/<button[^>]*>[^<]*/g) || []).map(function (b) { return b.split(">")[1]; })}));""")
+    assert out["plain"] == "overview settings cases run"
+    assert out["goals"] == "overview settings cases run tradeoff" and out["ai"] == "overview settings cases run ai"
+    assert out["all"] == "overview code cases run tradeoff ai"
+    assert out["words"] == ["Overview", "Combinations", "Settings", "Code", "Cases", "The run", "Trade-off", "AI"]
+
+
+def test_a_reserved_tab_says_one_sentence_and_nothing_else():
+    out = _study("""
+      study({levels: [{kpi: "a"}, {kpi: "b"}], status: {spent: {line: "AI: $0.00 of $1.50"}}});
+      function words(view) { S.st.view = view; return String(S.viewHtml(view)).replace(/<[^>]*>/g, "").trim(); }
+      process.stdout.write(JSON.stringify({tradeoff: words("tradeoff"), ai: words("ai"), chip: String(S.chipHtml())}));""")
+    assert out["tradeoff"] == "Designed next: the trade-off between your goals."
+    assert out["ai"] == "Designed next: what the AI proposed, and what came of it."
+    assert out["chip"] == "", "no hint to click a dot where there is none"
+
+
+def test_results_are_fetched_again_when_the_phase_or_the_round_changes():
+    """While it searches the results waited for the end, so The run's facts stood still. `wantsResults(before, after)`
+    reads two status documents; `load` asks it."""
+    out = _study("""
+      function s(phase, done, current, group) { return {phase: phase, rounds: {done: done, current: current, planned: 4}, group: group && {name: group}}; }
+      process.stdout.write(JSON.stringify({
+        first: S.wantsResults(null, s("search", 0, 1)), same: S.wantsResults(s("search", 2, 3), s("search", 2, 3)),
+        queued: S.wantsResults({phase: "queued"}, {phase: "queued"}),
+        phase: S.wantsResults(s("starting", 0, 0), s("search", 0, 1)), round: S.wantsResults(s("search", 2, 3), s("search", 3, 4)),
+        current: S.wantsResults(s("search", 2, null), s("search", 2, 3)), kind: S.wantsResults(s("search", 2, 3, "a"), s("search", 2, 3, "b")),
+        check: S.wantsResults(s("check", 4), s("check", 4)), done: S.wantsResults(s("check", 4), s("done", 4)), ended: S.wantsResults(s("done", 4), s("done", 4))}));""")
+    assert out == {"first": True, "same": False, "queued": False, "phase": True, "round": True, "current": True, "kind": True,
+                   "check": True, "done": True, "ended": True}
+    load = _page_function(STUDY_PAGE, "load")
+    assert "wantsResults(before, " in load and '"/results"' in load
+
+
+def test_load_takes_the_results_after_the_status_that_wants_them():
+    """A round that ended: the new status and the results of that round are put on the page together."""
+    out = _study("""
+      study({status: {rounds: {done: 2, planned: 4}}, results: {n: 2}});
+      var asked = [], round = 2;
+      EK.get = function (path) { asked.push(path.replace(/.*[/]/, "").replace(/[?].*/, ""));
+        return Promise.resolve(/status/.test(path) ? {run: "r1", phase: "search", rounds: {done: round, planned: 4}} : /results/.test(path) ? {n: round} : null); };
+      S.load().then(function () {
+        var still = asked.slice();
+        round = 3; asked = [];
+        return S.load().then(function () { process.stdout.write(JSON.stringify({still: still, moved: asked, n: S.st.results.n, done: S.st.status.rounds.done})); });
+      });""")
+    assert out == {"still": ["status", "tries"], "moved": ["status", "tries", "results"], "n": 3, "done": 3}
+
+
+def test_an_answer_that_comes_after_a_later_one_is_dropped():
+    out = _study("""
+      study();
+      var waiting = [];
+      EK.get = function (path) { return new Promise(function (answer) { waiting.push([path, answer]); }); };
+      function answer(from, phase) { waiting.slice(from, from + 2).forEach(function (w) { w[1](/status/.test(w[0]) ? {run: "r1", phase: phase, rounds: {done: 2, planned: 4}} : null); }); }
+      var slow = S.load(), fast = S.load();
+      answer(2, "search");
+      fast.then(function () {
+        S.st.status.newer = true;
+        answer(0, "search");
+        return slow;
+      }).then(function () { process.stdout.write(JSON.stringify(S.st.status.newer === true)); });""")
+    assert out is True
+
+
+def test_the_tabs_scroll_sideways_on_a_phone_and_show_no_counts():
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    rules = "".join(re.findall(r"@media \(max-width: 759\.98px\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}", css))
+    tabs = re.search(r"\.tabs \{([^}]*)\}", rules).group(1)
+    assert "overflow-x: auto" in tabs and "flex-wrap: nowrap" in tabs
+    assert re.search(r"\.tab-count \{[^}]*display: none", rules), "a window made narrow hides the counts too"
+    tab = re.search(r"\.tab \{([^}]*)\}", css).group(1)
+    assert "min-height: 44px" in tab and "white-space: nowrap" in tab and "flex: none" in tab
+    assert ".tab:focus-visible { outline-offset: -2px; }" in css, "the box that scrolls would cut the focus ring"
+    out = _study("""
+      study({tries: {available: true, cases: ["a", "b"], parameters: [{name: "a"}], combinations: []}});
+      var wide = String(S.tabsHtml());
+      phone(true);
+      process.stdout.write(JSON.stringify({wide: wide, phone: String(S.tabsHtml())}));""")
+    assert out["wide"].count("tab-count") == 2 and "tab-count" not in out["phone"], "Settings 1, Cases 2"
+
+
+def test_the_compact_strip_has_the_state_the_headline_and_one_button():
+    """On every tab but Overview: a mark or a pulse, the state word, the same headline, and one button: Stop, or Save
+    settings file on use. On a phone, with a decision, the decision's word and the verdict's own two figures, with a
+    link to Overview; the figures only when they are the goal's."""
+    out = _study("""
+      var final = {state: "confirmed", decision: "use", line: "Probably better: 3.1 % lower tour length.", advice: "Use the new settings.",
+                   mean: 3.1, chance: 0.97, chance_words: "about 97 %", range90: [0.9, 5.3], n: 5};
+      function r(f, more) { return Object.assign({final: Object.assign({}, final, f), downloads: [{name: "settings_json"}],
+        measure: {direction: "lower"}, best_id: "c1"}, more); }
+      function strip(o, small) { phone(!!small); study(o); S.st.view = "cases"; var h = String(S.compactStrip()); phone(false); return h; }
+      var done = {phase: "done"};
+      process.stdout.write(JSON.stringify({
+        live: strip({status: {best: {pct: 3.8, says: "3.8 % lower tour length"}}}),
+        none: strip(), livePhone: strip({status: {best: {pct: 3.8, says: "3.8 % lower tour length"}}}, true),
+        queued: strip({status: {phase: "queued", sentence: "Waiting for 'Other' to finish."}}),
+        check: strip({status: {phase: "check"}}),
+        use: strip({status: done, results: r()}), keep: strip({status: done, results: r({decision: "keep", state: "unclear", recheck: {label: "Again"}})}),
+        failed: strip({status: {phase: "failed", error: "no such file", can_resume: true}}),
+        usePhone: strip({status: done, results: r()}, true),
+        higher: strip({status: done, results: r({}, {measure: {direction: "higher"}})}, true),
+        second: strip({status: done, results: r({}, {numbers_from: {level: 2, kpi: "legs"}})}, true),
+        nomean: strip({status: done, results: r({decision: "keep", state: "same", mean: null, chance_words: ""})}, true),
+        unread: strip({status: done}, true),
+        kinds: strip({status: done, results: r({}, {per_group: {decision: "keep", line: "Per kind of case: not every group.", groups: [{}, {}]}})}, true),
+        skipped: strip({status: done, results: r({state: "skipped", decision: null, line: "Nothing beat the starting point."})}, true)}));""")
+    said = {k: re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", v)).strip() for k, v in out.items()}
+    assert said["live"] == "Searching · round 3 of 4 Best so far: 3.8 % lower tour length on the cases it learned from Not checked yet Stop"
+    assert "pulse" in out["live"] and "verdict-mark" not in out["live"] and "aria-live" in out["live"]
+    assert said["none"] == "Searching · round 3 of 4 Nothing better yet Stop"
+    assert said["livePhone"] == said["live"], "only a decision is shortened on a phone"
+    assert said["queued"] == "Waiting in the queue Starts after Other Remove from queue" and "pulse" not in out["queued"]
+    assert said["check"].startswith("Final check") and said["check"].endswith("No answer yet Stop the check")
+    assert said["use"] == "Use it · final check on 5 cases Probably better: 3.1 % lower tour length. Save settings file"
+    assert "is-accent" in out["use"] and 'data-act="save-settings"' in out["use"] and "copy-summary" not in out["use"]
+    assert said["keep"] == "Keep · final check on 5 held-back cases Probably better: 3.1 % lower tour length.", "no button: nothing else"
+    assert "is-accent" not in out["keep"] and "data-act" not in out["keep"]
+    assert said["failed"].startswith("Stopped by an error") and "data-act" not in out["failed"] and "no such file" not in said["failed"]
+    assert said["usePhone"] == "Use it · final check on 5 cases 3.1 % lower · about 97 % The answer"
+    assert 'data-act="view" data-arg="overview"' in out["usePhone"] and "save-settings" not in out["usePhone"]
+    assert "3.1 % higher · about 97 %" in said["higher"], "the direction of the measure that decided"
+    assert said["second"] == "Use it · final check on 5 cases The answer", "another level's figures: the word alone"
+    assert said["nomean"] == "Keep · final check on 5 held-back cases The answer"
+    assert said["unread"].endswith("The answer") and "%" not in said["unread"], "results that could not be read: no figure"
+    assert said["kinds"] == "Per kind of case · 2 groups Keep The answer", "the run's decision, no figure of one group"
+    assert said["skipped"].endswith("Nothing beat the starting point."), "no decision: the line whole, on a phone too"
+    for key, words in said.items():
+        assert "undefined" not in words and "NaN" not in words, key
+    update = _page_function(STUDY_PAGE, "drawStrip")
+    assert "stripNow()" in update and "lastStrip" in update, "redrawn only when its markup changed"
+
+
+def test_the_header_says_when_the_run_started_and_ended_and_the_goal():
+    """Ruling 20: from `time.started` and `time.ended`; a document without them says the start as it did."""
+    out = _study("""
+      function head(o) { study(o); return String(S.header()).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " "); }
+      process.stdout.write(JSON.stringify({live: head({status: {time: {started: "Mon 20:00", ended: null}}}),
+        over: head({status: {phase: "done", time: {started: "Mon 20:00", ended: "Tue 13:42"}}}), old: head({status: {phase: "done"}}),
+        higher: head({status: {goal: {says: "share on time", direction: "higher"}}}), none: head({status: {goal: null}})}));""")
+    assert "Study · started Mon 20:00 " in out["live"] and "2 study cases · 1 held back · goal: lower tour length" in out["live"]
+    assert "Study · Mon 20:00 to Tue 13:42 " in out["over"]
+    assert "Study · 8 Nov 17:19 " in out["old"] and "undefined" not in out["old"]
+    assert "goal: higher share on time" in out["higher"] and "goal" not in out["none"]
+
+
+def test_every_place_says_a_combinations_one_figure():
+    """Ruling 18: the hover card, the chip, the drawer and the Settings panels show `change_pct`, the strip's figure (the
+    change of the plain averages), where the mean of the cases' changes (`pct`) could differ by tenths."""
+    out = _study("""
+      var c = {id: "c1", n: 7, round: 2, full: true, pct: 3.6, change_pct: 3.8, cases: {full: {"a.json": 1.2}}, params: {a: 2}};
+      var base = {id: "s", base: true, n: 0, pct: 0, change_pct: 0, cases: {}, params: {a: 1}};
+      study({tries: {available: true, cases: ["a.json"], full_stage: "full", base: "s", parameters: [{name: "a", type: "int", low: 1, high: 9, default: 1}], combinations: [base, c]}});
+      S.st.chosen = "c1";
+      var card = S.cardLines({id: "c1"}), cas = S.cardLines({id: "c1", cs: "a.json"}), chip = String(S.chipHtml());
+      var top = EK.settingsPanel(S.st.tries, S.st.tries.parameters[0], {W: 300}).points[0].y;
+      c.pct = -2;
+      var moved = EK.settingsPanel(S.st.tries, S.st.tries.parameters[0], {W: 300}).points[0].y;
+      process.stdout.write(JSON.stringify({card: card[1], cas: cas[1], chip: chip, same: top === moved,
+        none: EK.changeOf({pct: 3, change_pct: null}), before: EK.changeOf({pct: 3})}));""")
+    assert out["card"] == "3.8 % lower (not checked)" and "3.8 % lower" in out["chip"]
+    assert out["cas"] == "a: 1.2 % lower (not checked)", "a case's own figure stays"
+    assert out["same"] is True and out["none"] is None and out["before"] == 3
+    assert "chipFigure(c).pct" in _page_function(STUDY_PAGE, "comboDrawer")
+
+
+def test_the_overview_holds_what_was_under_the_views_and_the_run_the_details():
+    """Nothing of the page goes missing in the new frame: the Tries plot with its legend, the groups' verdicts, the
+    hand-over and What next are Overview's; Details, open, is The run's."""
+    overview = _page_function(STUDY_PAGE, "overview")
+    for part in ("groupVerdicts()", "triesView()", "handOver()", "nextSteps()"):
+        assert part in overview
+    tries = _page_function(STUDY_PAGE, "triesView")
+    assert "EK.triesPlot(" in tries and "EK.triesLegend(" in tries and "sayLine(" in tries
+    assert "details()" in _page_function(STUDY_PAGE, "theRun") and "section-fold" not in STUDY_PAGE
+    draw = _page_function(STUDY_PAGE, "draw")
+    order = [draw.index(x) for x in ("header()", "notices()", "strip-slot", "groupChips()", "tabs-slot", "view-panel")]
+    assert order == sorted(order), "header, notices, strip, group chips, tabs, tab body"
+
+
+def test_a_poll_redraws_only_the_part_that_changed_and_keeps_the_focus():
+    """Ruling 25: a tab's parts are slots of their own; a slot is redrawn when its markup changed, and what had the
+    focus in it (the same plot, button or link) has it again, without moving the scroll."""
+    slots = _page_function(STUDY_PAGE, "drawSlots")
+    assert "data-slot" in slots and "redraw(" in slots and "S.drawPlots(" in slots
+    out = _node(_page_function(STUDY_PAGE, "placeOf"), _page_function(STUDY_PAGE, "redraw"), """
+      function el(attrs) { return {attrs: attrs, focused: null, getAttribute: function (k) { return attrs[k] == null ? null : attrs[k]; },
+        focus: function (o) { this.focused = o; }}; }
+      var old = el({"data-act": "details", "data-arg": "c2"}), fresh = [el({"data-act": "details", "data-arg": "c1"}), el({"data-act": "details", "data-arg": "c2"})];
+      var box = {innerHTML: "", contains: function (x) { return x === old; }};
+      EK.$$ = function () { return fresh; };
+      document.activeElement = old;
+      redraw(box, "new");
+      var first = fresh.map(function (f) { return f.focused; });
+      fresh.forEach(function (f) { f.focused = null; });
+      document.activeElement = el({});
+      redraw(box, "newer");
+      process.stdout.write(JSON.stringify({first: first, html: box.innerHTML, then: fresh.map(function (f) { return f.focused; })}));""")
+    assert out == {"first": [None, {"preventScroll": True}], "html": "newer", "then": [None, None]}

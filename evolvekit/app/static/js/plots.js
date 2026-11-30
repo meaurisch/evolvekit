@@ -1,4 +1,4 @@
-/* evolvekit app: the Study page's three views, drawn from GET …/tries.
+/* evolvekit app: the Study page's plots, drawn from GET …/tries.
    triesPlot   every try by when it finished and its % change vs the starting point (not checked);
                the best-so-far line (full looks only); rings for tries
                running now; the chosen combination and its family.
@@ -273,17 +273,20 @@
     return String(v);
   }
   EK.valueText = valueText;
+  /** A combination's one figure on the page: `change_pct`, the change of the plain averages that the strip shows
+      (a document from before it had that key: `pct`, the mean of each case's change). */
+  EK.changeOf = function (c) { return c.change_pct === undefined ? c.pct : c.change_pct; };
   /** How much a setting moved the result: the spread of the mean result across its values (full looks). */
   EK.settingWeight = function (d, p) {
-    var tried = d.combinations.filter(function (c) { return !c.base && c.full && c.pct != null && c.params && c.params[p.name] != null; });
+    var tried = d.combinations.filter(function (c) { return !c.base && c.full && EK.changeOf(c) != null && c.params && c.params[p.name] != null; });
     if (tried.length < 3) return 0;
     if (p.type === "bool" || p.type === "choice") {
       var groups = {};
-      tried.forEach(function (c) { var k = String(c.params[p.name]); (groups[k] = groups[k] || []).push(c.pct); });
+      tried.forEach(function (c) { var k = String(c.params[p.name]); (groups[k] = groups[k] || []).push(EK.changeOf(c)); });
       var means = Object.keys(groups).filter(function (k) { return groups[k].length >= 2; }).map(function (k) { return groups[k].reduce(function (a, b) { return a + b; }, 0) / groups[k].length; });
       return means.length > 1 ? Math.max.apply(null, means) - Math.min.apply(null, means) : 0;
     }
-    var xs = tried.map(function (c) { var v = c.params[p.name]; return p.log && v > 0 ? Math.log(v) : v; }), ys = tried.map(function (c) { return c.pct; });
+    var xs = tried.map(function (c) { var v = c.params[p.name]; return p.log && v > 0 ? Math.log(v) : v; }), ys = tried.map(EK.changeOf);
     var mx = xs.reduce(function (a, b) { return a + b; }, 0) / xs.length, my = ys.reduce(function (a, b) { return a + b; }, 0) / ys.length;
     var sxy = 0, sxx = 0, syy = 0;
     xs.forEach(function (x, i) { sxy += (x - mx) * (ys[i] - my); sxx += (x - mx) * (x - mx); syy += (ys[i] - my) * (ys[i] - my); });
@@ -293,7 +296,7 @@
   EK.settingsPanel = function (d, p, o) {
     var W = o.W, H = o.H || 236, l = 40, r = 12, top = 12, b = 28;
     var hi = 4, lo = -6;
-    d.combinations.forEach(function (c) { if (c.pct != null && c.full) hi = Math.max(hi, Math.min(40, Math.ceil(c.pct + 1))); });
+    d.combinations.forEach(function (c) { var v = EK.changeOf(c); if (v != null && c.full) hi = Math.max(hi, Math.min(40, Math.ceil(v + 1))); });
     function PY(v) { return top + (hi - Math.max(lo, Math.min(hi, v))) / (hi - lo) * (H - top - b); }
     var choices = p.type === "choice" ? (p.choices || []).map(String) : null;
     var PX;
@@ -307,11 +310,12 @@
         '<text x="' + (l - 6) + '" y="' + f(PY(v) + 4) + '" text-anchor="end" style="fill:var(--ink-2);font:500 11px var(--mono)">' + (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v) + "</text>");
     }
     d.combinations.forEach(function (c) {
-      if (c.base || c.pct == null || !c.params || c.params[p.name] == null) return;
+      var pct = EK.changeOf(c);
+      if (c.base || pct == null || !c.params || c.params[p.name] == null) return;
       var val = c.params[p.name];
-      if (p.type !== "bool" && !choices && c.full && c.pct > 1) { g0 = g0 == null ? val : Math.min(g0, val); g1 = g1 == null ? val : Math.max(g1, val); }
+      if (p.type !== "bool" && !choices && c.full && pct > 1) { g0 = g0 == null ? val : Math.min(g0, val); g1 = g1 == null ? val : Math.max(g1, val); }
       var jit = p.type === "bool" || choices ? ((c.n * 53) % 21 - 10) * 3.2 : 0;
-      pts.push([PX(val) + jit, PY(c.pct), c]);
+      pts.push([PX(val) + jit, PY(pct), c]);
     });
     if (g0 != null) out.unshift('<rect x="' + f(PX(g0) - 3) + '" y="' + top + '" width="' + f(Math.max(6, PX(g1) - PX(g0) + 6)) + '" height="' + f(H - top - b) + '" style="fill:var(--accent-band)"/>');
     if (p.default != null) out.push('<line x1="' + f(PX(p.default)) + '" y1="' + top + '" x2="' + f(PX(p.default)) + '" y2="' + (H - b) + '" style="stroke:var(--ink-1)" stroke-width="1.4" stroke-dasharray="3 3"/>');

@@ -1,5 +1,7 @@
-/* evolvekit app: the Study page's linked views with hover cards, and one chosen
-   combination carried across them and shown in full in a drawer. */
+/* evolvekit app: what the Study page's tabs hold (`viewHtml`): Settings, Cases
+   and Code here, Overview and The run in files of their own; the plots' hover
+   cards, taps and keys (`drawPlots`); and one chosen combination, carried across
+   the tabs and shown in full in a drawer (`comboDrawer`). */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -54,7 +56,8 @@
     var c = combo(p.id);
     if (!c) return ["", ""];
     var head = "Combination " + c.n + " · round " + c.round;
-    if (c.excluded) return [head + " · excluded", c.excluded, c.pct == null ? lookWords(c) : searchChange(c.pct)];
+    var pct = EK.changeOf(c);
+    if (c.excluded) return [head + " · excluded", c.excluded, pct == null ? lookWords(c) : searchChange(pct)];
     if (p.cs) {
       var per = (c.cases[S.st.tries.full_stage] || {})[p.cs];
       if (per == null) { var stages = Object.keys(c.cases); for (var i = stages.length - 1; i >= 0; i--) if (c.cases[stages[i]][p.cs] != null) { per = c.cases[stages[i]][p.cs]; break; } }
@@ -64,7 +67,7 @@
       var meta = paramOf(p.setting) || { type: "" };
       return [head, labelOf(p.setting) + ": " + EK.valueText(meta, c.params[p.setting]), "Today: " + EK.valueText(meta, meta.default)];
     }
-    return [head, c.failed || c.pct == null ? "Did not finish" : searchChange(c.pct), c.diff_stat ? diffWords(c.diff_stat) : lookWords(c)];
+    return [head, c.failed || pct == null ? "Did not finish" : searchChange(pct), c.diff_stat ? diffWords(c.diff_stat) : lookWords(c)];
   }
 
   // ------------------------------------------------------------------ the views
@@ -72,26 +75,31 @@
     var panel = document.getElementById("view-panel");
     return Math.max(300, Math.round((panel && panel.clientWidth) || Math.min(1216, window.innerWidth - 64)));
   }
-  var plotPoints = [];
-  function viewHtml() {
-    var t = S.st.tries, phone = EK.isPhone(), W = viewWidth();
-    if (!t || !t.available || !t.combinations.length) {
-      var s = S.st.status, msg = s.phase === "queued" ? "Waiting for its turn." : s.phase === "starting" || s.phase === "search" ? "The first tries land here soon." : "No tries to show.";
-      plotPoints = [];
-      return html`<div class="plot-empty"><p class="type-body">${msg}</p></div>`;
-    }
-    var family = !!S.st.chosen && S.decisionOf() === "use";
-    var keepWord = "starting point";
-    if (S.st.view === "tries") {
-      var say = S.sayLine(t, family);
-      var planH = S.isLive() && S.st.status.time && S.st.status.time.hours ? S.st.status.time.hours * 0.85 : 0;
-      var p = EK.triesPlot(t, { W: W, H: phone ? 250 : 380, phone: phone, chosen: S.st.chosen, family: family, keepWord: keepWord, planH: planH });
-      plotPoints = [{ el: "tries", points: p.points }];
-      return html`${say ? html`<p class="type-body view-say">${say}</p>` : ""}${EK.raw(p.svg)}${EK.triesLegend(t, { family: family })}`;
-    }
-    if (S.st.view === "cases") {
+  /** The tabs whose content is designed next: one sentence each. */
+  var RESERVED = { tradeoff: "Designed next: the trade-off between your goals.", ai: "Designed next: what the AI proposed, and what came of it." };
+  /** The points of the plots on screen: [{el, setting, points}], for `drawPlots`. */
+  S.plotPoints = [];
+  /** What a tab holds. Its parts are slots (`S.slot`): a poll redraws the ones that changed. */
+  function viewHtml(view) {
+    S.plotPoints = [];
+    if (view === "overview") return S.overview();
+    if (view === "run") return S.theRun();
+    return S.slot("view", RESERVED[view] ? EK.reservedPlace(RESERVED[view]) : viewBody(view));
+  }
+  /** What a plot's place says before there are tries; nothing once there are. */
+  function noTries() {
+    var t = S.st.tries, s = S.st.status;
+    if (t && t.available && t.combinations.length) return "";
+    var msg = s.phase === "queued" ? "Waiting for its turn." : s.phase === "starting" || s.phase === "search" ? "The first tries land here soon." : "No tries to show.";
+    return html`<div class="plot-empty"><p class="type-body">${msg}</p></div>`;
+  }
+  function viewBody(view) {
+    var t = S.st.tries, phone = EK.isPhone(), W = viewWidth(), plotPoints = S.plotPoints;
+    var empty = noTries();
+    if (empty) return empty;
+    if (view === "cases") {
       var cv = EK.casesView(Object.assign({}, t, caseGroupRows()), { W: W, phone: phone, chosen: S.st.chosen });
-      plotPoints = [{ el: "cases", points: cv.points }];
+      plotPoints.push({ el: "cases", points: cv.points });
       var weakest = null;
       Object.keys(cv.tallies).forEach(function (cs) { var v = cv.tallies[cs]; if (v[1] >= 6 && (!weakest || v[0] / v[1] < weakest[1])) weakest = [cs, v[0] / v[1], v]; });
       return html`<div class="cases-wrap">${EK.raw(cv.svg)}</div>
@@ -100,14 +108,13 @@
         <span>right column: tries ahead of today on that case (not checked)</span></div>
         ${weakest ? html`<p class="type-small ink-2">Hardest case: ${EK.shortCase(weakest[0])}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked).</p>` : ""}`;
     }
-    if (S.st.view === "code") { plotPoints = []; return codeView(t); }
+    if (view === "code") return codeView(t);
     if (!S.st.paramOrder || S.st.paramOrder.length !== (t.parameters || []).length) {
       S.st.paramOrder = (t.parameters || []).slice().sort(function (a, b) { return EK.settingWeight(t, b) - EK.settingWeight(t, a); }).map(function (p) { return p.name; });
     }
     var params = S.st.paramOrder.map(function (n) { return (t.parameters || []).filter(function (p) { return p.name === n; })[0]; }).filter(Boolean);
     var shown = S.st.showAllSettings ? params : params.slice(0, 6);
     var cols = phone ? 1 : W > 1100 ? 3 : 2, pw = Math.floor((W - (cols - 1) * 16) / cols) - 28;
-    plotPoints = [];
     var panels = shown.map(function (p) {
       var sp = EK.settingsPanel(t, p, { W: pw, H: 236, chosen: S.st.chosen, label: labelOf(p.name) });
       plotPoints.push({ el: "setting", setting: p.name, points: sp.points });
@@ -125,8 +132,8 @@
     var pg = S.perGroup();
     return { by_case: pg ? pg.case_groups || pg.by_case || [] : [], case_rows: (S.st.doc && S.st.doc.cases) || [] };
   }
-  /** A code study's third view: what each combination changed in the source, the best first, then
-      the newest. No figures here: they stay in Tries, on one base, so two views never disagree. */
+  /** A code study's Code in place of Settings: what each combination changed in the source, the best first,
+      then the newest. No figures here: they stay on Overview, on one base, so two tabs never disagree. */
   function codeView(t) {
     var r = S.st.results, done = S.decisionOf() && ["use", "keep", "worse", "single"].indexOf(S.decisionOf()) >= 0 && r && r.best_id;
     var bestId = done ? r.best_id : (S.st.status.best || {}).id;
@@ -145,16 +152,16 @@
   }
 
   // ------------------------------------------------------------------ the chosen combination
+  /** The chip beside the tabs: the chosen combination, or how to choose one where there are dots; nothing on a reserved tab. */
   function chipHtml() {
-    var c = chosenCombo();
+    var c = chosenCombo(), view = S.st.view;
+    if (RESERVED[view] || (!c && (view === "run" || view === "code"))) return "";
     return html`${EK.chosenChip(c, chipFigure(c))}${c ? EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n }) : ""}`;
   }
-  /** The chip's figure: the verdict document's `learned_from` (`learned_pct`) for the best combination,
-      the strip's best so far for it while the run searches, else its own. */
+  /** The chip's figure: the combination's one figure (`EK.changeOf`), which for the best is the strip's and the verdict's. */
   function chipFigure(c) {
-    var r = S.st.results, best = c && r && r.best_id === c.id && r.learned_pct != null;
-    var now = c && S.st.status && S.isLive() && S.st.status.best && S.st.status.best.id === c.id && S.st.status.best.pct != null;
-    return { pct: best ? r.learned_pct : now ? S.st.status.best.pct : null, direction: (S.goalOf() || {}).direction,
+    var r = S.st.results;
+    return { pct: c ? EK.changeOf(c) : null, direction: (S.goalOf() || {}).direction,
       after: c ? chipAfter(S.decisionOf(), r && r.best_id, c, ["done", "stopped", "failed"].indexOf(S.st.status.phase) >= 0) : null };
   }
   /** Once the final check has decided, the chip says no figure (a figure there reads as a live search):
@@ -169,9 +176,9 @@
   function chosenCombo() { var c = S.st.chosen && combo(S.st.chosen); return c && !c.base ? c : null; }
 
   // ------------------------------------------------------------------ hover cards, taps and the keyboard
-  function wirePlots(panel) {
+  function drawPlots(panel) {
     EK.$$("svg[data-plot]", panel).forEach(function (svg) {
-      var group = plotPoints.filter(function (g) { return g.el === svg.getAttribute("data-plot") && (!g.setting || g.setting === svg.getAttribute("data-setting")); })[0];
+      var group = S.plotPoints.filter(function (g) { return g.el === svg.getAttribute("data-plot") && (!g.setting || g.setting === svg.getAttribute("data-setting")); })[0];
       if (!group) return;
       var pts = group.points.slice().sort(function (a, b) { return a.x - b.x || a.y - b.y; });
       var vb = svg.viewBox.baseVal, cursor = -1;
@@ -250,7 +257,7 @@
       var per = c.cases[S.st.tries.full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
       var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
       var parent = d.parent_id && combo(d.parent_id);
-      var body = html`<p class="type-body strong">${c.excluded ? "Excluded: " + c.excluded : c.failed || c.pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct != null ? chipFigure(c).pct : c.pct, chipFigure(c).direction)) + " on the cases it learned from"
+      var body = html`<p class="type-body strong">${c.excluded ? "Excluded: " + c.excluded : c.failed || chipFigure(c).pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct, chipFigure(c).direction)) + " on the cases it learned from"
           + (chipFigure(c).after ? "; the final check’s verdict is the answer" : ", not checked")}</p>
         <p class="type-small ink-2">${lookWords(c)}${parent ? " · comes from combination " + (parent.base ? (c.diff_stat ? "0, today’s code" : "0, today’s settings") : parent.n) : ""}</p>
         <div class="sub-section"><h3 class="type-heading">What it changed</h3>
@@ -271,6 +278,6 @@
     }).catch(EK.fail);
   }
 
-  Object.assign(S, { combo: combo, labelOf: labelOf, viewHtml: viewHtml, chipHtml: chipHtml, wirePlots: wirePlots,
-    hoverEscape: hoverEscape, choose: choose, unchoose: unchoose, comboDrawer: comboDrawer });
+  Object.assign(S, { combo: combo, labelOf: labelOf, cardLines: cardLines, viewWidth: viewWidth, noTries: noTries, viewHtml: viewHtml,
+    chipHtml: chipHtml, drawPlots: drawPlots, hoverEscape: hoverEscape, choose: choose, unchoose: unchoose, comboDrawer: comboDrawer });
 })();

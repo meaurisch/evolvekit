@@ -1,5 +1,5 @@
-/* evolvekit app: how the run on the Study page went: its set-up, its figures on
-   every case, what went wrong. */
+/* evolvekit app: the Study page's The run: its set-up, its figures on every
+   case, how it went and what went wrong. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -11,11 +11,17 @@
     var r = S.st.results, s = S.st.status;
     return (r && r.spent) || (s.spent && s.spent.line ? s.spent : null);
   }
+  function theRun() {
+    var parts = details().filter(function (part) { return String(part); });
+    if (!parts.length) return S.slot("run", html`<div class="plot-empty"><p class="type-body">Nothing to show yet.</p></div>`);
+    return html`${parts.map(function (part, i) { return S.slot("run-" + i, part); })}`;
+  }
+  /** The run in parts, each a slot of the tab. */
   function details() {
     var r = S.st.results, s = S.st.status;
     var parts = [];
     var spent = spentNow();
-    if (!r && spent) parts.push(html`<p class="type-small" id="details-spent">${spent.line}</p>`);
+    if (!r && spent) parts.push(html`<p class="type-small">${spent.line}</p>`);
     if (r) {
       var c = r.context || {};
       parts.push(html`<div class="facts-grid">
@@ -23,7 +29,7 @@
         <div class="fact"><span class="type-label">Time in total</span><span>${EK.hours(c.hours)}${c.took ? " · took " + c.took : ""}</span></div>
         <div class="fact"><span class="type-label">Combinations</span><span>${c.tried != null ? EK.int(Math.max(0, c.tried - 1)) + " tried, plus " + (S.whatOf() === "code" ? "today’s code" : S.whatOf() === "data" ? "the data as it is" : "today’s settings") : ""}</span></div>
         <div class="fact"><span class="type-label">Starting point</span><span>${c.compared_with || ""}</span></div>
-        ${spent ? html`<div class="fact"><span class="type-label">AI spend</span><span id="details-spent">${spent.line}</span></div>` : ""}</div>`);
+        ${spent ? html`<div class="fact"><span class="type-label">AI spend</span><span>${spent.line}</span></div>` : ""}</div>`);
       // How much of the plan ran, when less did: the verdict document's own sentence.
       if (r.how_it_ran) parts.push(html`<p class="type-small">${r.how_it_ran}</p>`);
       // A search that settled: where the time it saved went, in the verdict's own words.
@@ -55,8 +61,8 @@
     }
     if (s.gated_line) parts.push(html`<p class="type-small ink-2">${s.gated_line}</p>`);
     if (s.best && s.best.line && !S.isLive()) parts.push(html`<p class="type-small ink-2">${s.best.line}</p>`);
-    return html`<details class="section-fold"><summary>Details</summary><div class="sub-section">${parts}</div></details>`;
+    return parts;
   }
 
-  Object.assign(S, { spentNow: spentNow, details: details });
+  Object.assign(S, { theRun: theRun });
 })();

@@ -1,6 +1,7 @@
 /* evolvekit app: the Study page's status strip (a live region). It says the
    study's one answer right now and turns into the verdict once the final check
-   decides. */
+   decides. Whole on Overview (`statusStrip`), in one row on every other tab
+   (`compactStrip`). */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -221,5 +222,26 @@
     })}</ul>`;
   }
 
-  Object.assign(S, { cardState: cardState, strip: strip, statusStrip: statusStrip });
+  // ------------------------------------------------------------------ the compact strip
+  /** The strip on every tab but Overview: the state word and the headline of the whole strip, and one button,
+      Stop (in the state's own words) or Save settings file. On a phone a decision is its word and the verdict's
+      own two figures, with the way to the answer whole. */
+  function compactStrip() {
+    var x = strip(), s = S.st.status, pg = S.perGroup();
+    var decision = s.phase === "done" ? (pg ? pg.decision : S.decisionOf()) : null;
+    var short = EK.isPhone() && ["use", "keep", "worse", "single"].indexOf(decision) >= 0;
+    return EK.compactStrip({ accent: x.tone === "accent", live: S.isLive() && s.phase !== "queued", mark: x.mark, word: x.kicker, tone: x.kickerTone,
+      head: !short ? x.head : pg ? EK.verdictWord(decision) : answerFigures(), tag: short ? "" : x.tag,
+      button: short ? null : x.acts.filter(function (a) { return a.act === "stop" || a.act === "save-settings"; })[0],
+      link: short ? { text: "The answer", act: "view", arg: "overview" } : null });
+  }
+  /** The verdict's two figures, "3.1 % lower · about 97 %": its `mean` in the direction of the measure that decided, and
+      its `chance_words`. None without a mean, nor when they are those of another level than the goal (`numbers_from`). */
+  function answerFigures() {
+    var r = S.st.results || {}, f = r.final || {};
+    if (f.mean == null || (r.numbers_from && r.numbers_from.level !== 1)) return "";
+    return [EK.change(f.mean, (r.measure || S.goalOf() || {}).direction), f.chance_words].filter(Boolean).join(" · ");
+  }
+
+  Object.assign(S, { cardState: cardState, strip: strip, statusStrip: statusStrip, compactStrip: compactStrip });
 })();

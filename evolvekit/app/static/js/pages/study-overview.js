@@ -1,10 +1,24 @@
-/* evolvekit app: the Study page's answer in full: the verdict per kind of case,
-   what to hand over and what to do next. */
+/* evolvekit app: the Study page's Overview: the verdict per kind of case, every
+   try by time, what to hand over and what to do next. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
   var S = (EK.study = EK.study || {});
 
+  function overview() {
+    return html`${S.slot("kinds", groupVerdicts())}${S.slot("tries", triesView())}${S.slot("hand", handOver())}${S.slot("next", nextSteps())}`;
+  }
+  /** Every try by when it finished, with the best so far: the Tries plot and its legend. */
+  function triesView() {
+    var empty = S.noTries();
+    if (empty) return empty;
+    var t = S.st.tries, phone = EK.isPhone();
+    var family = !!S.st.chosen && S.decisionOf() === "use", say = sayLine(t, family);
+    var planH = S.isLive() && S.st.status.time && S.st.status.time.hours ? S.st.status.time.hours * 0.85 : 0;
+    var p = EK.triesPlot(t, { W: S.viewWidth(), H: phone ? 250 : 380, phone: phone, chosen: S.st.chosen, family: family, keepWord: "starting point", planH: planH });
+    S.plotPoints.push({ el: "tries", points: p.points });
+    return html`${say ? html`<p class="type-body view-say">${say}</p>` : ""}${EK.raw(p.svg)}${EK.triesLegend(t, { family: family })}`;
+  }
   /** One sentence over the Tries plot: what is new, or what is marked. */
   function sayLine(t, family) {
     if (family) return "The chosen combination and its family, back to the starting point.";
@@ -88,5 +102,5 @@
     return html`<section class="section" aria-labelledby="next-title"><h2 id="next-title">What next</h2><div class="actions">${out}</div></section>`;
   }
 
-  Object.assign(S, { sayLine: sayLine, groupVerdicts: groupVerdicts, handOver: handOver, nextSteps: nextSteps });
+  Object.assign(S, { overview: overview });
 })();

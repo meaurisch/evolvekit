@@ -1,12 +1,14 @@
 /* evolvekit app: the Study page — searching, then the verdict.
    This file is the controller: the page's state (`EK.study.st`), loading and
-   polling, the header, the notices, the tabs, the actions, the study's runs one
-   click away, and what more than one part of the page asks about the run
-   (`EK.study.isLive`, `decisionOf`, `goalOf`, …). The parts are in files of
-   their own, and all of them share the one object `EK.study`:
-   study-strip.js     the status strip, the study's one answer right now
-   study-overview.js  what is under the strip first
-   study-run.js       how the run went
+   polling, the header, the notices, the tabs and their redrawing, the actions,
+   the study's runs one click away, and what more than one part of the page asks
+   about the run (`EK.study.isLive`, `decisionOf`, `goalOf`, …). The page is the
+   header, the notices, the strip, (per kind of case) the group chips, the tabs
+   and the tab's body. The parts are in files of their own, and all of them share
+   the one object `EK.study`:
+   study-strip.js     the status strip, whole on Overview, compact elsewhere
+   study-overview.js  Overview
+   study-run.js       The run
    study-views.js     Settings · Cases · Code, the plots' hover cards and keys,
                       the chosen combination, one combination in full
    Nothing says "use it" before the final check's decision is "use". */
@@ -17,15 +19,15 @@
   S.st = null;
 
   function render(main, slug, query, gen) {
-    S.st = { slug: slug, gen: gen, run: query.run || "", view: ["tries", "cases", "settings", "code"].indexOf(query.view) >= 0 ? query.view : "tries",
-      chosen: null, chosenSet: false, doc: null, h: null, status: null, results: null, tries: null, hover: null, lastStrip: "", lastPlot: "", phase: null,
+    S.st = { slug: slug, gen: gen, run: query.run || "", view: "overview",
+      chosen: null, chosenSet: false, doc: null, h: null, status: null, results: null, tries: null, hover: null, lastStrip: "", lastPlot: "", slots: null, phase: null,
       showAllSettings: false, openRuns: query.runs === "1", group: query.group || "" };
     // Everything at once: the study, its harness and the run (status, tries, results) in one round.
     return Promise.all([EK.get(EK.studyPath(slug)), EK.get(EK.studyPath(slug, "/harness")), load(true).catch(function () { return "no run"; })]).then(function (r) {
       if (!EK.isCurrent(gen)) return;
       S.st.doc = r[0]; S.st.h = r[1];
       if (r[2] === "no run" || !S.st.doc.runs || !S.st.doc.runs.length) { location.replace(((S.st.doc.study.step || 1) >= 4 ? "#/setup/" : "#/start/") + EK.q(slug)); return; }
-      if (viewKeys().indexOf(S.st.view) < 0) S.st.view = S.st.view === "settings" || S.st.view === "code" ? viewKeys()[2] : "tries";
+      S.st.view = viewOf(query.view);
       return Promise.resolve().then(function () {
         if (!EK.isCurrent(gen)) return;
         EK.hoverEscape = S.hoverEscape;
@@ -49,7 +51,7 @@
   function onResize() {
     if (!S.st || !EK.isCurrent(S.st.gen)) { window.removeEventListener("resize", onResize); return; }
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { S.st.lastPlot = ""; drawView(); }, 150);
+    resizeTimer = setTimeout(function () { S.st.lastPlot = ""; drawStrip(); drawView(); }, 150);
   }
   function isLive() { var p = S.st.status.phase; return p === "queued" || p === "starting" || p === "search" || p === "check"; }
   /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips). */
@@ -64,8 +66,22 @@
   /** A per-group run's own words (the results' `per_group`): the group shown, the run's decision,
       line and advice, and each group's line; null for any other run. */
   function perGroup() { return (S.st.results && S.st.results.per_group) || null; }
-  /** The three views: a code study's third is Code (what each combination changed), else Settings. */
-  function viewKeys() { return ["tries", "cases", isCode() ? "code" : "settings"]; }
+  /** The tabs, in their order: a code study has Code (what each combination changed) in place of Settings;
+      Trade-off only with two or more goals, AI only when the study uses AI help (`spent`). */
+  function viewKeys() {
+    var goals = ((S.st.doc.study.goal || {}).levels || []).length;
+    return ["overview", isCode() ? "code" : "settings", "cases", "run"].concat(goals >= 2 ? ["tradeoff"] : [], S.st.status.spent ? ["ai"] : []);
+  }
+  /** The tab an address asks for (`?view=`): Settings and Code are one place, and any other unknown one (the old `tries`) is Overview. */
+  function viewOf(asked) {
+    var keys = viewKeys();
+    if (asked === "settings" || asked === "code") return keys[1];
+    return keys.indexOf(asked) >= 0 ? asked : "overview";
+  }
+  /** The page's address with the run, the tab and the group on screen: a link to what is seen. */
+  function keepAddress() {
+    history.replaceState(null, "", location.pathname + location.search + "#/study/" + EK.q(S.st.slug) + "?run=" + EK.q(S.st.run) + "&view=" + S.st.view + groupQ());
+  }
 
   // ------------------------------------------------------------------ the study's runs, while the page is open
   /** The run to move to: the newest, when it is new and the page showed the newest before it. */
@@ -98,15 +114,10 @@
         S.st.doc.state = Object.assign({}, S.st.doc.state, { campaign: d.campaign || null });
       }
       if (to) { follow(to); return; }
-      if (campIs !== campWas) {
-        var slot = document.getElementById("strip-slot");
-        if (slot && S.st.status) { var sh = String(S.statusStrip()); if (sh !== S.st.lastStrip) { slot.innerHTML = sh; S.st.lastStrip = sh; } }
-      }
+      if (campIs !== campWas) drawStrip();
       if (runsKey(old) === runsKey(fresh) && said === says && campIs === campWas) return;
-      var head = document.getElementById("study-head");
-      if (head) head.innerHTML = String(header());
-      var n = document.getElementById("study-notices");
-      if (n) { var nh = String(notices()); n.innerHTML = nh; S.st.lastNotices = nh; }
+      drawHead();
+      drawNotices();
       if (EK.drawerKind() === "runs") EK.refreshDrawer({ body: runsBody() });
     }).catch(function () { /* the next poll tries again */ });
   }
@@ -124,21 +135,36 @@
   }
 
   // ------------------------------------------------------------------ loading
-  /** The run's status, tries and results, asked for together. While the search runs, the results wait. */
+  /** The run's status, tries and results. At first (and for another group) asked for together; then the results
+      after the status that wants them (`wantsResults`), and all three are put on the page at once. An answer that
+      comes after a later one's is dropped. */
   function load(first) {
-    var wantResults = first || !S.st.status || ["done", "stopped", "failed", "check"].indexOf(S.st.status.phase) >= 0;
+    var st = S.st, path = EK.studyPath(st.slug), q = runQ(), before = st.status, asked = st.asked = (st.asked || 0) + 1;
+    function results() { return EK.get(path + "/results" + q).catch(function () { return null; }); }
     return Promise.all([
-      EK.get(EK.studyPath(S.st.slug, "/status" + runQ())),
-      EK.get(EK.studyPath(S.st.slug, "/tries" + runQ())).catch(function () { return null; }),
-      wantResults ? EK.get(EK.studyPath(S.st.slug, "/results" + runQ())).catch(function () { return null; }) : Promise.resolve(S.st.results)
+      EK.get(path + "/status" + q),
+      EK.get(path + "/tries" + q).catch(function () { return null; }),
+      first ? results() : null
     ]).then(function (r) {
-      S.st.status = r[0];
-      if (!S.st.run) S.st.run = r[0].run;
-      S.st.tries = r[1];
-      if (S.st.tries && S.st.tries.cases) EK.caseNames(S.st.tries.cases);
-      S.st.results = r[2];
-      if (!S.st.chosenSet && S.st.results && S.st.results.best_id && S.st.status.phase !== "search") { S.st.chosen = S.st.results.best_id; }
+      if (first || !wantsResults(before, r[0])) return first ? r : [r[0], r[1], st.results];
+      return results().then(function (found) { return [r[0], r[1], found]; });
+    }).then(function (r) {
+      if (asked < st.landed) return;
+      st.landed = asked;
+      st.status = r[0];
+      if (!st.run) st.run = r[0].run;
+      st.tries = r[1];
+      if (st.tries && st.tries.cases) EK.caseNames(st.tries.cases);
+      st.results = r[2];
+      if (!st.chosenSet && st.results && st.results.best_id && st.status.phase !== "search") { st.chosen = st.results.best_id; }
     });
+  }
+  /** Whether the results are fetched again, from the status before and the new one: always while the final check
+      runs and once the run has ended; while it searches when the phase, the round or the group shown changed. */
+  function wantsResults(before, after) {
+    if (!before || ["done", "stopped", "failed", "check"].indexOf(after.phase) >= 0) return true;
+    function where(s) { var r = s.rounds || {}; return JSON.stringify([s.phase, r.done, r.current, (s.group || {}).name]); }
+    return where(before) !== where(after);
   }
 
   // ------------------------------------------------------------------ what more than one part of the page asks
@@ -194,13 +220,22 @@
   function header() {
     var t = S.st.tries, tuned = ((t && t.parameters) || []).length, cases = ((S.st.doc.study.cases || {}).training || []).length;
     var runs = S.st.doc.runs || [];
+    var goal = goalOf();
     // A code study changes code: its header counts no settings (its fixed ones are not tuned).
-    var sub = (tuned && !isCode() ? EK.plural(tuned, "setting") + " · " : "") + EK.plural(cases, "study case") + " · " + heldCount() + " held back";
+    var sub = (tuned && !isCode() ? EK.plural(tuned, "setting") + " · " : "") + EK.plural(cases, "study case") + " · " + heldCount() + " held back"
+      + (goal && (goal.says || goal.label) ? " · goal: " + (goal.direction === "higher" ? "higher " : "lower ") + (goal.says || goal.label) : "");
     var lines = headLines(runs, S.st.run, (S.st.doc.state || {}).earlier || null);
-    return html`${EK.titleBlock("Study · " + EK.when(runStartedAt()), S.st.doc.study.name, sub,
+    return html`${EK.titleBlock(dates(), S.st.doc.study.name, sub,
       html`<div class="actions">${EK.link("Past runs (" + runs.length + ")", { act: "runs" })}${EK.link("Set up", { href: "#/setup/" + EK.q(S.st.slug) })}</div>`)}${lines.map(function (line) {
         return html`<p class="type-small head-note">${EK.figures(line)}</p>`;
       })}`;
+  }
+  /** When the run on screen started and ended, in the status document's words; its start as the runs list has it
+      when they are not there. */
+  function dates() {
+    var t = S.st.status.time || {}, started = t.started || EK.when(runStartedAt());
+    var when = t.started && t.ended ? t.started + " to " + t.ended : t.started && isLive() ? "started " + t.started : started;
+    return "Study" + (when ? " · " + when : "");
   }
   /** The header's lines under the title: the shown run's branch, when `study pr` made one for it
       ("Branch … pushed to origin"); and on the latest run's page, when it does not say use and an
@@ -232,16 +267,25 @@
     if (latest && latest.id !== S.st.run) out.push(EK.notice("info", "An older run of this study.", { text: "See the latest", act: "latest" }));
     return EK.join(out);
   }
-  /** The view tabs' counts, from the tries the plot draws: combinations tried, cases, settings tuned and
-      combinations with a change to the code; null before there are tries. */
+  /** The tabs' counts, from the tries the plots draw: cases, settings tuned and combinations with a change to the
+      code; null before there are tries. */
   function tabCounts(t) {
     if (!t || !t.available) return null;
     var tried = (t.combinations || []).filter(function (c) { return !c.base; });
-    return { tries: tried.length, cases: (t.cases || []).length, settings: (t.parameters || []).length,
+    return { cases: (t.cases || []).length, settings: (t.parameters || []).length,
       code: tried.filter(function (c) { return c.diff_stat; }).length };
   }
-  /** Bring the tabs' counts up to the plot (a live run redraws the plot, never the tabs). */
-  function syncCounts() {
+  function tabsHtml() { return EK.viewTabs(S.st.view, EK.isPhone() ? null : tabCounts(S.st.tries), viewKeys()); }
+  /** Bring the tabs up to the run: their counts, and the tabs themselves only when there is another one (AI help that
+      begins to cost); the one that is on is in sight where they scroll. */
+  function syncTabs() {
+    var keys = viewKeys().join(" "), slot = document.getElementById("tabs-slot");
+    if (slot && keys !== S.st.tabs) { redraw(slot, String(tabsHtml())); S.st.tabs = keys; }
+    var on = EK.$(".tab.is-on", slot || document), bar = on && on.parentNode;
+    if (on && S.st.tabSeen !== S.st.view) {
+      S.st.tabSeen = S.st.view;
+      if (on.offsetLeft < bar.scrollLeft || on.offsetLeft + on.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = on.offsetLeft - 16;
+    }
     var counts = EK.isPhone() ? null : tabCounts(S.st.tries);
     if (!counts) return;
     EK.$$(".view-head .tab[data-arg]").forEach(function (tab) {
@@ -264,54 +308,104 @@
     })}</div>`;
   }
   function draw(main) {
-    var phone = EK.isPhone();
-    var counts = tabCounts(S.st.tries);
     EK.mount(main, html`<div class="page"><div class="page-inner"><div id="study-head">${header()}</div><div id="study-notices">${notices()}</div>
-      <div id="strip-slot">${S.statusStrip()}</div>${S.groupVerdicts()}
-      <div class="sub-section">${groupChips()}<div class="view-head">${EK.viewTabs(S.st.view, phone ? null : counts, viewKeys())}<div id="chip-slot" class="actions" style="padding:6px 0">${S.chipHtml()}</div></div>
-        <div class="view-panel" id="view-panel" role="tabpanel" aria-labelledby="tab-${S.st.view}"></div></div>
-      ${S.handOver()}${S.nextSteps()}${S.details()}</div></div>`, acts(main));
-    S.st.lastStrip = String(S.statusStrip());
+      <div id="strip-slot">${EK.raw(stripNow())}</div>
+      <div class="sub-section">${groupChips()}<div class="view-head"><div id="tabs-slot">${tabsHtml()}</div><div id="chip-slot" class="actions">${S.chipHtml()}</div></div>
+        <div class="view-panel" id="view-panel" role="tabpanel" aria-labelledby="tab-${S.st.view}"></div></div></div></div>`, acts(main));
+    S.st.lastHead = String(header());
     S.st.lastNotices = String(notices());
+    S.st.lastStrip = stripNow();
+    S.st.tabs = viewKeys().join(" ");
+    S.st.tabSeen = null;
     S.st.lastPlot = "";
+    S.st.slots = null;
     drawView();
     companion();
   }
+  /** Draw the whole page again, the focus and the scroll where they were. */
+  function drawAgain(main) {
+    var y = window.scrollY, place = placeOf(main);
+    EK._moveFocus = false;
+    draw(main);
+    place();
+    window.scrollTo(0, y);
+  }
   function update(main) {
-    var slot = document.getElementById("strip-slot");
-    if (!slot) return;
-    var strip = String(S.statusStrip());
-    if (strip !== S.st.lastStrip) {
-      var focusedAct = document.activeElement && slot.contains(document.activeElement) ? document.activeElement.getAttribute("data-act") : null;
-      slot.innerHTML = strip;
-      S.st.lastStrip = strip;
-      if (focusedAct) { var again = EK.$('[data-act="' + focusedAct + '"]', slot); if (again) again.focus(); }
-    }
-    var n = document.getElementById("study-notices");
-    if (n) { var nh = String(notices()); if (nh !== S.st.lastNotices) { n.innerHTML = nh; S.st.lastNotices = nh; } }
-    var spentEl = document.getElementById("details-spent"), spent = S.spentNow();
-    if (spentEl && spent && spentEl.textContent !== spent.line) spentEl.textContent = spent.line;  // Details stays open
+    if (!document.getElementById("strip-slot")) return;
+    if (!isLive()) { drawAgain(main); watchRuns(); return; }
+    drawHead();
+    drawNotices();
+    drawStrip();
     if (!S.st.hover) drawView();
     companion();
-    if (!isLive()) { EK._moveFocus = false; draw(main); watchRuns(); }
   }
+
+  // ------------------------------------------------------------------ redrawing: what changed, and nothing else
+  /** What has the focus in `el` (a plot, a button, a link, the title): the answer gives it back to the same one drawn again. */
+  function placeOf(el) {
+    var had = document.activeElement;
+    if (!had || !el.contains || !el.contains(had)) return function () {};
+    function key(x) { return ["id", "data-plot", "data-setting", "data-act", "data-arg", "href"].map(function (k) { return x.getAttribute(k) || ""; }).join("\u0001"); }
+    var was = key(had);
+    return function () {
+      var again = EK.$$("a, button, summary, [tabindex]", el).filter(function (x) { return key(x) === was; })[0];
+      if (again) again.focus({ preventScroll: true });
+    };
+  }
+  function redraw(el, markup) {
+    var place = placeOf(el);
+    el.innerHTML = markup;
+    place();
+  }
+  /** The strip of the tab on screen: whole on Overview, compact on every other. */
+  function stripNow() { return String(S.st.view === "overview" ? S.statusStrip() : S.compactStrip()); }
+  function drawStrip() {
+    var slot = document.getElementById("strip-slot"), strip = slot && S.st.status ? stripNow() : S.st.lastStrip;
+    if (strip === S.st.lastStrip) return;
+    redraw(slot, strip);
+    S.st.lastStrip = strip;
+  }
+  function drawHead() {
+    var el = document.getElementById("study-head"), head = el && String(header());
+    if (!el || head === S.st.lastHead) return;
+    redraw(el, head);
+    S.st.lastHead = head;
+  }
+  function drawNotices() {
+    var el = document.getElementById("study-notices"), said = el && String(notices());
+    if (!el || said === S.st.lastNotices) return;
+    redraw(el, said);
+    S.st.lastNotices = said;
+  }
+  /** A part of a tab that is redrawn by itself; nothing for a part that says nothing. */
+  function slot(name, content) { return String(content || "") ? html`<div data-slot="${name}">${content}</div>` : ""; }
+  /** Put a tab's markup on the page: whole when the tab or its parts are others, else only the slots that changed. */
+  function drawSlots(panel, markup) {
+    var next = document.createElement("div"), made = {}, was = S.st.slots;
+    next.innerHTML = markup;
+    var names = EK.$$("[data-slot]", next).map(function (el) { made[el.getAttribute("data-slot")] = el.innerHTML; return el.getAttribute("data-slot"); });
+    var key = S.st.view + ":" + names.join(" ");
+    S.st.slots = { key: key, made: made };
+    var changed = !was || was.key !== key ? [panel] : EK.$$("[data-slot]", panel).filter(function (el) {
+      var name = el.getAttribute("data-slot");
+      return made[name] !== was.made[name];
+    });
+    if (changed.length) { S.hoverEscape(); S.st.hover = null; }
+    changed.forEach(function (el) {
+      redraw(el, el === panel ? markup : made[el.getAttribute("data-slot")]);
+      S.drawPlots(el);
+    });
+  }
+  function drawChip() { var el = document.getElementById("chip-slot"); if (el) redraw(el, String(S.chipHtml())); }
   function drawView() {
     var panel = document.getElementById("view-panel");
     if (!panel) return;
-    syncCounts();
-    var markup = String(S.viewHtml());
+    syncTabs();
+    var markup = String(S.viewHtml(S.st.view));
     if (markup === S.st.lastPlot) return;
     S.st.lastPlot = markup;
-    var had = document.activeElement && document.activeElement.closest && document.activeElement.closest("#view-panel svg");
-    var which = had ? had.getAttribute("data-plot") + (had.getAttribute("data-setting") || "") : null;
-    panel.innerHTML = markup;
-    S.wirePlots(panel);
-    if (which) {
-      var again = EK.$$("svg[data-plot]", panel).filter(function (s) { return s.getAttribute("data-plot") + (s.getAttribute("data-setting") || "") === which; })[0];
-      if (again) again.focus();
-    }
-    var chip = document.getElementById("chip-slot");
-    if (chip) chip.innerHTML = String(S.chipHtml());
+    drawSlots(panel, markup);
+    drawChip();
   }
 
   // ------------------------------------------------------------------ actions
@@ -322,14 +416,16 @@
         EK.$$(".tab", main).forEach(function (t) { var on = t.getAttribute("data-arg") === S.st.view; t.classList.toggle("is-on", on); t.setAttribute("aria-selected", on ? "true" : "false"); t.tabIndex = on ? 0 : -1; });
         document.getElementById("view-panel").setAttribute("aria-labelledby", "tab-" + S.st.view);
         S.st.lastPlot = "";
+        drawStrip();
         drawView();
-        history.replaceState(null, "", location.pathname + location.search + "#/study/" + EK.q(S.st.slug) + "?run=" + EK.q(S.st.run) + "&view=" + S.st.view + groupQ());
+        keepAddress();
+        if (!el.isConnected) { var tab = document.getElementById("tab-" + S.st.view); if (tab) tab.focus(); }  // a link of the strip that was redrawn
       },
       tabkey: function (el, ev) {
         var order = viewKeys(), i = order.indexOf(S.st.view);
         if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
         ev.preventDefault();
-        var next = order[(i + (ev.key === "ArrowRight" ? 1 : 2)) % 3];
+        var next = order[(i + (ev.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
         var btn = EK.$('.tab[data-arg="' + next + '"]', main);
         btn.focus(); btn.click();
       },
@@ -337,8 +433,8 @@
         // Another kind of case: its tries, cases, settings and own verdict; the run's line stays.
         S.st.group = el.getAttribute("data-arg");
         S.st.chosen = null; S.st.chosenSet = false; S.st.paramOrder = null; S.st.lastPlot = "";
-        history.replaceState(null, "", location.pathname + location.search + "#/study/" + EK.q(S.st.slug) + "?run=" + EK.q(S.st.run) + "&view=" + S.st.view + groupQ());
-        load(true).then(function () { if (EK.isCurrent(S.st.gen)) { EK._moveFocus = false; draw(main); } }).catch(EK.fail);
+        keepAddress();
+        load(true).then(function () { if (EK.isCurrent(S.st.gen)) drawAgain(main); }).catch(EK.fail);
       },
       choose: function (el) { S.choose(el.getAttribute("data-arg")); },
       unchoose: function () { S.unchoose(); var t = EK.$(".tab.is-on", main); if (t) t.focus(); },
@@ -496,8 +592,9 @@
     watchRuns();
   }
 
-  Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, decisionOf: decisionOf, whatOf: whatOf,
-    isCode: isCode, isBakeoff: isBakeoff, heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport,
-    drawView: drawView, continueHours: continueHours, continueActs: continueActs });
+  Object.assign(S, { isLive: isLive, runQ: runQ, groupQ: groupQ, perGroup: perGroup, viewKeys: viewKeys, viewOf: viewOf,
+    load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
+    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, hasExport: hasExport, header: header, tabsHtml: tabsHtml,
+    slot: slot, drawView: drawView, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();

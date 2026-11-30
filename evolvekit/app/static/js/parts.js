@@ -432,23 +432,40 @@
   };
 
   // ------------------------------------------------------------------ Study
-  /** ViewTabs: Tries · Cases · Settings, or Tries · Cases · Code for a code study (`keys`). */
+  /** ViewTabs: the Study page's tabs, `keys` in their order, with a count beside those `counts` has one for. */
   EK.viewTabs = function (current, counts, keys) {
-    var out = (keys || ["tries", "cases", "settings"]).map(function (k) {
-      var on = k === current, word = { tries: "Tries", cases: "Cases", settings: "Settings", code: "Code" }[k];
+    var out = keys.map(function (k) {
+      var on = k === current, word = { overview: "Overview", combinations: "Combinations", settings: "Settings", code: "Code", cases: "Cases",
+        run: "The run", tradeoff: "Trade-off", ai: "AI" }[k];
       return html`<button type="button" role="tab" class="tab${on ? " is-on" : ""}" id="tab-${k}" aria-selected="${on ? "true" : "false"}" aria-controls="view-panel"
         tabindex="${on ? "0" : "-1"}" data-act="view" data-arg="${k}" data-key="tabkey">${word}${counts && counts[k] != null ? html`<span class="tab-count">${counts[k]}</span>` : ""}</button>`;
     });
     return html`<div class="tabs" role="tablist" aria-label="Views">${out}</div>`;
   };
 
+  /** CompactStrip: the status strip in one row, on every tab but Overview: a pulse (o.live) or the mark, the
+      state word (o.word), the headline (o.head, with o.tag), and one button or one link. */
+  EK.compactStrip = function (o) {
+    var acc = !!o.accent, size = EK.isPhone() ? 28 : 32;
+    return html`<section class="compact-strip${acc ? " is-accent" : ""}" aria-label="Status" aria-live="polite" aria-atomic="true">
+      ${o.live ? html`<span class="pulse breathe" aria-hidden="true"></span>` : EK.verdictMark(o.mark, size, acc)}
+      <div class="compact-words"><span class="type-label${o.tone === "accent" && !acc ? " accent-ink" : o.tone === "critical" ? " tone-critical" : ""}">${o.word}</span>
+        ${o.head ? html`<p class="compact-head">${EK.figures(o.head)}${o.tag ? html` <span class="strip-tag">${o.tag}</span>` : ""}</p>` : ""}</div>
+      ${o.button ? EK.button(o.button.text, Object.assign({}, o.button, { size: "s", onAccent: acc })) : o.link ? EK.link(o.link.text, Object.assign({ cls: "compact-link" }, o.link)) : ""}</section>`;
+  };
+
+  /** ReservedPlace: a tab whose content is designed next: one sentence. */
+  EK.reservedPlace = function (sentence) {
+    return html`<div class="reserved-place"><p class="type-body">${sentence}</p></div>`;
+  };
+
   /** ChosenChip: the one chosen combination, carried across the views. */
   /* The figure as the report says it: one decimal, the measure's direction (o.direction), and
-     o.pct in place of the combination's own when the page has the verdict document's figure. */
+     o.pct the combination's one figure (`EK.changeOf`). */
   EK.chosenChip = function (c, o) {
     if (!c) return html`<span class="type-small ink-3 chip-hint">Click a dot to follow it</span>`;
     o = o || {};
-    var pct = o.pct != null ? o.pct : c.pct;
+    var pct = o.pct !== undefined ? o.pct : c.pct;
     var said = c.failed || pct == null ? "did not finish" : EK.change(pct, o.direction);
     // After the final check's decision (o.after): its word on the checked one, no figure on any.
     var text = c.excluded ? html` · excluded: ${c.excluded}` : o.after != null ? html`${o.after ? " · " + o.after : ""}`
