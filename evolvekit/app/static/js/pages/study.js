@@ -112,10 +112,11 @@
   function goes(phase) {
     return phase === "queued" || phase === "starting" || phase === "search" || phase === "check";
   }
-  /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips), or of `kind`. */
-  function runQ(kind) {
-    var q = [], group = kind || S.st.group;
-    if (S.st.run) q.push("run=" + EK.q(S.st.run));
+  /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips), or of `kind`; `of` is the
+      page's state that is meant, when another page may be shown by now. */
+  function runQ(kind, of) {
+    var q = [], st = of || S.st, group = kind || st.group;
+    if (st.run) q.push("run=" + EK.q(st.run));
     if (group) q.push("group=" + EK.q(group));
     return q.length ? "?" + q.join("&") : "";
   }
@@ -228,23 +229,29 @@
   }
 
   // ------------------------------------------------------------------ loading
-  /** The run's status, tries, results and combinations. At first (and for another group) asked for together; then the
-      results after the status that wants them (`wantsResults`), the combinations again after the status that says the run
-      ended (those asked for beside it may be from before), and all four are put on the page at once. Results
+  /** The run's status, tries, results and combinations, all of one kind of case: asked for together where the kind is known
+      (none, or the one that was picked); else (none was picked, or one that the server does not know) the status says which is
+      shown, and the others are asked for of that one: the run may go on to the next in between. The results at first (and for
+      another group) with the others, then after the status that wants them (`wantsResults`); the combinations again after the
+      status that says the run ended (those asked for beside it may be from before), and all four are put on the page at once. Results
       that could not be read are owed (`st.owed`): the ones on the page stay, unless they are another group's, and
       the next load asks again; combinations the same (`st.rowsOwed`). A 409 is an answer: there are none (no kind of case has begun), until the status wants
       them anew. An answer that comes after a later one's is dropped; of a load that is given up (`o.signal`) what had come
       lands, when the status is among it: the rest is owed, and the tries stay. */
   function load(first, o) {
-    var st = S.st, path = EK.studyPath(st.slug), q = runQ(), group = st.group, before = st.status, asked = st.asked = (st.asked || 0) + 1;
-    function results() { return EK.get(path + "/results" + q, o).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
-    function rows() { return readRows(path, q, before, o); }
-    return Promise.all([
-      EK.get(path + "/status" + q, o),
-      EK.get(path + "/tries" + q, o).catch(function () { return o && o.signal && o.signal.aborted ? undefined : null; }),
-      first ? results() : null,
-      rows()
-    ]).then(function (r) {
+    var st = S.st, path = EK.studyPath(st.slug), group = st.group, before = st.status, asked = st.asked = (st.asked || 0) + 1, kind = group;
+    function results() { var q = runQ(kind, st); return EK.get(path + "/results" + q, o).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
+    function rows() { return readRows(path, runQ(kind, st), before, o); }
+    function others() {
+      return [EK.get(path + "/tries" + runQ(kind, st), o).catch(function () { return o && o.signal && o.signal.aborted ? undefined : null; }), first ? results() : null, rows()];
+    }
+    var known = group ? groupOf(before) === group || st.groupLanded !== group : !groupOf(before);
+    var status = EK.get(path + "/status" + runQ(), o), together = known ? others() : null;
+    return status.then(function (s) {
+      var shown = groupOf(s), same = together && (!shown || shown === group);
+      kind = shown || group;
+      return Promise.all([s].concat(same ? together : others()));
+    }).then(function (r) {
       var ended = before && goes(before.phase) && !goes(r[0].phase);
       return Promise.all([r[0], r[1], first || !(st.owed || wantsResults(before, r[0])) ? r[2] : results(), ended ? rows() : r[3]]);
     }).then(function (r) {
@@ -302,7 +309,7 @@
   /** The combinations alone, of a run that is over; what another load asked for meanwhile is newer. */
   function loadRows(o) {
     var st = S.st, group = st.group, asked = st.asked = (st.asked || 0) + 1;
-    return readRows(EK.studyPath(st.slug), runQ(), st.status, o).then(function (found) {
+    return readRows(EK.studyPath(st.slug), runQ(groupOf(st.status)), st.status, o).then(function (found) {
       if (S.st === st && EK.isCurrent(st.gen) && st.group === group && st.asked === asked) landRows(st, found, true);
     });
   }
@@ -508,11 +515,14 @@
   // ------------------------------------------------------------------ a press is never redrawn away
   // A control that is replaced between its press and its release gets no click. So while a pointer is down on the page or its
   // drawer, or Enter or Space on one of their controls, what would be drawn by itself waits, 2 s at most; what a press asks for does not.
-  var HOLD_MS = 2000, held = null, waiting = [];
-  function press() { clearTimeout(held); held = setTimeout(free, HOLD_MS); }
-  /** The pointer or the key is up: its click comes first, then what has waited. */
-  function release() {
-    if (held == null) return;
+  // What is down is by its own name: another finger, or another key, that is lifted ends nothing of it.
+  var HOLD_MS = 2000, held = null, waiting = [], down = {};
+  function press(by) { down[by] = true; clearTimeout(held); held = setTimeout(free, HOLD_MS); }
+  /** The last of the pointers and keys that are down is up: its click comes first, then what has waited. */
+  function release(by) {
+    if (held == null || !down[by]) return;
+    delete down[by];
+    if (Object.keys(down).length) return;
     clearTimeout(held);
     held = setTimeout(free, 0);
   }
@@ -520,7 +530,10 @@
     var draws = waiting;
     held = null;
     waiting = [];
-    draws.forEach(function (w) { if (S.st === w.st && EK.isCurrent(w.st.gen)) w.draw(); });
+    down = {};
+    draws.forEach(function (w) {
+      try { if (S.st === w.st && EK.isCurrent(w.st.gen)) w.draw(); } catch (err) { console.error(err); }  // the others are drawn all the same
+    });
   }
   /** Draw now, or, while a press is held, right after it. */
   function whenFree(draw) {
@@ -531,18 +544,21 @@
     if (main._presses) return;
     main._presses = true;
     function pressing(ev) { return ev.key === "Enter" || ev.key === " "; }
+    function pointer(ev) { return "pointer " + ev.pointerId; }
+    function key(ev) { return "key " + ev.key; }
+    function lifted(ev) { release(pointer(ev)); }
     [main, document.getElementById("drawer")].forEach(function (el) {
       if (!el) return;
-      el.addEventListener("pointerdown", press, true);
-      el.addEventListener("keydown", function (ev) { if (pressing(ev) && !ev.repeat) press(); }, true);
+      el.addEventListener("pointerdown", function (ev) { press(pointer(ev)); }, true);
+      el.addEventListener("keydown", function (ev) { if (pressing(ev) && !ev.repeat) press(key(ev)); }, true);
     });
     // A press elsewhere lets a pinned card go.
     main.addEventListener("click", function (ev) {
       if (S.st && S.st.hover && S.st.hover.pinned && !ev.target.closest("#hover-card, svg[data-plot]")) S.hoverEscape();
     }, true);
-    document.addEventListener("pointerup", release, true);
-    document.addEventListener("pointercancel", release, true);
-    document.addEventListener("keyup", function (ev) { if (pressing(ev)) release(); }, true);
+    document.addEventListener("pointerup", lifted, true);
+    document.addEventListener("pointercancel", lifted, true);
+    document.addEventListener("keyup", function (ev) { if (pressing(ev)) release(key(ev)); }, true);
   }
 
   // ------------------------------------------------------------------ redrawing: what changed, and nothing else
@@ -672,16 +688,19 @@
 
   // ------------------------------------------------------------------ actions
   /** Another kind of case: its tries, cases, settings and own verdict; the run's line stays. One that cannot be read leaves
-      the one that is shown, and says so. */
+      the one that is shown, and says so. Its load is given up as a poll is, and takes the place of the one that is out. */
   function showKind(name) {
-    var st = S.st;
+    var st = S.st, mine = askOf(st, "poll", true);
     st.group = name;
     if (st.drawer) EK.closeDrawer();
     st.lastPlot = "";
     keepAddress();
-    load(true).then(function () { if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, function () {
+    load(true, { signal: mine.signal }).then(function () { mine.over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, function () {
+      mine.over();
       if (S.st !== st || !EK.isCurrent(st.gen) || st.group !== name || st.groupLanded === name) return;  // another was pressed since, or a poll read it
       st.group = st.groupLanded || "";
+      askOf(st, "poll", true).over();  // a poll that began as this was given up asks for the kind that is let go: none of it lands
+      st.landed = st.asked = st.asked + 1;
       keepAddress();
       whenFree(drawGroups);
       EK.toast("error", "The kind of case " + name + " could not be read");
@@ -903,10 +922,10 @@
     return html`${EK.runList(runs, S.st.run, function (r) { return EK.studyHref(S.st.slug, r.id); })}
       ${pair.length > 1 ? html`<p>${EK.link("Compare two runs", { href: "#/compare?a=" + EK.q(S.st.slug + "/" + pair[0].id) + "&b=" + EK.q(S.st.slug + "/" + pair[1].id) })}</p>` : ""}`;
   }
-  /** Open on what the page knows, then ask for the runs as they are now: the drawer follows. */
+  /** Open on what the page knows, then ask for the runs as they are now, whatever was asked before: the drawer follows. */
   function runsDrawer() {
     EK.openDrawer({ kind: "runs", title: "This study’s runs", sub: "Newest first", body: runsBody() });
-    watchRuns();
+    watchRuns(true);
   }
 
   Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,

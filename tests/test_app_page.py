@@ -329,7 +329,7 @@ def test_the_study_page_notices_a_new_run_and_a_runs_end():
     assert "drawHead()" in watch and "drawNotices()" in watch
     assert "study-head" in _page_function(STUDY_PAGE, "drawHead") and "notices()" in _page_function(STUDY_PAGE, "drawNotices")
     drawer = _page_function(STUDY_PAGE, "runsDrawer")
-    assert 'kind: "runs"' in drawer and "watchRuns(" in drawer, "the drawer opens on what is known, then brings it up to date"
+    assert 'kind: "runs"' in drawer and "watchRuns(true)" in drawer, "the drawer opens on what is known, then on a fresh list, whatever is out"
     out = _node(_page_function(STUDY_PAGE, "newerRun"), _page_function(STUDY_PAGE, "runsKey"), """
       var a = {id: "a", kind: "finished", line: "finished · not proven"}, b = {id: "b", kind: "running", line: "running · 1 min left"};
       process.stdout.write(JSON.stringify({
@@ -1409,7 +1409,44 @@ def test_the_combinations_come_with_every_poll_and_once_more_when_the_run_ends()
         .then(function () { group = {name: "b"}; return S.load(); }).then(note)
         .then(function () { study({status: {phase: "check", bakeoff_refs: ["x"]}}); return S.load(); }).then(note)
         .then(function () { process.stdout.write(JSON.stringify(said)); });""")
-    assert out == [[1, 1, False], [3, 3, False], [4, 3, True], [5, None, True], [5, None, False]], out
+    assert out == [[1, 1, False], [3, 3, False], [4, 3, True], [6, None, True], [6, None, False]], (out, "of the kind that turned up they are asked for again")
+
+
+def test_a_load_asks_for_one_kind_of_case():
+    """Without a kind in the address the status says which is shown, and the others are asked for of that one: the run may go
+    on to the next in between. Of a run with no kinds, and of a kind that was picked, all are asked for together."""
+    out = _study("""
+      study({status: {rounds: {done: 2, planned: 4}}});
+      var kind = "a", asked = [];
+      EK.get = function (path) {
+        var what = path.replace(/.*[/]/, "").replace(/[?].*/, ""), of = (/group=([^&]*)/.exec(path) || ["", ""])[1], shown = of || kind;
+        asked.push(what + ":" + of);
+        if (what === "status") { kind = kind && "b"; return Promise.resolve({run: "r1", phase: "search", rounds: {done: 2, planned: 4}, group: shown && {name: shown}}); }
+        return Promise.resolve(what === "combinations" ? {of: shown, rows: [], counts: {}, measures: [], settings: [], start: {}} : what === "tries" ? {of: shown} : null);
+      };
+      function took() { return [asked.splice(0).join(" "), ((S.st.status || {}).group || {}).name || "", (S.st.tries || {}).of, (S.st.combos || {}).of]; }
+      var seen = {};
+      async function go() {
+        await S.load(); seen.known = took();
+        kind = "a"; await S.load(); seen.poll = took();
+        S.st.group = "c"; var p = S.load(); seen.together = asked.length; await p; seen.picked = took();
+        S.st.group = ""; S.st.status = null; kind = "a"; await S.load(true); seen.first = took();
+        kind = ""; S.st.status = {rounds: {}}; p = S.load(); seen.plain = asked.length; await p; asked = [];
+        S.st.group = "gone"; kind = "b"; EK.get = (function (get) { return function (path) { return get(path.replace("group=gone", "x=1")); }; })(EK.get);
+        await S.load(); seen.gone = took();
+        await S.load(); seen.still = took();
+        S.st.group = ""; S.st.status.group = {name: "b"}; asked = []; S.beat && (S.st.status.phase = "done", S.st.owed = false, S.st.rowsOwed = true, S.st.rowsAt = 0, S.st.runsAt = 1e15, S.beat());
+        seen.alone = asked.splice(0).join(" ");
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out["known"][1:] == ["a", "a", "a"], "it turned out to be per kind of case: asked for again, of that one"
+    assert out["poll"] == ["status: tries:a combinations:a", "a", "a", "a"], "the status first; the run went on to b meanwhile"
+    assert out["together"] == 3 and out["picked"][1:] == ["c", "c", "c"] and out["picked"][0].startswith("status:c tries:c combinations:c")
+    assert out["first"][1:] == ["a", "a", "a"] and "results:a" in out["first"][0] and out["plain"] == 3
+    assert out["gone"][1:] == ["b", "b", "b"], "a kind the server does not know is the one it answered with"
+    assert out["still"] == ["status: tries:b combinations:b", "b", "b", "b"], "from then on the status comes first"
+    assert out["alone"] == "combinations:b", "those that were owed, of the kind that is shown"
 
 
 def test_an_answer_that_comes_after_a_later_one_is_dropped():
@@ -2696,6 +2733,45 @@ def test_a_key_that_is_held_on_a_control_is_not_redrawn_away():
     assert out == {"down": [2] * 4, "up": [3] * 4, "enter": [3] * 4, "after": [4] * 4, "tab": [5] * 4, "other": [5] * 4}, out
 
 
+def test_a_press_in_a_drawer_is_held_as_one_on_the_page():
+    """The runs drawer too: a poll of the runs draws its list after the press."""
+    out = _study(PRESS, """
+      var lists = [], said = {};
+      EK.openDrawer = function () {}; EK.drawerKind = function () { return "runs"; };
+      EK.refreshDrawer = function (o) { lists.push(/line (.)/.exec(String(o.body))[1]); };
+      function runs(of) { round = of; S.watchRuns(true); return settle(); }
+      open().then(function () { lists = []; fire("drawer", "pointerdown", {pointerId: 1}); return runs(5); })
+        .then(function () { said.down = lists.slice(); fire("document", "pointerup", {pointerId: 1}); pass(0); said.up = lists.slice(); fire("drawer", "keydown", {key: "Enter"}); return runs(6); })
+        .then(function () { said.key = lists.slice(); fire("document", "keyup", {key: "Enter"}); pass(0); said.after = lists.slice(); process.stdout.write(JSON.stringify(said)); });""")
+    assert out == {"down": [], "up": ["5"], "key": ["5"], "after": ["5", "6"]}, out
+
+
+def test_a_second_finger_does_not_end_the_hold_of_the_first_press():
+    """The finger that is lifted ends its own press: one beside the page, or the second of two, leaves the other held, 2 s at most."""
+    out = _study(PRESS, """
+      var said = {};
+      function down(id) { fire("main", "pointerdown", {pointerId: id}); }
+      function up(id) { fire("document", "pointerup", {pointerId: id}); pass(0); }
+      open().then(function () { down(1); return beat(3); })
+        .then(function () { up(2); said.beside = seen(); down(3); up(3); said.second = seen(); up(1); said.first = seen(); down(1); return beat(4); })
+        .then(function () { pass(2001); said.long = seen(); down(5); return beat(5); })
+        .then(function () { up(1); said.old = seen(); up(5); said.last = seen(); process.stdout.write(JSON.stringify(said)); });""")
+    assert out == {"beside": [2] * 4, "second": [2] * 4, "first": [3] * 4, "long": [4] * 4, "old": [4] * 4, "last": [5] * 4}, out
+
+
+def test_a_draw_that_throws_after_a_press_does_not_lose_the_ones_after_it():
+    out = _study(PRESS, """
+      var said = [], errors = 0;
+      console.error = function () { errors += 1; };
+      open().then(function () {
+        fire("main", "pointerdown", {pointerId: 1});
+        S.whenFree(function () { said.push("one"); }); S.whenFree(function () { throw new Error("while it draws"); }); S.whenFree(function () { said.push("three"); });
+        fire("document", "pointerup", {pointerId: 1}); pass(0);
+        process.stdout.write(JSON.stringify([said, errors]));
+      });""")
+    assert out == [["one", "three"], 1]
+
+
 def test_what_draws_by_itself_waits_for_the_press():
     """Every redraw that no press asked for goes through `whenFree`: the polls', the runs', a new width's, and what comes back from the app."""
     for name in ("render", "watchRuns", "onResize", "stopAndContinue"):
@@ -3068,4 +3144,30 @@ def test_a_kind_of_case_that_could_not_be_read_goes_back_to_the_one_that_is_show
       go();""")
     assert out["back"] == ["", True, ["b", "", "error: The kind of case b could not be read"]], out
     assert out["two"] == ["c", [], ""], out
+
+
+def test_a_press_on_a_kind_of_case_is_given_up_as_a_poll_is():
+    """Its load takes the place of the poll that is out, a second press that of the first, the polls wait for it, and what
+    has not answered in 30 s lets its requests go and is said."""
+    out = _study(BEAT, """
+      study({status: {phase: "search", group: {name: "a", order: ["a", "b", "c"]}}});
+      S.st.table = S.newTable({}); S.st.groupLanded = ""; S.st.group = "";
+      var said = [], open = [];
+      history = {replaceState: function () {}}; EK.toast = function (kind, text) { said.push(text); };
+      EK.get = function (path, o) {
+        open.push({path: path, signal: o && o.signal});
+        return new Promise(function (yes, no) { if (o && o.signal) o.signal.addEventListener("abort", function () { no(new Error("aborted")); }); });
+      };
+      function live(of) { return open.filter(function (x) { return x.path.indexOf(of) >= 0 && x.signal && !x.signal.aborted; }).length; }
+      async function go() {
+        S.st.runsAt = 1e15; now += 2500; S.beat(); await settle();
+        var poll = open.slice(), seen = {};
+        S.showKind("b"); seen.b = live("group=b"); seen.poll = poll.length && poll.every(function (x) { return x.signal.aborted; });
+        S.showKind("c"); await settle(); seen.two = [live("group=b"), live("group=c")];
+        var n = open.length; now += 2500; S.beat(); await settle(); seen.waits = open.length === n;
+        now += 30000; S.beat(); await settle(); seen.over = [live("group=c"), S.st.group, said];
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == {"b": 4, "poll": True, "two": [0, 4], "waits": True, "over": [0, "", ["The kind of case c could not be read"]]}, out
     assert "showKind(el.getAttribute" in STUDY_PAGE
