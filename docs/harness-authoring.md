@@ -353,6 +353,22 @@ if __name__ == "__main__":
 - `apply_lever` gets the rows (dicts) the lever's `where` selected: change
   them in place. It gets `mode=` (`scale`, `set` or `add`) when it takes a
   `mode` argument.
+- **Every declared measure is computed for every run** of every study, so
+  `measure` is called in every study of a harness that declares a KPI with
+  `measure: true`. The measures a study does not aim at are only recorded: they
+  share 2 seconds a run, after the study's own, and one that fails, or that does
+  not finish in that time, is left out and the run goes on. They never push a
+  run over the limit it is stopped at: near it, they get what is left less half
+  a second, and nothing when nothing is left.
+- **A `measure` that only such measures need** runs in a thread of its own, so
+  not on the main thread (no `signal` handlers), and what it prints goes
+  nowhere. One that has not finished in time is cut off without cleanup: the
+  process ends at once, with no `atexit` functions run and no temporary folders
+  removed. So does one that leaves a thread running. When `runner.py` has put an
+  object without a `fileno()` in `sys.stdout`, a `measure` cut off this way that
+  still writes to that object's own output or to descriptor 1 can spoil the
+  run's result, and that object's `flush()` has to write everything out. Keep
+  `measure` short, and let it leave nothing behind.
 - **Errors are sentences.** `raise evk.InvalidValues("…")` for a value the
   application cannot take, or a data change that leaves an impossible case —
   it ends the run with exit code 2, before any solving, and the search moves

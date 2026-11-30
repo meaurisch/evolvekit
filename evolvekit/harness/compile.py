@@ -21,6 +21,8 @@ to studies.
     one goal level                          score.objective and direction
     several levels                          score.levels (normalize: none, no racing)
     guardrails                              evaluate.gates: guardrail_violation <= 0
+    the harness's other KPIs                study-run.json's kept_kpis and evaluate.kept_kpis:
+                                            recorded on every run, read by nothing that decides
     budget.hours                            budget.max_hours (what the plan leaves the search)
     budget.ai                               models, `rewrite` among the operators, budget.max_usd
     the plan                                stages, workers, pin_cpus, children, generations
@@ -40,6 +42,7 @@ from typing import Any, Callable
 
 import yaml
 
+from evolvekit.config import reserved_kpi
 from evolvekit.harness import HarnessError
 from evolvekit.harness.manifest import Harness
 from evolvekit.harness.plan import Plan
@@ -389,7 +392,10 @@ def compile_study(
         config["search"]["archive"] = {"descriptors": archive_axes(list(parameters), harness)}
     if ai:
         config["models"] = models
-    return config, runner_input(study, harness, runner_settings(study, harness, root), up=up)
+    study_run = runner_input(study, harness, runner_settings(study, harness, root), up=up)
+    if study_run.get("kept_kpis"):
+        evaluate["kept_kpis"] = list(study_run["kept_kpis"])
+    return config, study_run
 
 
 def archive_axes(names: list[str], harness: Harness) -> list[dict[str, Any]]:
@@ -431,7 +437,14 @@ def runner_input(
     """`study-run.json`: what the runner needs besides the tuned values.
     `kpis` replaces the study's own (the preview measures every KPI the
     harness offers, so the app can show each one's value before it is chosen).
-    `up` is the way from the folder the runner runs in to the study's."""
+    Without it, `kept_kpis` holds every other KPI of the harness, in its order
+    (not a reserved name): the runner reports them beside the study's own, and
+    one it cannot compute fails nothing. `up` is the way from the folder the
+    runner runs in to the study's."""
+    kept = {
+        name: runner_kpi({"sql": k.sql, "measure": k.measure, "direction": k.direction})
+        for name, k in harness.kpis.items() if name not in study.kpis and not reserved_kpi(name)
+    } if kpis is None else {}
     return {
         "study_run": 1,
         "harness": {"id": harness.id, "version": harness.version},
@@ -451,6 +464,7 @@ def runner_input(
         "kpis": kpis if kpis is not None else {
             name: runner_kpi(resolve_kpi(study, harness, name)) for name in study.kpis
         },
+        **({"kept_kpis": kept} if kept else {}),
         "guardrails": [
             {"kpi": r.kpi, **({"max": r.max} if r.max is not None else {}), **({"min": r.min} if r.min is not None else {})}
             for r in study.guardrails

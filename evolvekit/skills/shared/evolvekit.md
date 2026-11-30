@@ -63,6 +63,7 @@ Every command starts with `evolvekit`; `python -m evolvekit` is the same when `e
 | `evolvekit study wait SLUG [--timeout S] [--json]` | wait until the run has ended; on a scheduled study, until the campaign has its answer | 0 done, 1 stopped or failed (a campaign: paused, or ended without a finished run), 4 timeout |
 | `evolvekit study verdict SLUG [--run ID] [--json]` | the final check's answer: the verdict and what to do about it | |
 | `evolvekit study report SLUG [--run ID] [--markdown \| --json]` | the report of a run: the verdict document, or `--markdown` for people | |
+| `evolvekit study rerank SLUG --goal FILE [--run ID] [--json]` | rank a finished run's combinations again under the goal in a YAML file (`goal` with `measures` and an optional `balance`, or with `levels`; `guardrails` when the limits change); runs nothing; writes `runs/<id>/tradeoff.<name>.json`, `--json` prints it | 0 written; 2 a goal file or run that cannot be read, a run that has not ended, a bake-off, a campaign, a run per kind of case, a code study |
 | `evolvekit study export SLUG --diff [--run ID] [--json]` | a code study: the best combination's change as `runs/<id>/best.patch`; prints its path | 0 written; 2 no `--diff`, a settings study, a run that has not ended, or the starting point stayed the best or the search did not run |
 | `evolvekit study pr SLUG [--run ID] [--base BRANCH] [--draft] [--yes] [--json]` | a code study: prints the verdict's line (after a final check on fewer than 3 held-back cases, a `note:` line under it, which `pr.md` carries too) and what it will do -- the branch `evolvekit/<slug>-<run>` with the best's change, the push, the PR with `gh` (the report as its body) -- and does it only with `--yes`; ask the engineer first. The commit is the engineer's own (their git identity and hooks); `--base` is the branch the PR goes into (default: the repository's default) | 0 printed or done; 1 the branch exists, a hook of the repository refused the commit, or the push or `gh` failed (with `--json`, `{"ok": false, "error", "state"}`); 2 a settings study, a run that has not ended, the starting point stayed the best or the search did not run, or the change does not apply on `HEAD` |
 | `evolvekit study open SLUG [--no-browser]` | print the study's address in the app (starting the app if none runs) and open it | |
@@ -128,6 +129,22 @@ The `decision` values:
 `line` and `advice` are the only sentences an agent repeats. `how_it_ran`, when there is one, claims nothing:
 pass it on when the plan's rounds did not all run. `why_keep` claims no gain either: it says why there is none, and
 goes right after `line` when there is one. `spent`'s `line` claims nothing either: it may be quoted beside them.
+
+## The trade-off document
+
+`study rerank --json` prints it. It is no verdict: no point of it was checked on the held-back cases.
+
+| Key | Holds |
+|---|---|
+| `schema`, `study` | 1, and the study's slug |
+| `goal` | `measures` (`kpi`, `says`, `direction`, `unit`, `compared`: `log` or `absolute`, `at_worst`), with `levels` or `balance` when the goal has them |
+| `start` | `id`, `values` of the starting point |
+| `points` | one per combination that was run: `id`, `settings`, `round`, `values`, `gain_pct` (against the starting point, positive in the goal's direction), `noise_pct`, `full_data`, `on_curve`, `beaten_by`, `broke` (the limit it breaks, in words), `rank` |
+| `suggested` | points of the curve worth a look: `id`, `why` |
+| `picks` | `allowed`, `used` |
+| `notes` | what a reader must know, in sentences; quote them as they are |
+
+A re-rank reorders what the search found under its own goal; a combination that only reached the quick look cannot be on the curve.
 
 ## Rules
 

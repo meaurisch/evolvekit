@@ -543,3 +543,53 @@ def test_a_config_without_parameters_keeps_the_complexity_axis(minimal_raw, tmp_
 def test_a_kpi_axis_and_a_parameter_axis_may_not_share_a_name(tmp_path):
     with pytest.raises(ConfigError, match=r"duplicate kpi\(s\) or parameter\(s\) \[.x.\]"):
         build(_tuning_raw(tmp_path, [{"kpi": "x"}, {"param": "x"}]), tmp_path)
+
+
+# -- kept measures ---------------------------------------------------------
+
+
+def test_kept_kpis_are_parsed_and_leave_the_signature_s_own_list_alone(minimal_raw, tmp_path):
+    raw = copy.deepcopy(minimal_raw)
+    assert build(raw, tmp_path).evaluate.kept_kpis == ()
+    raw["evaluate"]["kept_kpis"] = ["speed", "weight", "speed"]
+    evaluate = build(raw, tmp_path).evaluate
+    assert evaluate.kept_kpis == ("speed", "weight")
+    assert evaluate.signature_ignore == ("runtime_s", "complexity", "static_problems")
+    assert evaluate.required_kpis == ("value",), "a run without a kept measure does not fail"
+    raw["evaluate"]["signature_ignore"] = ["seconds"]
+    assert build(raw, tmp_path).evaluate.signature_ignore == ("seconds",)
+
+
+@pytest.mark.parametrize("section", [
+    {"score": {"objective": "speed"}},
+    {"score": {"objective": "value", "weights": {"value": 1.0, "speed": 0.5}}},
+    {"score": {"levels": [{"kpi": "value", "direction": "minimize", "tolerance": 0.1},
+                          {"kpi": "speed", "direction": "maximize"}]}},
+    {"penalties": [{"kpi": "speed", "weight": 1.0}]},
+    {"gates": [{"kpi": "speed", "max": 0}]},
+])
+def test_a_measure_the_search_reads_cannot_be_a_kept_one(minimal_raw, tmp_path, section):
+    raw = copy.deepcopy(minimal_raw)
+    raw["evaluate"].update(section)
+    build(raw, tmp_path)
+    raw["evaluate"]["kept_kpis"] = ["weight", "speed"]
+    with pytest.raises(ConfigError, match=r"evaluate\.kept_kpis\[1\]: 'speed' is scored or gated"):
+        build(raw, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["solve_s", "guardrail_violation", "runtime_s", "value_raw", "value_per_instance",
+                                  "value_pct_of_baseline"])
+def test_a_name_the_engine_uses_cannot_be_a_kept_one(minimal_raw, tmp_path, name):
+    raw = copy.deepcopy(minimal_raw)
+    raw["evaluate"]["kept_kpis"] = [name]
+    with pytest.raises(ConfigError, match=r"evaluate\.kept_kpis\[0\]"):
+        build(raw, tmp_path)
+
+
+def test_an_archive_axis_cannot_be_a_kept_measure(minimal_raw, tmp_path):
+    raw = copy.deepcopy(minimal_raw)
+    raw["search"] = {"archive": {"descriptors": [{"kpi": "complexity"}, {"kpi": "speed"}]}}
+    build(raw, tmp_path)
+    raw["evaluate"]["kept_kpis"] = ["speed"]
+    with pytest.raises(ConfigError, match=r"search\.archive\.descriptors\[1\]\.kpi: 'speed' is in evaluate\.kept_kpis"):
+        build(raw, tmp_path)

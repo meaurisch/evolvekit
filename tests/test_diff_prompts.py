@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -448,3 +449,13 @@ def test_the_next_prompt_shows_the_last_build_failures(project, tmp_path):
     assert "breaks the build" not in first
     assert "error: VALUE = 3 breaks the build" in second, "a rejected candidate is never a parent; its stderr still reaches the model"
     assert refused[0]["id"] in second and "build: exit code 3" in second
+
+
+def test_the_tree_prompt_shows_no_kept_measure(config, parent):
+    kept = replace(config, evaluate=replace(config.evaluate, kept_kpis=("a_kept_one",)))
+    scored = replace(parent, score=1.0, kpis={"value": 3.0, "a_kept_one": 9.0})
+    said = {name: tree_messages(c, parent=scored, result=None, operator="diff",
+                                files={"solver.py": "x = 1\n"})[1]["content"]
+            for name, c in (("kept", kept), ("plain", config))}
+    assert "a_kept_one=9" in said["plain"]
+    assert "a_kept_one" not in said["kept"] and "value=3" in said["kept"]

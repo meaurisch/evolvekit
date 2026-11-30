@@ -890,6 +890,23 @@ names:
 | `why_keep` | only on a `keep` whose held-back cases all moved the goal's way while its range still allows a loss: one sentence after `line` that says why it is still keep, "Every held-back case was lower (3.1 % and 8.2 %), but with only 2 cases the range is too wide to rule out a loss: hold back more cases for a firmer answer." (up to three cases' figures, else "Every one of the N held-back cases was lower"); never on `use`, `worse`, a keep with no difference or a goal with levels (the range there is the level the answer is read on, while the held-back rows are the first measure's), and never a gain; on a check limited by its cases (`limited_by`) a keep says that instead. `results` carries it (and its `final`, and the text to paste after its *Final check* line), a finished card's `verdict`, the report and `study verdict` say it after the line |
 | `spent` | only on a run with AI help: what its AI spent, from the run's `usage.jsonl`: `{"usd", "cap_usd", "line"}` with the line "AI: $0.87 of $1.00", or `{"requests", "line"}` ("AI: 14 requests") for a provider that counts requests; a fact, not a claim |
 
+**The trade-off document.** `evolvekit study rerank NAME --goal FILE` writes
+`runs/<id>/tradeoff.<name>.json` and prints it with `--json`
+(`evolvekit/harness/rerank.py` reads the run, `evolvekit/evaluate/tradeoff.py`
+builds the document). It holds no verdict: nothing in it was checked on the
+held-back cases. Its keys keep the engine's names:
+
+| Key | Holds |
+|---|---|
+| `schema` | 1 |
+| `study` | the study's folder name |
+| `goal` | `measures`, one to three of `{"kpi", "says", "direction", "unit", "compared", "at_worst"}`: `compared` is `log` (as a percentage; `unit` is then `%`) or `absolute` (as a difference in `unit`), fixed per measure by the starting point; `at_worst` is `{"value", "relative"}` or `null`. With levels also `levels`, `{"kpi", "says", "direction", "equal_within"}` each in order, and with a balance `balance`, the weights as shares of 1 |
+| `start` | `id` and `values` of the starting point, its row as written |
+| `points` | one entry per combination that was run, the starting point among them: `id`, `settings` (name to value), `round`, `values` (every measure the study and the harness declare, in its own units), `gain_pct` (against the starting point in percent, positive in the goal's direction; in the declared one for a measure that is not in the goal; `null` where a percentage says nothing), `noise_pct` (on the same scale: two equal combinations read further apart than this about 16 % of the time; `null` where nothing was estimated), `full_data`, `on_curve`, `beaten_by` (a combination of the curve that beats it, or `null`), `broke` (the limit it breaks, in words, or `null`) and `rank` (from 1; `null` when it is not ranked, and for every point of two or three measures without a balance). Without full data `values`, `gain_pct` and `noise_pct` are empty: those cases were others |
+| `suggested` | points of the curve worth a look, `{"id", "why"}`: "lowest …" or "best …" per measure, and "the bend". Nothing is chosen by it |
+| `picks` | `allowed` (3) and `used`, the combinations picked for a final check |
+| `notes` | what a reader must know, in sentences: how many combinations reached the full cases and how many are on the curve, whether the noise was counted and for which measure of the goal it is not known, how many have a measure, which are compared per case, and which measure of the goal does not count broken rules |
+
 The page is plain HTML, CSS and JavaScript with no build step, under
 `evolvekit/app/static/`: `app.html` (the shell), `css/tokens.css` (every
 design token as a CSS variable, light and dark), `css/app.css`, `fonts/`

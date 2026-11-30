@@ -1196,6 +1196,45 @@ def test_wait_ends_when_the_schedule_is_taken_out(tmp_path, capsys, monkeypatch)
     assert capsys.readouterr().out.strip() == "Campaign · paused: the study has no schedule any more"
 
 
+# -- rerank: the refusals of the command line; `test_rerank.py` has the rest
+
+
+def _goal_file(folder):
+    path = folder / "my goal.yaml"
+    path.write_text("goal: {measures: [{kpi: tour_length, direction: lower}]}\n", encoding="utf-8")
+    return str(path)
+
+
+def test_rerank_needs_a_goal_and_a_study(tmp_path, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["study", "rerank", "depot-a", "--home", str(tmp_path)])
+    assert stopped.value.code == 2 and "--goal" in capsys.readouterr().err
+    goal = _goal_file(tmp_path)
+    assert main(["study", "rerank", "depot-a", "--goal", goal, "--home", str(tmp_path / "home")]) == 1
+    assert capsys.readouterr().err.strip() == "there is no study 'depot-a'"
+
+
+def test_rerank_refuses_a_study_that_is_still_going(started_study, capsys):
+    goal = _goal_file(started_study)
+    capsys.readouterr()
+    assert main(["study", "rerank", "depot-a", "--goal", goal, "--json", "--home", str(started_study)]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.strip() == (
+        "error: run 20260101-000000 has not ended yet; wait for it (evolvekit study wait depot-a)")
+
+
+def test_rerank_refuses_a_study_not_started_and_a_campaign(tmp_path, capsys):
+    _new(tmp_path)
+    goal = _goal_file(tmp_path)
+    capsys.readouterr()
+    assert main(["study", "rerank", "depot-a", "--goal", goal, "--home", str(tmp_path)]) == 2
+    assert capsys.readouterr().err.strip() == "error: the study has not been started yet"
+    home, root = campaign_study(tmp_path / "other")
+    write_run(root, "r1", "done", generations=6, planned=6, max_hours=0.1, used_s=360, final={"decision": "keep"})
+    assert main(["study", "rerank", root.name, "--goal", goal, "--home", str(home.root)]) == 2
+    assert capsys.readouterr().err.strip() == "error: run r1 belongs to a campaign, which cannot be ranked again yet"
+
+
 def _monday_morning(monkeypatch):
     """The clock reads Monday 16 November 2026, 08:39, for every command."""
     from evolvekit.app import scheduler
