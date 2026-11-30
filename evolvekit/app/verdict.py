@@ -784,7 +784,7 @@ def why_keep(decision: str, words: dict[str, Any], rows: list[dict[str, Any]], d
 
 
 RANGE_KEYS = ("low", "high", "choices")
-WITHHELD = ("near", "measures", "why_not_search", "check")
+WITHHELD = (*NUMBERS, "levels", "numbers_from", "near", "measures", "why_not_search", "check")
 """The keys a kind of case has not while the run holds its answer back (`withhold`)."""
 HELD_FIGURES = ("mean", "ci95", "range90", "worst_pct", "chance", "chance_words", "chance_margin", "why_keep", "levels",
                 "read_twice", "next")
@@ -842,8 +842,9 @@ def near_of(root: Path, run_dir: Path, study: Any, job: dict[str, Any], goal: di
     """How many other combinations came about as close as the best, on the cases the search learned from:
     `{"count", "within_pct", "floor_pct", "line"}`. `within_pct` is how much one run of a combination varies, the
     goal's `cv` in the status document's `progress.noise`, in percent to one decimal and at least 0.1; counted are
-    the full looks that count (`combinations`' state `full`) whose `change_pct` is at least `floor_pct`, the best's
-    less `within_pct`. None when the starting point is the best, on a bake-off, with goals in order of importance
+    the full looks that count (`combinations`' state `full`) whose `change_pct` is at most `within_pct` from the
+    best's, on either side: the search ranks by each case's change, so the best need not have the largest. `floor_pct`
+    is the lower end. None when the starting point is the best, on a bake-off, with goals in order of importance
     (no one figure orders them), and when the noise of the goal was not measured: no source, or no degree of
     freedom behind the 0.0 it then says."""
     from evolvekit.app.progress import _try
@@ -869,7 +870,7 @@ def _near(root: Path, run_dir: Path, job: dict[str, Any], kpi: str) -> dict[str,
     within = max(0.1, round(100.0 * cv, 1))
     floor = best["change_pct"] - within
     count = sum(1 for r in rows if r is not best and r["state"] == "full" and r["change_pct"] is not None
-                and r["change_pct"] >= floor - 1e-9)  # a figure on the edge is inside, whatever its last bit
+                and abs(r["change_pct"] - best["change_pct"]) <= within + 1e-9)  # on the edge is inside, whatever its last bit
     others = "No other combination" if not count else f"{count} other combination{'s' if count != 1 else ''}"
     return {"count": count, "within_pct": within, "floor_pct": floor, "line": f"{others} came within {within:.1f} % of it."}
 
@@ -966,28 +967,30 @@ def with_ranges(root: Path, run_dir: Path, study: Any, harness: Any, changed: li
     return [{**row, **range_of(row["name"])} for row in changed]
 
 
-def withhold(document: dict[str, Any]) -> None:
+def withhold(document: dict[str, Any], first: dict[str, Any], held: list[dict[str, Any]]) -> None:
     """Takes from `document` (a kind of case's) what says anything of an answer that the run still holds back: the keys
-    of `WITHHELD` and `held_back`'s counts. When the best was found says nothing of it."""
+    of `WITHHELD`, `held_back`'s counts, and of its held-back rows (`held`) the `outcome` and, then None, `best` and
+    `change_pct`. `measure` is the first goal's (`first`), not the one that decided. When the best was found says
+    nothing of it."""
     for key in WITHHELD:
         document.pop(key, None)
     for key in OUTCOMES:
         (document.get("held_back") or {}).pop(key, None)
+    for row in held:
+        row.pop("outcome", None)
+        row["best"] = row["change_pct"] = None
+    document["measure"] = first
 
 
 def withhold_results(data: dict[str, Any], own: dict[str, Any], study: Any, harness: Any) -> None:
     """Takes from a kind of case's results (`jobs.results`) what says anything of an answer that the run still holds
-    back, whose document is `own`: what `withhold` does, each measure's `outcome` and `change_pct` (`kpis`), each
-    held-back case's `outcome`, and the level the answer is read on, which says the goal that decided: `measure` is the
-    first goal's. `final` has the document's words and no figure."""
-    withhold(data)
+    back, whose document is `own`: what `withhold` does, and of each measure (`kpis`) the `outcome`, the `change_pct`
+    and, None then, the best's average on the held-back cases. `final` has the document's words and no figure."""
+    withhold(data, _measure_of(study, harness, data["goal"]["kpi"], data["goal"]["direction"]), data["by_case"]["held"])
     for row in data["kpis"]:
         row.pop("outcome", None)
         row.pop("change_pct", None)
-    for row in data["by_case"]["held"]:
-        row.pop("outcome", None)
-    data.pop("numbers_from", None)
-    data["measure"] = _measure_of(study, harness, data["goal"]["kpi"], data["goal"]["direction"])
+        row["test"] = {**row["test"], "best": None}
     data["final"] = {**{k: v for k, v in data["final"].items() if k not in HELD_FIGURES}, "decision": "pending",
                      "state": "missing", "confirmed": False, "line": own.get("line") or "", "advice": own.get("advice") or ""}
 
@@ -1300,11 +1303,17 @@ def _bakeoff_headline(document: dict[str, Any], job: dict[str, Any],
 
 def _best_of(job: dict[str, Any], rows: list[dict[str, Any]]) -> dict[str, Any] | None:
     """The run's best combination without the status document: the one the
-    final check checked, else the search's best, else the best ranked."""
+    final check checked, else the search's best, else the best ranked. The
+    search's best is of the session that recorded it: once a row is of a later
+    round (a run continued or resumed whose process then died), it is the best
+    ranked, which the final check would check."""
+    from evolvekit.app import tries
     from evolvekit.leaderboard import rank
 
     final, search = job.get("final") or {}, job.get("search") or {}
-    best_id = final.get("candidate") or search.get("best_id")
+    best_id, ran = final.get("candidate"), search.get("generations")
+    if not best_id and not (isinstance(ran, int) and any(tries.round_of(row) > ran for row in rows)):
+        best_id = search.get("best_id")
     if not best_id:
         ranked = rank(rows, 1)
         best_id = ranked[0].get("id") if ranked else None
@@ -1514,7 +1523,7 @@ def _per_group_verdict(root: Path, run_dir: Path, study: Any, harness: Any, job:
                 held.add(name)
                 ended = job.get("phase") in ("stopped", "failed")
                 d["decision"], d["line"], d["advice"] = "pending", GROUP_USE_UNREAD if ended else GROUP_USE_WAITS, ""
-                withhold(d)
+                withhold(d, measure, d["by_case"])
     decision, line, advice = per_group_decision(order, docs, job.get("phase"), held)
     runs_per_case = {(d.get("held_back") or {}).get("runs_per_case") for d in docs.values()} - {None}
     document: dict[str, Any] = {

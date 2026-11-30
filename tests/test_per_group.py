@@ -18,7 +18,7 @@ import yaml
 
 from evolvekit.app import AppError, jobs
 from evolvekit.app.report import render_report
-from evolvekit.app.verdict import build_verdict
+from evolvekit.app.verdict import NUMBERS, build_verdict
 from evolvekit.harness import execute, groups
 from evolvekit.harness.compile import CONFIG, write_run
 from evolvekit.harness.manifest import load_harness
@@ -922,6 +922,10 @@ def test_a_held_groups_document_gives_no_new_figure(tmp_path, monkeypatch, phase
     _run_phase(run_dir, phase)
     doc, page = build_verdict(root, "r1")["groups"], jobs.results(root, "r1", document_of, group="small")
     assert doc["small"]["decision"] == page["final"]["decision"] == "pending"
+    assert not set(NUMBERS) & set(doc["small"]), "no figure without an answer, as on every pending document"
+    assert doc["small"]["by_case"] and all(
+        "outcome" not in row and row["best"] is row["change_pct"] is None and row["start"] for row in doc["small"]["by_case"])
+    assert all("outcome" in row and row["change_pct"] is not None for row in doc["large"]["by_case"])
     for held in (doc["small"], page):
         assert not {"near", "measures", "why_not_search", "check"} & set(held)
         assert set(held["held_back"]) == {"cases", "runs_per_case"}
@@ -961,18 +965,23 @@ def test_a_held_groups_results_give_no_new_figure(tmp_path, monkeypatch, phase):
         "deciding": 2, "read_on": 2, "decision": "use", "confirmed": True, "verdict": "better on level 2"}
     path.write_text(json.dumps(comparison), encoding="utf-8")
     _run_phase(run_dir, phase)
+    own = build_verdict(root, "r1")["groups"]["small"]
     page = jobs.results(root, "r1", document_of, group="small")
+    assert not {"levels", "numbers_from"} & set(own) and own["measure"] == page["measure"]
     assert page["final"]["decision"] == "pending" and page["by_case"]["held"]
     assert not {"numbers_from", "measures"} & set(page)
     assert page["measure"] == {"kpi": "tour_length", "label": "Tour length", "unit": "km", "direction": "lower"}, \
         "the first goal, not the one that decided"
-    assert all("outcome" not in row for row in page["by_case"]["held"])
+    assert all("outcome" not in row and row["best"] is row["change_pct"] is None for row in page["by_case"]["held"])
     assert not any({"change_pct", "outcome"} & set(row) for row in page["kpis"])
+    assert {row["test"]["best"] for row in page["kpis"]} == {None} and page["kpis"][0]["test"]["start"] == 50.0
+    assert "Longest leg" not in page["summary_text"], "no other measure's change either"
     read = jobs.results(root, "r1", document_of, group="large")
     assert {r["outcome"] for r in read["by_case"]["held"]} == {"better"} and read["kpis"][0]["change_pct"] is not None
     _run_phase(run_dir, "done")
     page = jobs.results(root, "r1", document_of, group="small")
     assert page["numbers_from"]["level"] == 2 and page["measure"]["kpi"] == "longest_leg"
+    assert page["kpis"][0]["test"]["best"] is not None and "Longest leg" in page["summary_text"]
     assert all("outcome" in r for r in page["by_case"]["held"]) and [m["change_pct"] for m in page["measures"][:2]] == [2.0, 2.0]
 
 

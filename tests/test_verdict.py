@@ -1428,6 +1428,38 @@ def test_found_of_a_run_whose_process_died_counts_the_rounds_that_finished(tmp_p
     assert found["round"] == 1 and found["of"] == 1, "the one round with an end in the events"
 
 
+def test_a_continuation_that_died_has_the_best_it_found_not_the_one_of_the_session_before(tmp_path, monkeypatch):
+    """`job.json` still has the search of the session before, whose best was 2.3 % lower in round 1; the continuation
+    found 30 % lower in round 2, and its process is gone."""
+    from evolvekit.app import combinations
+    from evolvekit.status import build_status
+    from test_app_combinations import A, B, C, T0, a_run, a_study, at, bred, cid_of, row, run_of, stage_started
+
+    cid = cid_of(20, 2)
+    more = [{"type": "run_finished", "ts": at(22)}, {"type": "run_started", "ts": at(30)},
+            {"type": "generation_started", "ts": at(30), "generation": 2}, bred(20, 2), stage_started("full", [cid], 31)]
+    for k, (case, value) in enumerate([(A, 70), (B, 140), (C, 210)]):
+        more += run_of(cid, "full", case, value, 33 + k)
+    more += [{"type": "generation_finished", "ts": at(40), "generation": 2},
+             {"type": "generation_started", "ts": at(41), "generation": 3}]
+    root = a_study(tmp_path)
+    run_dir = a_run(root, phase="search", more_events=more, more_rows=[row(20, (70, 140, 210), round_=2)])
+    _edit(run_dir / "job.json", lambda job: job.update(
+        search={"stop_reason": "time", "generations": 1, "best_id": cid_of(3), "aborted": False}, started_at=T0,
+        continued_at=at(30), resumed_at=at(30), hours_added=1.0))
+    for alive in (True, False):
+        monkeypatch.setattr(jobs, "run_alive", lambda *a, **k: alive)
+        best = jobs.status(root, RUN, build_status)["best"]
+        assert best["id"] == cid and best["pct"] == best["steps"][-1]["pct"] == pytest.approx(30.0)
+        assert best["found"]["words"] == "found in round 2"
+        assert [r["id"] for r in combinations.document(root, RUN)["rows"] if r["best"]] == [cid]
+    v = build_verdict(root, RUN)
+    assert v["found"]["line"] == "The best was found in round 2 of 2." and v["learned_from"]["pct"] == pytest.approx(30.0)
+    # Before a round of its own is written, the best is the one the session before ended with.
+    _edit(run_dir / "job.json", lambda job: job["search"].update(generations=2))
+    assert build_verdict(root, RUN)["learned_from"]["pct"] == pytest.approx(7 / 3)
+
+
 def test_near_counts_full_looks_only_and_not_the_best_itself(tmp_path):
     """Combination 15 is 1.8 % lower, 16 is 1.2 %, 5 is worse; 2 (a quick look), 11 (failed) and 13 (kept out) did
     better than the best and count for nothing."""
@@ -1441,6 +1473,18 @@ def test_near_counts_full_looks_only_and_not_the_best_itself(tmp_path):
     near = build_verdict(*_searched(tmp_path / "c", noise=0.01))["near"]
     assert (near["count"], near["within_pct"]) == (0, 0.1), "never narrower than one step of the figures shown"
     assert near["line"] == "No other combination came within 0.1 % of it."
+
+
+def test_near_counts_no_full_look_that_did_much_better_on_the_averages(tmp_path):
+    """The search ranks by each case's change, and the figure shown is of the plain averages: 17 and 18 rank under the
+    best's 2.3 % and are 4.3 % and 3.0 % lower."""
+    from test_app_combinations import row
+
+    root, run = _searched(tmp_path)
+    with (root / "runs" / run / "runs.jsonl").open("a", encoding="utf-8") as rows:
+        for number, values in ((17, (108, 198, 268)), (18, (104, 200, 278))):
+            rows.write(json.dumps(row(number, values, round_=2)) + "\n")
+    assert build_verdict(root, run)["near"]["count"] == 2, "15 below the best and 18 above it; 17 is too far above"
 
 
 @pytest.mark.parametrize("why", ["no file", "no source", "another measure", "one run repeats itself", "levels", "none"])
@@ -1497,7 +1541,7 @@ def test_a_run_per_kind_of_case_counts_its_held_back_cases_once_no_answer_is_hel
     root, run_dir = per_group_run(tmp_path, {"small": (spec[0], 2), "large": (spec[1], 2)})
     _run_phase(run_dir, phase)
     v = build_verdict(root, "r1")
-    outcomes = [row["outcome"] for row in v["by_case"]]
+    outcomes = [row.get("outcome") for row in v["by_case"]]  # none on the rows of an answer held back
     assert v["held_back"] == {"cases": 4, "runs_per_case": 3,
                               **({name: outcomes.count(name) for name in COUNTS} if said else {})}
     assert v["held_back"]["cases"] == len(outcomes) == 4
