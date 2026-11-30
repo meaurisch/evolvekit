@@ -50,8 +50,8 @@
   }
   /** What a stopped run per kind of case says under its strip: it starts again (D37). */
   var PER_GROUP_STOPPED = "A run per kind of case cannot carry on yet: start the study again.";
-  /** The phases in which no run is live, so "Compare branches" is offered on a code study. */
-  var BRANCHES_WHEN = ["done", "stopped", "failed"];
+  /** The phases in which a code study's strip offers "Compare branches": no run is live (of a finished one, What next offers it). */
+  var BRANCHES_WHEN = ["stopped", "failed"];
   function strip() {
     var s = S.st.status, d = S.decisionOf(), f = S.finalOf(), keep = EK.keepWords({ what: S.whatOf() });
     // A `word` makes it a live strip: {word, place (beside the word in the compact strip), life, title, reads, error,
@@ -171,10 +171,9 @@
       x.acts = [{ text: "Start it again", act: "restart" }];
     }
     if (s.phase === "stopped" && !x.acts.length) x.acts = [{ text: "Start it again", act: "restart" }];  // nothing to go on with
+    if (S.isBakeoff() && s.phase === "done") x.acts.push({ text: "See the branches side by side", kind: "secondary", act: "candidates" });
     if (S.isCode() && BRANCHES_WHEN.indexOf(s.phase) >= 0) {
-      // A code study with no run live (done, stopped or failed): given branches can be checked
-      // against its starting point (`jobs.start` refuses while a run is live, so only this gate moves).
-      if (S.isBakeoff() && s.phase === "done") x.acts.push({ text: "See the branches side by side", kind: "secondary", act: "candidates" });
+      // Given branches can be checked against its starting point (`jobs.start` refuses while a run is live, so only this gate moves).
       x.acts.push({ text: "Compare branches", kind: "secondary", act: "branches" });
     }
     if (S.st.carrying && (s.phase === "stopped" || x.note === "gone")) {

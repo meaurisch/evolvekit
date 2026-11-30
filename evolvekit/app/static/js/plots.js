@@ -41,18 +41,15 @@
     return out;
   }
 
-  /** The values the chart's axis reaches from and to: all that must be seen (`must`), and the dots about it; not the few
-      that are further off than the axis would be long without them, which are drawn as arrows at its edge. */
+  /** The values the chart's axis reaches from and to: all that must be seen (`must`), and the dots about it, so that the
+      way from today to the best stays readable: a dot further off is an arrow at the edge. */
   function reachOf(must, values) {
-    var sorted = values.slice().sort(function (a, b) { return a - b; }), n = sorted.length, low = Math.min.apply(null, must), high = Math.max.apply(null, must);
-    if (!n) return [low, high];
-    var room = Math.max(1, high - low), tenth = n > 4 ? Math.max(1, Math.floor(n / 10)) : 0;
-    return [Math.min(low, Math.max(sorted[0], Math.min(low - room, sorted[tenth]))),
-      Math.max(high, Math.min(sorted[n - 1], Math.max(high + room, sorted[n - 1 - tenth])))];
+    var low = Math.min.apply(null, must), high = Math.max.apply(null, must), room = high > low ? Math.max(0.5, (high - low) * 1.25) : 2;
+    return [Math.max(low - room, Math.min.apply(null, values.concat(low))), Math.min(high + room, Math.max.apply(null, values.concat(high)))];
   }
   /** The step between the lines of an axis that long, for at most `lines` of them. */
   function stepOf(length, lines) {
-    var steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
+    var steps = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
     return steps.filter(function (s) { return length / s <= lines; })[0] || length;
   }
   function label(x, y, text, cls, anchor) { return '<text class="' + cls + '" x="' + f(x) + '" y="' + f(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : "") + ">" + esc(text) + "</text>"; }
@@ -72,51 +69,90 @@
     (d.combinations || []).forEach(function (c) { byId[c.id] = c; });
     // A run whose events do not say the seconds is drawn to the digest's hours, without a timeline.
     var sec = !combos.length || combos.some(function (c) { return c.end_s != null; });
-    function time(c) { return sec ? c.end_s : c.end_h; }
     var segments = sec ? (o.segments || []).filter(function (s) { return live || s.state !== "planned"; }) : [];
     var rounds = segments.filter(function (s) { return !s.check; }), check = segments.filter(function (s) { return s.check; })[0];
     var now = live ? (sec ? o.now_s : d.now_h) : null, steps = sec ? o.steps || (d.best_line || []).map(function (p) { return { s: p.s, pct: p.change_pct }; }) : [];
     steps = steps.filter(function (p) { return p.s != null && p.pct != null; });
-    var placed = combos.filter(function (c) { return time(c) != null; });
-    var end = Math.max.apply(null, segments.map(function (s) { return s.end_s; }).concat(sec ? [eta.to_s, eta.at_s] : [], [now], placed.map(time)).filter(function (v) { return v > 0; }).concat(1e-9));
+    function said(c) { return sec ? c.end_s : c.end_h; }
+    var end = Math.max.apply(null, segments.map(function (s) { return s.end_s; }).concat(sec ? [eta.to_s, eta.at_s] : [], [now], combos.map(said)).filter(function (v) { return v > 0; }).concat(1e-9));
     function X(t) { return l + t / end * (W - l - r); }
+    var starts = rounds.length ? rounds : (d.rounds || []).map(function (rd, i, all) {
+      var key = sec ? "start_s" : "start_h", next = all[i + 1];
+      return { round: rd.round, start_s: rd[key], end_s: next ? next[key] : end, state: "done" };
+    });
+    /** When a combination finished; one whose events do not say, in the middle of its round, else as far along as its hours are. */
+    function time(c) {
+      var own = said(c), s = own == null ? starts.filter(function (x) { return x.round === c.round && x.start_s != null && x.end_s != null; })[0] : null;
+      return own != null ? own : s ? (s.start_s + s.end_s) / 2 : c.end_h != null && d.end_h > 0 ? Math.min(1, c.end_h / d.end_h) * end : null;
+    }
+    var placed = combos.filter(function (c) { return time(c) != null; });
 
     var chk = o.check && check ? o.check : null, marked = o.checked && byId[o.checked.id];
     var must = [0].concat(steps.map(function (p) { return p.pct; }), chk ? [chk.mean].concat(chk.range || []) : [], o.near ? [o.near.floor] : [],
       marked && EK.changeOf(marked) != null ? [EK.changeOf(marked)] : []);
     function shows(c) { return !c.failed && EK.changeOf(c) != null; }
-    var reach = reachOf(must, placed.filter(shows).map(EK.changeOf)), room = Math.max(1, reach[1] - reach[0]) * 0.07, lo = reach[0] - room, hi = reach[1] + room;
+    var reach = reachOf(must, placed.filter(function (c) { return shows(c) && !c.excluded; }).map(EK.changeOf)), room = Math.max(0.5, reach[1] - reach[0]) * 0.07, lo = reach[0] - room, hi = reach[1] + room;
     function Y(v) { return top + (hi - v) / (hi - lo) * (base - top); }
 
     var out = [], points = [];
     function rect(cls, x0, x1) { return '<rect class="' + cls + '" x="' + f(x0) + '" y="' + top + '" width="' + f(Math.max(0, x1 - x0)) + '" height="' + f(base - top) + '"/>'; }
+    // What no label may stand on: boxes [left, top, right, bottom], and the dots.
+    var boxes = [], dots = [];
+    function free(b) {
+      return b[0] >= l && b[2] <= W - r && b[1] >= top && b[3] <= base && !(b[1] < Y(0) + 2 && b[3] > Y(0) - 2)
+        && !dots.some(function (q) { return q.x > b[0] - 5 && q.x < b[2] + 5 && q.y > b[1] - 5 && q.y < b[3] + 5; })
+        && !boxes.some(function (x) { return x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; });
+    }
+    function wide(text, cls) { return text.length * (cls === "bc-small" ? 6.8 : 7.4) + 8; }
+    /** The first of `texts` at the first of its `spots(width)` ([left, y of the letters' foot]) that stands on nothing; "" where none does. */
+    function placeLabel(texts, cls, spots) {
+      for (var i = 0; i < texts.length; i++) {
+        var w = wide(texts[i], cls), all = spots(w);
+        for (var k = 0; k < all.length; k++) {
+          var b = [all[k][0], all[k][1] - 13, all[k][0] + w, all[k][1] + 5];
+          if (!free(b)) continue;
+          boxes.push(b);
+          return '<rect class="bc-ground" x="' + f(b[0]) + '" y="' + f(b[1]) + '" width="' + f(w) + '" height="18" rx="3"/>' + label(b[0] + 4, all[k][1], texts[i], cls);
+        }
+      }
+      return "";
+    }
+    /** Those spots, and the same ones further up and down. */
+    function around(spots) {
+      var out = spots.slice();
+      [15, 30, 45, 60].forEach(function (by) { spots.forEach(function (s) { out.push([s[0], s[1] - by], [s[0], s[1] + by]); }); });
+      return out;
+    }
     // The rounds as bands, their numbers on top where they fit.
-    var starts = rounds.length ? rounds : (d.rounds || []).map(function (rd, i, all) {
-      var key = sec ? "start_s" : "start_h", next = all[i + 1];
-      return { round: rd.round, start_s: rd[key], end_s: next ? next[key] : end, state: "done" };
-    }), last = -1;
+    var last = -1;
     starts.forEach(function (s) {
       if (!(s.round > 0) || s.start_s == null || s.end_s == null) return;
       var x0 = X(s.start_s), x1 = X(s.end_s), mid = (x0 + x1) / 2, half = String(s.round).length * 3.2;
       if (s.state !== "planned") out.push(rect("bc-round" + (s.round % 2 ? " is-odd" : ""), x0, x1));
       if (x1 - x0 >= 5 && mid - half > last + 4) { out.push(label(mid, top - 5, s.round, "bc-number", "middle")); last = mid + half; }
     });
-    var step = stepOf(hi - lo, phone ? 5 : 6), digits = step < 1 ? 1 : 0;
+    var step = stepOf(hi - lo, phone ? 5 : 6), digits = step < 0.1 ? 2 : step < 1 ? 1 : 0;
     for (var g = Math.ceil(lo / step); g * step <= hi; g++) {
       var v = g * step;
       out.push('<line class="bc-grid' + (g ? "" : " is-start") + '" x1="' + l + '" y1="' + f(Y(v)) + '" x2="' + (W - r) + '" y2="' + f(Y(v)) + '"/>' +
-        label(l - 6, Y(v) + 4, (g > 0 ? "+" : g < 0 ? "−" : "") + Math.abs(v).toFixed(digits) + " %", "bc-axis", "end"));
+        label(l - 6, Y(v) + 4, g ? (g > 0 ? "+" : "−") + Math.abs(v).toFixed(digits) + " %" : "today", "bc-axis" + (g ? "" : " is-today"), "end"));
     }
     var ranTo = check && check.state !== "planned" ? check.start_s : live ? now : end;
     if (o.near && marked && EK.changeOf(marked) != null) {
       var from = steps.filter(function (p) { return p.pct >= o.near.floor; })[0], x0 = X(from ? from.s : 0);
-      [EK.changeOf(marked), o.near.floor].forEach(function (p) { out.push('<line class="bc-near" x1="' + f(x0) + '" y1="' + f(Y(p)) + '" x2="' + f(X(ranTo)) + '" y2="' + f(Y(p)) + '"/>'); });
+      [EK.changeOf(marked), o.near.floor].forEach(function (p) {
+        boxes.push([x0, Y(p) - 1, X(ranTo), Y(p) + 1]);
+        out.push('<line class="bc-near" x1="' + f(x0) + '" y1="' + f(Y(p)) + '" x2="' + f(X(ranTo)) + '" y2="' + f(Y(p)) + '"/>');
+      });
     }
     // Its place and, when it has a figure, its column; a check without one (stopped, held back, read on another goal) has none.
     if (check && (live || chk)) {
       var cx0 = X(check.start_s), cx1 = Math.max(X(check.end_s), cx0 + 10);
       out.push(rect("bc-check", cx0, cx1));
-      if (live && check.state === "planned" && !phone && cx1 - cx0 >= 14) out.push('<text class="bc-small" transform="translate(' + f((cx0 + cx1) / 2 + 4) + "," + f((top + base) / 2) + ') rotate(-90)" text-anchor="middle">final check</text>');
+      if (live && check.state === "planned" && !phone && cx1 - cx0 >= 14) {
+        boxes.push([(cx0 + cx1) / 2 - 9, (top + base) / 2 - 44, (cx0 + cx1) / 2 + 9, (top + base) / 2 + 44]);
+        out.push('<text class="bc-small" transform="translate(' + f((cx0 + cx1) / 2 + 4) + "," + f((top + base) / 2) + ') rotate(-90)" text-anchor="middle">final check</text>');
+      }
     }
     var ahead = live ? (check && check.state === "planned" ? check.start_s : Math.max(check ? check.end_s : 0, sec && eta.at_s || 0)) : null;
     if (live && ahead > now) {
@@ -131,12 +167,16 @@
     if (o.family && o.chosen && byId[o.chosen]) {
       var members = lineage(byId, o.chosen, d.base).filter(function (c) { return time(c) != null && (c.base || EK.changeOf(c) != null); });
       members.forEach(function (c) { if (!c.base && c.id !== o.chosen) family[c.id] = 1; });
-      out.push('<polyline class="bc-family" points="' + members.map(function (c) { return f(X(time(c))) + "," + f(Y(c.base ? 0 : EK.changeOf(c))); }).join(" ") + '"/>');
+      out.push('<polyline class="bc-family" points="' + members.map(function (c) { return f(X(time(c))) + "," + f(Math.max(top, Math.min(base, Y(c.base ? 0 : EK.changeOf(c))))); }).join(" ") + '"/>');
     }
     var tip = null;
     if (steps.length) {
       var lastStep = steps[steps.length - 1], to = Math.max(ranTo, lastStep.s), path = "M" + f(X(steps[0].s)) + "," + f(Y(steps[0].pct));
-      steps.slice(1).forEach(function (p) { path += "H" + f(X(p.s)) + "V" + f(Y(p.pct)); });
+      steps.slice(1).forEach(function (p, i) {
+        path += "H" + f(X(p.s)) + "V" + f(Y(p.pct));
+        boxes.push([X(steps[i].s), Y(steps[i].pct) - 2, X(p.s), Y(steps[i].pct) + 2], [X(p.s) - 2, Math.min(Y(p.pct), Y(steps[i].pct)), X(p.s) + 2, Math.max(Y(p.pct), Y(steps[i].pct))]);
+      });
+      boxes.push([X(lastStep.s), Y(lastStep.pct) - 2, X(to), Y(lastStep.pct) + 2]);
       out.push('<path class="bc-best" d="' + path + "H" + f(X(to)) + '"/>');
       tip = [X(to), Y(lastStep.pct)];
     }
@@ -144,6 +184,7 @@
     placed.forEach(function (c) {
       var x = X(time(c)), v = EK.changeOf(c), y;
       if (!shows(c)) { y = base - 6; out.push(cross(x, y)); }
+      else if (c.excluded && (v < lo || v > hi)) { y = v < lo ? base - 6 : top + 6; out.push(cross(x, y)); }
       else if (v < lo) { y = base - 7; out.push('<path class="bc-far" d="M' + f(x - 4) + " " + f(base - 10) + 'h8l-4 7z"/>'); }
       else if (v > hi) { y = top + 7; out.push('<path class="bc-far" d="M' + f(x - 4) + " " + f(top + 10) + 'h8l-4 -7z"/>'); }
       else if (c.excluded) { y = Y(v); out.push(cross(x, y)); }
@@ -151,10 +192,11 @@
       points.push({ id: c.id, x: x, y: y });
     });
     var placeOf = {};
-    points.forEach(function (p) { placeOf[p.id] = p; });
+    points.forEach(function (p) { placeOf[p.id] = p; dots.push(p); });
     Object.keys(family).forEach(function (id) { if (placeOf[id]) out.push('<circle class="bc-relative" cx="' + f(placeOf[id].x) + '" cy="' + f(placeOf[id].y) + '" r="4.6"/>'); });
-    var chosen = placeOf[o.chosen];
-    if (chosen) out.push('<circle class="bc-chosen" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="5.5"/>' + (o.checked && o.checked.id === o.chosen ? "" : '<circle class="bc-halo" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="10"/>'));
+    var chosen = placeOf[o.chosen], halo = chosen && !(o.checked && o.checked.id === o.chosen);
+    if (chosen) out.push('<circle class="bc-chosen" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="5.5"/>' + (halo ? '<circle class="bc-halo" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="10"/>' : ""));
+    if (halo) boxes.push([chosen.x - 10, chosen.y - 10, chosen.x + 10, chosen.y + 10]);
 
     // What the final check found, at its own place in time, with the range.
     var mark = "bc-mark" + (o.use ? " is-use" : ""), big = phone ? 5 : 7;
@@ -164,39 +206,56 @@
         out.push('<path class="bc-whisker" d="M' + f(cx) + " " + f(Y(range[0])) + "V" + f(Y(range[1])) + "M" + f(cx - big) + " " + f(Y(range[0])) + "h" + 2 * big + "M" + f(cx - big) + " " + f(Y(range[1])) + "h" + 2 * big + '"/>');
       }
       out.push('<circle class="' + mark + '" cx="' + f(cx) + '" cy="' + f(Y(chk.mean)) + '" r="' + big + '"/>');
-      if (chk.words && !phone) out.push(boxed(cx0 - 8, Math.min(base - 8, Y(range ? range[0] : chk.mean) + 24), chk.words, "end"));
+      boxes.push([cx - big - 2, Math.min(Y(chk.mean) - big, Y(range ? range[1] : chk.mean)), cx + big + 2, Math.max(Y(chk.mean) + big, Y(range ? range[0] : chk.mean))]);
+      // Above what it names, else beside its dot, else under it.
+      if (chk.words && !phone) out.push(placeLabel([chk.words, chk.words.replace(/^check /, "")], "bc-strong", function (w) {
+        var mid = Math.min(W - r - w, cx - w / 2), y = Y(chk.mean) + 4;
+        return [[mid, Y(range ? range[1] : chk.mean) - 8 - (range ? 0 : big)]].concat(around([[cx - big - 4 - w, y], [cx + big + 4, y]]), [[mid, Y(range ? range[0] : chk.mean) + 18 + (range ? 0 : big)]]);
+      }));
     }
     var dot = o.checked && placeOf[o.checked.id];
     if (dot) {
       out.push('<circle class="' + mark + '" cx="' + f(dot.x) + '" cy="' + f(dot.y) + '" r="' + big + '"/>');
-      out.push(boxed(dot.x, dot.y - 16 < top + 8 ? dot.y + 24 : dot.y - 14, String(o.checked.n), "middle"));
+      var number = String(o.checked.n);
+      dots = dots.filter(function (p) { return p !== dot; });  // beside its own dot, nearer than to another's
+      boxes.push([dot.x - big, dot.y - big, dot.x + big, dot.y + big]);
+      out.push(placeLabel([number], "bc-strong", function (w) {
+        return around([[dot.x - w / 2, dot.y - big - 6], [dot.x - w / 2, dot.y + big + 15], [dot.x + big + 2, dot.y - big - 2], [dot.x - big - 2 - w, dot.y - big - 2]]);
+      }) || label(dot.x, dot.y - big - 4, number, "bc-strong", "middle"));
+      dots.push(dot);
     }
-    if (o.near && o.near.words && !phone && x0 != null) out.push(boxed(x0 + 6, Y(o.near.floor) + 18, o.near.words, "start", "bc-small"));
-    function boxed(x, y, text, anchor, cls) {
-      var w = text.length * (cls ? 6.8 : 7.4) + 8, left = anchor === "end" ? x - w : anchor === "middle" ? x - w / 2 : x;
-      left = Math.max(l, Math.min(W - r - w, left));
-      return '<rect class="bc-ground" x="' + f(left) + '" y="' + f(y - 13) + '" width="' + f(w) + '" height="18" rx="3"/>' + label(left + 4, y, text, cls || "bc-strong");
+    if (o.near && o.near.words && !phone && x0 != null) {
+      // Along its band, where no dots are.
+      out.push(placeLabel([o.near.words, o.near.words.replace(/ of the best$/, "")], "bc-small", function (w) {
+        var spots = [];
+        [Y(o.near.floor) + 17, Y(EK.changeOf(marked)) - 8].forEach(function (y) { for (var x = x0 + 6; x + w <= X(ranTo); x += 8) spots.push([x, y]); });
+        return spots;
+      }));
     }
 
     if (live) {
       var nx = X(now);
       if (sec && eta.from_s != null && eta.to_s != null) out.push('<rect class="bc-end" x="' + f(X(eta.from_s)) + '" y="' + base + '" width="' + f(X(eta.to_s) - X(eta.from_s)) + '" height="6" rx="3"/>');
       out.push('<line class="bc-now" x1="' + f(nx) + '" y1="' + top + '" x2="' + f(nx) + '" y2="' + (base + 6) + '"/>');
-      if (tip) {
-        out.push('<circle class="bc-mark is-use" cx="' + f(tip[0]) + '" cy="' + f(tip[1]) + '" r="' + (phone ? 4.5 : 5.5) + '"/>');
-        if (o.bestWords) {
-          var wide = o.bestWords.length * 7.4 + 8, right = tip[0] + 10 + wide <= W - r;
-          var over = tip[1] - 26 > top ? tip[1] - 12 : tip[1] + 24;  // beside the line's end; where there is no room, not on the line
-          out.push(boxed(right ? tip[0] + 10 : tip[0] - 4, right ? Math.max(top + 14, tip[1] + 4) : over, o.bestWords, right ? "start" : "end"));
-        }
-      }
+      boxes.push([nx - 2, top, nx + 2, base]);
       // The combinations that run now, as rings that fill: in the time to come, from the foot up.
       var R = phone ? 5.5 : 7, stack = phone ? 15 : 20, circ = 2 * Math.PI * R;
       (d.running || []).slice(0, Math.max(0, Math.floor((base - top - 40) / stack))).forEach(function (it, i) {
         var rx = Math.min(W - r - R, nx + (phone ? 13 : 18)), ry = base - 14 - i * stack, part = Math.min(1, it.done / Math.max(1, it.need));
+        boxes.push([rx - R, ry - R, rx + R, ry + R]);
         out.push('<circle class="bc-ring" cx="' + f(rx) + '" cy="' + f(ry) + '" r="' + R + '"/>' +
           '<circle class="bc-ring is-done breathe" cx="' + f(rx) + '" cy="' + f(ry) + '" r="' + R + '" stroke-dasharray="' + f(part * circ) + " " + f(circ) + '" transform="rotate(-90 ' + f(rx) + " " + f(ry) + ')"/>');
       });
+      if (tip) {
+        out.push('<circle class="bc-tip" cx="' + f(tip[0]) + '" cy="' + f(tip[1]) + '" r="' + (phone ? 4.5 : 5.5) + '"/>');
+        boxes.push([tip[0] - 6, tip[1] - 6, tip[0] + 6, tip[1] + 6]);
+        // Beside the line's end, else over or under the line.
+        if (o.bestWords) out.push(placeLabel([o.bestWords], "bc-strong", function (w) {
+          var spots = around([[tip[0] + 10, tip[1] + 4]]);
+          for (var by = 8; by <= 320; by += 12) spots = spots.concat(around([[tip[0] - by - w, tip[1] - 12]]));  // the nearest on its left
+          return spots;
+        }));
+      }
     }
 
     // The labels under the axis, the most important first: one that would overlap another is left out.

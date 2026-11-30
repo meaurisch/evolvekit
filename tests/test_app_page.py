@@ -565,7 +565,7 @@ def test_a_code_studys_header_counts_no_settings():
 def test_the_charts_caption_only_calls_the_completed_final_check_candidate_checked():
     out = _node(*(_page_function(STUDY_PAGE, n) for n in ("isLive", "unread", "finalOf", "goes", "results", "answer", "shownOver", "sayLine")), """
       S.st = {status: {phase: "done"}, chosen: "c1", results: {best_id: "c1", final: {state: "skipped"}}};
-      S.isLive = isLive; S.unread = unread; S.finalOf = finalOf; S.isBakeoff = function () { return false; };
+      S.isLive = isLive; S.unread = unread; S.finalOf = finalOf; S.isBakeoff = function () { return false; }; S.combo = function (id) { return {id: id}; };
       var skipped = sayLine(false);
       S.st.results.final = {state: "unclear", decision: "keep"};
       var checked = sayLine(false);
@@ -2133,7 +2133,12 @@ def test_the_chart_marks_what_was_left_out_and_what_is_far_below():
     assert got["svg"].count('class="bc-cross"') == 2 and got["svg"].count('class="bc-far"') == 1
     assert got["at"]["c5"][1] > got["at"]["c6"][1] and got["at"]["c7"][1] > 250, "did not finish: at the foot"
     assert "did not finish, or left out" in got["legend"].lower()
+    out = _chart(more="{combinations: [combo(2, 300, 1), combo(3, 600, 3), combo(6, 620, -70, {excluded: 'Broke a rule'}), combo(8, 630, 90, {excluded: 'Broke a rule'})]}")
+    assert out["svg"].count('class="bc-cross"') == 2 and "bc-far" not in out["svg"], "left out is a cross, however far off"
+    none = _chart(more="{combinations: [combo(2, 300, 1), combo(3, 600, 3)]}")
+    assert out["at"]["c3"] == none["at"]["c3"], "and it does not stretch the axis"
     live = _chart("{live: true, now_s: 700}")
+    assert "bc-tip" in live["svg"] and "bc-mark" not in live["svg"], "the line's end is no checked combination's mark"
     assert "bc-ring" in live["svg"] and "Running" in live["legend"] and "bc-ring" not in got["svg"], "rings only while it runs"
     family = _chart('{chosen: "c3", family: true}')
     assert "bc-family" in family["svg"] and "Its family" in family["legend"]
@@ -2149,10 +2154,40 @@ def test_a_chart_without_seconds_is_drawn_to_the_digests_hours():
     assert got["ids"] == ["c2", "c3"] and got["at"]["c3"][0] > got["at"]["c2"][0] and "NaN" not in got["svg"] and "undefined" not in got["svg"]
 
 
+def _height(got: dict) -> float:
+    """The way from today to the best, as a share of the plot's height."""
+    ys = [float(y) for y in re.findall(r"[MV](?:[\d.]+,)?([\d.]+)", re.search(r'class="bc-best" d="([^"]+)"', got["svg"])[1])]
+    return (ys[0] - ys[-1]) / 248
+
+
+def test_the_best_line_stays_readable_whatever_the_dots_are():
+    """The axis reaches as far as what must be seen asks for: far dots are arrows, be they a fifth of all or one of the first four."""
+    few = _chart(more="{combinations: [combo(2, 300, 1), combo(3, 600, 3), combo(4, 500, 2), combo(5, 550, -300)]}")
+    assert _height(few) >= 0.2 and few["svg"].count('class="bc-far"') == 1 and len(few["ids"]) == 4
+    many = ", ".join(f"combo({n}, {100 + 15 * n}, {-300 - n if n % 5 == 0 else 250 if n == 7 else n % 3})" for n in range(2, 42))
+    got = _chart(more="{combinations: [" + many + "]}")
+    assert _height(got) >= 0.2 and got["svg"].count('class="bc-far"') == 9 and len(got["ids"]) == 40
+    nothing = _chart("{steps: [{s: 100, pct: 0}]}", "{combinations: [combo(2, 300, -1), combo(3, 600, -1.5)]}")
+    assert "bc-far" not in nothing["svg"], "nothing better yet: the dots about today are seen"
+
+
+def test_a_combination_without_its_second_stays_on_the_chart():
+    got = _chart(more="{combinations: [combo(2, 300, 1), combo(3, 600, 3), combo(4, null, 2), combo(9, null, 1, {round: 7, end_h: 50})]}")
+    assert set(got["ids"]) == {"c2", "c3", "c4", "c9"} and "NaN" not in got["svg"]
+    scale = (got["at"]["c3"][0] - got["at"]["c2"][0]) / 300
+    assert got["at"]["c4"][0] == pytest.approx(got["at"]["c2"][0] + 300 * scale, abs=0.2), "the middle of round 2"
+    assert got["at"]["c9"][0] == pytest.approx(got["at"]["c2"][0] + 200 * scale, abs=0.2), "half way, as its hours are"
+
+
+def test_the_zero_line_is_today():
+    svg = _chart()["svg"]
+    assert re.search(r'class="bc-axis is-today"[^>]*>today<', svg) and ">0 %<" not in svg and svg.count(">today<") == 1
+
+
 def test_the_finished_chart_marks_the_checked_one_and_the_checks_range():
-    got = _chart('{checked: {id: "c3", n: 3}, use: true, found: "best found, round 2", near: {floor: 2.5, words: "within 0.5 % of the best"}, '
+    got = _chart('{checked: {id: "c3", n: 3}, use: true, found: "best found, round 2", near: {floor: 1, words: "within 0.5 % of the best"}, '
                  'check: {mean: 2, range: [0.5, 3.5], words: "check 2.0 % lower"}}')
-    for part in ("bc-mark is-use", "bc-near", "bc-whisker", ">3<", "best found, round 2", "within 0.5 % of the best", "check 2.0 % lower"):
+    for part in ("bc-mark is-use", "bc-near", "bc-whisker", ">3<", "best found, round 2", "within 0.5 %", "check 2.0 % lower"):
         assert part in got["svg"], part
     assert "Final check, held-back cases" in got["legend"]
     assert "is-use" not in _chart('{checked: {id: "c3", n: 3}}')["svg"], "the accent is for a use"
@@ -2201,7 +2236,7 @@ def test_the_runs_that_failed_are_counted_by_reason():
         none: bar({total: 730, failed: 0, reasons: []}), not: bar({total: null, failed: null, reasons: []}), old: bar(undefined)}));""")
     said = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out["some"]))
     assert "9 of 730 runs" in said and "3 out of time" in said and "Same as another" not in said
-    assert "5 × runs ended with an error: exit code 1" in said and "&lt;b&gt;" in out["some"], "two errors with one name: each in its words"
+    assert "5 runs ended with an error: exit code 1" in said and "1 run ended with an error: " in said and "×" not in said and "&lt;b&gt;" in out["some"], "two errors with one name: each in its words"
     assert re.findall(r"flex-grow:(\d+)", out["some"]) == ["5", "1", "3"]
     assert re.sub(r"<[^>]*>", "", out["none"]).strip() == "None of 730 runs" and out["not"] == "" and out["old"] == ""
 
@@ -2213,6 +2248,8 @@ def test_the_held_back_cases_are_bars_from_today():
     words = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", out["some"]))
     assert re.search(r"y 4\.0 % lower .*x 1\.0 % higher .*z failed", words), "the best first, what failed last"
     assert "2.0 % lower overall" in words and "case-avg" in out["some"] and out["none"] == ""
+    plain = _study("""process.stdout.write(JSON.stringify(String(EK.caseBars([{case: "x", change_pct: -1}, {case: "y", change_pct: 4}, {case: "z", change_pct: null}], {}))));""")
+    assert "is-better" not in plain and "is-worse" not in plain and "failed" not in re.sub(r"<[^>]*>", " ", plain), "without an outcome nothing is judged"
 
 
 def test_right_now_shows_at_most_six_runs():

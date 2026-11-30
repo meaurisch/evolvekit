@@ -56,9 +56,12 @@
     var title = shownOver() ? "How the search got there" : "Best so far, over time", empty = S.noTries();
     if (empty) return EK.card({ id: "chart", title: title }, empty);
     var s = S.st.status, t = S.st.tries, r = results(), f = S.finalOf(), time = s.time || {}, phone = EK.isPhone(), d = answer(), live = goesOn(), goal = S.goalOf() || {};
+    // Of a run per kind of case the end is the whole run's: the axis ends with the kind's own last segment, and says the end only where they are one.
+    var eta = s.eta || {}, lastEnd = ((s.timeline || []).slice(-1)[0] || {}).end_s;
+    if (s.group) eta = eta.at_s != null && eta.at_s <= lastEnd ? { words: eta.words, spread_s: eta.spread_s } : {};
     var mean = checkedMean(), range = EK.shownRange(f), checked = d && S.combo(r.best_id), near = d && r.near, family = !!S.st.chosen && d === "use";
     var facts = d ? searchFacts(mean) : [], best = S.st.status.best || {};
-    var o = { W: chartWidth(beside, facts.length), H: phone ? 226 : 300, phone: phone, live: live, decided: !!d, use: d === "use", segments: s.timeline, now_s: time.now_s, eta: s.eta,
+    var o = { W: chartWidth(beside, facts.length), H: phone ? 226 : 300, phone: phone, live: live, decided: !!d, use: d === "use", segments: s.timeline, now_s: time.now_s, eta: eta,
       steps: best.steps, started: time.started, ended: time.ended, chosen: S.st.chosen, family: family,
       bestWords: live && best.pct > 0 ? EK.change(best.pct, goal.direction).replace(/ (lower|higher)$/, "") + (phone ? "" : " · not checked yet") : "",
       checked: checked && !checked.base ? { id: checked.id, n: checked.n } : null, found: d && r.found ? "best found, round " + r.found.round : "",
@@ -83,7 +86,7 @@
     if (r.found) fact("Best found", "Round " + r.found.round, "of " + r.found.of, String(r.found.line || "").replace(/^[^.]*\.\s*/, ""));
     if (r.near) {
       fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} % ${S.openNote("near", "What close to it means",
-        r.near.line + " One run of a combination varies by about that much.")}`);
+        r.near.line + (r.near.within_pct > 0.1 ? " " + r.near.within_pct.toFixed(1) + " % is what one run of a combination varies." : ""))}`);
     }
     if (mean != null && r.learned_pct != null) {
       var both = r.learned_pct > 0 && mean > 0 && EK.change(mean, dir) !== "the same";
@@ -94,7 +97,7 @@
   /** One sentence over the chart: what is marked on it. */
   function sayLine(family) {
     if (family) return "The chosen combination and its family, back to the starting point.";
-    if (!S.st.chosen) return "";
+    if (!S.st.chosen || (S.combo(S.st.chosen) || {}).base) return "";  // the starting point has no dot
     return answer() && S.st.chosen === results().best_id ? "The checked combination is marked." : "The selected combination is marked.";
   }
 
@@ -133,10 +136,11 @@
     if (!S.st.results || S.unread()) return "";
     var combo = r.best_id && !r.is_seed && S.combo(r.best_id), same = r.unchanged || [];
     var rows = changedRows(), listed = same.length > 6 ? same.slice(0, 5).join(", ") + " and " + (same.length - 5) + " more" : same.join(", ");
-    var keep = use ? "" : html`<p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}${(r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : ""}.</p>
-      <p class="type-small ink-2">${notRun ? "The search did not run, so there is nothing it found to show."
-        : code ? "Keep today’s code. Below it is the change that came closest: not proven on held-back cases, so not recommended."
-        : "Hand over today’s settings. Below them is what the search found: not proven on held-back cases, so not recommended."}</p>`;
+    var found = (r.changed || []).some(function (c) { return c.changed; });
+    var keep = use ? "" : html`<div class="chg-keep"><p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}${(r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : ""}.</p>
+      ${S.openNote("keep", "What to hand over", notRun ? "The search did not run, so there is nothing it found to show."
+        : (code ? "Keep today’s code." : "Hand over today’s settings.") + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
+        : " Below them is what the search found: not proven on held-back cases, so not recommended."))}</div>`;
     var all = combo && !code ? EK.link("All settings of " + combo.n, { act: "details", arg: combo.id }) : "";
     var foot = listed && !code && !notRun || all ? html`<p class="chg-foot"><span>${listed && !code ? "As today: " + listed : ""}</span>${all}</p>` : "";
     var tracks = rows.tracks ? html`<span class="card-sub chg-key" aria-hidden="true"><i class="is-today"></i>today <i class="is-new"></i>new <span class="wide-only">· in its range tried</span></span>` : "";
@@ -197,12 +201,10 @@
     })}</ul>
       ${(pg.rule || []).length && S.st.status.phase === "done" ? html`<div class="sub-section"><h3>Which cases get which settings</h3>${pg.rule.map(function (line) { return html`<p class="type-small">${line}</p>`; })}</div>` : ""}`);
   }
-  /** A bake-off has no search: while it runs, what runs now; then that each branch has its own answer, and each one's line. */
+  /** A bake-off has no search: while it runs, what runs now; then that each branch has its own answer (the strip says each one's line). */
   function bakeoff() {
-    var now = S.slot("now", rightNow()), done = S.st.status.phase === "done", lines = results().candidates || [];
-    var said = done ? html`<p class="type-body">Each branch’s own answer is on the page that shows them side by side.</p>${lines.length ? html`<ul class="plain-list">${lines.map(function (b) {
-      return html`<li class="type-small"><span class="mono">${b.ref}</span>: ${EK.figures(b.line)}</li>`;
-    })}</ul>` : ""}` : String(now) ? "" : S.noTries();
+    var now = S.slot("now", rightNow()), done = S.st.status.phase === "done";
+    var said = done ? html`<p class="type-body">Each branch’s own answer is on the page that shows them side by side.</p>` : String(now) ? "" : S.noTries();
     return html`${now}${S.slot("branches", EK.card({ id: "branches", title: "Branches" }, said))}`;
   }
   function nextSteps() {
@@ -210,7 +212,8 @@
     S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
     if ((s.phase === "done" || s.phase === "stopped") && !s.group) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
-    if (S.isCode() && !S.isLive()) out.push(EK.button("Compare branches", { kind: "secondary", act: "branches" }));
+    // Of a run that stopped or failed the strip offers it; a finished one's strip has the answer's buttons.
+    if (S.isCode() && s.phase === "done") out.push(EK.button("Compare branches", { kind: "secondary", act: "branches" }));
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
     if (!s.group) out.push(EK.link("Compare with…", { href: "#/compare?a=" + EK.q(S.st.slug + "/" + S.st.run) }));
     if (!out.length || s.phase === "queued" || s.phase === "starting") return "";

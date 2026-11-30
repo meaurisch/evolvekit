@@ -721,10 +721,10 @@
     var width = o.width || 300, mean = o.mean != null ? says(o.mean) + " overall" : "", m = mean ? labelAt(at(o.mean), mean, width) : null, t = labelAt(at(0), "today", width);
     var foot = html`${m && m.left < t.right + CHAR && m.right + CHAR > t.left ? "" : html`<span style="${t.style}">today</span>`}${m ? html`<span class="is-mean" style="${m.style}">${mean}</span>` : ""}`;
     return html`<div class="case-bars">${sorted.map(function (x) {
-      var known = has(x), v = known ? x.change_pct : 0, kind = known ? x.outcome || (v < 0 ? "worse" : "better") : "failed";
+      var known = has(x), v = known ? x.change_pct : 0, kind = known ? x.outcome || "same" : "failed";
       return html`<span class="case-name">${String(x.case).replace(/\.[A-Za-z0-9]+$/, "")}</span>
         <span class="case-track" aria-hidden="true">${today}${avg}${known ? html`<span class="case-bar is-${kind}" style="left:${at(Math.min(0, v))}%;width:${share(Math.abs(v), b - a)}%"></span><span class="case-dot is-${kind}" style="left:${at(v)}%"></span>` : ""}</span>
-        <span class="case-figure is-${kind}">${known ? says(v) : "failed"}</span>`;
+        <span class="case-figure is-${kind}">${known ? says(v) : x.outcome === "failed" ? "failed" : "–"}</span>`;
     })}<span></span><span class="case-foot" aria-hidden="true">${foot}</span><span></span></div>`;
   };
 
@@ -752,8 +752,10 @@
     reasons.forEach(function (r) { names[r.label] = (names[r.label] || 0) + 1; });
     function kind(r) { return r.kind === "time" || r.kind === "error" ? r.kind : "other"; }
     function said(r) {
-      var text = names[r.label] > 1 && r.words ? "× " + r.words.replace(/\.$/, "") : r.label;
-      return EK.int(r.runs) + " " + text.replace(/[A-Z](?=[a-z ])/, function (c) { return c.toLowerCase(); });
+      var low = function (text) { return text.replace(/^[A-Z](?=[a-z ])/, function (c) { return c.toLowerCase(); }); };
+      if (!(names[r.label] > 1 && r.words)) return EK.int(r.runs) + " " + low(r.label);
+      var words = r.words.replace(/\.$/, "");
+      return EK.plural(r.runs, "run") + (/^Runs /.test(words) ? words.slice(4) : ": " + low(words));
     }
     return html`<p class="big-figure"><span>${EK.int(runs.failed)}</span> of ${EK.plural(runs.total, "run")}</p>
       <div class="fail-stack" aria-hidden="true">${reasons.map(function (r) { return html`<i class="is-${kind(r)}" style="flex-grow:${r.runs}"></i>`; })}</div>

@@ -983,9 +983,9 @@ def test_every_finished_state_keeps_its_buttons(answers):
     table = {
         "use": ["Save settings file", report, "Copy a summary"], "levels": ["Save settings file", report, "Copy a summary"],
         "old-use": ["Save settings file", report, "Copy a summary"], "old-use-crossing": ["Save settings file", report, "Copy a summary"],
-        "warm": ["Save settings file", report, "Copy a summary"], "code": [report, "Copy a summary", "Compare branches"],
-        "bakeoff": [report, "Copy a summary", "See the branches side by side", "Compare branches"],
-        "bakeoff-keep": [report, "See the branches side by side", "Compare branches"],
+        "warm": ["Save settings file", report, "Copy a summary"], "code": [report, "Copy a summary"],
+        "bakeoff": [report, "Copy a summary", "See the branches side by side"],
+        "bakeoff-keep": [report, "See the branches side by side"],
         "keep": [report], "same": [report], "failed-more": [report], "old-keep": [report], "recheck": ["Check with more runs", report],
         "worse": ["Start a new study", report], "single": ["Hold back more cases", report],
         "skipped": ["Search for longer", report], "skipped-over": [report], "not-run": ["Continue for 18 h more", report], "missing": [report],
@@ -997,7 +997,7 @@ def test_every_finished_state_keeps_its_buttons(answers):
         assert {state: _offered(got["strip"]) for state, got in strips.items()} == table
     acts = {s: _acts(wide[s]["strip"]) for s in ("use", "recheck", "worse", "single", "skipped", "not-run", "stopped", "bakeoff")}
     assert acts == {"use": ["save-settings", "copy-summary"], "recheck": ["recheck"], "worse": ["next"], "single": ["next"], "skipped": ["continue"],
-                    "not-run": ["continue"], "stopped": ["check"], "bakeoff": ["copy-summary", "candidates", "branches"]}
+                    "not-run": ["continue"], "stopped": ["check"], "bakeoff": ["copy-summary", "candidates"]}
     link = re.search(r'<a [^>]*class="btn [^>]*>', wide["keep"]["strip"])[0]
     assert "/download/report?run=" in link and "view=1" in link and 'target="_blank"' in link and 'rel="noopener"' in link
     first = {s: re.search(r'class="btn btn-(\w+)', wide[s]["strip"])[1] for s in ("use", "recheck", "not-run", "stopped", "worse", "keep", "skipped")}
@@ -1176,7 +1176,11 @@ def test_what_changes_is_not_recommended_unless_the_verdict_says_use(overviews):
             assert head == "What changes" and "not recommended" not in card and "Nothing to change" not in card, (state, head)
         else:
             assert head == "Settings found, not recommended" and "Nothing to change: keep today’s settings" in card, (state, head)
-            assert "Hand over today’s settings" in card, state
+            assert "Hand over" not in card and 'data-arg="keep"' in card, (state, "behind its (i)")
+    opened = _overviews({k: overviews[0][k] for k in ("keep", "worse", "single", "not-run")}, notes=("keep",))
+    for state in ("keep", "worse", "single"):
+        assert "Hand over today’s settings. Below them is what the search found: not proven on held-back cases, so not recommended." in _words(opened[state]["slots"]["changes"]), state
+    assert "there is nothing it found to show" in _words(opened["not-run"]["slots"]["changes"])
 
 
 def test_what_changes_draws_each_changed_setting_on_its_range(overviews):
@@ -1194,10 +1198,14 @@ def test_what_changes_draws_each_changed_setting_on_its_range(overviews):
     assert documents["use"]["results"]["changed"][0]["help"] in _words(opened)
     code = got["code"]["slots"]["changes"]
     assert "The change" in code and "Show the change" in code and 'class="chg"' not in code
-    none = _overviews({"seed": _with(documents["skipped"], changed=[], is_seed=True), "not-run": _with(documents["not-run"], changed=[]),
-                       "no-code": _with(documents["code"], changed=[], is_seed=True)})
+    start = documents["skipped"]["tries"]["base"]
+    none = _overviews({"seed": _with(documents["skipped"], changed=[], is_seed=True, best_id=start), "not-run": _with(documents["not-run"], changed=[]),
+                       "no-code": _with(documents["code"], changed=[], is_seed=True), "kept": _with(documents["keep"], changed=[], is_seed=True, best_id=start)}, notes=("keep",))
+    for state in ("seed", "kept"):
+        assert "Below them" not in none[state]["markup"] and "Hand over today’s settings." in _words(none[state]["markup"]), state
+        assert "combination is marked" not in none[state]["markup"], state
     assert "Nothing: the starting point stayed the best." in _words(none["seed"]["slots"]["changes"])
-    assert "Nothing: the search did not run." in _words(none["not-run"]["slots"]["changes"]) and "there is nothing it found to show" in _words(none["not-run"]["slots"]["changes"])
+    assert "Nothing: the search did not run." in _words(none["not-run"]["slots"]["changes"])
     assert "Nothing: today’s code stayed the best." in _words(none["no-code"]["slots"]["changes"])
 
 
@@ -1241,7 +1249,10 @@ def test_near_and_found_are_absent_when_the_document_has_none(overviews):
     assert "Round 9 of 14 The last 5 rounds found nothing better." in chart and f"{near['count']} others" in chart and "best found, round 9" in chart
     assert near["line"] not in chart, "behind its (i)"
     bare = _overviews({"b": _with(documents["use"], near=None, found=None)})["b"]["slots"]["chart"]
-    assert near["line"] in _words(_overviews({"u": documents["use"]}, notes=("near",))["u"]["slots"]["chart"])
+    floor = _with(documents["use"], near={**near, "within_pct": 0.1})
+    opened = {k: _words(v["slots"]["chart"]) for k, v in _overviews({"u": documents["use"], "floor": floor}, notes=("near",)).items()}
+    assert near["line"] + f" {near['within_pct']:.1f} % is what one run of a combination varies." in opened["u"]
+    assert near["line"] in opened["floor"] and "varies" not in opened["floor"], "the least it can be says nothing of the runs"
     for gone in ("Best found", "best found", "Close to it", "within 0.5", "bc-near"):
         assert gone not in bare, gone
     assert "bc-near" not in got["levels"]["slots"]["chart"] and "Close to it" not in got["levels"]["slots"]["chart"]
@@ -1263,7 +1274,7 @@ def test_every_measure_is_the_verdicts_rows_and_flags_a_trade_off_only_with_two_
 def test_a_live_chart_is_not_checked_and_has_the_time_to_come(study_documents):
     got = _overviews({k: study_documents[k] for k in ("running", "check", "silent", "gone", "stopped")})
     run = got["running"]["slots"]["chart"]
-    for part in ("Best so far, over time", "not checked yet", "bc-now", "bc-hatch", "bc-check", "bc-end", "ends " + study_documents["running"]["status"]["eta"]["words"], "bc-ring"):
+    for part in ("Best so far, over time", "not checked yet", "bc-tip", "bc-now", "bc-hatch", "bc-check", "bc-end", "ends " + study_documents["running"]["status"]["eta"]["words"], "bc-ring"):
         assert part in run, part
     said = _words(re.sub(r'<span class="chart-why">.*?</span>', "", run, flags=re.S)).lower()
     assert "better" not in said and got["running"]["points"] == [["tries", 68]]
@@ -1272,6 +1283,7 @@ def test_a_live_chart_is_not_checked_and_has_the_time_to_come(study_documents):
         chart = got[state]["slots"]["chart"]
         assert not [p for p in ("bc-now", "bc-ring", "bc-hatch", "bc-check", "not checked yet") if p in chart], state
         assert "· not checked" in _words(chart), state
+    assert "not checked yet" in got["check"]["slots"]["chart"]
     assert got["check"]["slots"]["chart"].count("bc-check") == 1 and "How the search got there" not in got["check"]["slots"]["chart"]
 
 
@@ -1304,6 +1316,13 @@ def test_each_kind_of_case_has_its_own_overview(kinds):
     assert not {"changes", "held", "measures", "now"} & set(scattered["slots"]) and "bc-whisker" not in scattered["markup"] and "bc-check" not in scattered["markup"]
     assert "· not checked" in _words(scattered["slots"]["chart"]) and "bc-mark" not in scattered["slots"]["chart"]
     assert "now" in longhaul["slots"] and "bc-now" in longhaul["slots"]["chart"]
+    earlier = copy.deepcopy(kinds["long-haul"])
+    earlier["status"]["eta"].update(at_s=earlier["status"]["timeline"][-1]["end_s"] * 3, from_s=None, to_s=None)
+    chart = _overviews({"e": earlier})["e"]["slots"]["chart"]
+    assert "ends " not in _words(chart) and "bc-end" not in chart, "the end is the whole run's: not on this kind's axis"
+    check = re.search(r'class="bc-check" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"', chart)
+    grid = re.search(r'class="bc-grid[^"]*" x1="[\d.]+" y1="[\d.]+" x2="([\d.]+)"', chart)[1]
+    assert float(check[1]) + float(check[2]) == pytest.approx(float(grid), abs=0.3), "the axis ends with its last segment"
 
 
 def test_a_bakeoff_has_its_sentence_its_branches_and_what_next(overviews):
@@ -1312,7 +1331,7 @@ def test_a_bakeoff_has_its_sentence_its_branches_and_what_next(overviews):
     said = _words(page["markup"])
     assert "Each branch’s own answer is on the page that shows them side by side." in said
     for c in documents["bakeoff"]["results"]["candidates"]:
-        assert c["ref"] in said and re.sub(r"\s", "", c["line"]) in re.sub(r"\s", "", said)
+        assert c["ref"] not in said, "its line is the strip's"
     assert "Compare branches" in page["slots"]["next"] and "data-plot" not in page["markup"]
 
 
@@ -1321,6 +1340,10 @@ def test_what_next_keeps_todays_buttons_and_rules(overviews, study_documents):
     for said in ("Continue for 18 h more", "Start a new study from this", "Compare with…"):
         assert said in got["use"]["slots"]["next"], said
     assert "Compare branches" in got["code"]["slots"]["next"] and "Compare branches" not in got["use"]["slots"]["next"]
+    over = {"stopped": _changed(overviews[0]["code"], phase="stopped"), "failed": _changed(overviews[0]["code"], phase="failed")}
+    for state, page in _strips({**over, "code": overviews[0]["code"], "bakeoff": overviews[0]["bakeoff"]}).items():
+        offered = page["strip"].count('data-act="branches"') + _overviews({"x": {**over, **overviews[0]}[state]})["x"]["markup"].count('data-act="branches"')
+        assert offered == 1, (state, "once on one screen")
     live = _overviews({k: study_documents[k] for k in ("running", "queued")})
     assert _words(live["running"]["slots"]["next"]) == "What next Compare with…" and "next" not in live["queued"]["slots"]
 
@@ -1375,11 +1398,36 @@ def test_results_that_have_not_arrived_answer_nothing_on_overview(overviews):
 
 
 def test_overview_says_few_words_before_a_click(overviews, study_documents):
-    """The budget: about 100 words, the chart's labels, the tables and the help behind an (i) apart; a *keep* has its two
-    sentences of what to hand over besides (ruling 19)."""
-    pages = {**{k: overviews[1][k] for k in ("use", "keep", "levels")}, **_overviews({k: study_documents[k] for k in ("running", "ai-running")})}
+    """The budget: about 100 words, the chart's labels, the tables and the help behind an (i) apart."""
+    pages = {**{k: overviews[1][k] for k in ("use", "keep", "worse", "single", "levels", "code", "bakeoff")}, **_overviews({k: study_documents[k] for k in ("running", "ai-running")})}
     counts = {state: _count(page["markup"]) for state, page in pages.items()}
-    assert max(v for k, v in counts.items() if k != "keep") <= 100 and counts["keep"] <= 130, counts
+    assert max(counts.values()) <= 105, counts
+
+
+def test_no_label_of_the_chart_stands_on_a_dot_or_on_the_zero_line(overviews, study_documents, kinds):
+    """Every label with a ground of its own (the check's figure, the checked one's number, the band's, the best so far's),
+    on a desktop and a phone, in every state."""
+    documents = {**study_documents, **overviews[0], **kinds}
+    labels = 0
+    for phone in (False, True):
+        for state, page in _overviews(documents, phone=phone).items():
+            svg = re.search(r'<svg class="plot best-chart".*?</svg>', page["markup"], re.S)
+            if not svg:
+                continue
+            svg = svg[0]
+            dots = [(float(x), float(y)) for x, y in re.findall(r'<circle class="bc-(?:full|quick)" cx="([\d.]+)" cy="([\d.]+)"', svg)]
+            dots += [(float(x) + 3.5, float(y) + 3.5) for x, y in re.findall(r'<path class="bc-cross" d="M([\d.]+) ([\d.]+)', svg)]
+            zero = float(re.search(r'class="bc-grid is-start" x1="[\d.]+" y1="([\d.]+)"', svg)[1])
+            for box in re.findall(r'<rect class="bc-ground" x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"', svg):
+                x, y, w, h = map(float, box)
+                labels += 1
+                assert not y <= zero <= y + h, (state, phone, "the zero line")
+                on = [p for p in dots if x - 3 < p[0] < x + w + 3 and y - 3 < p[1] < y + h + 3]
+                marked = re.search(r'<circle class="bc-mark[^"]*" cx="([\d.]+)" cy="([\d.]+)"', svg)
+                assert not on, (state, phone, box, on, marked and marked.groups())
+    assert labels > 40
+    for state in ("use", "keep", "worse"):
+        assert "check " in _words(overviews[1][state]["slots"]["chart"]) or f"{abs(documents[state]['results']['final']['mean']):.1f} %" in overviews[1][state]["slots"]["chart"], state
 
 
 def _count(markup: str) -> int:

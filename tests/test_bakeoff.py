@@ -297,13 +297,13 @@ def test_compare_page_lists_candidates(tmp_path):
 
 
 def test_compare_branches_is_offered_whenever_no_run_is_live():
-    """Ruling 2: on a code study's page for done, stopped and failed (never while a run is live),
+    """Ruling 2: on a code study's page for done (What next), stopped and failed (the strip; never while a run is live),
     and on Set up for a code study that has never run; one drawer for both."""
     study_js = STUDY_PAGE
-    assert 'var BRANCHES_WHEN = ["done", "stopped", "failed"];' in study_js
+    assert 'var BRANCHES_WHEN = ["stopped", "failed"];' in study_js
     at = study_js.index("BRANCHES_WHEN.indexOf(s.phase)")
     gate = study_js[at - 40:study_js.index('act: "branches" }', at)]
-    assert 'if (S.isCode() && !S.isLive()) out.push(EK.button("Compare branches"' in study_js, "What next offers it in the same states"
+    assert 'if (S.isCode() && s.phase === "done") out.push(EK.button("Compare branches"' in study_js, "of a finished run What next offers it"
     assert "isCode()" in gate and 's.phase === "done" && isCode()' not in study_js
     assert "EK.branchesDrawer(S.st.slug, heldCount())" in study_js
     setup_js = (STATIC / "js" / "pages" / "setup.js").read_text(encoding="utf-8")

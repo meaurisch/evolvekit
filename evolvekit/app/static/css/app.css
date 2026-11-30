@@ -622,6 +622,8 @@ body.drawer-dims main { opacity: .5; }
 .card-head .link::after, .chg-foot .link::after, .meas-said .link::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }
 .card-sub, .card-note { font: 400 12px/16px var(--sans); color: var(--ink-3); }
 .card-head .note-btn { margin: -14px -10px -14px auto; }
+.chg-keep { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.chg-keep .type-body { max-width: calc(100% - 34px); }
 .ov-card .info-note { padding: 6px 0; }
 #went-wrong { scroll-margin-top: 80px; }
 .next-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
@@ -670,6 +672,8 @@ body.drawer-dims main { opacity: .5; }
 .bc-chosen { fill: var(--accent); stroke: var(--ink-1); stroke-width: 1.5; }
 .bc-halo { fill: none; stroke: var(--ink-1); stroke-width: 2; }
 .bc-mark { fill: var(--surface-page); stroke: var(--ink-1); stroke-width: 2.5; }
+.bc-axis.is-today { fill: var(--ink-1); font-weight: 600; }
+.bc-tip { fill: var(--accent); stroke: var(--ink-1); stroke-width: 2; }
 .bc-mark.is-use { fill: var(--accent); stroke-width: 2; }
 .bc-whisker { fill: none; stroke: var(--ink-1); stroke-width: 2.5; stroke-linecap: round; }
 .bc-ground { fill: var(--surface-page); }
