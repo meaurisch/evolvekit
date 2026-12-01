@@ -253,7 +253,7 @@ failed and 298 passed; both now compare with the document's own figures (47757be
 | [3a, the data: #95](https://github.com/meaurisch/evolvekit/pull/95) | master f68cbe8 | PASS | 3787 passed, 5 skipped (49:29), green |
 | [3b, the strip: #96](https://github.com/meaurisch/evolvekit/pull/96) | #95 | built; has fault E10 until 3d is merged | 4026 passed, 5 skipped, 1 failed (timing) |
 | [3c, the table: #97](https://github.com/meaurisch/evolvekit/pull/97) | #96 | built; has fault E10 until 3d is merged | 4206 passed, 5 skipped, 1 failed (timing) |
-| 3d, the check: PR-3D | #97 | PASS but for the persona round, which is not claimed | 4255 passed, 5 skipped, 2 failed (timing; a hash that spelled *bad*) |
+| [3d, the check: #99](https://github.com/meaurisch/evolvekit/pull/99) | #97 | PASS but for the persona round, which is not claimed | 4255 passed, 5 skipped, 2 failed (timing; a hash that spelled *bad*) |
 
 Nothing is merged. **#96 and #97 are to be merged only together with 3d** (E10): on a keep they show the files of the settings
 found under *Settings to keep*.
