@@ -538,6 +538,11 @@ def _minutes(seconds: float) -> str:
     return f"{int(int(seconds + 0.5) / 60 + 0.5)} min"
 
 
+def _clock(seconds: float) -> str:
+    """A clock under an hour as the page says it."""
+    return "{}:{:02d}".format(*divmod(int(seconds + 0.5), 60))
+
+
 def _buttons(strip: str) -> list[str]:
     """What the strip's buttons say, in their order, its notes apart."""
     return [_words(b) for b in re.findall(r'<button[^>]*data-act="(?!note)[^>]*>.*?</button>', strip, re.S)]
@@ -575,8 +580,9 @@ def test_a_quiet_strip_says_for_how_long_and_what_the_longest_run_has_left(study
     assert _words(strip).startswith("Searching · quiet, and that is fine Stop ") and _acts(strip) == ["stop"]
     assert list(reads) == ["Now", "Quiet for", "Longest run", "Ends"]
     assert reads["Now"].startswith("Round 6 of 14 ") and reads["Ends"].startswith(d["eta"]["words"] + " give or take")
-    assert reads["Quiet for"] == "15 min a run usually takes 3 min"
-    assert re.fullmatch(r"15:\d\d of 1:08:00 3 runs going · line: usual length", reads["Longest run"])
+    assert d["life"]["quiet_s"] > 840 and d["life"]["longest"]["running_s"] > 840, "about 15 min, and as long again as it took to make it"
+    assert reads["Quiet for"] == f"{_minutes(d['life']['quiet_s'])} a run usually takes 3 min"
+    assert reads["Longest run"] == f"{_clock(d['life']['longest']['running_s'])} of 1:08:00 3 runs going · line: usual length"
     fill, usual = (float(x) for x in re.search(r'class="meter".*?width:([\d.]+)%.*?left:([\d.]+)%', strip, re.S).groups())
     longest = d["life"]["longest"]
     assert fill == pytest.approx(100 * longest["running_s"] / longest["timeout_s"], abs=0.01)
@@ -600,7 +606,7 @@ def test_a_quiet_strip_leaves_out_what_is_not_known(study_documents):
     got = _strips({"none": _changed(d, in_flight=[], life={"typical_run_s": None, "longest": None}),
                    "nolimit": _changed(d, life={"typical_run_s": None, "longest": {"running_s": 290.0, "timeout_s": None}})})
     none, nolimit = _reads(got["none"]["strip"]), _reads(got["nolimit"]["strip"])
-    assert list(none) == ["Now", "Quiet for", "Ends"] and none["Quiet for"] == "15 min"
+    assert list(none) == ["Now", "Quiet for", "Ends"] and none["Quiet for"] == _minutes(d["status"]["life"]["quiet_s"])
     assert nolimit["Longest run"] == "4:50 3 runs going" and 'class="meter"' not in got["nolimit"]["strip"]
 
 
