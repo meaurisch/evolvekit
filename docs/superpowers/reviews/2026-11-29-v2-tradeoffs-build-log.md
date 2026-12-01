@@ -98,8 +98,9 @@ T3 (7), T4's `progress.tradeoff` and `tradeoff.json` at a run's end (8), the toy
   `test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second`, a wall-clock bound of 1.0 s
   (1.011 s and 1.261 s). That function is untouched by this branch. Right after run 2, alternating
   three times on the same machine, `master`'s code (ddb4ef7) took 1.20–1.78 s and this branch's
-  1.32–1.89 s: the machine was slow that evening, for both. Not a green gate; the last gate of the
-  stack is run on a quiet machine.
+  1.32–1.89 s (another session's gate started on the machine during that comparison; alone and
+  before run 2 the test took 0.66–0.88 s). So load explains it, the branch does not; still, not a
+  green gate. The last gate of the stack runs with nothing else on the machine.
 - **Left, on purpose**: the leaderboard's and the economics' "best" columns; the final-check words in
   `start.js` and `store.py` before a goal exists; the setup page's goal drawer, which replaces a
   trade-off without a word (the app lane's); `progress.tradeoff`'s `unit` is empty for an absolute
