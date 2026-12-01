@@ -2187,7 +2187,10 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   no chance (fewer than two held-back cases have a result). A point that failed
   more runs than the starting point, as a run or on one judged measure (`failed`),
   is never *use*. `holm` is `{k: 3, what: "picks", own, passed, level}`: `own` is
-  what the chances would say as the study's only check, at 95 %.
+  what the chances would say as the study's only check, at 95 %. The file is
+  written before the first run, with no seeds, no results and `looks: 0`; the
+  roles and the pick in it are fixed then, and a check with others is refused.
+  Another read is one with other seeds than the read before.
 - **Two searches, one comparison.** `ID@OTHER_RUN_DIR` names a candidate of
   another run of the same problem, and `--against` names what the candidates
   are compared with instead of the seed — a different operator mix, a model

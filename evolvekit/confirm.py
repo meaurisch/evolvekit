@@ -58,6 +58,7 @@ from evolvekit.evaluate.fanout import Job, run_instance_stage
 from evolvekit.evaluate.stages import Configuration, on_tree, restore_build, run_build_stage, run_static_stage
 from evolvekit.events import EventLog, Heartbeat
 from evolvekit.leaderboard import rank, read_reevaluations, read_rows
+from evolvekit.ledger import _atomic_write
 from evolvekit.lock import run_lock
 from evolvekit.stats import _betainc, _t95, paired_summary, t_cdf, wilcoxon_signed_rank  # noqa: F401  (re-exported: importers below)
 from evolvekit.stats import holm, log_gain, margin_log, pct_from_log, posterior_mean_t
@@ -70,7 +71,8 @@ __all__ = [
     "t_cdf", "decide", "decision_of", "verdict_summary", "identical_runs", "USE_CHANCE", "USE_MARGIN_PCT",
     "WORSE_CHANCE", "RULE_WORDS", "LEGACY_RULE_WORDS", "is_posterior", "apply_holm", "comparison_of",
     "read_on_row", "runs_can_help", "analysed", "PICKS_ALLOWED", "PICK_ALPHA", "PICK_ALPHA_STRICT", "FEW_CASES",
-    "pick_alpha", "decide_measures", "apply_pick", "level_pct", "chance_pct",
+    "pick_alpha", "decide_measures", "apply_pick", "level_pct", "chance_pct", "pick_rule_words", "declare",
+    "complete_runs", "read_again",
 ]
 
 BASELINE = "baseline"
@@ -515,7 +517,8 @@ class Comparison:
     check extended or run again under one label reads it again; one whose
     runs all came from the cache measured nothing new and is not another read,
     and another baseline or other candidates under the label start at 1
-    (`_looks_before`)."""
+    (`_looks_before`). Of a pick it is 0 from its declaration to its first
+    read (`declare`), and another read is exactly one with other seeds."""
     measures: list[dict[str, Any]] = field(default_factory=list)
     """The measures a pick is judged on, each with its role (`_analyse_measures`):
     `{"kpi", "says", "unit", "direction", "role", "allowed"}`, role "must_gain",
@@ -624,12 +627,95 @@ def _looks_before(out_dir: Path, *, baseline_id: str, candidates: Sequence[str])
         return 0
     try:
         stored = json.loads(path.read_text(encoding="utf-8"))
-        looks = stored.get("looks", 1)
+        looks = _looks_of(stored)
     except (OSError, ValueError, AttributeError):
         return 1
     if stored.get("baseline_id") != baseline_id or list(stored.get("candidates") or []) != list(candidates):
         return 0
-    return int(looks) if isinstance(looks, int) and looks >= 1 else 1
+    return looks
+
+
+def _looks_of(stored: Mapping[str, Any]) -> int:
+    """The reads a stored comparison says: 0 only when it says so (a declared
+    one, `declare`), 1 when it does not say."""
+    looks = stored.get("looks", 1)
+    return int(looks) if isinstance(looks, int) and looks >= 0 else 1
+
+
+def _as_fixed(path: Path, measures: Sequence[Mapping[str, Any]], pick: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The comparison stored at `path`, None without one; refused when its
+    roles and pick are not the given ones: they are fixed before the first run
+    and neither change nor appear afterwards. A file that cannot be read is
+    refused too, unless no roles are asked for (a comparison without them is
+    made again, as ever)."""
+    if not path.is_file():
+        return None
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(stored, dict):
+            raise ValueError("no object")
+    except (OSError, ValueError):
+        if not measures:
+            return None
+        raise ValueError(f"{path} cannot be read, so the roles this check started with are not known") from None
+    given = json.loads(json.dumps([[dict(m) for m in measures], None if pick is None else dict(pick)]))
+    if [stored.get("measures") or [], stored.get("pick")] != given:
+        raise ValueError("this check's roles were fixed when it started")
+    return stored
+
+
+def declare(run_dir: Path, comparison: Comparison) -> Path:
+    """Write down what `comparison` will judge before any of its runs: its
+    `comparison.json` with its measures, their roles and its pick, no seeds,
+    no read (`looks` 0) and no result. Declared again before its first read it
+    is written again, with the same roles only; one that was read is refused."""
+    path = Path(run_dir) / "confirm" / comparison.label / "comparison.json"
+    stored = _as_fixed(path, comparison.measures, comparison.pick)
+    if stored is not None and _looks_of(stored) >= 1:
+        raise ValueError(f"the check '{comparison.label}' was read already: it cannot be declared again")
+    declared = replace(comparison, seeds=[], looks=0, runs=[], per_candidate={})
+    _atomic_write(path, json.dumps(declared.to_json(), indent=1))
+    return path
+
+
+def complete_runs(runs: Sequence[Mapping[str, Any]], *, configurations: Sequence[str], instances: Sequence[str],
+                  seeds: Sequence[int]) -> bool:
+    """Whether `runs` (a `results.json`) holds every planned run, finished or
+    failed. Nothing planned is nothing read: False."""
+    planned = {(c, str(i), int(s)) for c in configurations for i in instances for s in seeds}
+    found = {(r.get("configuration"), str(r.get("instance")), int(r.get("seed") or 0)) for r in runs}
+    return bool(planned) and planned <= found
+
+
+def read_again(stored: Path, *, label: str, measures: Sequence[Mapping[str, Any]], pick: Mapping[str, Any],
+               seeds: Sequence[int] | None = None, looks: int = 1) -> Comparison:
+    """The comparison stored at `stored` (a `comparison.json`), its runs taken
+    from the `results.json` beside it and judged on `measures` for `pick`:
+    nothing is run or written, so a run that failed stays failed. `seeds` are
+    those to read (without them every seed of the runs); each of their runs
+    has to be there (`complete_runs`)."""
+    stored = Path(stored)
+    before = comparison_of(json.loads(stored.read_text(encoding="utf-8")))
+    runs = json.loads((stored.parent / "results.json").read_text(encoding="utf-8"))
+    if seeds is None:
+        there = {int(r["seed"]) for r in runs}
+        seeds = [*(s for s in before.seeds if s in there), *sorted(there - set(before.seeds))]
+    wanted, names = set(seeds), [BASELINE, *before.candidates]
+    if not complete_runs(runs, configurations=names, instances=before.instances, seeds=seeds):
+        raise ValueError(f"{stored.parent / 'results.json'} does not hold every run of the read asked for")
+    first = _first_judged(measures)
+    return analysed(replace(
+        before, label=label, objective=str(first["kpi"]), direction=str(first["direction"]), seeds=list(seeds),
+        levels=[], measures=[dict(m) for m in measures], pick=dict(pick), looks=looks, per_candidate={},
+        run_noise=before.run_noise if before.objective == first["kpi"] else None,
+        runs=[run for run in runs if run["seed"] in wanted and run["configuration"] in names
+              and run["instance"] in before.instances],
+    ))
+
+
+def _first_judged(measures: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
+    """The measure a check with roles is called by (its objective): the first that is judged."""
+    return next(m for m in measures if m["role"] != "report")
 
 
 class ConfirmStopped(RuntimeError):
@@ -647,6 +733,9 @@ def confirm(
     label: str = "confirm",
     against: str | None = None,
     family: bool = False,
+    measures: Sequence[Mapping[str, Any]] = (),
+    pick: Mapping[str, Any] | None = None,
+    cache_dir: Path | None = None,
     log: Callable[[str], None] = print,
     stop: threading.Event | None = None,
 ) -> Comparison:
@@ -657,9 +746,23 @@ def confirm(
     pairs.
 
     `family`: the candidates are a choice among several (a bake-off), so each
-    pays for it (`apply_holm`); `candidates="top:N"` with N > 1 always is."""
-    if config.evaluate.score.measures:
+    pays for it (`apply_holm`); `candidates="top:N"` with N > 1 always is.
+
+    `measures` (`Comparison.measures`) and `pick` (`Comparison.pick`) make it
+    the check of one picked point, judged on those measures at the pick's level
+    (`_analyse_measures`); they have to be the ones it was declared with, or
+    read with before (`declare`, `_as_fixed`). `cache_dir` is where the runs
+    are kept, the comparison's own folder without it: picks that share one run
+    the starting point once."""
+    measures = [dict(m) for m in measures]
+    if config.evaluate.score.measures and not measures:
         raise ValueError("this run's goal is a trade-off between several measures; its points cannot be confirmed yet")
+    if bool(measures) != (pick is not None):
+        raise ValueError("a check with roles needs both the measures and the pick")
+    if measures and not any(m["role"] == "must_gain" for m in measures):
+        raise ValueError("a check with roles: at least one measure must gain")
+    if measures and (family or candidates == "best" or candidates.startswith("top:") or "," in candidates):
+        raise ValueError("a check with roles is of one point, by its id")
     run_dir = Path(run_dir)
     # Pooled with the best's re-evaluations (the ranking `_select` reads); the
     # veto is `rank`'s, as before.
@@ -705,19 +808,28 @@ def confirm(
     if any(str(r["id"]) == str(seed_row["id"]) for r in chosen):
         raise ValueError(f"--against: {seed_row['id']} would be compared with itself")
     out_dir = run_dir / "confirm" / label
+    stored = _as_fixed(out_dir / "comparison.json", measures, pick)
     work = out_dir / "work"
     work.mkdir(parents=True, exist_ok=True)
     events = EventLog(out_dir)
     heartbeat = Heartbeat(out_dir, session=events.session)
+    score = config.evaluate.score
+    objective, direction = score.objective, score.direction
+    if measures:
+        objective, direction = str(_first_judged(measures)["kpi"]), str(_first_judged(measures)["direction"])
     comparison = Comparison(
-        label=label, objective=config.evaluate.score.objective, direction=config.evaluate.score.direction,
+        label=label, objective=objective, direction=direction,
         stage=stage.id, seeds=list(seeds), instances=list(stage.instance_names()),
         baseline_id=str(seed_row["id"]), candidates=[str(r["id"]) for r in chosen],
-        levels=[level.describe() for level in config.evaluate.score.levels],
-        run_noise=_run_noise_of(seed_row, config.evaluate.score.objective),
+        levels=[] if measures else [level.describe() for level in score.levels],
+        run_noise=_run_noise_of(seed_row, objective),
+        measures=measures, pick=None if pick is None else dict(pick),
     )
     comparison.looks = _looks_before(out_dir, baseline_id=comparison.baseline_id,
                                      candidates=comparison.candidates) + 1
+    if stored is not None and measures:
+        # The same check as long as its roles and its pick are: another read is one with other seeds.
+        comparison.looks = _looks_of(stored) + (set(stored.get("seeds") or []) != set(seeds))
 
     def observer_for(name: str) -> Callable[..., None]:
         def observe(type: str, **fields: Any) -> None:
@@ -748,7 +860,8 @@ def confirm(
                 jobs.append(Job(safe, path, configuration=configuration, observer=observer_for(name),
                                 **on_tree(config.problem, tree_made)))
                 made.append(tree_made)
-            _compare(config, comparison, stage, jobs, made, work=work, seeds=seeds, label=label, log=log,
+            _compare(config, comparison, stage, jobs, made, work=work, cache=EvalCache(cache_dir or work / "cache"),
+                     seeds=seeds, label=label, log=log,
                      events=events, heartbeat=heartbeat, stop=stop,
                      family=("candidates" if top else "branches") if family else None)
         finally:
@@ -759,7 +872,7 @@ def confirm(
 
 def _compare(
     config: Config, comparison: Comparison, stage: StageConfig, jobs: list[Job], made: list[Tree | None], *,
-    work: Path, seeds: Sequence[int], label: str, log: Callable[[str], None], events: EventLog,
+    work: Path, cache: EvalCache, seeds: Sequence[int], label: str, log: Callable[[str], None], events: EventLog,
     heartbeat: Heartbeat, stop: threading.Event | None, family: str | None = None,
 ) -> None:
     """Every configuration's runs, then the statistics and the files.
@@ -785,7 +898,7 @@ def _compare(
         def run(batch: list[Job]) -> None:
             run_instance_stage(
                 batch, stage, out_dir=work / "stage_out", cwd=config.base_dir,
-                required_kpis=config.evaluate.required_kpis, cache=EvalCache(work / "cache"),
+                required_kpis=config.evaluate.required_kpis, cache=cache,
                 seeds=list(seeds), keep_going=True, stop=stop,
             )
 
@@ -828,7 +941,7 @@ def _compare(
         heartbeat.stop(phase="interrupted" if interrupted else "crashed")
         raise
 
-    if comparison.looks > 1 and comparison.runs and all(r.get("cached") for r in comparison.runs):
+    if not comparison.measures and comparison.looks > 1 and comparison.runs and all(r.get("cached") for r in comparison.runs):
         comparison.looks -= 1  # every run came from the cache: nothing new was measured, so no new read
     _analyse(comparison)
     if family:

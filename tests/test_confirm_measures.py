@@ -5,13 +5,17 @@ from __future__ import annotations
 import json
 import math
 import random
+import shutil
 import statistics
+from pathlib import Path
 
 import pytest
+import yaml
 
+from evolvekit.config import Config, load_config
 from evolvekit.confirm import (
-    BASELINE, BEFORE_HOLM, OBJECTIVE_ALONE, USE_CHANCE, Comparison, _analyse, comparison_of, decision_of, level_pct,
-    read_on_row, render_markdown, runs_can_help, verdict_summary)
+    BASELINE, BEFORE_HOLM, OBJECTIVE_ALONE, USE_CHANCE, Comparison, _analyse, comparison_of, complete_runs, confirm,
+    decision_of, declare, level_pct, read_again, read_on_row, render_markdown, runs_can_help, verdict_summary)
 from evolvekit.stats import margin_log, pct_from_log, posterior_mean_t
 
 LEVEL = 1 - 0.05 / 3
@@ -557,3 +561,295 @@ def test_no_spread_is_no_division():
                  {"rate": [(100.0, 103.0)] * 4, "cost": [(100.0, 100.0)] * 4})
     assert got["decision"] == "use" and got["chance"] == 1.0 and "(chance over 99 %)" in got["verdict"]
     assert statistics.stdev([c["gain"] for c in got["measures"][0]["per_case"]]) == 0.0
+
+
+# -- declared before it runs, its start runs shared --------------------------------
+
+# Each run keeps a copy of the check's file as it found it (`label.txt` names the check).
+SOLVER = """
+import argparse, json, pathlib, random, sys
+p = argparse.ArgumentParser()
+p.add_argument("--instance"); p.add_argument("--seed", type=int); p.add_argument("--x", type=float)
+p.add_argument("--mode", default="std")
+a = p.parse_args()
+label = pathlib.Path("label.txt")
+if label.exists():
+    found = pathlib.Path("run", "confirm", label.read_text(), "comparison.json")
+    name = "%s-%d-%s.json" % (a.instance, a.seed, a.x)
+    pathlib.Path("seen", name).write_text(found.read_text() if found.exists() else "null")
+if a.mode == "crash" and a.instance == "medium" and a.seed == 1002:
+    sys.exit(7)
+noise = random.Random("%s/%d/%s" % (a.instance, a.seed, a.x)).gauss(0, 0.001)
+scale = {"small": 100.0, "medium": 1000.0, "large": 10000.0}[a.instance]
+print(json.dumps({"cost": scale * (1 + a.x) * (1 + noise), "rate": scale / (1 + a.x) * (1 + noise)}))
+"""
+PICKED, OTHER = "g003-c0012", "g004-c0020"
+
+
+def _study(tmp_path: Path, *, mode: str = "std", score: dict | None = None) -> tuple[Config, Path]:
+    """A run directory by hand, its goal a trade-off: the seed and two points, one 5 % and one 3 % off."""
+    (tmp_path / "solver.py").write_text(SOLVER, encoding="utf-8")
+    (tmp_path / "seen").mkdir()
+    goal = [{"kpi": "cost", "direction": "minimize"}, {"kpi": "rate", "direction": "maximize"}]
+    raw = {
+        "problem": {"parameters": {
+            "x": {"type": "float", "low": -0.5, "high": 0.5, "default": 0.0},
+            "mode": {"type": "choice", "choices": ["std", "crash"], "default": "std", "flag": "--mode"}}},
+        "evaluate": {
+            "stages": [{"id": "static", "kind": "builtin-static"},
+                       {"id": "full", "kind": "command", "kpis_from": "stdout", "timeout": 60,
+                        "instances": ["small", "medium", "large"], "workers": 2,
+                        "command": "{python} solver.py --instance {instance} --seed {seed} {params}"}],
+            "score": score or {"measures": goal}},
+        "search": {"operators": {"param_lhs": 1.0}},
+    }
+    path = tmp_path / "evolvekit.yaml"
+    path.write_text(yaml.safe_dump(raw, sort_keys=False), encoding="utf-8")
+    config = load_config(path)
+    space, run_dir = config.problem.parameters, tmp_path / "run"
+    run_dir.mkdir()
+    with (run_dir / "runs.jsonl").open("w", encoding="utf-8") as handle:
+        for generation, (cid, operator, changed) in enumerate([
+                ("g000-c0001", "human-seed", {}), (PICKED, "param_local", {"x": -0.05, "mode": mode}),
+                (OTHER, "param_local", {"x": -0.03})]):
+            params = {**space.defaults(), **changed}
+            handle.write(json.dumps({"id": cid, "generation": generation, "operator": operator, "score": float(generation),
+                                     "params": params, "block": space.render_block(params), "rejected": False,
+                                     "competes": True, "stages_reached": ["static", "full"]}) + "\n")
+    return config, run_dir
+
+
+ROLES = [measure("cost"), measure("rate", "may_lose", "3 %")]
+FIXED = "^this check's roles were fixed when it started$"
+
+
+def _declared(config: Config, run_dir: Path, label: str, picked: dict | None = None) -> Path:
+    stage = config.final_stage
+    return declare(run_dir, Comparison(
+        label=label, objective="cost", direction="minimize", stage=stage.id, seeds=[1001],
+        instances=list(stage.instance_names()), baseline_id="g000-c0001", candidates=[PICKED], measures=ROLES,
+        pick=picked or pick(cid=PICKED), per_candidate={PICKED: {"summary": {}}}))
+
+
+def _check(config: Config, run_dir: Path, label: str, seeds, cid: str = PICKED, roles=ROLES, **kwargs) -> Comparison:
+    return confirm(config, run_dir, seeds=list(seeds), candidates=cid, label=label, measures=roles,
+                   cache_dir=run_dir / "confirm" / "picks" / "cache", log=lambda m: None,
+                   **{"pick": pick(cid=cid), **kwargs})
+
+
+def _path(run_dir: Path, label: str) -> Path:
+    return run_dir / "confirm" / label / "comparison.json"
+
+
+def _document(comparison: Comparison) -> dict:
+    return json.loads(json.dumps(comparison.to_json()))
+
+
+def test_the_roles_are_in_the_file_before_the_first_held_back_run(tmp_path):
+    config, run_dir = _study(tmp_path)
+    (tmp_path / "label.txt").write_text("pick-1", encoding="utf-8")
+    assert _declared(config, run_dir, "pick-1") == _path(run_dir, "pick-1")
+    written = json.loads(_path(run_dir, "pick-1").read_text(encoding="utf-8"))
+    assert (written["seeds"], written["looks"], written["per_candidate"]) == ([], 0, {})
+    assert written["measures"] == ROLES and written["pick"] == pick(cid=PICKED)
+    comparison = _check(config, run_dir, "pick-1", [1001, 1003])
+    seen = [json.loads(f.read_text(encoding="utf-8")) for f in (tmp_path / "seen").iterdir()]
+    assert len(seen) == 2 * 3 * 2 and all(s == written for s in seen), "every run found the file as it was declared"
+    assert (comparison.looks, comparison.objective, comparison.direction, comparison.levels) == (1, "cost", "minimize", [])
+    result = comparison.per_candidate[PICKED]
+    assert result["decision"] == "use" and [r["kpi"] for r in result["measures"]["measures"]] == ["cost", "rate"]
+    assert json.loads(_path(run_dir, "pick-1").read_text(encoding="utf-8")) == _document(comparison)
+    page = (run_dir / "confirm" / "pick-1" / "comparison.md").read_text(encoding="utf-8")
+    assert "**Use: cost gains at least" in page
+
+
+def test_a_check_goes_by_its_first_judged_measure_not_by_the_configs(tmp_path):
+    config, run_dir = _study(tmp_path)
+    comparison = _check(config, run_dir, "pick-1", [1001], roles=[measure("cost", "report"), measure("rate")])
+    assert (comparison.objective, comparison.direction) == ("rate", "maximize")
+    assert [r["kpi"] for r in comparison.per_candidate[PICKED]["measures"]["measures"]] == ["rate", "cost"]
+
+
+def test_a_check_with_roles_has_no_levels(tmp_path):
+    """One of them decides: the roles."""
+    config, run_dir = _study(tmp_path, score={"levels": [
+        {"kpi": "cost", "direction": "minimize", "tolerance": 0.01, "relative": True},
+        {"kpi": "rate", "direction": "maximize"}]})
+    comparison = _check(config, run_dir, "pick-1", [1001])
+    assert config.evaluate.score.levels and comparison.levels == []
+    assert "levels" not in comparison.per_candidate[PICKED] and comparison.per_candidate[PICKED]["decision"] == "use"
+
+
+def test_a_read_of_a_pick_is_another_one_exactly_with_other_seeds(tmp_path):
+    config, run_dir = _study(tmp_path)
+    _declared(config, run_dir, "pick-1")
+    assert _check(config, run_dir, "pick-1", [1001, 1003]).looks == 1
+    same = _check(config, run_dir, "pick-1", [1003, 1001])
+    assert same.looks == 1 and all(r["cached"] for r in same.runs)
+    more = _check(config, run_dir, "pick-1", [1001, 1003, 1004])
+    assert more.looks == 2 == json.loads(_path(run_dir, "pick-1").read_text(encoding="utf-8"))["looks"]
+    assert _check(config, run_dir, "pick-1", [1001, 1003, 1004]).looks == 2
+    # All of its runs may be in the cache the picks share: other seeds are another read all the same.
+    _declared(config, run_dir, "pick-2")
+    assert _check(config, run_dir, "pick-2", [1001]).looks == 1
+    again = _check(config, run_dir, "pick-2", [1001, 1003])
+    assert all(r["cached"] for r in again.runs) and again.looks == 2
+
+
+def test_a_failed_run_that_ran_again_is_no_other_read(tmp_path):
+    config, run_dir = _study(tmp_path, mode="crash")
+    first = _check(config, run_dir, "pick-1", [1001, 1002])
+    again = _check(config, run_dir, "pick-1", [1001, 1002])
+    assert not all(r["cached"] for r in again.runs), "the cache keeps finished runs only"
+    assert first.looks == again.looks == 1
+
+
+def test_the_reads_of_a_pick_go_on_when_the_starting_point_has_another_id(tmp_path):
+    """The check is the same as long as its roles and its pick are: its reads never start again."""
+    config, run_dir = _study(tmp_path)
+    _check(config, run_dir, "pick-1", [1001])
+    stored = json.loads(_path(run_dir, "pick-1").read_text(encoding="utf-8"))
+    _path(run_dir, "pick-1").write_text(json.dumps({**stored, "baseline_id": "g000-c0000"}), encoding="utf-8")
+    assert _check(config, run_dir, "pick-1", [1001, 1003]).looks == 2
+
+
+def test_other_roles_are_refused(tmp_path):
+    config, run_dir = _study(tmp_path)
+    (tmp_path / "label.txt").write_text("pick-1", encoding="utf-8")
+    _declared(config, run_dir, "pick-1")
+    before = _path(run_dir, "pick-1").read_bytes()
+    others = [{"roles": [ROLES[0], measure("rate", "may_lose", "3.5 %")]}, {"roles": ROLES[:1]}, {"roles": ROLES[::-1]},
+              {"pick": pick(0.99, PICKED)}, {"pick": {**pick(cid=PICKED), "n": 2}}]
+    for other in others:
+        with pytest.raises(ValueError, match=FIXED):
+            _check(config, run_dir, "pick-1", [1001], **other)
+    with pytest.raises(ValueError, match=FIXED):
+        _declared(config, run_dir, "pick-1", pick(0.95, PICKED))
+    assert not list((tmp_path / "seen").iterdir()) and _path(run_dir, "pick-1").read_bytes() == before
+    assert [f.name for f in _path(run_dir, "pick-1").parent.iterdir()] == ["comparison.json"], "nothing else is written"
+    _check(config, run_dir, "pick-1", [1001])
+    for other in others:
+        with pytest.raises(ValueError, match=FIXED):
+            _check(config, run_dir, "pick-1", [1001, 1003], **other)
+
+
+def test_a_check_is_not_declared_over_one_that_was_read(tmp_path):
+    config, run_dir = _study(tmp_path)
+    _declared(config, run_dir, "pick-1")
+    _declared(config, run_dir, "pick-1")  # nothing was read yet
+    _check(config, run_dir, "pick-1", [1001])
+    before = _path(run_dir, "pick-1").read_bytes()
+    with pytest.raises(ValueError, match="was read already"):
+        _declared(config, run_dir, "pick-1")
+    assert _path(run_dir, "pick-1").read_bytes() == before
+
+
+def test_a_check_whose_file_cannot_be_read_is_refused(tmp_path):
+    config, run_dir = _study(tmp_path)
+    _declared(config, run_dir, "pick-1").write_text('{"measures": [', encoding="utf-8")
+    for call in (lambda: _check(config, run_dir, "pick-1", [1001]), lambda: _declared(config, run_dir, "pick-1")):
+        with pytest.raises(ValueError, match="cannot be read, so the roles"):
+            call()
+    assert _path(run_dir, "pick-1").read_text(encoding="utf-8") == '{"measures": ['
+
+
+def test_a_comparison_of_one_measure_and_a_picks_do_not_write_over_each_other(tmp_path):
+    config, run_dir = _study(tmp_path, score={"objective": "cost", "direction": "minimize"})
+    _declared(config, run_dir, "pick-1")
+    with pytest.raises(ValueError, match=FIXED):
+        confirm(config, run_dir, seeds=[1001], candidates=PICKED, label="pick-1", log=lambda m: None)
+    confirm(config, run_dir, seeds=[1001], candidates=PICKED, label="final", log=lambda m: None)
+    assert len(list((run_dir / "confirm" / "final" / "work" / "cache").glob("*.json"))) == 2 * 3, "a cache of its own"
+    with pytest.raises(ValueError, match=FIXED):
+        _check(config, run_dir, "final", [1001])
+
+
+def test_what_is_no_check_of_one_point_with_roles_is_refused(tmp_path):
+    config, run_dir = _study(tmp_path)
+    given = {"seeds": [1001], "label": "pick-1", "log": lambda m: None}
+    roles = {"measures": ROLES, "pick": pick(cid=PICKED)}
+    with pytest.raises(ValueError, match="this run's goal is a trade-off"):
+        confirm(config, run_dir, candidates=PICKED, **given)
+    for candidates in (f"{PICKED},{OTHER}", "best", "top:1"):
+        with pytest.raises(ValueError, match="one point, by its id"):
+            confirm(config, run_dir, candidates=candidates, **roles, **given)
+    with pytest.raises(ValueError, match="one point, by its id"):
+        confirm(config, run_dir, candidates=PICKED, family=True, **roles, **given)
+    with pytest.raises(ValueError, match="both the measures and the pick"):
+        confirm(config, run_dir, candidates=PICKED, measures=ROLES, **given)
+    with pytest.raises(ValueError, match="this run's goal is a trade-off"):
+        confirm(config, run_dir, candidates=PICKED, pick=pick(cid=PICKED), **given)
+    with pytest.raises(ValueError, match="at least one measure must gain"):
+        confirm(config, run_dir, candidates=PICKED, **{**roles, "measures": [ROLES[1], measure("cost", "report")]}, **given)
+    assert not (run_dir / "confirm").exists()
+
+
+def test_the_starting_points_runs_are_shared_between_two_picks(tmp_path):
+    config, run_dir = _study(tmp_path)
+    first = _check(config, run_dir, "pick-1", [1001, 1003])
+    assert not any(r["cached"] for r in first.runs)
+    second = _check(config, run_dir, "pick-2", [1001, 1003], cid=OTHER)
+    start = [r for r in second.runs if r["configuration"] == BASELINE]
+    assert len(start) == 3 * 2 and all(r["cached"] for r in start) and second.looks == 1
+    assert not any(r["cached"] for r in second.runs if r["configuration"] == OTHER)
+    assert not (run_dir / "confirm" / "pick-1" / "work" / "cache").exists()
+
+
+def test_runs_are_complete_when_each_planned_one_is_there_finished_or_failed():
+    runs = [{"configuration": who, "instance": i, "seed": s, "ok": who == "c" or s == 1, "kpis": {}}
+            for who in (BASELINE, "c") for i in ("a", "b") for s in (1, 2)]
+    planned = {"configurations": [BASELINE, "c"], "instances": ["a", "b"], "seeds": [1, 2]}
+    assert complete_runs(runs, **planned) is True
+    assert not any(complete_runs(runs[:k] + runs[k + 1:], **planned) for k in range(len(runs)))
+    assert complete_runs(runs, **{**planned, "seeds": [1]}) is True
+    assert complete_runs(runs, **{**planned, "seeds": [1, 2, 3]}) is False
+    assert complete_runs(runs, **{**planned, "seeds": []}) is False and complete_runs([], **planned) is False
+
+
+def test_a_read_of_stored_runs_is_the_read_they_were_made_for(tmp_path):
+    """No process and no cache: a run that failed stays failed, though it would run now."""
+    config, run_dir = _study(tmp_path, mode="crash")
+    first = _check(config, run_dir, "pick-1", [1001, 1002, 1003])
+    assert first.per_candidate[PICKED]["candidate_failed_pairs"] == 1 and first.per_candidate[PICKED]["decision"] == "keep"
+    shutil.rmtree(run_dir / "confirm" / "picks")
+    (tmp_path / "solver.py").unlink()
+    folder = _path(run_dir, "pick-1").parent
+    before = {f: f.read_bytes() for f in folder.iterdir() if f.is_file()}
+    again = read_again(_path(run_dir, "pick-1"), label="pick-1", measures=ROLES, pick=pick(cid=PICKED))
+    assert again.per_candidate[PICKED]["candidate_failed_pairs"] == 1
+    assert _document(again) == json.loads(_path(run_dir, "pick-1").read_text(encoding="utf-8"))
+    assert {f: f.read_bytes() for f in folder.iterdir() if f.is_file()} == before, "nothing is written"
+
+
+def test_stored_runs_are_read_under_other_roles(tmp_path):
+    config, run_dir = _study(tmp_path)
+    first = _check(config, run_dir, "pick-1", [1001, 1003])
+    other = read_again(_path(run_dir, "pick-1"), label="pick-2", pick={**pick(0.99, PICKED), "n": 2, "ordinal": 2},
+                       measures=[measure("rate"), measure("cost", "may_lose", "1 %")])
+    assert (other.label, other.looks, other.seeds) == ("pick-2", 1, [1001, 1003])
+    assert (other.objective, other.direction) == ("rate", "maximize")
+    assert (other.stage, other.instances, other.baseline_id, other.candidates) == (
+        first.stage, first.instances, first.baseline_id, first.candidates)
+    result = other.per_candidate[PICKED]
+    assert result["measures"]["level"] == 0.99 == result["holm"]["level"] and result["decision"] == "use"
+    assert result["measures"]["verdict"].startswith("deliveries per hour gains at least")
+
+
+def test_stored_runs_of_a_second_read_are_read_at_the_seeds_wanted(tmp_path):
+    """A kill between `results.json` and `comparison.json`: the runs are read 2's, the file read 1's."""
+    config, run_dir = _study(tmp_path, mode="crash")
+    _check(config, run_dir, "pick-1", [1001, 1003])
+    stored = _path(run_dir, "pick-1")
+    read_one = stored.read_bytes()
+    second = _check(config, run_dir, "pick-1", [1001, 1003, 1002])
+    stored.write_bytes(read_one)
+    given = {"label": "pick-1", "measures": ROLES, "pick": pick(cid=PICKED)}
+    one = read_again(stored, seeds=[1001, 1003], **given)
+    assert _document(one) == json.loads(read_one)
+    assert one.per_candidate[PICKED]["failed_runs"] == 0, "the failed run is of a seed that is not read"
+    two = read_again(stored, seeds=[1001, 1003, 1002], looks=2, **given)
+    assert _document(two) == _document(second) and two.looks == 2
+    assert two.per_candidate[PICKED]["failed_runs"] == 1
+    assert read_again(stored, **given).seeds == [1001, 1003, 1002], "without seeds: those of the stored runs"
+    with pytest.raises(ValueError, match="does not hold every run"):
+        read_again(stored, seeds=[1001, 1003, 1004], **given)
