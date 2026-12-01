@@ -7081,6 +7081,2283 @@
    }
   }
  },
+ "levels: failed more": {
+  "comparison": {
+   "label": "final",
+   "objective": "cost",
+   "direction": "minimize",
+   "stage": "full",
+   "seeds": [
+    100,
+    101,
+    102
+   ],
+   "instances": [
+    "case-0",
+    "case-1",
+    "case-2",
+    "case-3"
+   ],
+   "baseline_id": "g000-c0001",
+   "candidates": [
+    "c"
+   ],
+   "prior": "reference",
+   "run_noise": null,
+   "looks": 1,
+   "levels": [
+    {
+     "kpi": "cost",
+     "direction": "minimize",
+     "tolerance": 0.02,
+     "relative": true
+    },
+    {
+     "kpi": "late",
+     "direction": "minimize",
+     "tolerance": 0.5,
+     "relative": false
+    },
+    {
+     "kpi": "rate",
+     "direction": "maximize",
+     "tolerance": null,
+     "relative": false
+    }
+   ],
+   "per_candidate": {
+    "c": {
+     "per_instance": [
+      {
+       "instance": "case-0",
+       "pairs": 3,
+       "baseline": 100.00540000000001,
+       "candidate": 99.6542,
+       "log_gain": -0.0009680540048335717,
+       "seed_var": 7.152706009951308e-05,
+       "improvement_pct": -0.09685227203468649,
+       "pair_wins": 2,
+       "finished_pairs": 2,
+       "candidate_failed_pairs": 1,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 1
+      },
+      {
+       "instance": "case-1",
+       "pairs": 3,
+       "baseline": 199.86516666666668,
+       "candidate": 200.34223333333333,
+       "log_gain": -0.002374963109681142,
+       "seed_var": 1.3867977331471127e-05,
+       "improvement_pct": -0.2377785568536961,
+       "pair_wins": 1,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-2",
+       "pairs": 3,
+       "baseline": 299.99766666666665,
+       "candidate": 299.70033333333333,
+       "log_gain": 0.0009948932994584918,
+       "seed_var": 6.650461267633635e-06,
+       "improvement_pct": 0.09943985572054004,
+       "pair_wins": 1,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-3",
+       "pairs": 3,
+       "baseline": 399.98769999999996,
+       "candidate": 400.78413333333333,
+       "log_gain": -0.0019891913859299373,
+       "seed_var": 5.476795036779934e-06,
+       "improvement_pct": -0.1991171139600123,
+       "pair_wins": 1,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      }
+     ],
+     "log_gains": [
+      -0.0009680540048335717,
+      -0.002374963109681142,
+      0.0009948932994584918,
+      -0.0019891913859299373
+     ],
+     "summary": {
+      "n": 4,
+      "mean": -0.10849168972644208,
+      "ci95": [
+       -0.3489455961961374,
+       0.13138604645275276
+      ],
+      "chance": 0.12297575337216649,
+      "chance_margin": 0.9993391782427125,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": -0.2862725297835933,
+      "range90": [
+       -0.2862725297835933,
+       0.06897399227074885
+      ],
+      "wins": 1,
+      "losses": 3,
+      "log": {
+       "mean": -0.00108432880024654,
+       "sd": 0.0015078900918844079,
+       "ci95": [
+        -0.0034833819364346328,
+        0.001314724335941553
+       ],
+       "range90": [
+        -0.002858635503216885,
+        0.000689977902723805
+       ],
+       "worst": -0.002858635503216885
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": -0.00108432880024654,
+       "scale": 0.0007539450459422039,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": -0.10849168972644208,
+       "ci95": [
+        -0.3489455961961374,
+        0.13138604645275276
+       ],
+       "chance": 0.12297575337216653,
+       "worst": -0.3489455961961374,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 2.0,
+        "p": 0.375
+       },
+       "wins": 1,
+       "losses": 3,
+       "verdict": "not distinguishable from the baseline: the 95 % interval includes zero",
+       "log": {
+        "mean": -0.00108432880024654,
+        "sd": 0.0015078900918844079,
+        "ci95": [
+         -0.0034833819364346328,
+         0.001314724335941553
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "failed": {
+       "candidate_failed_pairs": 1,
+       "baseline_failed_pairs": 0
+      },
+      "decision": "keep",
+      "verdict": "not proven: a chance of a gain of 0.12; it failed 1 run the starting point finished (reference prior); 1 pair(s) in which only the candidate failed counted as a loss of 1 %",
+      "decision_label": "the objective alone, for engineers: it does not decide"
+     },
+     "finished_only": {
+      "n": 4,
+      "mean": 0.0038455066380227443,
+      "ci95": [
+       -0.4375732813879374,
+       0.44332427819350206
+      ],
+      "chance": 0.5102093102949421,
+      "chance_margin": 0.9972565600250188,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": -0.3224344581041594,
+      "range90": [
+       -0.3224344581041594,
+       0.32906430678658616
+      ],
+      "wins": 2,
+      "losses": 2,
+      "log": {
+       "mean": 3.845580579527524e-05,
+       "sd": 0.0027684745046846,
+       "ci95": [
+        -0.004366187131157924,
+        0.004443098742748473
+       ],
+       "range90": [
+        -0.003219157528957604,
+        0.0032960691405481547
+       ],
+       "worst": -0.003219157528957604
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": 3.845580579527524e-05,
+       "scale": 0.0013842372523423,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": 0.0038455066380227443,
+       "ci95": [
+        -0.4375732813879374,
+        0.44332427819350206
+       ],
+       "chance": 0.5102093102949421,
+       "worst": -0.4375732813879374,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 5.0,
+        "p": 1.0
+       },
+       "wins": 2,
+       "losses": 2,
+       "verdict": "not distinguishable from the baseline: the 95 % interval includes zero",
+       "log": {
+        "mean": 3.845580579527524e-05,
+        "sd": 0.0027684745046846,
+        "ci95": [
+         -0.004366187131157924,
+         0.004443098742748473
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "decision": "keep",
+      "verdict": "not proven: a chance of a gain of 0.51 (reference prior)"
+     },
+     "failure_counted_as_log": 0.009950330853168092,
+     "failure_counted_as_pct": {
+      "loss": 1.0000000000000009,
+      "win": 0.990099009900991
+     },
+     "pairs": 12,
+     "pairs_planned": 12,
+     "failed_runs": 1,
+     "finished_pairs": 11,
+     "candidate_failed_pairs": 1,
+     "baseline_failed_pairs": 0,
+     "both_failed_pairs": 0,
+     "nonpositive_pairs": 0,
+     "failed_pairs": 1,
+     "identical": false,
+     "levels": {
+      "levels": [
+       {
+        "level": 1,
+        "kpi": "cost",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.02,
+        "relative": true,
+        "tolerance_abs": 4.999606666666667,
+        "tolerance_in_unit": 2.0,
+        "baseline_mean": 249.98033333333333,
+        "mean_difference": -0.08256530214256763,
+        "ci95": [
+         -0.34075439813674446,
+         0.1749594415683564
+        ],
+        "range90": [
+         -0.2734543341806006,
+         0.10796033738253996
+        ],
+        "worst": -0.2734543341806006,
+        "chance": 0.19155085666258742,
+        "n": 4,
+        "wins": 2,
+        "losses": 2,
+        "state": "equal",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": 6.801176627154366e-05,
+          "pairs": 3,
+          "seed_var": 4.6828668178231995e-05
+         },
+         {
+          "instance": "case-1",
+          "gain": -0.002374963109681142,
+          "pairs": 3,
+          "seed_var": 1.3867977331471127e-05
+         },
+         {
+          "instance": "case-2",
+          "gain": 0.0009948932994584918,
+          "pairs": 3,
+          "seed_var": 6.650461267633635e-06
+         },
+         {
+          "instance": "case-3",
+          "gain": -0.0019891913859299373,
+          "pairs": 3,
+          "seed_var": 5.476795036779934e-06
+         }
+        ]
+       },
+       {
+        "level": 2,
+        "kpi": "late",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.5,
+        "relative": false,
+        "tolerance_abs": 0.5,
+        "tolerance_in_unit": 9.090909090909092,
+        "baseline_mean": 5.5,
+        "mean_difference": -0.04093115498806643,
+        "ci95": [
+         -0.3019841288843583,
+         0.21944238414156603
+        ],
+        "range90": [
+         -0.23393681600549776,
+         0.1517028635860007
+        ],
+        "worst": -0.23393681600549776,
+        "chance": 0.3258283746041215,
+        "n": 4,
+        "wins": 2,
+        "losses": 2,
+        "state": "equal",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": 0.0014782730967042301,
+          "pairs": 3,
+          "seed_var": 3.6696443372297646e-05
+         },
+         {
+          "instance": "case-1",
+          "gain": -0.0019234657559221713,
+          "pairs": 3,
+          "seed_var": 4.040443986257272e-06
+         },
+         {
+          "instance": "case-2",
+          "gain": 0.0004346560198474532,
+          "pairs": 3,
+          "seed_var": 3.6849523161418527e-06
+         },
+         {
+          "instance": "case-3",
+          "gain": -0.0016263745796671152,
+          "pairs": 3,
+          "seed_var": 2.6159453791180842e-06
+         }
+        ]
+       },
+       {
+        "level": 3,
+        "kpi": "rate",
+        "direction": "maximize",
+        "unit": "percent",
+        "tolerance": null,
+        "relative": false,
+        "tolerance_abs": null,
+        "tolerance_in_unit": null,
+        "baseline_mean": 50.00369166666667,
+        "mean_difference": 2.319601721190012,
+        "ci95": [
+         0.38797302190538563,
+         4.288398114169234
+        ],
+        "range90": [
+         0.8874558993608117,
+         3.7720775398131456
+        ],
+        "worst": 0.8874558993608117,
+        "chance": 0.9843037844557054,
+        "n": 4,
+        "wins": 4,
+        "losses": 0,
+        "state": "better",
+        "clear": true,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": 0.00721622083660467,
+          "pairs": 3,
+          "seed_var": 0.0014438751154302466
+         },
+         {
+          "instance": "case-1",
+          "gain": 0.022210630796415536,
+          "pairs": 3,
+          "seed_var": 2.1500141264194126e-06
+         },
+         {
+          "instance": "case-2",
+          "gain": 0.03604597115860712,
+          "pairs": 3,
+          "seed_var": 2.8870680634751496e-07
+         },
+         {
+          "instance": "case-3",
+          "gain": 0.02625149237803015,
+          "pairs": 3,
+          "seed_var": 1.5864425721720896e-06
+         }
+        ]
+       }
+      ],
+      "deciding": 3,
+      "read_on": 3,
+      "verdict": "equal on level 1 (cost within 2 %), equal on level 2 (late within 0.5), better on level 3 (rate): clear; it failed 1 run the starting point finished",
+      "decision": "keep",
+      "confirmed": false
+     }
+    }
+   }
+  },
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n### Level by level\n\n**Equal on level 1 (cost within 2 %), equal on level 2 (late within 0.5), better on level 3 (rate): clear; it failed 1 run the starting point finished.** A level is equal when its 95 % interval lies within its tolerance, better or worse when the interval lies wholly beyond it, and not yet decided otherwise; the first level that is not equal decides, and an undecided one keeps today's. The last level has no tolerance: the sign of its mean says better or worse. The level that decides is read by the rule: Use when the chance of a gain is at least 95 %.\n\nDifferences are per instance, averaged over the seeds, positive is better: the log ratio shown in percent of the baseline's value, or a plain difference in the KPI's own units where some value is 0 or below.\n\n| level | goal | baseline mean | equal within | mean difference | 95 % CI | verdict |\n|--:|---|--:|--:|--:|---|---|\n| 1 | cost (minimize) | 250 | 2 % | -0.08257 % | [-0.3408 %, +0.175 %] | equal |\n| 2 | late (minimize) | 5.5 | 9.091 % | -0.04093 % | [-0.302 %, +0.2194 %] | equal |\n| 3 | rate (maximize) | 50 | \u2013 | +2.32 % | [+0.388 %, +4.288 %] | better, clear |\n\n**Not proven: equal on level 1 (cost within 2 %), equal on level 2 (late within 0.5), better on level 3 (rate): clear; it failed 1 run the starting point finished.**\n\nThe objective alone, for engineers: it does not decide: mean improvement -0.108 % (the paired mean, the posterior's), 95 % credible interval [-0.349, +0.131] over 4 instance(s); 1 better, 3 worse; chance of a gain 0.12, of losing more than 1 % 0.00 (for engineers: it does not decide); prior reference.\n\nFrequentist, for engineers: mean -0.108 %, 95 % CI [-0.349, +0.131], Wilcoxon signed-rank p = 0.3750.\n\n12 of 12 (instance, seed) pairs are in the comparison, 11 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of 1 %, a win of 0.99 %): only the candidate failed 1, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 1 run(s) failed.\n\nFinished pairs only: mean +0.004 %, 95 % CI [-0.438, +0.443] over 4 instance(s) -- what the comparison would say if failures cost nothing.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100.005 | 99.6542 | -0.097 % | 2 of 3 | 1 candidate failed |\n| case-1 | 199.865 | 200.342 | -0.238 % | 1 of 3 | \u2013 |\n| case-2 | 299.998 | 299.7 | +0.099 % | 1 of 3 | \u2013 |\n| case-3 | 399.988 | 400.784 | -0.199 % | 1 of 3 | \u2013 |\n",
+  "candidates": {
+   "c": {
+    "decision_of": "keep",
+    "runs_can_help": true,
+    "words": {
+     "n": 4,
+     "seeds": 3,
+     "mean": 2.319601721190012,
+     "ci95": [
+      0.38797302190538563,
+      4.288398114169234
+     ],
+     "range90": [
+      0.8874558993608117,
+      3.7720775398131456
+     ],
+     "decision": "keep",
+     "chance": 0.9843037844557054,
+     "chance_words": "about 98 %",
+     "worst_pct": 0.8874558993608117,
+     "rule": "Use when the chance of a gain is at least 95 %.",
+     "posterior": true,
+     "failed_more": 1,
+     "numbers_from": {
+      "level": 3,
+      "kpi": "rate",
+      "unit": "percent",
+      "deciding": true
+     },
+     "state": "unclear",
+     "levels": [
+      {
+       "level": 1,
+       "kpi": "cost",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.02,
+       "relative": true,
+       "tolerance_abs": 4.999606666666667,
+       "tolerance_in_unit": 2.0,
+       "baseline_mean": 249.98033333333333,
+       "mean_difference": -0.08256530214256763,
+       "ci95": [
+        -0.34075439813674446,
+        0.1749594415683564
+       ],
+       "range90": [
+        -0.2734543341806006,
+        0.10796033738253996
+       ],
+       "worst": -0.2734543341806006,
+       "chance": 0.19155085666258742,
+       "n": 4,
+       "wins": 2,
+       "losses": 2,
+       "state": "equal",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": 6.801176627154366e-05,
+         "pairs": 3,
+         "seed_var": 4.6828668178231995e-05
+        },
+        {
+         "instance": "case-1",
+         "gain": -0.002374963109681142,
+         "pairs": 3,
+         "seed_var": 1.3867977331471127e-05
+        },
+        {
+         "instance": "case-2",
+         "gain": 0.0009948932994584918,
+         "pairs": 3,
+         "seed_var": 6.650461267633635e-06
+        },
+        {
+         "instance": "case-3",
+         "gain": -0.0019891913859299373,
+         "pairs": 3,
+         "seed_var": 5.476795036779934e-06
+        }
+       ]
+      },
+      {
+       "level": 2,
+       "kpi": "late",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.5,
+       "relative": false,
+       "tolerance_abs": 0.5,
+       "tolerance_in_unit": 9.090909090909092,
+       "baseline_mean": 5.5,
+       "mean_difference": -0.04093115498806643,
+       "ci95": [
+        -0.3019841288843583,
+        0.21944238414156603
+       ],
+       "range90": [
+        -0.23393681600549776,
+        0.1517028635860007
+       ],
+       "worst": -0.23393681600549776,
+       "chance": 0.3258283746041215,
+       "n": 4,
+       "wins": 2,
+       "losses": 2,
+       "state": "equal",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": 0.0014782730967042301,
+         "pairs": 3,
+         "seed_var": 3.6696443372297646e-05
+        },
+        {
+         "instance": "case-1",
+         "gain": -0.0019234657559221713,
+         "pairs": 3,
+         "seed_var": 4.040443986257272e-06
+        },
+        {
+         "instance": "case-2",
+         "gain": 0.0004346560198474532,
+         "pairs": 3,
+         "seed_var": 3.6849523161418527e-06
+        },
+        {
+         "instance": "case-3",
+         "gain": -0.0016263745796671152,
+         "pairs": 3,
+         "seed_var": 2.6159453791180842e-06
+        }
+       ]
+      },
+      {
+       "level": 3,
+       "kpi": "rate",
+       "direction": "maximize",
+       "unit": "percent",
+       "tolerance": null,
+       "relative": false,
+       "tolerance_abs": null,
+       "tolerance_in_unit": null,
+       "baseline_mean": 50.00369166666667,
+       "mean_difference": 2.319601721190012,
+       "ci95": [
+        0.38797302190538563,
+        4.288398114169234
+       ],
+       "range90": [
+        0.8874558993608117,
+        3.7720775398131456
+       ],
+       "worst": 0.8874558993608117,
+       "chance": 0.9843037844557054,
+       "n": 4,
+       "wins": 4,
+       "losses": 0,
+       "state": "better",
+       "clear": true,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": 0.00721622083660467,
+         "pairs": 3,
+         "seed_var": 0.0014438751154302466
+        },
+        {
+         "instance": "case-1",
+         "gain": 0.022210630796415536,
+         "pairs": 3,
+         "seed_var": 2.1500141264194126e-06
+        },
+        {
+         "instance": "case-2",
+         "gain": 0.03604597115860712,
+         "pairs": 3,
+         "seed_var": 2.8870680634751496e-07
+        },
+        {
+         "instance": "case-3",
+         "gain": 0.02625149237803015,
+         "pairs": 3,
+         "seed_var": 1.5864425721720896e-06
+        }
+       ]
+      }
+     ],
+     "line": "Not proven on 4 held-back cases: equal on level 1 (cost within 2 %), equal on level 2 (late within 0.5), better on level 3 (rate): clear; it failed 1 run the starting point finished.",
+     "advice": "Keep today's settings (width 8) for now: the gain is not proven."
+    }
+   }
+  }
+ },
+ "levels: the start failed": {
+  "comparison": {
+   "label": "final",
+   "objective": "cost",
+   "direction": "minimize",
+   "stage": "full",
+   "seeds": [
+    100,
+    101,
+    102
+   ],
+   "instances": [
+    "case-0",
+    "case-1",
+    "case-2",
+    "case-3"
+   ],
+   "baseline_id": "g000-c0001",
+   "candidates": [
+    "c"
+   ],
+   "prior": "reference",
+   "run_noise": null,
+   "looks": 1,
+   "levels": [
+    {
+     "kpi": "cost",
+     "direction": "minimize",
+     "tolerance": 0.02,
+     "relative": true
+    },
+    {
+     "kpi": "late",
+     "direction": "minimize",
+     "tolerance": 0.5,
+     "relative": false
+    },
+    {
+     "kpi": "rate",
+     "direction": "maximize",
+     "tolerance": null,
+     "relative": false
+    }
+   ],
+   "per_candidate": {
+    "c": {
+     "per_instance": [
+      {
+       "instance": "case-0",
+       "pairs": 3,
+       "baseline": 100.00540000000001,
+       "candidate": 92.2688,
+       "log_gain": 0.08467046806269174,
+       "seed_var": 6.261428838094928e-05,
+       "improvement_pct": 8.118498658932339,
+       "pair_wins": 3,
+       "finished_pairs": 2,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 1,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 1
+      },
+      {
+       "instance": "case-1",
+       "pairs": 3,
+       "baseline": 199.86516666666668,
+       "candidate": 187.35906666666665,
+       "log_gain": 0.06462518911332064,
+       "seed_var": 1.3867271970506149e-05,
+       "improvement_pct": 6.2581247706427146,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-2",
+       "pairs": 3,
+       "baseline": 300.36775,
+       "candidate": 274.3406,
+       "log_gain": 0.09141755264171773,
+       "seed_var": 7.183426304028507e-06,
+       "improvement_pct": 8.736344247651795,
+       "pair_wins": 3,
+       "finished_pairs": 2,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 1,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 1
+      },
+      {
+       "instance": "case-3",
+       "pairs": 3,
+       "baseline": 399.98769999999996,
+       "candidate": 372.56929999999994,
+       "log_gain": 0.07101070934349056,
+       "seed_var": 5.476917127619697e-06,
+       "improvement_pct": 6.8548083164344575,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      }
+     ],
+     "log_gains": [
+      0.08467046806269174,
+      0.06462518911332064,
+      0.09141755264171773,
+      0.07101070934349056
+     ],
+     "summary": {
+      "n": 4,
+      "mean": 7.497173001456192,
+      "ci95": [
+       5.672441492668645,
+       9.286605758406496
+      ],
+      "chance": 0.9994727970279025,
+      "chance_margin": 0.9996306319552628,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": 6.151064559645669,
+      "range90": [
+       6.151064559645669,
+       8.823973734248902
+      ],
+      "wins": 4,
+      "losses": 0,
+      "log": {
+       "mean": 0.07793097979030517,
+       "sd": 0.012277928137473337,
+       "ci95": [
+        0.05839679612358509,
+        0.09746516345702524
+       ],
+       "range90": [
+        0.06348376622337822,
+        0.09237819335723212
+       ],
+       "worst": 0.06348376622337822
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": 0.07793097979030517,
+       "scale": 0.0061389640687366685,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": 7.497173001456192,
+       "ci95": [
+        5.672441492668645,
+        9.286605758406496
+       ],
+       "chance": 0.9994727970279025,
+       "worst": 5.672441492668645,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 10.0,
+        "p": 0.125
+       },
+       "wins": 4,
+       "losses": 0,
+       "verdict": "better than the baseline: the 95 % interval lies above zero",
+       "log": {
+        "mean": 0.07793097979030517,
+        "sd": 0.012277928137473337,
+        "ci95": [
+         0.05839679612358509,
+         0.09746516345702524
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "failed": {
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 2
+      },
+      "decision": "use",
+      "verdict": "probably better: a chance of a gain of 0.99 (reference prior); 2 pair(s) in which only the baseline failed counted as a win of 8.88 %",
+      "decision_label": "the objective alone, for engineers: it does not decide"
+     },
+     "finished_only": {
+      "n": 4,
+      "mean": 7.383302489320442,
+      "ci95": [
+       5.694001731699194,
+       9.042342848853535
+      ],
+      "chance": 0.9995607698866664,
+      "chance_margin": 0.9996940855007018,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": 6.136863581019014,
+      "range90": [
+       6.136863581019014,
+       8.613189532732202
+      ],
+      "wins": 4,
+      "losses": 0,
+      "log": {
+       "mean": 0.07670074190157447,
+       "sd": 0.011361000559062582,
+       "ci95": [
+        0.0586253900121059,
+        0.09477609379104304
+       ],
+       "range90": [
+        0.06333246025234414,
+        0.0900690235508048
+       ],
+       "worst": 0.06333246025234414
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": 0.07670074190157447,
+       "scale": 0.005680500279531291,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": 7.383302489320442,
+       "ci95": [
+        5.694001731699194,
+        9.042342848853535
+       ],
+       "chance": 0.9995607698866664,
+       "worst": 5.694001731699194,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 10.0,
+        "p": 0.125
+       },
+       "wins": 4,
+       "losses": 0,
+       "verdict": "better than the baseline: the 95 % interval lies above zero",
+       "log": {
+        "mean": 0.07670074190157447,
+        "sd": 0.011361000559062582,
+        "ci95": [
+         0.0586253900121059,
+         0.09477609379104304
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "decision": "use",
+      "verdict": "probably better: a chance of a gain of 0.99 (reference prior)"
+     },
+     "failure_counted_as_log": 0.09296496190712755,
+     "failure_counted_as_pct": {
+      "loss": 9.742328297552906,
+      "win": 8.877457266204324
+     },
+     "pairs": 12,
+     "pairs_planned": 12,
+     "failed_runs": 2,
+     "finished_pairs": 10,
+     "candidate_failed_pairs": 0,
+     "baseline_failed_pairs": 2,
+     "both_failed_pairs": 0,
+     "nonpositive_pairs": 0,
+     "failed_pairs": 2,
+     "identical": false,
+     "levels": {
+      "levels": [
+       {
+        "level": 1,
+        "kpi": "cost",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.02,
+        "relative": true,
+        "tolerance_abs": 5.2006098,
+        "tolerance_in_unit": 2.0,
+        "baseline_mean": 260.03049,
+        "mean_difference": 7.497173001456192,
+        "ci95": [
+         5.672441492668645,
+         9.286605758406496
+        ],
+        "range90": [
+         6.151064559645669,
+         8.823973734248902
+        ],
+        "worst": 6.151064559645669,
+        "chance": 0.9994727970279025,
+        "n": 4,
+        "wins": 4,
+        "losses": 0,
+        "state": "better",
+        "clear": true,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": 0.08467046806269174,
+          "pairs": 3,
+          "seed_var": 6.261428838094928e-05
+         },
+         {
+          "instance": "case-1",
+          "gain": 0.06462518911332064,
+          "pairs": 3,
+          "seed_var": 1.3867271970506149e-05
+         },
+         {
+          "instance": "case-2",
+          "gain": 0.09141755264171773,
+          "pairs": 3,
+          "seed_var": 7.183426304028507e-06
+         },
+         {
+          "instance": "case-3",
+          "gain": 0.07101070934349056,
+          "pairs": 3,
+          "seed_var": 5.476917127619697e-06
+         }
+        ]
+       },
+       {
+        "level": 2,
+        "kpi": "late",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.5,
+        "relative": false,
+        "tolerance_abs": 0.5,
+        "tolerance_in_unit": 8.928571428571429,
+        "baseline_mean": 5.6,
+        "mean_difference": 0.7148759703573426,
+        "ci95": [
+         -3.2244137909933634,
+         4.5038330414657874
+        ],
+        "range90": [
+         -2.1837626577317693,
+         3.53128914816242
+        ],
+        "worst": -2.1837626577317693,
+        "chance": 0.7006897011352146,
+        "n": 4,
+        "wins": 2,
+        "losses": 2,
+        "state": "equal",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": 0.032144600006977386,
+          "pairs": 3,
+          "seed_var": 3.733306755711547e-07
+         },
+         {
+          "instance": "case-1",
+          "gain": -0.011920622818328322,
+          "pairs": 3,
+          "seed_var": 4.079852478060382e-06
+         },
+         {
+          "instance": "case-2",
+          "gain": 0.024097801701140103,
+          "pairs": 3,
+          "seed_var": 5.5690588193114376e-05
+         },
+         {
+          "instance": "case-3",
+          "gain": -0.015624040803924396,
+          "pairs": 3,
+          "seed_var": 2.6125898623536444e-06
+         }
+        ]
+       },
+       {
+        "level": 3,
+        "kpi": "rate",
+        "direction": "maximize",
+        "unit": "percent",
+        "tolerance": null,
+        "relative": false,
+        "tolerance_abs": null,
+        "tolerance_in_unit": null,
+        "baseline_mean": 49.98156,
+        "mean_difference": -1.6832620096311923,
+        "ci95": [
+         -2.933741818602531,
+         -0.41667258871085355
+        ],
+        "range90": [
+         -2.609639532660768,
+         -0.7480727796620901
+        ],
+        "worst": -2.609639532660768,
+        "chance": 0.012162391182382493,
+        "n": 4,
+        "wins": 0,
+        "losses": 4,
+        "state": "worse",
+        "clear": true,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": -0.009237941360655958,
+          "pairs": 3,
+          "seed_var": 0.00140671023641056
+         },
+         {
+          "instance": "case-1",
+          "gain": -0.021789076819084336,
+          "pairs": 3,
+          "seed_var": 2.1473893867455946e-06
+         },
+         {
+          "instance": "case-2",
+          "gain": -0.011128270515555094,
+          "pairs": 3,
+          "seed_var": 0.0015291445796654375
+         },
+         {
+          "instance": "case-3",
+          "gain": -0.02574830633925688,
+          "pairs": 3,
+          "seed_var": 1.5848467570287355e-06
+         }
+        ]
+       }
+      ],
+      "deciding": 1,
+      "read_on": 1,
+      "verdict": "better on level 1 (cost): clear",
+      "decision": "use",
+      "confirmed": true
+     }
+    }
+   }
+  },
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n### Level by level\n\n**Better on level 1 (cost): clear.** A level is equal when its 95 % interval lies within its tolerance, better or worse when the interval lies wholly beyond it, and not yet decided otherwise; the first level that is not equal decides, and an undecided one keeps today's. The last level has no tolerance: the sign of its mean says better or worse. The level that decides is read by the rule: Use when the chance of a gain is at least 95 %.\n\nDifferences are per instance, averaged over the seeds, positive is better: the log ratio shown in percent of the baseline's value, or a plain difference in the KPI's own units where some value is 0 or below.\n\n| level | goal | baseline mean | equal within | mean difference | 95 % CI | verdict |\n|--:|---|--:|--:|--:|---|---|\n| 1 | cost (minimize) | 260 | 2 % | +7.497 % | [+5.672 %, +9.287 %] | better, clear |\n| 2 | late (minimize) | 5.6 | 8.929 % | +0.7149 % | [-3.224 %, +4.504 %] | equal |\n| 3 | rate (maximize) | 49.98 | \u2013 | -1.683 % | [-2.934 %, -0.4167 %] | worse, clear |\n\n**Probably better: better on level 1 (cost): clear.**\n\nThe objective alone, for engineers: it does not decide: mean improvement +7.497 % (the paired mean, the posterior's), 95 % credible interval [+5.672, +9.287] over 4 instance(s); 4 better, 0 worse; chance of a gain 0.99, of losing more than 1 % 0.00 (for engineers: it does not decide); prior reference.\n\nFrequentist, for engineers: mean +7.497 %, 95 % CI [+5.672, +9.287], Wilcoxon signed-rank p = 0.1250.\n\n12 of 12 (instance, seed) pairs are in the comparison, 10 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of 9.74 %, a win of 8.88 %): only the candidate failed 0, only the baseline 2; left out: both failed 0, a value of 0 or below 0. 2 run(s) failed.\n\nFinished pairs only: mean +7.383 %, 95 % CI [+5.694, +9.042] over 4 instance(s) -- what the comparison would say if failures cost nothing.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100.005 | 92.2688 | +8.118 % | 3 of 3 | 1 baseline failed |\n| case-1 | 199.865 | 187.359 | +6.258 % | 3 of 3 | \u2013 |\n| case-2 | 300.368 | 274.341 | +8.736 % | 3 of 3 | 1 baseline failed |\n| case-3 | 399.988 | 372.569 | +6.855 % | 3 of 3 | \u2013 |\n",
+  "candidates": {
+   "c": {
+    "decision_of": "use",
+    "runs_can_help": false,
+    "words": {
+     "n": 4,
+     "seeds": 3,
+     "mean": 7.497173001456192,
+     "ci95": [
+      5.672441492668645,
+      9.286605758406496
+     ],
+     "range90": [
+      6.151064559645669,
+      8.823973734248902
+     ],
+     "decision": "use",
+     "chance": 0.9994727970279025,
+     "chance_words": "almost certain",
+     "worst_pct": 6.151064559645669,
+     "rule": "Use when the chance of a gain is at least 95 %.",
+     "posterior": true,
+     "failed_more": null,
+     "numbers_from": {
+      "level": 1,
+      "kpi": "cost",
+      "unit": "percent",
+      "deciding": true
+     },
+     "state": "confirmed",
+     "levels": [
+      {
+       "level": 1,
+       "kpi": "cost",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.02,
+       "relative": true,
+       "tolerance_abs": 5.2006098,
+       "tolerance_in_unit": 2.0,
+       "baseline_mean": 260.03049,
+       "mean_difference": 7.497173001456192,
+       "ci95": [
+        5.672441492668645,
+        9.286605758406496
+       ],
+       "range90": [
+        6.151064559645669,
+        8.823973734248902
+       ],
+       "worst": 6.151064559645669,
+       "chance": 0.9994727970279025,
+       "n": 4,
+       "wins": 4,
+       "losses": 0,
+       "state": "better",
+       "clear": true,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": 0.08467046806269174,
+         "pairs": 3,
+         "seed_var": 6.261428838094928e-05
+        },
+        {
+         "instance": "case-1",
+         "gain": 0.06462518911332064,
+         "pairs": 3,
+         "seed_var": 1.3867271970506149e-05
+        },
+        {
+         "instance": "case-2",
+         "gain": 0.09141755264171773,
+         "pairs": 3,
+         "seed_var": 7.183426304028507e-06
+        },
+        {
+         "instance": "case-3",
+         "gain": 0.07101070934349056,
+         "pairs": 3,
+         "seed_var": 5.476917127619697e-06
+        }
+       ]
+      },
+      {
+       "level": 2,
+       "kpi": "late",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.5,
+       "relative": false,
+       "tolerance_abs": 0.5,
+       "tolerance_in_unit": 8.928571428571429,
+       "baseline_mean": 5.6,
+       "mean_difference": 0.7148759703573426,
+       "ci95": [
+        -3.2244137909933634,
+        4.5038330414657874
+       ],
+       "range90": [
+        -2.1837626577317693,
+        3.53128914816242
+       ],
+       "worst": -2.1837626577317693,
+       "chance": 0.7006897011352146,
+       "n": 4,
+       "wins": 2,
+       "losses": 2,
+       "state": "equal",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": 0.032144600006977386,
+         "pairs": 3,
+         "seed_var": 3.733306755711547e-07
+        },
+        {
+         "instance": "case-1",
+         "gain": -0.011920622818328322,
+         "pairs": 3,
+         "seed_var": 4.079852478060382e-06
+        },
+        {
+         "instance": "case-2",
+         "gain": 0.024097801701140103,
+         "pairs": 3,
+         "seed_var": 5.5690588193114376e-05
+        },
+        {
+         "instance": "case-3",
+         "gain": -0.015624040803924396,
+         "pairs": 3,
+         "seed_var": 2.6125898623536444e-06
+        }
+       ]
+      },
+      {
+       "level": 3,
+       "kpi": "rate",
+       "direction": "maximize",
+       "unit": "percent",
+       "tolerance": null,
+       "relative": false,
+       "tolerance_abs": null,
+       "tolerance_in_unit": null,
+       "baseline_mean": 49.98156,
+       "mean_difference": -1.6832620096311923,
+       "ci95": [
+        -2.933741818602531,
+        -0.41667258871085355
+       ],
+       "range90": [
+        -2.609639532660768,
+        -0.7480727796620901
+       ],
+       "worst": -2.609639532660768,
+       "chance": 0.012162391182382493,
+       "n": 4,
+       "wins": 0,
+       "losses": 4,
+       "state": "worse",
+       "clear": true,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": -0.009237941360655958,
+         "pairs": 3,
+         "seed_var": 0.00140671023641056
+        },
+        {
+         "instance": "case-1",
+         "gain": -0.021789076819084336,
+         "pairs": 3,
+         "seed_var": 2.1473893867455946e-06
+        },
+        {
+         "instance": "case-2",
+         "gain": -0.011128270515555094,
+         "pairs": 3,
+         "seed_var": 0.0015291445796654375
+        },
+        {
+         "instance": "case-3",
+         "gain": -0.02574830633925688,
+         "pairs": 3,
+         "seed_var": 1.5848467570287355e-06
+        }
+       ]
+      }
+     ],
+     "line": "Probably better on 4 held-back cases: better on level 1 (cost): clear.",
+     "advice": "Use the new settings: they are probably better on cases the search never saw."
+    }
+   }
+  }
+ },
+ "levels: one case": {
+  "comparison": {
+   "label": "final",
+   "objective": "cost",
+   "direction": "minimize",
+   "stage": "full",
+   "seeds": [
+    100,
+    101,
+    102
+   ],
+   "instances": [
+    "case-0"
+   ],
+   "baseline_id": "g000-c0001",
+   "candidates": [
+    "c"
+   ],
+   "prior": "reference",
+   "run_noise": null,
+   "looks": 1,
+   "levels": [
+    {
+     "kpi": "cost",
+     "direction": "minimize",
+     "tolerance": 0.02,
+     "relative": true
+    },
+    {
+     "kpi": "late",
+     "direction": "minimize",
+     "tolerance": 0.5,
+     "relative": false
+    },
+    {
+     "kpi": "rate",
+     "direction": "maximize",
+     "tolerance": null,
+     "relative": false
+    }
+   ],
+   "per_candidate": {
+    "c": {
+     "per_instance": [
+      {
+       "instance": "case-0",
+       "pairs": 3,
+       "baseline": 100.0708,
+       "candidate": 92.3598,
+       "log_gain": 0.08019005484340565,
+       "seed_var": 1.1348316623917953e-05,
+       "improvement_pct": 7.705907967520753,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      }
+     ],
+     "log_gains": [
+      0.08019005484340565
+     ],
+     "summary": {
+      "n": 1,
+      "mean": 7.705907967520753,
+      "ci95": null,
+      "range90": null,
+      "chance": null,
+      "chance_margin": null,
+      "worst": null,
+      "wins": 1,
+      "losses": 0,
+      "log": {
+       "mean": 0.08019005484340565,
+       "sd": null,
+       "ci95": null
+      },
+      "verdict": "one instance: no chance can be given",
+      "decision": "single",
+      "decision_label": "the objective alone, for engineers: it does not decide"
+     },
+     "finished_only": {
+      "n": 1,
+      "mean": 7.705907967520753,
+      "ci95": null,
+      "range90": null,
+      "chance": null,
+      "chance_margin": null,
+      "worst": null,
+      "wins": 1,
+      "losses": 0,
+      "log": {
+       "mean": 0.08019005484340565,
+       "sd": null,
+       "ci95": null
+      },
+      "verdict": "one instance: no chance can be given",
+      "decision": "single"
+     },
+     "failure_counted_as_log": 0.08384215429427666,
+     "failure_counted_as_pct": {
+      "loss": 8.745722980708702,
+      "win": 8.042360417485273
+     },
+     "pairs": 3,
+     "pairs_planned": 3,
+     "failed_runs": 0,
+     "finished_pairs": 3,
+     "candidate_failed_pairs": 0,
+     "baseline_failed_pairs": 0,
+     "both_failed_pairs": 0,
+     "nonpositive_pairs": 0,
+     "failed_pairs": 0,
+     "identical": false,
+     "levels": {
+      "levels": [
+       {
+        "level": 1,
+        "kpi": "cost",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.02,
+        "relative": true,
+        "tolerance_abs": 2.0014160000000003,
+        "tolerance_in_unit": 2.0,
+        "baseline_mean": 100.0708,
+        "mean_difference": 7.705907967520753,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 1,
+        "wins": 1,
+        "losses": 0,
+        "state": "undecided",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": 0.08019005484340565,
+          "pairs": 3,
+          "seed_var": 1.1348316623917953e-05
+         }
+        ]
+       },
+       {
+        "level": 2,
+        "kpi": "late",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.5,
+        "relative": false,
+        "tolerance_abs": 0.5,
+        "tolerance_in_unit": 12.5,
+        "baseline_mean": 4.0,
+        "mean_difference": 3.0575902482116613,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 1,
+        "wins": 1,
+        "losses": 0,
+        "state": "undecided",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": 0.031053097701686516,
+          "pairs": 3,
+          "seed_var": 2.792329172558154e-06
+         }
+        ]
+       },
+       {
+        "level": 3,
+        "kpi": "rate",
+        "direction": "maximize",
+        "unit": "percent",
+        "tolerance": null,
+        "relative": false,
+        "tolerance_abs": null,
+        "tolerance_in_unit": null,
+        "baseline_mean": 49.98866666666667,
+        "mean_difference": -3.0164892611199923,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 1,
+        "wins": 0,
+        "losses": 1,
+        "state": "worse",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": -0.030629214317731652,
+          "pairs": 3,
+          "seed_var": 3.1889512510077793e-06
+         }
+        ]
+       }
+      ],
+      "deciding": 1,
+      "read_on": 1,
+      "verdict": "level 1 (cost) is not yet decided within 2 %",
+      "decision": "keep",
+      "confirmed": false
+     }
+    }
+   }
+  },
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 1 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n### Level by level\n\n**Level 1 (cost) is not yet decided within 2 %.** A level is equal when its 95 % interval lies within its tolerance, better or worse when the interval lies wholly beyond it, and not yet decided otherwise; the first level that is not equal decides, and an undecided one keeps today's. The last level has no tolerance: the sign of its mean says better or worse. The level that decides is read by the rule: The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today.\n\nDifferences are per instance, averaged over the seeds, positive is better: the log ratio shown in percent of the baseline's value, or a plain difference in the KPI's own units where some value is 0 or below.\n\n| level | goal | baseline mean | equal within | mean difference | 95 % CI | verdict |\n|--:|---|--:|--:|--:|---|---|\n| 1 | cost (minimize) | 100.1 | 2 % | +7.706 % | n/a | undecided |\n| 2 | late (minimize) | 4 | 12.5 % | +3.058 % | n/a | undecided |\n| 3 | rate (maximize) | 49.99 | \u2013 | -3.016 % | n/a | worse |\n\n**Not proven: level 1 (cost) is not yet decided within 2 %.**\n\nThe objective alone, for engineers: it does not decide: mean improvement +7.706 % over 1 instance(s).\n\n3 of 3 (instance, seed) pairs are in the comparison, 3 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of 8.75 %, a win of 8.04 %): only the candidate failed 0, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 0 run(s) failed.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100.071 | 92.3598 | +7.706 % | 3 of 3 | \u2013 |\n",
+  "candidates": {
+   "c": {
+    "decision_of": "keep",
+    "runs_can_help": true,
+    "words": {
+     "n": 1,
+     "seeds": 3,
+     "mean": 7.705907967520753,
+     "ci95": null,
+     "range90": null,
+     "decision": "keep",
+     "chance": null,
+     "chance_words": "",
+     "worst_pct": null,
+     "rule": "The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today.",
+     "posterior": false,
+     "failed_more": null,
+     "numbers_from": {
+      "level": 1,
+      "kpi": "cost",
+      "unit": "percent",
+      "deciding": true
+     },
+     "state": "unclear",
+     "levels": [
+      {
+       "level": 1,
+       "kpi": "cost",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.02,
+       "relative": true,
+       "tolerance_abs": 2.0014160000000003,
+       "tolerance_in_unit": 2.0,
+       "baseline_mean": 100.0708,
+       "mean_difference": 7.705907967520753,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 1,
+       "wins": 1,
+       "losses": 0,
+       "state": "undecided",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": 0.08019005484340565,
+         "pairs": 3,
+         "seed_var": 1.1348316623917953e-05
+        }
+       ]
+      },
+      {
+       "level": 2,
+       "kpi": "late",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.5,
+       "relative": false,
+       "tolerance_abs": 0.5,
+       "tolerance_in_unit": 12.5,
+       "baseline_mean": 4.0,
+       "mean_difference": 3.0575902482116613,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 1,
+       "wins": 1,
+       "losses": 0,
+       "state": "undecided",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": 0.031053097701686516,
+         "pairs": 3,
+         "seed_var": 2.792329172558154e-06
+        }
+       ]
+      },
+      {
+       "level": 3,
+       "kpi": "rate",
+       "direction": "maximize",
+       "unit": "percent",
+       "tolerance": null,
+       "relative": false,
+       "tolerance_abs": null,
+       "tolerance_in_unit": null,
+       "baseline_mean": 49.98866666666667,
+       "mean_difference": -3.0164892611199923,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 1,
+       "wins": 0,
+       "losses": 1,
+       "state": "worse",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": -0.030629214317731652,
+         "pairs": 3,
+         "seed_var": 3.1889512510077793e-06
+        }
+       ]
+      }
+     ],
+     "line": "Not proven on 1 held-back case: level 1 (cost) is not yet decided within 2 %.",
+     "advice": "Keep today's settings (width 8) for now: the gain is not proven."
+    }
+   }
+  }
+ },
+ "levels: one shared pair": {
+  "comparison": {
+   "label": "final",
+   "objective": "cost",
+   "direction": "minimize",
+   "stage": "full",
+   "seeds": [
+    100,
+    101,
+    102
+   ],
+   "instances": [
+    "case-0"
+   ],
+   "baseline_id": "g000-c0001",
+   "candidates": [
+    "c"
+   ],
+   "prior": "reference",
+   "run_noise": null,
+   "looks": 1,
+   "levels": [
+    {
+     "kpi": "cost",
+     "direction": "minimize",
+     "tolerance": 0.02,
+     "relative": true
+    },
+    {
+     "kpi": "late",
+     "direction": "minimize",
+     "tolerance": 0.5,
+     "relative": false
+    },
+    {
+     "kpi": "rate",
+     "direction": "maximize",
+     "tolerance": null,
+     "relative": false
+    }
+   ],
+   "per_candidate": {
+    "c": {
+     "per_instance": [
+      {
+       "instance": "case-0",
+       "pairs": 3,
+       "baseline": 100.0179,
+       "candidate": 91.9741,
+       "log_gain": -0.027947384764758887,
+       "seed_var": 0.009372675782273725,
+       "improvement_pct": -2.834157656402958,
+       "pair_wins": 1,
+       "finished_pairs": 1,
+       "candidate_failed_pairs": 2,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 2
+      }
+     ],
+     "log_gains": [
+      -0.027947384764758887
+     ],
+     "summary": {
+      "n": 1,
+      "mean": -2.834157656402958,
+      "ci95": null,
+      "range90": null,
+      "chance": null,
+      "chance_margin": null,
+      "worst": null,
+      "wins": 0,
+      "losses": 1,
+      "log": {
+       "mean": -0.027947384764758887,
+       "sd": null,
+       "ci95": null
+      },
+      "verdict": "one instance: no chance can be given; 2 pair(s) in which only the candidate failed counted as a loss of 8.75 %",
+      "decision": "single",
+      "decision_label": "the objective alone, for engineers: it does not decide"
+     },
+     "finished_only": {
+      "n": 1,
+      "mean": 8.042360417485273,
+      "ci95": null,
+      "range90": null,
+      "chance": null,
+      "chance_margin": null,
+      "worst": null,
+      "wins": 1,
+      "losses": 0,
+      "log": {
+       "mean": 0.08384215429427666,
+       "sd": null,
+       "ci95": null
+      },
+      "verdict": "one instance: no chance can be given",
+      "decision": "single"
+     },
+     "failure_counted_as_log": 0.08384215429427666,
+     "failure_counted_as_pct": {
+      "loss": 8.745722980708702,
+      "win": 8.042360417485273
+     },
+     "pairs": 3,
+     "pairs_planned": 3,
+     "failed_runs": 2,
+     "finished_pairs": 1,
+     "candidate_failed_pairs": 2,
+     "baseline_failed_pairs": 0,
+     "both_failed_pairs": 0,
+     "nonpositive_pairs": 0,
+     "failed_pairs": 2,
+     "identical": false,
+     "levels": {
+      "levels": [
+       {
+        "level": 1,
+        "kpi": "cost",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.02,
+        "relative": true,
+        "tolerance_abs": 2.0014160000000003,
+        "tolerance_in_unit": 2.0,
+        "baseline_mean": 100.0708,
+        "mean_difference": -2.834157656402958,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 1,
+        "wins": 0,
+        "losses": 1,
+        "state": "undecided",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": -0.027947384764758887,
+          "pairs": 3,
+          "seed_var": 0.009372675782273725
+         }
+        ]
+       },
+       {
+        "level": 2,
+        "kpi": "late",
+        "direction": "minimize",
+        "unit": "percent",
+        "tolerance": 0.5,
+        "relative": false,
+        "tolerance_abs": 0.5,
+        "tolerance_in_unit": 12.5,
+        "baseline_mean": 4.0,
+        "mean_difference": -1.0534793882636118,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 1,
+        "wins": 0,
+        "losses": 1,
+        "state": "undecided",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": -0.0104796896117935,
+          "pairs": 3,
+          "seed_var": 0.0013178867323143913
+         }
+        ]
+       },
+       {
+        "level": 3,
+        "kpi": "rate",
+        "direction": "maximize",
+        "unit": "percent",
+        "tolerance": null,
+        "relative": false,
+        "tolerance_abs": null,
+        "tolerance_in_unit": null,
+        "baseline_mean": 49.98866666666667,
+        "mean_difference": -2.87117991497553,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 1,
+        "wins": 0,
+        "losses": 1,
+        "state": "worse",
+        "clear": false,
+        "per_case": [
+         {
+          "instance": "case-0",
+          "gain": -0.0291320464390048,
+          "pairs": 3,
+          "seed_var": 0.0
+         }
+        ]
+       }
+      ],
+      "deciding": 1,
+      "read_on": 1,
+      "verdict": "level 1 (cost) is not yet decided within 2 %; it failed 2 runs the starting point finished",
+      "decision": "keep",
+      "confirmed": false
+     }
+    }
+   }
+  },
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 1 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n### Level by level\n\n**Level 1 (cost) is not yet decided within 2 %; it failed 2 runs the starting point finished.** A level is equal when its 95 % interval lies within its tolerance, better or worse when the interval lies wholly beyond it, and not yet decided otherwise; the first level that is not equal decides, and an undecided one keeps today's. The last level has no tolerance: the sign of its mean says better or worse. The level that decides is read by the rule: The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today.\n\nDifferences are per instance, averaged over the seeds, positive is better: the log ratio shown in percent of the baseline's value, or a plain difference in the KPI's own units where some value is 0 or below.\n\n| level | goal | baseline mean | equal within | mean difference | 95 % CI | verdict |\n|--:|---|--:|--:|--:|---|---|\n| 1 | cost (minimize) | 100.1 | 2 % | -2.834 % | n/a | undecided |\n| 2 | late (minimize) | 4 | 12.5 % | -1.053 % | n/a | undecided |\n| 3 | rate (maximize) | 49.99 | \u2013 | -2.871 % | n/a | worse |\n\n**Not proven: level 1 (cost) is not yet decided within 2 %; it failed 2 runs the starting point finished.**\n\nThe objective alone, for engineers: it does not decide: mean improvement -2.834 % over 1 instance(s).\n\n3 of 3 (instance, seed) pairs are in the comparison, 1 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of 8.75 %, a win of 8.04 %): only the candidate failed 2, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 2 run(s) failed.\n\nFinished pairs only: mean +8.042 %, 95 % CI n/a over 1 instance(s) -- what the comparison would say if failures cost nothing.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100.018 | 91.9741 | -2.834 % | 1 of 3 | 2 candidate failed |\n",
+  "candidates": {
+   "c": {
+    "decision_of": "keep",
+    "runs_can_help": true,
+    "words": {
+     "n": 1,
+     "seeds": 3,
+     "mean": -2.834157656402958,
+     "ci95": null,
+     "range90": null,
+     "decision": "keep",
+     "chance": null,
+     "chance_words": "",
+     "worst_pct": null,
+     "rule": "The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today.",
+     "posterior": false,
+     "failed_more": null,
+     "numbers_from": {
+      "level": 1,
+      "kpi": "cost",
+      "unit": "percent",
+      "deciding": true
+     },
+     "state": "unclear",
+     "levels": [
+      {
+       "level": 1,
+       "kpi": "cost",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.02,
+       "relative": true,
+       "tolerance_abs": 2.0014160000000003,
+       "tolerance_in_unit": 2.0,
+       "baseline_mean": 100.0708,
+       "mean_difference": -2.834157656402958,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 1,
+       "wins": 0,
+       "losses": 1,
+       "state": "undecided",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": -0.027947384764758887,
+         "pairs": 3,
+         "seed_var": 0.009372675782273725
+        }
+       ]
+      },
+      {
+       "level": 2,
+       "kpi": "late",
+       "direction": "minimize",
+       "unit": "percent",
+       "tolerance": 0.5,
+       "relative": false,
+       "tolerance_abs": 0.5,
+       "tolerance_in_unit": 12.5,
+       "baseline_mean": 4.0,
+       "mean_difference": -1.0534793882636118,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 1,
+       "wins": 0,
+       "losses": 1,
+       "state": "undecided",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": -0.0104796896117935,
+         "pairs": 3,
+         "seed_var": 0.0013178867323143913
+        }
+       ]
+      },
+      {
+       "level": 3,
+       "kpi": "rate",
+       "direction": "maximize",
+       "unit": "percent",
+       "tolerance": null,
+       "relative": false,
+       "tolerance_abs": null,
+       "tolerance_in_unit": null,
+       "baseline_mean": 49.98866666666667,
+       "mean_difference": -2.87117991497553,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 1,
+       "wins": 0,
+       "losses": 1,
+       "state": "worse",
+       "clear": false,
+       "per_case": [
+        {
+         "instance": "case-0",
+         "gain": -0.0291320464390048,
+         "pairs": 3,
+         "seed_var": 0.0
+        }
+       ]
+      }
+     ],
+     "line": "Not proven on 1 held-back case: level 1 (cost) is not yet decided within 2 %; it failed 2 runs the starting point finished.",
+     "advice": "Keep today's settings (width 8) for now: the gain is not proven."
+    }
+   }
+  }
+ },
+ "levels: no pair": {
+  "comparison": {
+   "label": "final",
+   "objective": "cost",
+   "direction": "minimize",
+   "stage": "full",
+   "seeds": [
+    100,
+    101,
+    102
+   ],
+   "instances": [
+    "case-0",
+    "case-1",
+    "case-2",
+    "case-3"
+   ],
+   "baseline_id": "g000-c0001",
+   "candidates": [
+    "c"
+   ],
+   "prior": "reference",
+   "run_noise": null,
+   "looks": 1,
+   "levels": [
+    {
+     "kpi": "cost",
+     "direction": "minimize",
+     "tolerance": 0.02,
+     "relative": true
+    },
+    {
+     "kpi": "late",
+     "direction": "minimize",
+     "tolerance": 0.5,
+     "relative": false
+    },
+    {
+     "kpi": "rate",
+     "direction": "maximize",
+     "tolerance": null,
+     "relative": false
+    }
+   ],
+   "per_candidate": {
+    "c": {
+     "per_instance": [
+      {
+       "instance": "case-0",
+       "pairs": 0,
+       "baseline": null,
+       "candidate": null,
+       "log_gain": null,
+       "seed_var": null,
+       "improvement_pct": null,
+       "pair_wins": 0,
+       "finished_pairs": 0,
+       "candidate_failed_pairs": 3,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 3
+      },
+      {
+       "instance": "case-1",
+       "pairs": 0,
+       "baseline": null,
+       "candidate": null,
+       "log_gain": null,
+       "seed_var": null,
+       "improvement_pct": null,
+       "pair_wins": 0,
+       "finished_pairs": 0,
+       "candidate_failed_pairs": 3,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 3
+      },
+      {
+       "instance": "case-2",
+       "pairs": 0,
+       "baseline": null,
+       "candidate": null,
+       "log_gain": null,
+       "seed_var": null,
+       "improvement_pct": null,
+       "pair_wins": 0,
+       "finished_pairs": 0,
+       "candidate_failed_pairs": 3,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 3
+      },
+      {
+       "instance": "case-3",
+       "pairs": 0,
+       "baseline": null,
+       "candidate": null,
+       "log_gain": null,
+       "seed_var": null,
+       "improvement_pct": null,
+       "pair_wins": 0,
+       "finished_pairs": 0,
+       "candidate_failed_pairs": 3,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 3
+      }
+     ],
+     "log_gains": [],
+     "summary": {
+      "n": 0,
+      "mean": null,
+      "ci95": null,
+      "range90": null,
+      "chance": null,
+      "chance_margin": null,
+      "worst": null,
+      "wins": 0,
+      "losses": 0,
+      "verdict": "nothing to compare; 12 pair(s) in which only the candidate failed are not in this interval (no finished pair to size them by)",
+      "decision": "none",
+      "decision_label": "the objective alone, for engineers: it does not decide"
+     },
+     "finished_only": {
+      "n": 0,
+      "mean": null,
+      "ci95": null,
+      "range90": null,
+      "chance": null,
+      "chance_margin": null,
+      "worst": null,
+      "wins": 0,
+      "losses": 0,
+      "verdict": "nothing to compare",
+      "decision": "none"
+     },
+     "failure_counted_as_log": null,
+     "failure_counted_as_pct": null,
+     "pairs": 0,
+     "pairs_planned": 12,
+     "failed_runs": 12,
+     "finished_pairs": 0,
+     "candidate_failed_pairs": 12,
+     "baseline_failed_pairs": 0,
+     "both_failed_pairs": 0,
+     "nonpositive_pairs": 0,
+     "failed_pairs": 12,
+     "identical": false,
+     "levels": {
+      "levels": [
+       {
+        "level": 1,
+        "kpi": "cost",
+        "direction": "minimize",
+        "unit": "absolute",
+        "tolerance": 0.02,
+        "relative": true,
+        "tolerance_abs": 4.999606666666667,
+        "tolerance_in_unit": 4.999606666666667,
+        "baseline_mean": 249.98033333333333,
+        "mean_difference": null,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 0,
+        "wins": 0,
+        "losses": 0,
+        "state": "unknown",
+        "clear": false,
+        "per_case": []
+       },
+       {
+        "level": 2,
+        "kpi": "late",
+        "direction": "minimize",
+        "unit": "absolute",
+        "tolerance": 0.5,
+        "relative": false,
+        "tolerance_abs": 0.5,
+        "tolerance_in_unit": 0.5,
+        "baseline_mean": 5.5,
+        "mean_difference": null,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 0,
+        "wins": 0,
+        "losses": 0,
+        "state": "unknown",
+        "clear": false,
+        "per_case": []
+       },
+       {
+        "level": 3,
+        "kpi": "rate",
+        "direction": "maximize",
+        "unit": "absolute",
+        "tolerance": null,
+        "relative": false,
+        "tolerance_abs": null,
+        "tolerance_in_unit": null,
+        "baseline_mean": 50.00369166666667,
+        "mean_difference": null,
+        "ci95": null,
+        "range90": null,
+        "worst": null,
+        "chance": null,
+        "n": 0,
+        "wins": 0,
+        "losses": 0,
+        "state": "unknown",
+        "clear": false,
+        "per_case": []
+       }
+      ],
+      "deciding": null,
+      "read_on": 1,
+      "verdict": "level 1 (cost): no pair of runs to compare; it failed 12 runs the starting point finished",
+      "decision": "keep",
+      "confirmed": false
+     }
+    }
+   }
+  },
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n### Level by level\n\n**Level 1 (cost): no pair of runs to compare; it failed 12 runs the starting point finished.** A level is equal when its 95 % interval lies within its tolerance, better or worse when the interval lies wholly beyond it, and not yet decided otherwise; the first level that is not equal decides, and an undecided one keeps today's. The last level has no tolerance: the sign of its mean says better or worse. The level that decides is read by the rule: The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today.\n\nDifferences are per instance, averaged over the seeds, positive is better: the log ratio shown in percent of the baseline's value, or a plain difference in the KPI's own units where some value is 0 or below.\n\n| level | goal | baseline mean | equal within | mean difference | 95 % CI | verdict |\n|--:|---|--:|--:|--:|---|---|\n| 1 | cost (minimize) | 250 | 5 | \u2013 | n/a | unknown |\n| 2 | late (minimize) | 5.5 | 0.5 | \u2013 | n/a | unknown |\n| 3 | rate (maximize) | 50 | \u2013 | \u2013 | n/a | unknown |\n\nNo pair of runs finished for both configurations.\n\n0 of 12 (instance, seed) pairs are in the comparison, 0 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured: only the candidate failed 12, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 12 run(s) failed.\n",
+  "candidates": {
+   "c": {
+    "decision_of": "keep",
+    "runs_can_help": true,
+    "words": {
+     "n": 0,
+     "seeds": 3,
+     "mean": null,
+     "ci95": null,
+     "range90": null,
+     "decision": "keep",
+     "chance": null,
+     "chance_words": "",
+     "worst_pct": null,
+     "rule": "The app says use it when the chance of a gain is at least 90 % and the worst plausible case is within 1 % of today.",
+     "posterior": false,
+     "failed_more": null,
+     "numbers_from": {
+      "level": 1,
+      "kpi": "cost",
+      "unit": "absolute",
+      "deciding": false
+     },
+     "state": "unclear",
+     "levels": [
+      {
+       "level": 1,
+       "kpi": "cost",
+       "direction": "minimize",
+       "unit": "absolute",
+       "tolerance": 0.02,
+       "relative": true,
+       "tolerance_abs": 4.999606666666667,
+       "tolerance_in_unit": 4.999606666666667,
+       "baseline_mean": 249.98033333333333,
+       "mean_difference": null,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 0,
+       "wins": 0,
+       "losses": 0,
+       "state": "unknown",
+       "clear": false,
+       "per_case": []
+      },
+      {
+       "level": 2,
+       "kpi": "late",
+       "direction": "minimize",
+       "unit": "absolute",
+       "tolerance": 0.5,
+       "relative": false,
+       "tolerance_abs": 0.5,
+       "tolerance_in_unit": 0.5,
+       "baseline_mean": 5.5,
+       "mean_difference": null,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 0,
+       "wins": 0,
+       "losses": 0,
+       "state": "unknown",
+       "clear": false,
+       "per_case": []
+      },
+      {
+       "level": 3,
+       "kpi": "rate",
+       "direction": "maximize",
+       "unit": "absolute",
+       "tolerance": null,
+       "relative": false,
+       "tolerance_abs": null,
+       "tolerance_in_unit": null,
+       "baseline_mean": 50.00369166666667,
+       "mean_difference": null,
+       "ci95": null,
+       "range90": null,
+       "worst": null,
+       "chance": null,
+       "n": 0,
+       "wins": 0,
+       "losses": 0,
+       "state": "unknown",
+       "clear": false,
+       "per_case": []
+      }
+     ],
+     "line": "Not proven on 0 held-back cases: level 1 (cost): no pair of runs to compare; it failed 12 runs the starting point finished.",
+     "advice": "Keep today's settings (width 8) for now: the gain is not proven."
+    }
+   }
+  }
+ },
  "three branches": {
   "comparison": {
    "label": "final",
