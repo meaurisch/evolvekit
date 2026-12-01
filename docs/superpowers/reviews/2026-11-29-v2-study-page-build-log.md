@@ -232,7 +232,7 @@ manual; one wave, re-reviewed clean. The fix of E10 had a review of its own, whi
 sentence). E11, E12 and the label had tests and no second reviewer.
 
 **Gate:** `python tasks.py check` on 47757be: **4255 passed, 5 skipped, 2 failed in 1 h 03 min 36 s**; lint clean.
-Neither failure is in this stage's code or tests, and no run of the gate was green on this machine:
+Neither failure is in this stage's code or tests, and neither of 3d's two runs was green:
 
 - `test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second` took 1.996 s under the gate. It is the test that failed
   in 3b and 3c; this stage does not touch what it times. Alone, right after the gate, the machine still hot: 1.222 (failed),
@@ -261,8 +261,11 @@ found under *Settings to keep*.
 - **The 40 questions:** the table is in 3d above. All asked of fresh readers; 38 pass; C5 and C6 are places only (their
   answers are stage 4's and the engine lane's). W11 by a setting's value takes the tab and four more; C2 takes two on a running page;
   W4 counts three presses as one act, as the spec does.
-- **20 rounds × 500 combinations:** `combinations` is 916 kB as served (637 kB compact), fetched in 100 to 120 ms; a sort takes
+- **20 settings × 500 combinations:** `combinations` is 916 kB as served (637 kB compact), fetched in 100 to 120 ms; a sort takes
   25 ms in the median and 47 ms at worst (target 100).
 - **Words on Overview before a click** (limit 105): use 105, keep 104, running 48, levels 85, per kind of case 98 and more;
   108 to 110 where a setting stays as today.
 - **The persona round** (8 of 10, no blocker): round 1 not passed; rounds 2 and 3 had 10 right, 7 sure, no blocker. Not claimed.
+- **The engine lane:** `git merge-tree` of this branch with `v2/1b-search` (#98) conflicts in five files:
+  `evolvekit/skills/shared/evolvekit.md`, `evolvekit/status.py`, `tests/test_app_jobs.py`, `tests/test_app_page.py` and
+  `tests/test_verdict.py`. GitHub calls each mergeable against master; whichever lane lands second resolves them. Not tried here.
