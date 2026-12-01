@@ -35,6 +35,8 @@ GOLDEN = Path(__file__).parent / "golden" / "verdicts.json"
 SEED = 20261130
 RUNS = 3
 
+ALL_RUNS = [(case, run) for case in range(4) for run in range(RUNS)]
+
 GAIN = (0.030, 0.022, 0.035, 0.026)
 MIXED = (0.030, -0.012, 0.021, -0.015)
 LOSS = tuple(-g for g in GAIN)
@@ -49,6 +51,7 @@ ONE_MEASURE = {
     "failed more": {"gains": GAIN, "c_fails": [(i, 2) for i in range(4)]},
     "a value of 0": {"gains": GAIN, "zero": [(0, 0)]},
     "a pair both failed": {"gains": GAIN, "c_fails": [(1, 1)], "start_fails": [(1, 1)]},
+    "one shared pair on four cases": {"gains": GAIN, "c_fails": ALL_RUNS[1:]},
 }
 
 LEVELS = [
@@ -63,17 +66,17 @@ THREE_LEVELS = {
     "undecided": {"cost": (0.060, -0.030, 0.045, -0.010), "late": GAIN, "rate": GAIN},
     "absolute unit": {"cost": EQUAL, "late": None, "rate": GAIN},
 }
-ALL_RUNS = [(case, run) for case in range(4) for run in range(RUNS)]
 LEVELS_WITH_GAPS = {
     # On "first decides" unless gains are given: the failed run must turn a use the last level would say.
     "failed more": {"gains": {"cost": EQUAL, "late": EQUAL, "rate": GAIN}, "c_fails": [(0, 2)]},
     "the start failed": {"start_fails": [(0, 2), (2, 1)]},
     "one case": {"cases": 1},
     "one shared pair": {"cases": 1, "c_fails": [(0, 1), (0, 2)]},
+    "one shared pair on four cases": {"c_fails": ALL_RUNS[1:]},
     "no pair": {"c_fails": ALL_RUNS},
 }
 
-CLEAR, CLOSE, OPEN =GAIN, (0.030, 0.010, 0.002, 0.020), MIXED
+CLEAR, CLOSE, OPEN = GAIN, (0.030, 0.010, 0.002, 0.020), MIXED
 """A family's members: a use that Holm passes, a use it does not, a keep."""
 LEGACY = {"legacy use": (0.020, 0.006, -0.002, 0.012), "legacy keep": MIXED, "legacy worse": (-0.020, -0.006, 0.002, -0.012)}
 
@@ -213,7 +216,8 @@ def test_every_verdict_is_unchanged(made, golden):
 def test_the_golden_verdicts_are_the_ones_they_are_named(golden):
     """A golden in which everything reads keep would pin nothing."""
     expected = {"use": "use", "keep": "keep", "worse": "worse", "single": "single", "none": "none", "identical": "keep",
-                "failed more": "keep", "a value of 0": "use", "a pair both failed": "use"}
+                "failed more": "keep", "a value of 0": "use", "a pair both failed": "use",
+                "one shared pair on four cases": "worse"}
     for name, decision in expected.items():
         for direction in ("minimize", "maximize"):
             assert golden[f"{name}, {direction}"]["candidates"]["c"]["decision_of"] == decision, name
@@ -231,7 +235,8 @@ def test_the_golden_verdicts_are_the_ones_they_are_named(golden):
     assert {name: (r["levels"]["deciding"], r["levels"]["decision"], r["candidate_failed_pairs"], r["baseline_failed_pairs"])
             for name, r in gaps.items()} == {
         "failed more": (3, "keep", 1, 0), "the start failed": (1, "use", 0, 2), "one case": (1, "keep", 0, 0),
-        "one shared pair": (1, "keep", 2, 0), "no pair": (None, "keep", 12, 0)}
+        "one shared pair": (1, "keep", 2, 0), "one shared pair on four cases": (1, "worse", 11, 0),
+        "no pair": (None, "keep", 12, 0)}
     demoted = gaps["failed more"]["levels"]
     assert demoted["levels"][2]["clear"] is True and demoted["levels"][2]["chance"] >= 0.95, "a use but for its failed run"
     assert gaps["one case"]["levels"]["levels"][0]["n"] == 1 and gaps["no pair"]["levels"]["levels"][0]["state"] == "unknown"
