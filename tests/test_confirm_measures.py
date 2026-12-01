@@ -779,7 +779,7 @@ def test_what_is_no_check_of_one_point_with_roles_is_refused(tmp_path):
         confirm(config, run_dir, candidates=PICKED, measures=ROLES, **given)
     with pytest.raises(ValueError, match="this run's goal is a trade-off"):
         confirm(config, run_dir, candidates=PICKED, pick=pick(cid=PICKED), **given)
-    with pytest.raises(ValueError, match="at least one measure must gain"):
+    with pytest.raises(ValueError, match="at least one judged measure must gain"):
         confirm(config, run_dir, candidates=PICKED, **{**roles, "measures": [ROLES[1], measure("cost", "report")]}, **given)
     assert not (run_dir / "confirm").exists()
 
@@ -853,3 +853,145 @@ def test_stored_runs_of_a_second_read_are_read_at_the_seeds_wanted(tmp_path):
     assert read_again(stored, **given).seeds == [1001, 1003, 1002], "without seeds: those of the stored runs"
     with pytest.raises(ValueError, match="does not hold every run"):
         read_again(stored, seeds=[1001, 1003, 1004], **given)
+
+
+# -- a pick's check is of its point, on its cases ------------------------------------
+
+
+def _files(run_dir: Path) -> dict:
+    return {f.relative_to(run_dir).as_posix(): f.read_bytes() for f in run_dir.rglob("*") if f.is_file()}
+
+
+def test_a_check_is_of_the_point_of_its_pick(tmp_path):
+    config, run_dir = _study(tmp_path)
+    _declared(config, run_dir, "pick-1")
+    before = _files(run_dir)
+    for candidates in (OTHER, "", " "):
+        with pytest.raises(ValueError, match="one point, by its id"):
+            _check(config, run_dir, "pick-1", [1001], cid=candidates, pick=pick(cid=PICKED))
+    with pytest.raises(ValueError, match="one point, by its id"):
+        _declared(config, run_dir, "pick-2", pick(cid=OTHER))
+    with pytest.raises(ValueError, match=FIXED):
+        _check(config, run_dir, "pick-1", [1001], cid=OTHER)
+    assert _files(run_dir) == before
+
+
+def test_a_check_declared_for_another_point_is_refused(tmp_path):
+    """The stored file's own candidates, whatever its pick says."""
+    config, run_dir = _study(tmp_path)
+    path = _declared(config, run_dir, "pick-1")
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "candidates": [OTHER]}), encoding="utf-8")
+    before = _files(run_dir)
+    for call in (lambda: _check(config, run_dir, "pick-1", [1001]), lambda: _declared(config, run_dir, "pick-1")):
+        with pytest.raises(ValueError, match="^this check was declared for another point$"):
+            call()
+    assert _files(run_dir) == before
+
+
+def test_a_check_is_on_the_held_back_cases_it_was_declared_for(tmp_path):
+    """At the same seeds other cases would be another answer that counts as no other read."""
+    config, run_dir = _study(tmp_path)
+    said = "^this check was declared for other held-back cases$"
+    path = _declared(config, run_dir, "pick-1")
+    declared = comparison_of(json.loads(path.read_text(encoding="utf-8")))
+    declared.instances = declared.instances[:2]
+    with pytest.raises(ValueError, match=said):
+        declare(run_dir, declared)
+    with pytest.raises(ValueError, match=said):
+        _check(config, run_dir, "pick-1", [1001, 1003], instances=["small", "medium"])
+    assert _check(config, run_dir, "pick-1", [1001, 1003]).looks == 1
+    before = _files(run_dir)
+    for cases in (["small", "medium"], ["small", "medium", "other"]):
+        for seeds in ([1001, 1003], [1001, 1003, 1004]):
+            with pytest.raises(ValueError, match=said):
+                _check(config, run_dir, "pick-1", seeds, instances=cases)
+    assert _files(run_dir) == before and json.loads(path.read_text(encoding="utf-8"))["looks"] == 1
+    assert _check(config, run_dir, "pick-1", [1001, 1003], instances=["large", "small", "medium"]).looks == 1, "a set"
+
+
+def _without(entry: dict, key: str) -> dict:
+    return {k: v for k, v in entry.items() if k != key}
+
+
+LOSE = measure("rate", "may_lose", "3 %")
+BAD_ROLES = {
+    "a role of another name": ([measure("cost"), {**LOSE, "role": "may lose"}], pick(cid=PICKED), "role"),
+    "no role": ([_without(measure("cost"), "role")], pick(cid=PICKED), "role"),
+    "a direction of another name": ([{**measure("cost"), "direction": "lower"}], pick(cid=PICKED), "direction"),
+    "no direction": ([_without(measure("cost"), "direction")], pick(cid=PICKED), "direction"),
+    "no measure": ([_without(measure("cost"), "kpi")], pick(cid=PICKED), "kpi"),
+    "nothing allowed": ([measure("cost"), {**LOSE, "allowed": None}], pick(cid=PICKED), "allowed"),
+    "allowed a number": ([measure("cost"), {**LOSE, "allowed": 0.03}], pick(cid=PICKED), "allowed"),
+    "below 0": ([measure("cost"), {**LOSE, "allowed": {"value": -0.01, "relative": True}}], pick(cid=PICKED), "allowed"),
+    "no number": ([measure("cost"), {**LOSE, "allowed": {"value": math.nan, "relative": True}}], pick(cid=PICKED), "allowed"),
+    "without end": ([measure("cost"), {**LOSE, "allowed": {"value": math.inf, "relative": True}}], pick(cid=PICKED), "allowed"),
+    "words": ([measure("cost"), {**LOSE, "allowed": {"value": "3 %", "relative": True}}], pick(cid=PICKED), "allowed"),
+    "a truth": ([measure("cost"), {**LOSE, "allowed": {"value": True, "relative": True}}], pick(cid=PICKED), "allowed"),
+    "neither share nor units": ([measure("cost"), {**LOSE, "allowed": {"value": 0.03}}], pick(cid=PICKED), "allowed"),
+    "all reported": ([measure("cost", "report")], pick(cid=PICKED), "must gain"),
+    "none must gain": ([LOSE], pick(cid=PICKED), "must gain"),
+    "no level": ([measure("cost")], _without(pick(cid=PICKED), "level"), "level"),
+    "a level of no number": ([measure("cost")], pick(math.nan, PICKED), "level"),
+    "a level in percent": ([measure("cost")], pick(98.3, PICKED), "level"),
+    "a level of 1": ([measure("cost")], pick(1.0, PICKED), "level"),
+    "a level of 0.5": ([measure("cost")], pick(0.5, PICKED), "level"),
+    "no point": ([measure("cost")], _without(pick(cid=PICKED), "id"), "by its id"),
+}
+
+
+@pytest.mark.parametrize("name", BAD_ROLES)
+def test_roles_that_say_nothing_are_refused_before_any_file(tmp_path, name):
+    roles, picked, said = BAD_ROLES[name]
+    config, run_dir = _study(tmp_path)
+    before = _files(run_dir)
+    with pytest.raises(ValueError, match=said):
+        confirm(config, run_dir, seeds=[1001], candidates=PICKED, label="pick-1", measures=roles, pick=picked,
+                log=lambda m: None)
+    with pytest.raises(ValueError, match=said):
+        declare(run_dir, Comparison(
+            label="pick-1", objective="cost", direction="minimize", stage="full", seeds=[], instances=["small"],
+            baseline_id="g000-c0001", candidates=[PICKED], measures=roles, pick=picked))
+    assert _files(run_dir) == before
+
+
+def test_stored_runs_are_read_for_roles_that_say_something_only(tmp_path):
+    config, run_dir = _study(tmp_path)
+    _check(config, run_dir, "pick-1", [1001, 1003])
+    stored, given = _path(run_dir, "pick-1"), {"label": "pick-2", "measures": ROLES, "pick": pick(cid=PICKED)}
+    for roles, picked, said in BAD_ROLES.values():
+        with pytest.raises(ValueError, match=said):
+            read_again(stored, **{**given, "measures": roles, "pick": picked})
+    with pytest.raises(ValueError, match="one point, by its id"):
+        read_again(stored, **{**given, "pick": pick(cid=OTHER)})
+    with pytest.raises(ValueError, match="twice"):
+        read_again(stored, seeds=[1001, 1001, 1003], **given)
+    assert read_again(stored, **given).looks == 1
+
+
+def test_a_loss_of_exactly_what_is_allowed_is_a_tie():
+    """The bits of a logarithm are no evidence: with no spread at all and the mean on the line, neither side of it."""
+    starts = (100.0, 200.0, 300.0, 70.0, 12345.678)
+    for pct in (0.3, 1.0, 2.5, 3.0, 7.0):
+        for kpi, sign in (("cost", 1), ("rate", -1)):
+            given = {kpi: [(s, s * (1 + sign * pct / 100)) for s in starts]}
+            row = judged([measure(kpi, "may_lose", f"{pct} %")], given)["measures"][0]
+            assert row["chance"] == 0.5, (kpi, pct)
+            for other, chance in ((pct + 0.01, 1.0), (pct - 0.01, 0.0)):
+                beside = judged([measure(kpi, "may_lose", f"{other} %")], given)["measures"][0]
+                assert beside["chance"] == pytest.approx(chance, abs=1e-12), (kpi, pct, other)
+    level = judged([measure("late", "may_lose", 0.3)], {"late": [(0.0, 0.3), (0.1, 0.4), (1e5, 1e5 + 0.3), (7.0, 7.3)]})
+    assert level["measures"][0]["chance"] == 0.5, "a plain difference"
+    small = judged([measure("late", "may_lose", 1e-14)], {"late": [(0.0, 2e-14), (0.0, 2e-14)]})["measures"][0]
+    assert small["chance"] == 0.0, "small numbers are numbers"
+    spread = [(100.0, 103.0), (100.0, 103.0), (100.0, 103.0 + 1e-6)]
+    near = judged([measure("cost", "may_lose", "3 %")], {"cost": spread})["measures"][0]
+    assert near["chance"] == pytest.approx(posterior_mean_t([-math.log(m / s) for s, m in spread]).p_above(-M), abs=1e-3)
+    assert near["chance"] != 0.5, "a spread is read"
+
+
+def test_the_points_that_may_be_checked_are_counted_once(monkeypatch):
+    from evolvekit import confirm as module
+
+    assert "(one of the three points that may be checked)" in module.pick_rule_words(0.99)
+    monkeypatch.setattr(module, "PICKS_ALLOWED", 2)
+    assert "(one of the two points that may be checked)" in module.pick_rule_words(0.99)

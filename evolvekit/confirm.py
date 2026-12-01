@@ -642,12 +642,44 @@ def _looks_of(stored: Mapping[str, Any]) -> int:
     return int(looks) if isinstance(looks, int) and looks >= 0 else 1
 
 
-def _as_fixed(path: Path, measures: Sequence[Mapping[str, Any]], pick: Mapping[str, Any] | None) -> dict[str, Any] | None:
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _check_roles(measures: Sequence[Mapping[str, Any]], pick: Mapping[str, Any] | None, candidates: Sequence[str]) -> None:
+    """Refuse (`ValueError`) what is no check of one picked point with roles
+    (`Comparison.measures`, `Comparison.pick`): `candidates` has to be the
+    pick's own point, by its id."""
+    if not measures or pick is None:
+        raise ValueError("a check with roles needs both the measures and the pick")
+    for m in measures:
+        if not isinstance(m.get("kpi"), str) or not m["kpi"]:
+            raise ValueError("a check with roles: a measure has no kpi")
+        role, direction, allowed = m.get("role"), m.get("direction"), m.get("allowed")
+        if role not in ("must_gain", "may_lose", "report"):
+            raise ValueError(f"a check with roles: {m['kpi']} has the role {role!r}, not must_gain, may_lose or report")
+        if direction not in ("minimize", "maximize"):
+            raise ValueError(f"a check with roles: {m['kpi']} has the direction {direction!r}, not minimize or maximize")
+        if role == "may_lose" and not (isinstance(allowed, Mapping) and _is_number(allowed.get("value"))
+                                       and allowed["value"] >= 0 and isinstance(allowed.get("relative"), bool)):
+            raise ValueError(f"a check with roles: {m['kpi']} may lose, so it needs what is allowed (a value of 0 or "
+                             f"more, and whether it is relative), got {allowed!r}")
+    if not any(m["role"] == "must_gain" for m in measures):
+        raise ValueError("a check with roles: at least one judged measure must gain")
+    if not _is_number(pick.get("level")) or not 0.5 < pick["level"] < 1:
+        raise ValueError(f"a check with roles: the pick's level is a chance above 0.5 and below 1, got {pick.get('level')!r}")
+    if list(candidates) != [pick.get("id")]:
+        raise ValueError(f"a check with roles is of one point, by its id: its pick is of {pick.get('id')!r}, "
+                         f"not of {', '.join(map(str, candidates))!r}")
+
+
+def _as_fixed(path: Path, measures: Sequence[Mapping[str, Any]], pick: Mapping[str, Any] | None, *,
+              candidates: Sequence[str], instances: Sequence[str]) -> dict[str, Any] | None:
     """The comparison stored at `path`, None without one; refused when its
     roles and pick are not the given ones: they are fixed before the first run
-    and neither change nor appear afterwards. A file that cannot be read is
-    refused too, unless no roles are asked for (a comparison without them is
-    made again, as ever)."""
+    and neither change nor appear afterwards, and no more do a pick's point and
+    its held-back cases. A file that cannot be read is refused too, unless no
+    roles are asked for (a comparison without them is made again, as ever)."""
     if not path.is_file():
         return None
     try:
@@ -661,6 +693,10 @@ def _as_fixed(path: Path, measures: Sequence[Mapping[str, Any]], pick: Mapping[s
     given = json.loads(json.dumps([[dict(m) for m in measures], None if pick is None else dict(pick)]))
     if [stored.get("measures") or [], stored.get("pick")] != given:
         raise ValueError("this check's roles were fixed when it started")
+    if measures and list(stored.get("candidates") or []) != list(candidates):
+        raise ValueError("this check was declared for another point")
+    if measures and set(stored.get("instances") or []) != set(instances):
+        raise ValueError("this check was declared for other held-back cases")
     return stored
 
 
@@ -669,8 +705,10 @@ def declare(run_dir: Path, comparison: Comparison) -> Path:
     `comparison.json` with its measures, their roles and its pick, no seeds,
     no read (`looks` 0) and no result. Declared again before its first read it
     is written again, with the same roles only; one that was read is refused."""
+    _check_roles(comparison.measures, comparison.pick, comparison.candidates)
     path = Path(run_dir) / "confirm" / comparison.label / "comparison.json"
-    stored = _as_fixed(path, comparison.measures, comparison.pick)
+    stored = _as_fixed(path, comparison.measures, comparison.pick, candidates=comparison.candidates,
+                       instances=comparison.instances)
     if stored is not None and _looks_of(stored) >= 1:
         raise ValueError(f"the check '{comparison.label}' was read already: it cannot be declared again")
     declared = replace(comparison, seeds=[], looks=0, runs=[], per_candidate={})
@@ -696,11 +734,14 @@ def read_again(stored: Path, *, label: str, measures: Sequence[Mapping[str, Any]
     has to be there (`complete_runs`)."""
     stored = Path(stored)
     before = comparison_of(json.loads(stored.read_text(encoding="utf-8")))
+    _check_roles(measures, pick, before.candidates)
     runs = json.loads((stored.parent / "results.json").read_text(encoding="utf-8"))
     if seeds is None:
         there = {int(r["seed"]) for r in runs}
         seeds = [*(s for s in before.seeds if s in there), *sorted(there - set(before.seeds))]
     wanted, names = set(seeds), [BASELINE, *before.candidates]
+    if len(wanted) < len(seeds):
+        raise ValueError("a seed to read is given twice: its runs would count double")
     if not complete_runs(runs, configurations=names, instances=before.instances, seeds=seeds):
         raise ValueError(f"{stored.parent / 'results.json'} does not hold every run of the read asked for")
     first = _first_judged(measures)
@@ -757,12 +798,10 @@ def confirm(
     measures = [dict(m) for m in measures]
     if config.evaluate.score.measures and not measures:
         raise ValueError("this run's goal is a trade-off between several measures; its points cannot be confirmed yet")
-    if bool(measures) != (pick is not None):
-        raise ValueError("a check with roles needs both the measures and the pick")
-    if measures and not any(m["role"] == "must_gain" for m in measures):
-        raise ValueError("a check with roles: at least one measure must gain")
-    if measures and (family or candidates == "best" or candidates.startswith("top:") or "," in candidates):
-        raise ValueError("a check with roles is of one point, by its id")
+    if measures or pick is not None:
+        _check_roles(measures, pick, [candidates])
+        if family:
+            raise ValueError("a check with roles is of one point, by its id: there is no choice among several")
     run_dir = Path(run_dir)
     # Pooled with the best's re-evaluations (the ranking `_select` reads); the
     # veto is `rank`'s, as before.
@@ -808,7 +847,7 @@ def confirm(
     if any(str(r["id"]) == str(seed_row["id"]) for r in chosen):
         raise ValueError(f"--against: {seed_row['id']} would be compared with itself")
     out_dir = run_dir / "confirm" / label
-    stored = _as_fixed(out_dir / "comparison.json", measures, pick)
+    stored = _as_fixed(out_dir / "comparison.json", measures, pick, candidates=names, instances=stage.instance_names())
     work = out_dir / "work"
     work.mkdir(parents=True, exist_ok=True)
     events = EventLog(out_dir)
@@ -825,10 +864,11 @@ def confirm(
         run_noise=_run_noise_of(seed_row, objective),
         measures=measures, pick=None if pick is None else dict(pick),
     )
-    comparison.looks = _looks_before(out_dir, baseline_id=comparison.baseline_id,
-                                     candidates=comparison.candidates) + 1
-    if stored is not None and measures:
-        # The same check as long as its roles and its pick are: another read is one with other seeds.
+    if not measures:
+        comparison.looks = _looks_before(out_dir, baseline_id=comparison.baseline_id,
+                                         candidates=comparison.candidates) + 1
+    elif stored is not None:
+        # The same check as long as `_as_fixed` lets it be: another read is one with other seeds.
         comparison.looks = _looks_of(stored) + (set(stored.get("seeds") or []) != set(seeds))
 
     def observer_for(name: str) -> Callable[..., None]:
@@ -1410,6 +1450,23 @@ def _read_at(measure: Mapping[str, Any], unit: str, baseline_mean: float | None)
     return value, -value
 
 
+_TIE = 1e-12
+"""What a logarithm's or a difference's last bits can be, as a share of the numbers' size."""
+
+
+def _chance_beyond(gains: Sequence[float], read_at: float, size: float) -> float:
+    """The posterior chance that the mean gain is above `read_at`. With no
+    spread and the mean on that line, both to the last bits of numbers of
+    `size` (a loss of exactly what is allowed, on every case), it is a tie,
+    0.5, as `Posterior.p_above` says when the bits agree."""
+    if read_at == -math.inf:
+        return 1.0
+    post, bits = posterior_mean_t(gains), _TIE * size
+    if post.scale <= bits and abs(post.mu - read_at) <= bits:
+        return 0.5
+    return post.p_above(read_at)
+
+
 def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
     """A pick, judged on several measures by the rule that exists.
 
@@ -1437,7 +1494,9 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
         allowed_in_unit, read_at = _read_at(measure, unit, found["baseline_mean"])
         chance = None
         if role != "report" and len(gains) >= 2:
-            chance = 1.0 if read_at == -math.inf else posterior_mean_t(gains).p_above(read_at)
+            # A log ratio's own size is 1; a difference's is the size of the values it is of.
+            size = 1.0 if unit == "percent" else abs(found["baseline_mean"] or 0.0)
+            chance = _chance_beyond(gains, read_at, size)
         rows.append({
             "kpi": measure["kpi"], "says": measure.get("says") or measure["kpi"], "direction": direction, "unit": unit,
             "role": role, "allowed": measure.get("allowed"), "allowed_in_unit": allowed_in_unit,
@@ -1697,8 +1756,9 @@ def _instance_rows(per_instance: Sequence[dict[str, Any]]) -> list[str]:
 
 def pick_rule_words(level: float) -> str:
     """The rule of a pick in one sentence, with the level it is judged at."""
+    allowed = {1: "one", 2: "two", 3: "three"}.get(PICKS_ALLOWED, str(PICKS_ALLOWED))
     return (f"Use when every judged measure passes: a chance of at least {level_pct(level)} that it gains, or that it "
-            "loses no more than allowed (one of the three points that may be checked).")
+            f"loses no more than allowed (one of the {allowed} points that may be checked).")
 
 
 _MEASURES_ANSWER = {"use": "Use", "worse": "Worse", "keep": "Keep"}

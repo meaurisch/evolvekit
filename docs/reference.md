@@ -2172,8 +2172,8 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   `{n, ordinal, id, level, by, goal}`, with the `level` every judged measure's
   chance needs. Per candidate, `decision` is the answer and `measures` holds it:
   `measures` (a row per measure: the judged ones in the goal's order, then the
-  reported ones), `chance` (the smallest judged one), `read_on` (the row it
-  belongs to, counted from 1), `level`, `worse_at` (5 % over the number of judged
+  reported ones), `chance` (the smallest of the judged measures' chances), `read_on`
+  (the row it belongs to, counted from 1), `level`, `worse_at` (5 % over the number of judged
   measures), `decision`, `confirmed` and the sentence `verdict`. A row's
   `mean_difference`, `ci95`, `range90`, `worst` and `gain_chance` are those of the
   measure's own gains. Its `chance` is the same posterior read above 0 when the
@@ -2183,13 +2183,17 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   allowance as it is compared: a relative one on an absolute difference, and an
   absolute one on a percentage, are read against the mean of the starting point's
   held-back runs. *Use* when every judged chance is at least the level, *worse*
-  when one is at most `worse_at`, *keep* otherwise, and always when a measure has
-  no chance (fewer than two held-back cases have a result). A point that failed
+  when one is at most `worse_at`, *keep* otherwise, and always when a judged measure
+  has no chance (fewer than two held-back cases have a result). In the sentence of a
+  *use*, "gains at least 2.1 %" is the 95 % bound of that measure's own gain; the
+  chance beside it is the smallest of the measures' chances, each of any gain, or of
+  no larger loss than allowed. A point that failed
   more runs than the starting point, as a run or on one judged measure (`failed`),
   is never *use*. `holm` is `{k: 3, what: "picks", own, passed, level}`: `own` is
   what the chances would say as the study's only check, at 95 %. The file is
   written before the first run, with no seeds, no results and `looks: 0`; the
-  roles and the pick in it are fixed then, and a check with others is refused.
+  roles, the pick with its point, and the held-back cases in it are fixed then, and
+  a check with others is refused.
   Another read is one with other seeds than the read before.
 - **Two searches, one comparison.** `ID@OTHER_RUN_DIR` names a candidate of
   another run of the same problem, and `--against` names what the candidates
