@@ -45,8 +45,8 @@ from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, finite_with
 from evolvekit.leaderboard import read_reevaluations, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 
-__all__ = ["CANNOT", "NoStart", "Pool", "document_of", "measures_of", "parse_goal", "pool", "rerank", "study_goal",
-           "words", "write"]
+__all__ = ["CANNOT", "NoStart", "Pool", "document_name", "document_of", "measures_of", "parse_goal", "pool", "rerank",
+           "study_goal", "words", "write"]
 
 NO_START = "the starting point has no full-case results in this run, so nothing can be compared with it"
 BREAKS = "breaks a limit"
@@ -429,10 +429,14 @@ def _harness(root: Path, run_dir: Path) -> Harness:
         raise HarnessError(f"run {run_dir.name}: its harness cannot be read: {_line(exc)}") from None
 
 
-def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
+def pool(run_dir: Path, *, limits: list[Guardrail] | None, own_at_worst: bool = False) -> Pool:
     """The run in `run_dir` as a pool, under `limits` (None: the study's, as
-    the search judged them). A `HarnessError` in a sentence when it cannot be
-    read, or has no starting point to compare with."""
+    the search judged them). `own_at_worst`: the pool is read under a goal
+    that says itself what may be given up, so a combination with full data
+    whose one fault is the search's `at_worst` breaks nothing here
+    (`tradeoff._broken` judges it by that goal's). A `HarnessError` in a
+    sentence when it cannot be read, or has no starting point to compare
+    with."""
     run_dir = Path(run_dir)
     root = run_dir.parent.parent
     study, harness = _study(root, run_dir), _harness(root, run_dir)
@@ -485,9 +489,12 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
             return None
         if limits is not None:
             return f"{BREAKS} of the study"  # what stopped it before the full cases, where `limits` cannot be judged
+        alone = False
         if str(row.get("gated") or "").startswith(GIVES_UP):
-            return str(row["gated"])  # an `at_worst` of the search's goal: a sentence of its own
-        return (_broken(own, study.guardrails, rules, asked)[0] if full else None) or BREAKS
+            if not (own_at_worst and full):
+                return str(row["gated"])  # an `at_worst` of the search's goal: a sentence of its own
+            alone = not (_finite((row.get("kpis") or {}).get("guardrail_violation")) or 0.0) > 0
+        return (_broken(own, study.guardrails, rules, asked)[0] if full else None) or (None if alone else BREAKS)
 
     rows, counted = [], []
     for name, row in pooled.items():
@@ -580,18 +587,24 @@ def write(path: Path, document: Mapping[str, Any]) -> Path:
     return path
 
 
+def document_name(goal_file: Path) -> str:
+    """The file name of the trade-off document under `goal_file`:
+    `tradeoff.<stem>.json`, the goal file's name reduced to letters, digits,
+    `_` and `-` (none left: `goal`)."""
+    return f"tradeoff.{re.sub(r'[^A-Za-z0-9_-]', '', goal_file.stem) or 'goal'}.json"
+
+
 def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     """The run `run_id` of the study in `root` under the goal of `goal_file`:
-    the document's path and the document. The path is
-    `runs/<id>/tradeoff.<stem>.json`, the goal file's name reduced to letters,
-    digits, `_` and `-` (none left: `goal`), written over when it is there."""
+    the document's path (`document_name`, in the run's folder, written over
+    when it is there) and the document. What the goal says may be given up
+    decides, not what the search's goal said."""
     root, goal_file = Path(root), Path(goal_file)
     run_dir = _run_dir(root, run_id)
     raw = _goal_file(goal_file)
     goal, limits = parse_goal(raw, _study(root, run_dir), _harness(root, run_dir))
-    document = document_of(pool(run_dir, limits=limits), goal, study=root.name, limits=limits)
-    stem = re.sub(r"[^A-Za-z0-9_-]", "", goal_file.stem) or "goal"
-    return write(run_dir / f"tradeoff.{stem}.json", document), document
+    document = document_of(pool(run_dir, limits=limits, own_at_worst=True), goal, study=root.name, limits=limits)
+    return write(run_dir / document_name(goal_file), document), document
 
 
 # ---------------------------------------------------------------------------

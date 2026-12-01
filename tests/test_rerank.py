@@ -488,6 +488,45 @@ def test_a_gated_combination_of_the_screen_keeps_the_study_s_limit_under_other_l
     assert point["broke"] == "breaks a limit of the study" and not point["full_data"]
 
 
+def _broke(home: Path, capsys, raw, name: str) -> str | None:
+    return next(p["broke"] for p in _document(home, raw, capsys)["points"] if p["id"] == name)
+
+
+def test_a_re_rank_s_own_at_worst_decides_on_what_the_search_kept_out_for_it(home, capsys):
+    """Only on a combination with full data whose one fault is the search's `at_worst`."""
+    gave = "gives up more than 8 % on Total"
+    rows = _rows(home)
+    name = max((r for r in rows if _full(r) and not r["gated"]), key=lambda r: r["kpis"]["picked_count"])["id"]
+    start = next(r for r in rows if r["operator"] == "human-seed")
+    _rewrite(home, lambda r: {**r, "gated": gave} if r["id"] == name else r)
+    lost = next(r for r in rows if r["id"] == name)["kpis"]["total_raw"] - start["kpis"]["total_raw"]
+    assert lost > 0
+
+    def goal(**at_worst) -> dict:
+        return {"goal": {"measures": [{"kpi": "total", "direction": "lower", **at_worst}, TWO["goal"]["measures"][1]]}}
+
+    assert _broke(home, capsys, goal(), name) is None, "without one nothing is too much"
+    assert _broke(home, capsys, goal(at_worst=2 * lost), name) is None
+    assert _broke(home, capsys, goal(at_worst=lost / 2), name) == f"gives up more than {lost / 2:.10g} on Total"
+    assert name in {p["id"] for p in _document(home, ONE, capsys)["points"] if p["rank"]}
+    kept = {row.id: row.broke for row in pool(_run_dir(home), limits=None).rows}
+    assert kept[name] == gave, "as the search judged it, for the study's own document"
+    assert {row.id: row.broke for row in pool(_run_dir(home), limits=None, own_at_worst=True).rows} == {**kept, name: None}
+
+
+def test_what_breaks_another_limit_too_or_has_no_full_data_stays_out_of_a_re_rank(home, capsys):
+    gave = "gives up more than 8 % on Total"
+    over = next(r["id"] for r in _rows(home) if r["gated"] and _full(r))
+    fine = next(r["id"] for r in _rows(home) if _full(r) and not r["gated"] and r["operator"] != "human-seed")
+    _rewrite(home, lambda r: {**r, "gated": gave} if r["id"] in (over, fine) else r)
+    assert re.fullmatch(r"Total = [\d.]+ on s[01] \(limit: at most 32\)", _broke(home, capsys, ONE, over)), "the study's limit"
+    (_run_dir(home) / "events.jsonl").write_text("", encoding="utf-8")
+    assert _broke(home, capsys, ONE, over) == "breaks a limit", "by its own count, where its runs do not say where"
+    assert _broke(home, capsys, ONE, fine) is None
+    _rewrite(home, lambda r: {**r, "stages_reached": ["static", "screen"]} if r["id"] == fine else r)
+    assert _broke(home, capsys, ONE, fine) == gave, "its values of the full cases are not known"
+
+
 def _guarded(home: Path, **guards: dict) -> None:
     path = home / "studies" / SLUG / "harness" / "harness.yaml"
     manifest = yaml.safe_load(path.read_text(encoding="utf-8"))
