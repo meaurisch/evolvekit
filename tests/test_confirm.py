@@ -1400,6 +1400,30 @@ def test_failures_that_strike_both_sides_alike_say_use_or_worse_in_under_one_in_
         assert rate + 2 * se < 0.10, f"{rate:.4f} of {studies} null comparisons said {answer} (2 SE = {2 * se:.4f})"
 
 
+@pytest.mark.parametrize("levels", [[], [{"kpi": "cost", "direction": "minimize", "tolerance": None, "relative": False}]],
+                         ids=["one measure", "levels"])
+@pytest.mark.parametrize("failing, gain", [("c", "-"), (BASELINE, "+")], ids=["the candidate failed", "the start failed"])
+def test_a_case_only_one_side_finished_is_a_row(failing, gain, levels):
+    """Its gain is the failed runs' own; it has no finished pair, so no value of either side to show."""
+    from evolvekit.confirm import render_markdown
+
+    comparison = Comparison(label="x", objective="cost", direction="minimize", stage="full", seeds=[0, 1],
+                            instances=["i0", "i1", "i2"], baseline_id="seed", candidates=["c"], levels=levels)
+    for i in range(3):
+        for seed in (0, 1):
+            for who, cost in ((BASELINE, 100.0), ("c", 97.0 + i)):
+                ok = not (who == failing and i == 1)
+                comparison.runs.append({"configuration": who, "instance": f"i{i}", "seed": seed, "ok": ok,
+                                        "kpis": {"cost": cost} if ok else {}})
+    _analyse(comparison)
+    row = comparison.per_candidate["c"]["per_instance"][1]
+    assert row["baseline"] is None and row["candidate"] is None and row["pairs"] == 2
+    text = render_markdown(comparison)
+    side, won = ("candidate", 0) if failing == "c" else ("baseline", 2)
+    assert f"| i1 | – | – | {row['improvement_pct']:+.3f} % | {won} of 2 | 2 {side} failed |" in text
+    assert f"{row['improvement_pct']:+.3f}".startswith(gain) and "| i0 | 100 | 97 | +3.000 % | 2 of 2 | – |" in text
+
+
 # -- a level that is given: the picks of a study -----------------------------
 
 PICK_LEVEL = 1 - 0.05 / 3

@@ -1388,7 +1388,12 @@ _LEVELS_ANSWER = {"use": "Probably better", "worse": "Probably WORSE", "keep": "
 
 
 def _instance_rows(per_instance: Sequence[dict[str, Any]]) -> list[str]:
-    """The per-instance table's rows, and the blank line after it."""
+    """The per-instance table's rows, and the blank line after it. A case with no
+    finished pair has no values: its gain, when it has one, is its failed runs'."""
+
+    def value(v: float | None) -> str:
+        return "–" if v is None else f"{v:.6g}"
+
     lines = []
     for row in per_instance:
         dropped = _dropped(row)
@@ -1396,7 +1401,7 @@ def _instance_rows(per_instance: Sequence[dict[str, Any]]) -> list[str]:
             lines.append(f"| {row['instance']} | – | – | – | 0 of 0 | {dropped} |")
         else:
             lines.append(
-                f"| {row['instance']} | {row['baseline']:.6g} | {row['candidate']:.6g} | "
+                f"| {row['instance']} | {value(row['baseline'])} | {value(row['candidate'])} | "
                 f"{row['improvement_pct']:+.3f} % | {row['pair_wins']} of {row['pairs']} | {dropped} |"
             )
     lines.append("")
