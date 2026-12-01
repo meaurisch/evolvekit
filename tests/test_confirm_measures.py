@@ -906,7 +906,22 @@ def test_a_check_is_on_the_held_back_cases_it_was_declared_for(tmp_path):
             with pytest.raises(ValueError, match=said):
                 _check(config, run_dir, "pick-1", seeds, instances=cases)
     assert _files(run_dir) == before and json.loads(path.read_text(encoding="utf-8"))["looks"] == 1
-    assert _check(config, run_dir, "pick-1", [1001, 1003], instances=["large", "small", "medium"]).looks == 1, "a set"
+    assert _check(config, run_dir, "pick-1", [1001, 1003], instances=["large", "small", "medium"]).looks == 1, "in any order"
+
+
+def test_a_case_given_twice_is_not_the_check_that_was_declared(tmp_path):
+    """Counted twice, one case would weigh double in the answer."""
+    config, run_dir = _study(tmp_path)
+    path = _declared(config, run_dir, "pick-1")
+    before = _files(run_dir)
+    for cases in (["small", "medium", "large", "large"], ["small", "medium", "medium"]):
+        with pytest.raises(ValueError, match="^this check was declared for other held-back cases$"):
+            _check(config, run_dir, "pick-1", [1001], instances=cases)
+    assert _files(run_dir) == before
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")),
+                                "instances": ["small", "medium", "large", "large"]}), encoding="utf-8")
+    with pytest.raises(ValueError, match="^this check was declared for other held-back cases$"):
+        _check(config, run_dir, "pick-1", [1001])
 
 
 def _without(entry: dict, key: str) -> dict:

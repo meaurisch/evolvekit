@@ -695,7 +695,7 @@ def _as_fixed(path: Path, measures: Sequence[Mapping[str, Any]], pick: Mapping[s
         raise ValueError("this check's roles were fixed when it started")
     if measures and list(stored.get("candidates") or []) != list(candidates):
         raise ValueError("this check was declared for another point")
-    if measures and set(stored.get("instances") or []) != set(instances):
+    if measures and sorted(map(str, stored.get("instances") or [])) != sorted(map(str, instances)):
         raise ValueError("this check was declared for other held-back cases")
     return stored
 
