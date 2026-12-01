@@ -52,6 +52,7 @@ def test_an_allowance_without_a_unit_has_no_trailing_space():
     None, "must_gain", {}, {"role": "gain"}, {"role": "may_lose"}, {"role": "may_lose", "value": 0.1},
     {"role": "may_lose", "value": "0.1", "relative": True}, {"role": "may_lose", "value": True, "relative": True},
     {"role": "may_lose", "value": math.nan, "relative": True}, {"role": "may_lose", "value": -0.1, "relative": True},
+    {"role": "may_lose", "value": 10 ** 400, "relative": True},
 ])
 def test_what_is_no_role_is_refused(raw):
     with pytest.raises(ValueError):
@@ -130,6 +131,34 @@ def test_no_gain_beyond_the_noise_makes_the_one_nearest_to_it_gain():
     assert roles_of([COST, RATE], cost=(0.0, 0.0), rate=(-1.0, 2.0))["cost"] == GAIN
 
 
+def test_the_rounding_holds_at_the_ends_of_what_a_float_can_be():
+    assert picks._two_digits_up(5e-324) == 5e-324 and picks._two_digits_up(1.04e-310) >= 1.04e-310
+    assert picks._two_digits_up(1.79e308) == 1.79e308, "never infinite"
+    assert picks._two_digits_up(1e-5) == 1e-5 and picks._two_digits_up(9.95) == 10.0
+
+
+def test_a_difference_of_the_whole_start_value_is_allowed_in_the_measure_s_units():
+    """Compared as a difference there is more than everything to lose: a share of 100 % or more is said as an amount."""
+    stock, start = Measure("stock", "higher", "stock", "t"), Start("s", {"rate": 50.0, "stock": 20.0})
+    point, gains, margins = a_point(rate=(9.0, 1.0))
+
+    def allowed(gain: float, margin: float, within=None) -> Role | None:
+        pct = {"stock": 100 * gain / 20.0}, {"stock": 100 * margin / 20.0}
+        said = {"gain_pct": {**point["gain_pct"], **pct[0]}, "noise_pct": {**point["noise_pct"], **pct[1]}}
+        return prefill(said, [RATE, at_worst(stock, within)], start, gains={**gains, "stock": gain},
+                       margins={**margins, "stock": margin})["stock"]
+
+    assert allowed(-18.0, 3.0) == LOSE(21.0, False) and allowed(-30.0, 0.0) == LOSE(30.0, False)
+    assert allowed(-18.0, 1.0) == LOSE(0.95), "under it, as any other"
+    assert allowed(-18.0, 3.0, (1.02, True)) == LOSE(20.4, False)
+    assert allowed(-18.0, 3.0, (0.5, True)) == LOSE(0.5)
+    with pytest.raises(PickRefused) as said:
+        allowance("100 %", stock, start)
+    assert str(said.value) == ("stock: it is compared as a difference, so 100 % or more of its starting value is said as a "
+                               "number in its units")
+    assert allowance("25", stock, start) == LOSE(25.0, False)
+
+
 def test_an_allowance_of_everything_is_none():
     """Where higher is better nothing is left to lose at 100 %: such a role would judge nothing."""
     found = roles_of([COST, RATE], cost=(9.0, 1.0), rate=(-60.0, 45.0))
@@ -141,7 +170,8 @@ def test_an_allowance_of_everything_is_none():
 
 @pytest.mark.parametrize("text, m, expected", [
     ("3%", COST, LOSE(0.03)), ("3 %", COST, LOSE(0.03)), ("0.5", COST, LOSE(0.5, False)), (0.5, COST, LOSE(0.5, False)),
-    ("120 %", COST, LOSE(1.2)), ("99 %", RATE, LOSE(0.99)), ("0.5", WAIT, LOSE(0.5, False)),
+    ("120 %", COST, LOSE(1.2)), ("99 %", RATE, LOSE(0.99)), ("49.9", RATE, LOSE(49.9, False)),
+    ("300", COST, LOSE(300.0, False)), ("0.5", WAIT, LOSE(0.5, False)),
     ("2 %", at_worst(COST, (0.02, True)), LOSE(0.02)), ("2 %", at_worst(COST, (4.0, False)), LOSE(0.02)),
     ("4", at_worst(COST, (0.02, True)), LOSE(4.0, False)), ("0.5", at_worst(WAIT, (0.1, True)), LOSE(0.5, False)),
 ])
@@ -155,6 +185,8 @@ def test_an_allowance_is_read(text, m, expected):
     ("4.1", at_worst(COST, (0.02, True)), "cost: the goal allows a loss of at most 2 %"),
     ("4.1", at_worst(COST, (4.0, False)), "cost: the goal allows a loss of at most 4 EUR"),
     ("100 %", RATE, "deliveries per hour: it can lose at most everything, so what it may lose has to be under 100 %"),
+    ("50", RATE, "deliveries per hour: it can lose at most everything, so what it may lose has to be under its starting "
+                 "value, 50 1/h"),
     ("3 %", WAIT, "waiting time: its starting value is 0, so a percentage of it says nothing; give a number in its units"),
     ("much", COST, "cost: expected a tolerance such as '1 %' or 0.5, got 'much'"),
     ("0", COST, "cost: a tolerance must be above 0, got '0'"), ("-1 %", COST, "cost: a tolerance must be above 0, got '-1 %'"),
@@ -233,6 +265,7 @@ def test_a_torn_ledger_or_one_of_another_schema_refuses_every_pick(tmp_path, tex
 @pytest.mark.parametrize("broken", [
     {"n": "1"}, {"n": True}, {"n": 0}, {"run": ""}, {"run": None}, {"id": 3}, {"settings": None}, {"roles": {}},
     {"roles": {"cost": {"role": "gain"}}}, {"state": "open"},
+    {"roles": {"cost": {"role": "may_lose", "value": 10 ** 400, "relative": False}}},
 ])
 def test_an_entry_that_lacks_what_is_read_of_it_makes_the_ledger_unreadable(tmp_path, broken):
     write_ledger(tmp_path, an_entry(1), {**an_entry(2), **broken})
@@ -424,8 +457,10 @@ def test_a_point_that_cannot_be_checked_is_refused_in_one_sentence(root):
     rewrite(root, point, gated="guardrail_violation 2 > 0")
     assert refused(root, point) == f"{point} breaks a limit", "no limit to name, no 'breaks a limit: breaks a limit'"
     rewrite(root, point, gated=None, stages_reached=["static", "screen"])
-    assert refused(root, point) == (
-        f"{point} only reached the quick look, so it has no full-case results and cannot be checked")
+    said = f"{point} has no full-case results, so it cannot be checked"
+    assert refused(root, point) == said
+    rewrite(root, point, stages_reached=["static", "screen", "full"], last_failure="it fell over")
+    assert refused(root, point) == said, "it may have failed there"
 
 
 def test_a_point_without_a_gain_on_a_goal_measure_is_refused(root):
@@ -520,7 +555,7 @@ def stored_runs(root: Path, n: int, kpis=("total", "picked_count"), **over) -> N
     folder = root / "runs" / "r1" / "confirm" / f"pick-{n}"
     folder.mkdir(parents=True, exist_ok=True)
     runs = [{"configuration": c, "instance": f"s{i}", "seed": 1, "ok": True, "kpis": dict.fromkeys(kpis, 1.0), **over}
-            for c in ("baseline", "g001-c0001") for i in (2, 3, 4)]
+            for c in ("baseline", some_point(root)) for i in (2, 3, 4)]
     runs.append({"configuration": "baseline", "instance": "s2", "seed": 2, "ok": False, "kpis": {}})
     (folder / "results.json").write_text(json.dumps(runs), encoding="utf-8")
 
@@ -564,12 +599,82 @@ def test_stored_runs_answer_only_when_finished_and_on_the_cases_as_they_are(root
     other, name = {**plan.roles, kpi: LOSE(0.07)}, (root, "r1", point, plan.settings)
     for state, n in (("done", 1), ("stopped", None), ("checking", None)):
         found = [entry_of(root, plan, state=state)]
-        assert picks._reread_of(*name, other, plan.cases, found) == n, "a finished pick's only"
+        assert picks._reread_of(*name, plan.measures, other, plan.cases, found) == n, "a finished pick's only"
     changed = [{**plan.cases[0], "digest": "e" * 64}, *plan.cases[1:]]
     write_ledger(root, {**entry_of(root, plan), "cases": changed})
     assert plan_pick(root, "r1", point, may_lose={kpi: "7 %"}).reread_of is None
     write_ledger(root, {**entry_of(root, plan), "cases": None})
     assert plan_pick(root, "r1", point, may_lose={kpi: "7 %"}).reread_of is None, "it is not known what it ran on"
+
+
+def test_the_cases_a_pick_ran_on_are_compared_one_by_one(root):
+    plan = plan_pick(root, "r1", some_point(root))
+    (one, two, three), on = plan.cases, lambda theirs, ours: picks._on_these({"cases": theirs}, ours)
+    assert on([three, one, two], plan.cases)
+    assert not on([one, one, two], plan.cases) and not on([one, two, three], [one, one, two]), "each as often"
+    assert on([one, one, two], [two, one, one]) and not on([one, one, two], [one, two, two])
+    blind = {**one, "digest": None}
+    assert on([blind, two, three], plan.cases) and not on([blind, blind, three], plan.cases)
+
+
+@pytest.mark.parametrize("change", [{"ok": False}, {"kpis": {"total": 1.0, "picked_count": math.nan}},
+                                    {"kpis": {"total": 1.0, "picked_count": None}}, {"kpis": {"total": 1.0}},
+                                    {"kpis": {"total": 10 ** 400, "picked_count": 1.0}}])
+@pytest.mark.parametrize("side", [0, 1])
+def test_a_re_read_needs_numbers_of_both_sides(root, side, change):
+    point = some_point(root)
+    plan = plan_pick(root, "r1", point)
+    kpi = next(k for k, r in plan.roles.items() if r.role == "may_lose")
+    write_ledger(root, entry_of(root, plan))
+    stored_runs(root, 1)
+    assert plan_pick(root, "r1", point, may_lose={kpi: "7 %"}).reread_of == 1
+    path = root / "runs" / "r1" / "confirm" / "pick-1" / "results.json"
+    which = ("baseline", point)[side]
+    runs = [{**r, **change} if r["configuration"] == which else r for r in json.loads(path.read_text(encoding="utf-8"))]
+    path.write_text(json.dumps(runs), encoding="utf-8")
+    assert plan_pick(root, "r1", point, may_lose={kpi: "7 %"}).reread_of is None
+
+
+def test_equal_roles_the_other_way_round_are_other_roles(root):
+    point = some_point(root)
+    plan = plan_pick(root, "r1", point, gain=["total", "picked_count"])
+    both = {"gain": ["total", "picked_count"]}
+    entry = {**entry_of(root, plan), "judged": plan.judged()}
+    stored_runs(root, 1)
+    write_ledger(root, entry)
+    assert refused(root, point, **both) == "pick 1 checked that point with these roles"
+    turned = [{**m, "direction": "maximize"} for m in plan.judged()]
+    write_ledger(root, {**entry, "judged": turned})
+    assert plan_pick(root, "r1", point, **both).reread_of == 1
+    for unsaid in (None, "x", [1], [{"kpi": "total"}]):
+        write_ledger(root, {**entry, "judged": unsaid})
+        assert refused(root, point, **both) == "pick 1 checked that point with these roles", "an entry that does not say it"
+
+
+def test_settings_are_the_same_as_numbers_and_in_any_order(root):
+    point = some_point(root)
+    rewrite(root, point, params={"threshold": 4.0, "factor": 1})
+    plan = plan_pick(root, "r1", point)
+    write_ledger(root, {**entry_of(root, plan), "settings": json.loads('{"factor": 1.0, "threshold": 4}')})
+    assert refused(root, point) == "pick 1 checked that point with these roles"
+    write_ledger(root, {**entry_of(root, plan), "settings": {"factor": 1.0, "threshold": 4.5}})
+    assert plan_pick(root, "r1", point).id == point
+
+
+def test_held_back_cases_of_one_content_are_one(root):
+    point = some_point(root)
+    for n in (3, 4):
+        shutil.copy(root / "cases" / "s2.json", root / "cases" / f"s{n}.json")
+    assert refused(root, point) == "a point is checked on at least two held-back cases, and this study holds back 1"
+
+
+def test_a_held_back_case_whose_file_is_gone_is_refused(root):
+    (root / "cases" / "s3.json").unlink()
+    assert refused(root, some_point(root)) == "held-back case cases/s3.json cannot be read, so no point can be checked"
+    (root / "cases" / "s4.json").unlink()
+    (root / "cases" / "s2.json").unlink()
+    assert refused(root, some_point(root)) == "held-back case cases/s2.json cannot be read, so no point can be checked", (
+        "cases that cannot be read count by their names")
 
 
 def test_the_same_settings_in_another_run_or_under_another_id_are_refused(root):
@@ -612,7 +717,7 @@ def test_a_change_that_cannot_be_is_refused_by_the_measure_s_name(root):
     assert refused(root, point, gain=["picked_count"], may_lose={"total": "9 %"}) == (
         "Total: the goal allows a loss of at most 8 %")
     assert refused(root, point, gain=["total"], may_lose={"picked_count": "100 %"}) == (
-        "Items picked: it can lose at most everything, so what it may lose has to be under 100 %")
+        "Items picked: it is compared as a difference, so 100 % or more of its starting value is said as a number in its units")
     assert refused(root, point, may_lose={"total": "much"}).startswith("Total: expected a tolerance")
 
 

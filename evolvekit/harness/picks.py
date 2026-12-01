@@ -15,10 +15,11 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
-from evolvekit.confirm import PICKS_ALLOWED, _allowed_words
+from evolvekit.confirm import BASELINE, PICKS_ALLOWED, _allowed_words
 from evolvekit.evaluate import tradeoff
 from evolvekit.harness import HarnessError
 from evolvekit.harness.study import Study, finite_within
@@ -35,7 +36,7 @@ ROLES = ("must_gain", "may_lose", "report")
 STATES = ("checking", "stopped", "done")
 
 MIN_CASES = 2
-"""The held-back cases a pick needs: below two there is no chance to read."""
+"""The held-back cases a pick needs, each of other content: below two there is no chance to read."""
 
 NO_GAIN = "no gain was beyond the noise in the search"
 """The note on a plan whose "must gain" is not a gain the search showed."""
@@ -84,11 +85,10 @@ class Role:
             raise ValueError(f"{raw!r} is no role")
         if raw["role"] != "may_lose":
             return Role(raw["role"])
-        value, relative = raw.get("value"), raw.get("relative")
-        if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0
-                or not isinstance(relative, bool)):
-            raise ValueError(f"{raw!r} does not say how much may be lost")
-        return Role("may_lose", float(value), relative)
+        value, relative = tradeoff._number(raw.get("value")), raw.get("relative")
+        if value is None or value < 0 or not isinstance(relative, bool):
+            raise ValueError(f"{dict(raw)!r:.80} does not say how much may be lost")
+        return Role("may_lose", value, relative)
 
 
 def _says(m: tradeoff.Measure) -> str:
@@ -120,25 +120,34 @@ def _gains(kpi: str, gains: Mapping[str, Any], margins: Mapping[str, Any]) -> bo
 
 
 def _two_digits_up(value: float) -> float:
-    """`value` (above 0) rounded up to two significant digits, not on the last bits of a float."""
-    place = math.floor(math.log10(value)) - 1
-    return float(f"{math.ceil(value / 10.0 ** place - 1e-9)}e{place}")
+    """`value` (above 0) rounded up to two significant digits, not on the last bits of a float; itself where that
+    would be more than a float holds."""
+    exact = Decimal(value)
+    place = exact.adjusted() - 1
+    found = float(f"{math.ceil(exact.scaleb(-place) - Decimal('1e-9'))}e{place}")
+    return found if math.isfinite(found) else value
 
 
 def _may_lose(point: Mapping[str, Any], m: tradeoff.Measure, start: tradeoff.Start, gain: float,
               margin: float) -> Role | None:
     """The loss the search saw and one noise margin, rounded up, and never
-    above `at_worst`. None when nothing says how much that is."""
+    above `at_worst`: in percent, or in the measure's units where it is
+    compared as a difference and a percentage says nothing, or is all of the
+    starting point's value where higher is better. None when nothing says how
+    much that is."""
     gain_pct = point["gain_pct"].get(m.kpi)
     if gain_pct is not None:
         pct = max(0.0, -gain_pct) + (point["noise_pct"].get(m.kpi) or 0.0)
         x = max(1.0, math.ceil(2.0 * pct - 1e-9) / 2.0)
         value = min(x / 100.0, _most(m, start, True))
-        return None if m.direction == "higher" and value >= 1 else Role("may_lose", value, True)
+        if m.direction != "higher" or value < 1:
+            return Role("may_lose", value, True)
     if tradeoff.unit_of(m, start) == "log":
-        return None  # the gain is a logarithm, not an amount
+        return None  # all of it, which judges nothing; and the gain is a logarithm, not an amount
     amount = max(0.0, -gain) + margin
-    return Role("may_lose", min(_two_digits_up(amount), _most(m, start, False)), False) if amount > 0 else None
+    if not 0 < amount < math.inf:
+        return None
+    return Role("may_lose", min(_two_digits_up(amount), _most(m, start, False)), False)
 
 
 def prefill(point: Mapping[str, Any], measures: Sequence[tradeoff.Measure], start: tradeoff.Start, *,
@@ -180,8 +189,15 @@ def allowance(text: str, m: tradeoff.Measure, start: tradeoff.Start) -> Role:
     role = Role("may_lose", *given)
     if role.relative and not _base(m, start):
         raise PickRefused(f"{says}: its starting value is 0, so a percentage of it says nothing; give a number in its units")
+    log = tradeoff.unit_of(m, start) == "log"
     if role.relative and m.direction == "higher" and given[0] >= 1:
-        raise PickRefused(f"{says}: it can lose at most everything, so what it may lose has to be under 100 %")
+        raise PickRefused(f"{says}: it can lose at most everything, so what it may lose has to be under 100 %" if log else
+                          f"{says}: it is compared as a difference, so 100 % or more of its starting value is said as a "
+                          "number in its units")
+    if log and not role.relative and m.direction == "higher" and given[0] >= _base(m, start):
+        whole = _allowed_words({"value": _base(m, start), "relative": False}, m.unit)
+        raise PickRefused(f"{says}: it can lose at most everything, so what it may lose has to be under its starting value, "
+                          f"{whole}")
     if given[0] > _most(m, start, role.relative) * (1 + 1e-12):
         most = _allowed_words({"value": m.at_worst[0], "relative": m.at_worst[1]}, m.unit)
         raise PickRefused(f"{says}: the goal allows a loss of at most {most}")
@@ -284,10 +300,14 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     study, harness = rerank._study(root, run_dir), rerank._harness(root, run_dir)  # noqa: SLF001
     if not study.measures:
         raise PickRefused("this run has one goal, so its final check is the check")
-    if len(study.test) < MIN_CASES:
-        raise PickRefused(f"a point is checked on at least {_WORDS[MIN_CASES]} held-back cases, and this study holds back "
-                          f"{len(study.test) or 'none'}")
     cases = _cases(root, study)
+    different = len({case["digest"] or case["name"] for case in cases})
+    if different < MIN_CASES:
+        raise PickRefused(f"a point is checked on at least {_WORDS[MIN_CASES]} held-back cases, and this study holds back "
+                          f"{different or 'none'}")
+    for case in cases:
+        if case["digest"] is None:
+            raise PickRefused(f"held-back case {case['name']} cannot be read, so no point can be checked")
     before = counting(root, cases)
     _room(root, run_dir.name, before)
     goal, limits = _goal(study, harness, before, goal_file)
@@ -322,7 +342,7 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
         prefilled={kpi: role for kpi, role in prefilled.items() if role is not None},
         gain_pct={m.kpi: entry["gain_pct"].get(m.kpi) for m in measures},
         noise_pct={m.kpi: entry["noise_pct"].get(m.kpi) for m in measures}, notes=notes,
-        reread_of=_reread_of(root, run_dir.name, point, entry["settings"], roles, cases, before),
+        reread_of=_reread_of(root, run_dir.name, point, entry["settings"], measures, roles, cases, before),
     )
 
 
@@ -368,7 +388,7 @@ def _point(document: Mapping[str, Any], run_id: str, point: str) -> Mapping[str,
     if point == document["start"]["id"]:
         raise PickRefused("that is the starting point")
     if not entry["full_data"]:
-        raise PickRefused(f"{point} only reached the quick look, so it has no full-case results and cannot be checked")
+        raise PickRefused(f"{point} has no full-case results, so it cannot be checked")
     if entry["broke"] is not None:
         # Without a limit to name, the sentence is whole already.
         broke = entry["broke"] if entry["broke"].startswith(rerank.BREAKS) else f"breaks a limit: {entry['broke']}"
@@ -402,11 +422,20 @@ def _changed(prefilled: Mapping[str, Role | None], measures: Sequence[tradeoff.M
     return roles
 
 
-def _reread_of(root: Path, run_id: str, point: str, settings: Mapping[str, Any], roles: Mapping[str, Role],
-               cases: Sequence[Mapping[str, Any]], before: Sequence[Mapping[str, Any]]) -> int | None:
+def _directions(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Which way is better on each measure of a pick, as its entry says it: nothing of one it does not."""
+    judged = entry.get("judged")
+    return {m["kpi"]: m["direction"] for m in (judged if isinstance(judged, list) else ())
+            if isinstance(m, Mapping) and isinstance(m.get("kpi"), str) and m.get("direction") in _DIRECTION.values()}
+
+
+def _reread_of(root: Path, run_id: str, point: str, settings: Mapping[str, Any], measures: Sequence[tradeoff.Measure],
+               roles: Mapping[str, Role], cases: Sequence[Mapping[str, Any]],
+               before: Sequence[Mapping[str, Any]]) -> int | None:
     """The first finished pick of the same point of the same run whose stored
     runs answer a pick of it; refused when the point was checked with the same
-    roles, or its settings under another name."""
+    roles, each in the same direction, or its settings under another name."""
+    ways = {m.kpi: _DIRECTION[m.direction] for m in measures}
     same: list[Mapping[str, Any]] = []
     for entry in before:
         if entry["settings"] != settings:
@@ -415,7 +444,8 @@ def _reread_of(root: Path, run_id: str, point: str, settings: Mapping[str, Any],
             raise PickRefused(f"pick {entry['n']} checked these settings in run {entry['run']}")
         if entry["id"] != point:
             raise PickRefused(f"pick {entry['n']} checked these settings as {entry['id']}")
-        if {kpi: Role.from_json(raw) for kpi, raw in entry["roles"].items()} == roles:
+        theirs = {kpi: Role.from_json(raw) for kpi, raw in entry["roles"].items()}
+        if theirs == roles and all(ways.get(kpi, way) == way for kpi, way in _directions(entry).items()):
             raise PickRefused(f"pick {entry['n']} checked that point with these roles")
         same.append(entry)
     wanted = [kpi for kpi, role in roles.items() if role.role != "report"]
@@ -426,16 +456,34 @@ def _reread_of(root: Path, run_id: str, point: str, settings: Mapping[str, Any],
 def _on_these(entry: Mapping[str, Any], cases: Sequence[Mapping[str, Any]]) -> bool:
     """Whether the pick was checked on `cases` as they are now: a held-back
     case changed since then has no stored runs."""
-    theirs = _spent(entry) or []
-    return len(theirs) == len(cases) and all(any(_same_case(one, case) for one in theirs) for case in cases)
+    left, more = list(_spent(entry) or []), []
+    if len(left) != len(cases):
+        return False
+    for case in cases:  # each of theirs answers one of these, by its content first
+        one = next((one for one in left if case["digest"] and one.get("digest") == case["digest"]), None)
+        if one is None:
+            more.append(case)
+        else:
+            left.remove(one)
+    for case in more:
+        one = next((one for one in left if _same_case(one, case)), None)
+        if one is None:
+            return False
+        left.remove(one)
+    return True
 
 
 def _has_runs(root: Path, entry: Mapping[str, Any], kpis: Sequence[str]) -> bool:
-    """Whether the stored runs of a finished pick have every one of `kpis`."""
+    """Whether the stored runs of a finished pick have numbers of every one of
+    `kpis`, on both sides: each has a run that finished, and every such run them all."""
     try:
         runs = json.loads((Path(root) / str(entry["comparison"])).with_name("results.json").read_text(encoding="utf-8"))
-        return bool(runs) and all(kpi in run["kpis"] for run in runs if run["ok"] for kpi in kpis)
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        for side in (BASELINE, entry["id"]):
+            finished = [run["kpis"] for run in runs if run["configuration"] == side and run["ok"]]
+            if not finished or any(tradeoff._number(found.get(kpi)) is None for found in finished for kpi in kpis):
+                return False
+        return True
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         return False
 
 
@@ -476,7 +524,7 @@ def entries(root: Path) -> list[dict[str, Any]]:
         if not isinstance(raw.get("entries"), list):
             raise ValueError("it has no list of picks")
         return [_entry(each) for each in raw["entries"]]
-    except (OSError, ValueError, RecursionError) as exc:
+    except (OSError, ValueError, OverflowError, RecursionError) as exc:
         why = " ".join(str(getattr(exc, "strerror", None) or exc).split())
         raise LedgerUnreadable(f"{path.parent.name}/{PICKS} cannot be read, so no point can be checked: {why}") from None
 
