@@ -1445,7 +1445,8 @@ def test_a_measure_without_a_chance_is_keep():
     assert decide_measures([None, 0.999], level=PICK_LEVEL) == "keep"
     assert decide_measures([None, 0.001], level=PICK_LEVEL) == "keep"
     assert decide_measures([0.001, None], level=PICK_LEVEL) == decide_measures([None], level=PICK_LEVEL) == "keep"
-    assert decide_measures([0.999, math.nan], level=PICK_LEVEL) == "keep", "no number is no use"
+    for chances in ([0.999, math.nan], [math.nan, 0.999], [math.nan, 0.001], [0.001, math.nan], [math.nan], [None, math.nan]):
+        assert decide_measures(chances, level=PICK_LEVEL) == "keep", f"no number is no chance: {chances}"
 
 
 def test_the_answer_rises_with_each_chance_and_falls_with_the_level():
@@ -1504,6 +1505,11 @@ def test_a_level_in_percent():
 ])
 def test_a_chance_in_percent_stays_on_its_side(chance, level, worse, words):
     assert chance_pct(chance, level=level, worse=worse) == words
+
+
+def test_no_number_has_no_words():
+    with pytest.raises(ValueError):
+        chance_pct(math.nan, level=PICK_LEVEL, worse=0.025)
 
 
 def _sides(words: str, level: float, worse: float) -> tuple[bool, bool]:

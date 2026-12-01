@@ -283,12 +283,12 @@ def decide_measures(chances: Sequence[float | None], *, level: float) -> str:
     """`decide` for a pick judged on several measures, each by the chance that
     it passes: "worse" when some chance is `WORSE_CHANCE` / K or less (any of
     the K measures can call it, so they share the 5 %), "use" when every one
-    is at least `level`, else "keep". A measure without a chance is "keep",
-    also beside one that would say "worse": it may be the reason. With one
-    measure at `USE_CHANCE` it is `decide` on that measure's summary."""
+    is at least `level`, else "keep". A measure without a chance (None, or not
+    a number) is "keep", also beside one that would say "worse": it may be the
+    reason. With one measure at `USE_CHANCE` it is `decide` on its summary."""
     if not chances:
         raise ValueError("decide_measures: needs at least one judged measure")
-    known = [c for c in chances if c is not None]
+    known = [c for c in chances if c is not None and not math.isnan(c)]
     if len(known) < len(chances):
         return "keep"
     if any(c <= WORSE_CHANCE / len(known) for c in known):
@@ -322,8 +322,10 @@ def chance_pct(chance: float, *, level: float, worse: float) -> str:
     `worse`: whole, else with the first of one or two decimals that stays on
     its side, else by its side ("at least 98.33 %", "under 99 %"). 99.5 % and
     above is "over 99 %", unless the level itself is above 99.5 %: then a
-    chance above 99 % has a decimal at least, and is never "100 %". Below
-    0.5 % is "less than 1 %"."""
+    chance above 99 % has a decimal at least, and is never "100 %". 0.5 %
+    and below is "less than 1 %". A chance that is no number: `ValueError`."""
+    if math.isnan(chance):
+        raise ValueError("chance_pct: the chance is not a number")
     fine = level > 0.995
     if chance >= 0.995 and not fine:
         return "over 99 %"
