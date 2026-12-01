@@ -185,19 +185,23 @@ def _chance2(p: float) -> float:
 def decision_of(result: dict[str, Any]) -> str:
     """What one candidate's comparison says: `keep` when every run gave
     exactly the starting point's result (its change was not exercised, so
-    there is nothing to decide on); by the levels when the study scores by
+    there is nothing to decide on); by the measures when it is judged on
+    several (`_analyse_measures`); by the levels when the study scores by
     levels (their `decision`; a result written before it had only
     `confirmed`); else `decide` on its `verdict_summary`. A "use" is kept
     when it failed more runs than the starting point (`failed_more`) only by a
     comparison written before A1 (no posterior), which keeps its answer."""
     if result.get("identical"):
         return "keep"
-    if "levels" in result:
+    if "measures" in result:
+        decision = str(result["measures"]["decision"])
+    elif "levels" in result:
         levels = result["levels"]
         decision = levels.get("decision") or ("use" if levels["confirmed"] else "keep")
     else:
         decision = decide(result["summary"])
-    legacy = "summary" in result and not is_posterior(result["summary"] or {})  # written before A1: its rule
+    legacy = ("summary" in result and "measures" not in result
+              and not is_posterior(result["summary"] or {}))  # written before A1: its rule
     if decision == "use" and not legacy and failed_more(result) is not None:
         return "keep"  # it failed more runs than the starting point did (decision 14a)
     if decision == "use" and (result.get("holm") or {}).get("passed") is False:
@@ -345,8 +349,10 @@ def chance_pct(chance: float, *, level: float, worse: float) -> str:
 
 def read_on_row(levels: dict[str, Any]) -> dict[str, Any] | None:
     """The row of the level a levels result's descent stopped on
-    (`_analyse_levels`' `read_on`), or None for a result written before it."""
-    at, rows = levels.get("read_on"), levels.get("levels") or []
+    (`_analyse_levels`' `read_on`), or None for a result written before it;
+    of a result by several measures, the judged one with the smallest chance
+    (`_analyse_measures`)."""
+    at, rows = levels.get("read_on"), levels.get("levels") or levels.get("measures") or []
     return rows[at - 1] if isinstance(at, int) and 1 <= at <= len(rows) else None
 
 
@@ -384,12 +390,14 @@ def within_share(per_instance: Sequence[dict[str, Any]]) -> float | None:
 def runs_can_help(result: dict[str, Any]) -> bool:
     """Whether more runs per case could still open the answer: unless the
     cases' own spread is most of it (`within_share` under `CASES_LIMIT_SHARE`),
-    in which case only more held-back cases could. With levels, the gains
-    are those of the level the descent stopped on, not the objective's."""
+    in which case only more held-back cases could. With levels or several
+    measures, the gains are those of the one the answer is read on
+    (`read_on_row`), not the objective's."""
     rows = result.get("per_instance") or []
-    row = read_on_row(result["levels"]) if isinstance(result.get("levels"), dict) else None
+    read = result.get("measures") or result.get("levels")
+    row = read_on_row(read) if isinstance(read, dict) else None
     if row is not None and row.get("per_case") is not None:
-        # Scored by levels: the level the descent stopped on is the one more runs would have to open.
+        # The level the descent stopped on, or the measure with the smallest chance, is the one more runs would have to open.
         rows = [{"log_gain": c["gain"], "pairs": c["pairs"], "seed_var": c["seed_var"]} for c in row["per_case"]]
     share = within_share(rows)
     return share is None or share >= CASES_LIMIT_SHARE
@@ -508,14 +516,24 @@ class Comparison:
     runs all came from the cache measured nothing new and is not another read,
     and another baseline or other candidates under the label start at 1
     (`_looks_before`)."""
+    measures: list[dict[str, Any]] = field(default_factory=list)
+    """The measures a pick is judged on, each with its role (`_analyse_measures`):
+    `{"kpi", "says", "unit", "direction", "role", "allowed"}`, role "must_gain",
+    "may_lose" (with `allowed: {"value", "relative"}`, a fraction when relative,
+    else in the measure's own units) or "report". Empty for any other comparison."""
+    pick: dict[str, Any] | None = None
+    """The pick this comparison checks: `{"n", "ordinal", "id", "level", "by", "goal"}`.
+    `level` is the chance every judged measure needs. None without `measures`."""
 
     def to_json(self) -> dict[str, Any]:
+        of_a_pick = {**({"measures": self.measures} if self.measures else {}),
+                     **({"pick": self.pick} if self.pick is not None else {})}
         return {
             "label": self.label, "objective": self.objective, "direction": self.direction,
             "stage": self.stage, "seeds": self.seeds, "instances": self.instances,
             "baseline_id": self.baseline_id, "candidates": self.candidates,
             "prior": self.prior, "run_noise": self.run_noise, "looks": self.looks,
-            "levels": self.levels, "per_candidate": self.per_candidate,
+            "levels": self.levels, **of_a_pick, "per_candidate": self.per_candidate,
         }
 
 
@@ -961,7 +979,7 @@ def _analyse(comparison: Comparison) -> None:
         if run["ok"] and objective in run["kpis"]:  # a retry that went through replaces the failure before it
             table.setdefault(run["configuration"], {})[(str(run["instance"]), int(run["seed"]))] = float(run["kpis"][objective])
     base = table.get(BASELINE, {})
-    kpis = list(dict.fromkeys([objective, *(str(level["kpi"]) for level in comparison.levels)]))
+    kpis = list(dict.fromkeys([objective, *(str(goal["kpi"]) for goal in [*comparison.levels, *comparison.measures])]))
 
     def largest_of(cid: str) -> float | None:
         mine = table.get(cid, {})
@@ -1027,8 +1045,8 @@ def _analyse(comparison: Comparison) -> None:
         one_sided = {key: totals[key] for key in ("candidate_failed_pairs", "baseline_failed_pairs")}
         summary = verdict_summary(log_gains, direction=direction, failed=one_sided)
         summary["verdict"] += _counted_as(totals, largest, direction)
-        if comparison.levels:
-            summary["decision_label"] = OBJECTIVE_ALONE  # the levels decide (`_analyse_levels`)
+        if comparison.levels or comparison.measures:
+            summary["decision_label"] = OBJECTIVE_ALONE  # `_analyse_levels` or `_analyse_measures` decides
         comparison.per_candidate[cid] = {
             "per_instance": per_instance,
             "log_gains": log_gains,
@@ -1050,6 +1068,17 @@ def _analyse(comparison: Comparison) -> None:
                 levels["verdict"] += f"; {failed_words(more)}"
                 if levels["decision"] == "use":
                     levels["decision"], levels["confirmed"] = "keep", False
+        if comparison.measures:
+            result = comparison.per_candidate[cid]
+            measures = result["measures"] = _analyse_measures(comparison, cid)
+            # Never "use" when it failed more than the starting point, as a run or on one judged measure.
+            counts = [one_sided, *(row["failed"] for row in measures["measures"] if row["role"] != "report")]
+            more = max((n for n in map(failed_more, counts) if n is not None), default=None)
+            if more is not None and measures["decision"] == "use":
+                measures["decision"], measures["confirmed"] = "keep", False
+                measures["verdict"] = f"passes on the results, but {failed_words(more)}"
+            apply_pick(result, level=comparison.pick["level"])
+            result["decision"] = decision_of(result)
 
 
 def analysed(comparison: Comparison) -> Comparison:
@@ -1086,6 +1115,55 @@ def _pct_summary(summary: dict[str, Any], direction: str) -> dict[str, Any]:
     out["mean"], out["worst"] = pct(summary["mean"]), pct(summary["worst"])
     out["ci95"] = None if summary["ci95"] is None else [pct(v) for v in summary["ci95"]]
     return out
+
+
+def _measure_gains(comparison: Comparison, cid: str, kpi: str, direction: str) -> dict[str, Any]:
+    """One measure's paired gains, positive when better, averaged over the
+    seeds of an instance: the log ratio of the baseline's and the candidate's
+    value (`unit` "percent") when every shared pair of values is above 0, else
+    the plain difference ("absolute"). A pair only one side has counts against
+    the side that lacks it, as large as the largest difference measured on this
+    measure. `gains` has one number per instance that has any, `per_case` says
+    it with its pairs and their spread, and `failed` counts the pairs only one
+    side has (`failed_more` reads it)."""
+    sign = 1.0 if direction == "maximize" else -1.0
+    table: dict[str, dict[tuple[str, int], float]] = {}
+    for run in comparison.runs:
+        if run["ok"] and kpi in run["kpis"]:
+            table.setdefault(run["configuration"], {})[(str(run["instance"]), int(run["seed"]))] = float(run["kpis"][kpi])
+    base, mine = table.get(BASELINE, {}), table.get(cid, {})
+    shared = base.keys() & mine.keys()
+    baseline_mean = fmean(base.values()) if base else None
+    unit = ("percent" if shared and baseline_mean and all(base[k] > 0 and mine[k] > 0 for k in shared)
+            else "absolute")
+
+    def difference(key: tuple[str, int]) -> float:
+        if unit == "percent":
+            return log_gain(base[key], mine[key], direction)  # type: ignore[return-value]  # both > 0
+        return sign * (mine[key] - base[key])
+
+    largest = max((abs(difference(k)) for k in shared), default=None)
+    failed = {"candidate_failed_pairs": 0, "baseline_failed_pairs": 0}
+    per_instance: list[float] = []
+    per_case: list[dict[str, Any]] = []
+    for instance in comparison.instances:
+        differences = []
+        for key in [(instance, seed) for seed in comparison.seeds]:
+            if key in shared:
+                differences.append(difference(key))
+            elif key in base:
+                failed["candidate_failed_pairs"] += 1
+                if largest is not None:
+                    differences.append(-largest)
+            elif key in mine:
+                failed["baseline_failed_pairs"] += 1
+                if largest is not None:
+                    differences.append(largest)
+        if differences:
+            per_instance.append(fmean(differences))
+            per_case.append({"instance": instance, "gain": per_instance[-1], "pairs": len(differences),
+                             "seed_var": statistics.variance(differences) if len(differences) >= 2 else None})
+    return {"unit": unit, "baseline_mean": baseline_mean, "gains": per_instance, "per_case": per_case, "failed": failed}
 
 
 def _analyse_levels(comparison: Comparison, cid: str) -> dict[str, Any]:
@@ -1133,40 +1211,10 @@ def _analyse_levels(comparison: Comparison, cid: str) -> dict[str, Any]:
     judging = True  # until a level decides, or cannot be compared at all
     for index, level in enumerate(comparison.levels):
         kpi, last = str(level["kpi"]), index == len(comparison.levels) - 1
-        sign = 1.0 if level.get("direction") == "maximize" else -1.0
-        table: dict[str, dict[tuple[str, int], float]] = {}
-        for run in comparison.runs:
-            if run["ok"] and kpi in run["kpis"]:
-                table.setdefault(run["configuration"], {})[(str(run["instance"]), int(run["seed"]))] = float(run["kpis"][kpi])
-        base, mine = table.get(BASELINE, {}), table.get(cid, {})
-        shared = base.keys() & mine.keys()
-        baseline_mean = fmean(base.values()) if base else None
-        unit = ("percent" if shared and baseline_mean and all(base[k] > 0 and mine[k] > 0 for k in shared)
-                else "absolute")
-        direction = "maximize" if sign > 0 else "minimize"
-
-        def difference(key: tuple[str, int]) -> float:
-            if unit == "percent":
-                return log_gain(base[key], mine[key], direction)  # type: ignore[return-value]  # both > 0
-            return sign * (mine[key] - base[key])
-
-        largest = max((abs(difference(k)) for k in shared), default=None)
-        per_instance: list[float] = []
-        per_case: list[dict[str, Any]] = []
-        for instance in comparison.instances:
-            differences = []
-            for key in [(instance, seed) for seed in comparison.seeds]:
-                if key in shared:
-                    differences.append(difference(key))
-                elif key in base and largest is not None:
-                    differences.append(-largest)
-                elif key in mine and largest is not None:
-                    differences.append(largest)
-            if differences:
-                per_instance.append(fmean(differences))
-                per_case.append({"instance": instance, "gain": per_instance[-1], "pairs": len(differences),
-                                 "seed_var": statistics.variance(differences) if len(differences) >= 2 else None})
-        summary = _level_summary(per_instance, unit, direction)
+        direction = "maximize" if level.get("direction") == "maximize" else "minimize"
+        gains = _measure_gains(comparison, cid, kpi, direction)
+        unit, baseline_mean, per_case = gains["unit"], gains["baseline_mean"], gains["per_case"]
+        summary = _level_summary(gains["gains"], unit, direction)
         tolerance = level.get("tolerance")
         tolerance_abs = within = None
         if not last and tolerance is not None:
@@ -1229,6 +1277,120 @@ def _analyse_levels(comparison: Comparison, cid: str) -> dict[str, Any]:
             "verdict": ", ".join(parts), "decision": decision, "confirmed": decision == "use"}
 
 
+def _read_at(measure: Mapping[str, Any], unit: str, baseline_mean: float | None) -> tuple[float | None, float]:
+    """What a measure may lose, as it is compared (in percent, or in the
+    measure's own units; None when it may not), and the gain its posterior is
+    read at: 0, or minus the allowance -- `margin_log` of a percentage, the log
+    gain of a loss of exactly that much. An absolute allowance on a measure
+    compared in percent is taken as that percent of the baseline's mean, the
+    approximation `_analyse_levels` documents. Where higher is better nothing
+    is left to lose at 100 %: minus infinity."""
+    if measure["role"] != "may_lose":
+        return None, 0.0
+    value, relative = float(measure["allowed"]["value"]), bool(measure["allowed"]["relative"])
+    if unit == "percent":
+        pct = 100.0 * (value if relative else value / abs(baseline_mean))  # compared in percent: there is a mean
+        gone = measure["direction"] == "maximize" and pct / 100.0 >= 1.0
+        return pct, -math.inf if gone else margin_log(pct, measure["direction"])
+    if relative:
+        value *= abs(baseline_mean or 0.0)
+    return value, -value
+
+
+def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
+    """A pick, judged on several measures by the rule that exists.
+
+    Per measure the paired gains of `_measure_gains` and the posterior of
+    their mean (`posterior_mean_t`). Its numbers (`mean_difference`, `ci95`,
+    `range90`, `worst`, `gain_chance`) are those of the gains themselves; the
+    role moves only the point at which the posterior is read for its `chance`
+    (`_read_at`): above 0 when it must gain, above minus the allowance when it
+    may lose. With fewer than two instances there is none. A measure that is
+    only reported has a row without a `chance` and no part in the answer.
+
+    The K judged measures decide together (`decide_measures`): `chance` is the
+    smallest of theirs (None when one has none), `read_on` the 1-based row it
+    belongs to (one without a chance first, then the first of equals), `level`
+    the chance each needs and `worse_at` the chance at which one says "worse".
+    The judged rows come first, in the goal's order, then the reported ones."""
+    level = float(comparison.pick["level"])  # a comparison with measures is a pick's
+    given = [m for m in comparison.measures if m["role"] != "report"]
+    rows: list[dict[str, Any]] = []
+    for measure in [*given, *(m for m in comparison.measures if m["role"] == "report")]:
+        direction, role = measure["direction"], measure["role"]
+        found = _measure_gains(comparison, cid, str(measure["kpi"]), direction)
+        unit, gains = found["unit"], found["gains"]
+        summary = _level_summary(gains, unit, direction)
+        allowed_in_unit, read_at = _read_at(measure, unit, found["baseline_mean"])
+        chance = None
+        if role != "report" and len(gains) >= 2:
+            chance = 1.0 if read_at == -math.inf else posterior_mean_t(gains).p_above(read_at)
+        rows.append({
+            "kpi": measure["kpi"], "says": measure.get("says") or measure["kpi"], "direction": direction, "unit": unit,
+            "role": role, "allowed": measure.get("allowed"), "allowed_in_unit": allowed_in_unit,
+            "baseline_mean": found["baseline_mean"], "mean_difference": summary["mean"], "ci95": summary["ci95"],
+            "range90": summary["range90"], "worst": summary["worst"], "n": summary["n"], "wins": summary["wins"],
+            "losses": summary["losses"], "gain_chance": summary["chance"], "chance": chance,
+            "per_case": found["per_case"], "failed": found["failed"],
+        })
+    judged = rows[:len(given)]
+    chances = [row["chance"] for row in judged]
+    decision = decide_measures(chances, level=level)
+    read_on = min(range(len(chances)), key=lambda i: -1.0 if chances[i] is None else chances[i])
+    worse_at = WORSE_CHANCE / len(chances)
+    units = [str(m.get("unit") or "") for m in given]
+    return {"measures": rows, "chance": chances[read_on], "read_on": read_on + 1, "level": level, "worse_at": worse_at,
+            "decision": decision, "confirmed": decision == "use",
+            "verdict": _measures_verdict(judged, units, decision, read_on, level=level, worse=worse_at)}
+
+
+def _in_units(value: float, unit: str) -> str:
+    """A number in a measure's own units: "0.5 h", "12"."""
+    return f"{value:.10g} {unit}".rstrip()
+
+
+def _allowed_words(allowed: Mapping[str, Any], unit: str) -> str:
+    """What a measure may lose, as it was declared: "3 %", "0.5 h"."""
+    value = float(allowed["value"])
+    return f"{100 * value:.10g} %" if allowed["relative"] else _in_units(value, unit)
+
+
+def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str], decision: str, read_on: int, *,
+                      level: float, worse: float) -> str:
+    """A pick's answer in one sentence, without the decision's own word. "Use"
+    names every judged measure, those that must gain first; its "at least" is
+    each one's own 95 % bound (`worst`). "Keep" and "worse" name the measure
+    the answer is read on, the one with the smallest chance. `units` are the
+    measures' own."""
+    row, unit = judged[read_on], units[read_on]
+    if row["chance"] is None:
+        return f"{row['says']} could not be compared: fewer than two held-back cases have a result"
+    said = chance_pct(row["chance"], level=level, worse=worse)
+    must_gain = row["role"] == "must_gain"
+    if decision == "worse":
+        return (f"loses on {row['says']} (chance of a gain {said})" if must_gain else
+                f"loses more than the {_allowed_words(row['allowed'], unit)} you allowed on {row['says']} "
+                f"(chance that it loses no more: {said})")
+    if decision != "use":
+        return (f"a gain on {row['says']} is not shown (chance {said})" if must_gain else
+                f"a loss of more than {_allowed_words(row['allowed'], unit)} on {row['says']} is not ruled out "
+                f"(chance {said})")
+    parts = []
+    for row, unit in sorted(zip(judged, units), key=lambda pair: pair[0]["role"] != "must_gain"):
+        if row["role"] != "must_gain":
+            parts.append(f"{row['says']} loses no more than the {_allowed_words(row['allowed'], unit)} you allowed")
+            continue
+        bound = max(float(row["worst"]), 0.0)
+        if row["unit"] != "percent":
+            parts.append(f"{row['says']} gains at least {_in_units(float(f'{bound:.2g}'), unit)}")
+        elif f"{bound:.1f}" == "0.0":
+            parts.append(f"{row['says']} gains (by its 95 % bound less than 0.1 %)")
+        else:
+            parts.append(f"{row['says']} gains at least {bound:.1f} %")
+    sentence = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
+    return f"{sentence} (chance {said})"
+
+
 def _level_summary(gains: Sequence[float], unit: str, direction: str) -> dict[str, Any]:
     """One level's per-instance gains to its mean, 95 % interval, chance of
     a gain and `decide`'s decision. In percent: `verdict_summary` of the log
@@ -1283,6 +1445,9 @@ def render_markdown(comparison: Comparison) -> str:
     was decided by (`LEGACY_RULE_WORDS`), its interval and its Wilcoxon test."""
     summaries = [r.get("summary") or {} for r in comparison.per_candidate.values()]
     legacy = bool(summaries) and not any(is_posterior(s) for s in summaries)
+    rule = LEGACY_RULE_WORDS if legacy else RULE_WORDS
+    if comparison.measures:
+        rule = pick_rule_words(comparison.pick["level"])
     lines = [
         f"# Confirmation `{comparison.label}`",
         "",
@@ -1290,14 +1455,16 @@ def render_markdown(comparison: Comparison) -> str:
         f"seeds {comparison.seeds}, {len(comparison.instances)} instance(s). Baseline: `{comparison.baseline_id}`. "
         "Improvement is the log ratio of the baseline's and the candidate's value on the same instance and "
         "seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. "
-        f"The rule: {LEGACY_RULE_WORDS if legacy else RULE_WORDS} The answer was read {comparison.looks} time(s).",
+        f"The rule: {rule} The answer was read {comparison.looks} time(s).",
         "",
     ]
     for cid, result in comparison.per_candidate.items():
         s = result["summary"]
         lines += [f"## `{cid}` against the baseline", ""]
         holm_info = result.get("holm")
-        if holm_info:
+        if "measures" in result:
+            lines += _measures_markdown(comparison, result)
+        elif holm_info:
             # Kinds of case are judged together, each its own answer, not chosen among.
             together = (f"Judged with the {holm_info['k']} {holm_info['what']} together"
                         if holm_info["what"] == "kinds of case" else f"Chosen among {holm_info['k']} {holm_info['what']}")
@@ -1324,7 +1491,10 @@ def render_markdown(comparison: Comparison) -> str:
                 f"{only['n']} instance(s) -- what the comparison would say if failures cost nothing."
             )
         if s["mean"] is None:
-            lines += ["No pair of runs finished for both configurations.", "", counted, ""]
+            none = "No pair of runs finished for both configurations."
+            if "measures" in result:  # its other measures can have pairs, and this one values of 0
+                none = f"{OBJECTIVE_ALONE[:1].upper() + OBJECTIVE_ALONE[1:]}: no pair of runs to compare."
+            lines += [none, "", counted, ""]
             continue
         if result.get("identical"):
             lines += ["**Every run gave exactly the baseline's result**, on every instance and seed: the "
@@ -1332,7 +1502,7 @@ def render_markdown(comparison: Comparison) -> str:
                       "nothing about it.", ""]
         held = result.get("holm") or {}
         said = s["verdict"]
-        if held.get("passed") is False and held.get("own") == "use":
+        if "measures" not in result and held.get("passed") is False and held.get("own") == "use":
             said = f"not proven among {held['k']} {held['what']} (Holm)"  # its own chance passes; chosen among rivals it does not
         verdict = said[:1].upper() + said[1:]
         if not is_posterior(s) and s.get("chance") is not None:
@@ -1361,6 +1531,10 @@ def render_markdown(comparison: Comparison) -> str:
             answer = _LEVELS_ANSWER.get(decision_of(result), "Not proven")
             head = (f"**{answer}: {_levels_verdict(result)}.**\n\n"
                     f"{OBJECTIVE_ALONE[:1].upper() + OBJECTIVE_ALONE[1:]}: "
+                    + head.replace("**", "").replace(f" {verdict}.", "").replace("Mean improvement", "mean improvement", 1))
+        elif "measures" in result:
+            # The measures' answer is the bold one, above (`_measures_markdown`).
+            head = (f"{OBJECTIVE_ALONE[:1].upper() + OBJECTIVE_ALONE[1:]}: "
                     + head.replace("**", "").replace(f" {verdict}.", "").replace("Mean improvement", "mean improvement", 1))
         head_lines = [head, ""]
         f = s.get("frequentist") or (s if "wilcoxon" in s else None)  # a summary written before the posterior
@@ -1404,6 +1578,51 @@ def _instance_rows(per_instance: Sequence[dict[str, Any]]) -> list[str]:
                 f"| {row['instance']} | {value(row['baseline'])} | {value(row['candidate'])} | "
                 f"{row['improvement_pct']:+.3f} % | {row['pair_wins']} of {row['pairs']} | {dropped} |"
             )
+    lines.append("")
+    return lines
+
+
+def pick_rule_words(level: float) -> str:
+    """The rule of a pick in one sentence, with the level it is judged at."""
+    return (f"Use when every judged measure passes: a chance of at least {level_pct(level)} that it gains, or that it "
+            "loses no more than allowed (one of the three points that may be checked).")
+
+
+_MEASURES_ANSWER = {"use": "Use", "worse": "Worse", "keep": "Keep"}
+
+
+def _measures_markdown(comparison: Comparison, result: dict[str, Any]) -> list[str]:
+    """A pick's answer in bold (`decision_of`) and one row per measure (`_analyse_measures`)."""
+    measures, held = result["measures"], result.get("holm") or {}
+    units = {str(m["kpi"]): str(m.get("unit") or "") for m in comparison.measures}
+    said = "every run gave exactly the starting point's result" if result.get("identical") else measures["verdict"]
+    lines = ["### Measure by measure", "", f"**{_MEASURES_ANSWER[decision_of(result)]}: {said}.**", ""]
+    if held.get("passed") is False and not result.get("identical"):
+        lines += [f"As the only check of the study, at {level_pct(USE_CHANCE)}, its chances would pass; as one of the "
+                  f"{held['k']} points that may be checked they do not.", ""]
+    lines += [
+        "Differences are per instance, averaged over the seeds, positive is better: the log ratio shown in percent of "
+        "the baseline's value, or a plain difference in the measure's own units where some value is 0 or below. The "
+        "chance is that a measure gains, or that it loses no more than allowed; the answer is read on the smallest.",
+        "",
+        "| measure | role | baseline mean | mean difference | 90 % range | chance | judged |",
+        "|---|---|--:|--:|---|--:|---|",
+    ]
+    for row in measures["measures"]:
+        own = units.get(str(row["kpi"]), "")
+        shown_in = "%" if row["unit"] == "percent" else own
+
+        def number(value: float | None) -> str:
+            return "–" if value is None else f"{value:+.4g} {shown_in}".rstrip()
+
+        role = (f"may lose up to {_allowed_words(row['allowed'], own)}" if row["role"] == "may_lose"
+                else "must gain" if row["role"] == "must_gain" else "reported")
+        mean = "–" if row["baseline_mean"] is None else f"{row['baseline_mean']:.4g} {own}".rstrip()
+        span = f"[{number(row['range90'][0])}, {number(row['range90'][1])}]" if row.get("range90") else "n/a"
+        chance = ("–" if row["chance"] is None
+                  else chance_pct(row["chance"], level=measures["level"], worse=measures["worse_at"]))
+        lines.append(f"| {row['says']} ({row['direction']}) | {role} | {mean} | {number(row['mean_difference'])} | "
+                     f"{span} | {chance} | {'no' if row['role'] == 'report' else 'yes'} |")
     lines.append("")
     return lines
 

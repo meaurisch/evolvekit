@@ -2163,6 +2163,31 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   which gave exactly the baseline's result are not in the family, and with
   fewer than two members nothing changes. In a seeded simulation, 4 branches
   with no true gain read *use* for 3.7 % of studies (18 % without Holm).
+- **A point judged on several measures.** A comparison that checks a picked point
+  of a trade-off has two more keys in `comparison.json`. `measures` are the measures
+  with their roles, as they were declared before its first run
+  (`{kpi, says, unit, direction, role, allowed}`, `role` one of `must_gain`,
+  `may_lose` and `report`, `allowed` `{value, relative}` of a `may_lose`: a
+  fraction when relative, else in the measure's own units). `pick` is
+  `{n, ordinal, id, level, by, goal}`, with the `level` every judged measure's
+  chance needs. Per candidate, `decision` is the answer and `measures` holds it:
+  `measures` (a row per measure: the judged ones in the goal's order, then the
+  reported ones), `chance` (the smallest judged one), `read_on` (the row it
+  belongs to, counted from 1), `level`, `worse_at` (5 % over the number of judged
+  measures), `decision`, `confirmed` and the sentence `verdict`. A row's
+  `mean_difference`, `ci95`, `range90`, `worst` and `gain_chance` are those of the
+  measure's own gains. Its `chance` is the same posterior read above 0 when the
+  measure must gain, and above minus the allowance when it may lose; a reported
+  measure has none. `unit` says whether it is compared in `percent` or, where some
+  value is 0 or below, as an `absolute` difference; `allowed_in_unit` is the
+  allowance as it is compared: a relative one on an absolute difference, and an
+  absolute one on a percentage, are read against the mean of the starting point's
+  held-back runs. *Use* when every judged chance is at least the level, *worse*
+  when one is at most `worse_at`, *keep* otherwise, and always when a measure has
+  no chance (fewer than two held-back cases have a result). A point that failed
+  more runs than the starting point, as a run or on one judged measure (`failed`),
+  is never *use*. `holm` is `{k: 3, what: "picks", own, passed, level}`: `own` is
+  what the chances would say as the study's only check, at 95 %.
 - **Two searches, one comparison.** `ID@OTHER_RUN_DIR` names a candidate of
   another run of the same problem, and `--against` names what the candidates
   are compared with instead of the seed — a different operator mix, a model
