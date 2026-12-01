@@ -29,19 +29,23 @@ import shutil
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 import yaml
 
 from evolvekit import resources
 from evolvekit.config import load_config
 from evolvekit.app.detach import no_window_flags
-from evolvekit.confirm import LIMITED_BY_CASES, ConfirmStopped, confirm, decision_of, runs_can_help
+from evolvekit.confirm import (BASELINE, LIMITED_BY_CASES, Comparison, ConfirmStopped, complete_runs, confirm, decision_of,
+                               read_again, render_markdown, runs_can_help, store, stored_check)
+from evolvekit.confirm import declare as declare_check
 from evolvekit.evaluate.process import read_tail, run_bounded
-from evolvekit.harness import HarnessError
+from evolvekit.harness import HarnessError, picks
 from evolvekit.harness.compile import (
     CONFIG,
     GROUP_UP,
@@ -61,6 +65,7 @@ from evolvekit.harness.plan import (CHECK_SEEDS, CONVERGE_MIN_ROUNDS, DEFAULT_CH
                                     make_plan, replan, round_records)
 from evolvekit.harness.sql import schema_database, sql_problem
 from evolvekit.harness.study import Study, load_study, load_study_file, require_valid, resolve_kpi
+from evolvekit.candidate import SEED_OPERATOR
 from evolvekit.evaluate.balance import trades
 from evolvekit.leaderboard import rank, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
@@ -72,6 +77,7 @@ __all__ = [
     "PREVIEW_TIME_LIMIT_S",
     "preview_time_limit",
     "Job",
+    "check_pick",
     "continue_study",
     "final_check",
     "group_dirs",
@@ -384,7 +390,7 @@ def run_study(
                          on_round=_round_hook(run_dir, job, plan, min_big_steps=_min_big_steps(config),
                                               min_rounds=_min_rounds(config), traded=_trades(config),
                                               log=log)).run()
-        job.update(search=_searched(job, summary, summary.generations, traded=_trades(config)))
+        job.update(search=_searched(job, summary, summary.generations, traded=_trades(config)), **_search_end(config))
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
             return job.state
@@ -851,7 +857,9 @@ def final_check(root: str | Path, run_id: str, *, seeds: int | None = None,
     """The final check of a search that has finished, run again: after a stop
     during the check, or a crash in it, or with more `seeds` (runs per case)
     for a firmer answer. `confirm` keeps what it measured, so the runs
-    already done are not repeated. Returns the final `job.json`."""
+    already done are not repeated. Of a run that trades measures it finishes
+    the pick whose check was not finished (`check_pick`); without one nothing
+    runs. Returns the final `job.json`."""
     root = Path(root)
     run_dir = root / "runs" / run_id
     state = read_job(run_dir)
@@ -863,13 +871,20 @@ def final_check(root: str | Path, run_id: str, *, seeds: int | None = None,
     if (state.get("search") or {}).get("aborted"):
         raise HarnessError(f"runs/{run_id}: the search was aborted: {state['search'].get('stop_reason')}")
     study = run_study_of(root, run_dir)
-    stored = state.get("plan") or {}
-    checks = int(seeds or stored.get("check_seeds") or DEFAULT_CHECK_SEEDS)
-    if not 1 <= checks <= len(CHECK_SEEDS):
-        raise HarnessError(f"the final check takes 1 to {len(CHECK_SEEDS)} runs per case, not {checks}")
-    state = {**state, "plan": {**stored, "check_seeds": checks}}
-    (run_dir / STOP_REQUEST).unlink(missing_ok=True)
-    job = Job.resume(run_dir, state, "check")
+    with _among_picks(root, study):
+        if study.measures:
+            if seeds is not None and any(entry["run"] == run_id for entry in picks.entries(root)):
+                raise picks.PickRefused("a pick's runs per case are fixed")
+            if picks.unfinished(root, run=run_id) is not None:
+                return _check_pick(root, run_id, None, log=log)
+            state = read_job(run_dir) or state  # a check may have ended since
+        stored = state.get("plan") or {}
+        checks = int(seeds or stored.get("check_seeds") or DEFAULT_CHECK_SEEDS)
+        if not 1 <= checks <= len(CHECK_SEEDS):
+            raise HarnessError(f"the final check takes 1 to {len(CHECK_SEEDS)} runs per case, not {checks}")
+        state = {**state, "plan": {**stored, "check_seeds": checks}}
+        (run_dir / STOP_REQUEST).unlink(missing_ok=True)
+        job = Job.resume(run_dir, state, "check")
     # The run's own numbers, so a resumed check adds runs by the same measure
     # the run did; with explicit `seeds` the check does exactly that many.
     plan = _check_plan(stored, study, check_seeds=checks)
@@ -900,6 +915,12 @@ def _min_big_steps(config: Any) -> int:
 def _trades(config: Any) -> bool:
     """Whether the run trades measures (`evaluate.score.measures`)."""
     return bool(getattr(getattr(getattr(config, "evaluate", None), "score", None), "measures", None))
+
+
+def _search_end(config: Any) -> dict[str, str]:
+    """When the search of a run that trades measures ended, for `job.json`:
+    its points are checked whenever a person picks one."""
+    return {"search_finished_at": _now()} if _trades(config) else {}
 
 
 def _min_rounds(config: Any) -> int:
@@ -993,6 +1014,26 @@ def _round_hook(run_dir: Path, job: Job, plan: Plan, *, min_big_steps: int = 0,
     return on_round
 
 
+LAST_SESSION = ("error", "final", "check", "search_finished_at")
+"""How `job.json` says the last session of a run ended; one that searches on says it anew."""
+
+
+@contextmanager
+def _among_picks(root: Path, study: Study, *, unfinished_of: str | None = None) -> Iterator[None]:
+    """The study's picks held still (`picks.study_lock`) while a run that
+    trades measures is taken up again, until its `job.json` says that it
+    goes; refused while the check of a pick goes, and while one of the run
+    `unfinished_of` is not finished. Nothing for any other run."""
+    if not study.measures:
+        yield
+        return
+    with picks.study_lock(root):
+        open_ = picks.unfinished(root, run=unfinished_of) if unfinished_of is not None else None
+        if open_ is not None:
+            raise picks.PickRefused(f"finish pick {open_['n']}'s check first")
+        yield
+
+
 def _stored_plan(stored: dict[str, Any], config: Any) -> Plan:
     """The plan a resumed run re-estimates from, as far as `replan` and
     `converged` read it: its children per round, its seconds of search, its
@@ -1047,20 +1088,21 @@ def resume_study(
 
     root = Path(root)
     run_dir = root / "runs" / run_id
-    state = read_job(run_dir) or {}
-    _refuse_per_group(run_dir, run_id, state)
+    _refuse_per_group(run_dir, run_id, read_job(run_dir))
     # Not the phase in `job.json`: a run that died still says `search` there;
     # whether its process lives is for whoever starts the resume to judge.
     if not (run_dir / CONFIG).is_file() or not (run_dir / "runs.jsonl").is_file():
         raise HarnessError(f"runs/{run_id}: the search never began, so there is nothing to continue; start the study again")
     study = run_study_of(root, run_dir)
-    stored = state.get("plan") or _read_plan(run_dir)
-    # The generations on record: the engine reports the ones *this* session
-    # finishes, and the run's count is the plan's in all.
-    before = max((int(r.get("generation") or 0) for r in read_jsonl(run_dir / "runs.jsonl")), default=0)
-    (run_dir / STOP_REQUEST).unlink(missing_ok=True)
-    job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
-    for old in ("error", "final", "check"):  # how the last session ended; this one says anew
+    with _among_picks(root, study, unfinished_of=run_id):
+        state = read_job(run_dir) or {}  # a check may have ended since
+        stored = state.get("plan") or _read_plan(run_dir)
+        # The generations on record: the engine reports the ones *this* session
+        # finishes, and the run's count is the plan's in all.
+        before = max((int(r.get("generation") or 0) for r in read_jsonl(run_dir / "runs.jsonl")), default=0)
+        (run_dir / STOP_REQUEST).unlink(missing_ok=True)
+        job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
+    for old in LAST_SESSION:
         job.state.pop(old, None)
     _drop_tradeoff(run_dir, study, log)
     try:
@@ -1068,7 +1110,8 @@ def resume_study(
         hook = _round_hook(run_dir, job, _stored_plan(stored, config), min_big_steps=_min_big_steps(config),
                            min_rounds=_min_rounds(config), traded=_trades(config), log=log)
         summary = Driver(config, run_dir=run_dir, log=log, on_round=hook).run()
-        job.update(search=_searched(job, summary, before + summary.generations, traded=_trades(config)))
+        job.update(search=_searched(job, summary, before + summary.generations, traded=_trades(config)),
+                   **_search_end(config))
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
             return job.state
@@ -1115,25 +1158,26 @@ def continue_study(
 
     root = Path(root)
     run_dir = root / "runs" / run_id
-    state = read_job(run_dir) or {}
-    _refuse_per_group(run_dir, run_id, state)
-    search = state.get("search") or {}
-    # `failed` or `search`: a session (a continuation, say) whose process died after the search
-    # of its plan was on record -- the app launches one only when no process has the run.
-    if (state.get("phase") not in ("done", "stopped", "failed", "search") or not search or search.get("aborted")
-            or not (run_dir / CONFIG).is_file() or not (run_dir / "runs.jsonl").is_file()):
-        raise HarnessError(f"runs/{run_id}: the search has not finished, so there is nothing to continue from")
-    hours = float(hours)
-    if not hours > 0:
-        raise HarnessError("hours: more than 0")
+    _refuse_per_group(run_dir, run_id, read_job(run_dir))
     study = run_study_of(root, run_dir)
-    harness = study_harness(root)
-    stored = state.get("plan") or _read_plan(run_dir)
-    rounds = max(1, _more_plan(study, harness, stored, hours, _run_operators(run_dir)).rounds)
-    before = max((int(r.get("generation") or 0) for r in read_jsonl(run_dir / "runs.jsonl")), default=0)
-    (run_dir / STOP_REQUEST).unlink(missing_ok=True)
-    job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
-    for old in ("error", "final", "check"):  # how the last session ended; this one says anew
+    with _among_picks(root, study, unfinished_of=run_id):
+        state = read_job(run_dir) or {}
+        search = state.get("search") or {}
+        # `failed` or `search`: a session (a continuation, say) whose process died after the search
+        # of its plan was on record -- the app launches one only when no process has the run.
+        if (state.get("phase") not in ("done", "stopped", "failed", "search") or not search or search.get("aborted")
+                or not (run_dir / CONFIG).is_file() or not (run_dir / "runs.jsonl").is_file()):
+            raise HarnessError(f"runs/{run_id}: the search has not finished, so there is nothing to continue from")
+        hours = float(hours)
+        if not hours > 0:
+            raise HarnessError("hours: more than 0")
+        harness = study_harness(root)
+        stored = state.get("plan") or _read_plan(run_dir)
+        rounds = max(1, _more_plan(study, harness, stored, hours, _run_operators(run_dir)).rounds)
+        before = max((int(r.get("generation") or 0) for r in read_jsonl(run_dir / "runs.jsonl")), default=0)
+        (run_dir / STOP_REQUEST).unlink(missing_ok=True)
+        job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
+    for old in LAST_SESSION:
         job.state.pop(old, None)
     _drop_tradeoff(run_dir, study, log)
     # The same moment as `resumed_at`: a resume after this one is younger.
@@ -1154,7 +1198,7 @@ def continue_study(
         job.update(search={
             "stop_reason": summary.stop_reason, "generations": before + summary.generations,
             "best_id": _best_id(summary, _trades(config)), "aborted": summary.aborted,
-        })
+        }, **_search_end(config))
         if summary.aborted:
             job.finish("failed", error=summary.stop_reason)
             return job.state
@@ -1208,7 +1252,8 @@ _decision = decision_of
 def _extend_check(
     study: Study, plan: Plan, config: Any, run_dir: Path, job: Job, log: Callable[[str], None], *,
     stop: threading.Event, time_left_s: Callable[[], float], confirm: Callable[..., Any] = confirm, up: str = UP,
-    extend: bool = True,
+    extend: bool = True, label: str = "final", first: Any = None, begun: int | None = None,
+    on_second: Callable[[int], None] | None = None,
 ) -> tuple[Any, int]:
     """The final check with `plan.check_seeds` runs per case, its answer read
     once (look 1); while that answer is still open (`keep`), seeds remain,
@@ -1225,29 +1270,46 @@ def _extend_check(
     the last comparison and its runs per case; `job.json` says how many it is
     on (`check.seeds`). `up` is the way from the run's folder to the study's
     (`GROUP_UP` for a group's folder). `extend=False` (a check of an explicit
-    number of runs) is never extended."""
+    number of runs) is never extended.
+
+    A pick's check (`check_pick`) has its own `label` and may go on where it
+    was: `first` is its first read, when that was written, and is not made
+    again. `on_second` is told the runs per case of the second read before its
+    first run; a check that had `begun` it makes exactly that one."""
     m = len(study.test)
     seed_cost_s = math.ceil(2 * m / max(1, plan.workers)) * float(plan.run_s)
     instances = [f"{up}/{case}" for case in study.test]
     seeds = max(1, min(int(plan.check_seeds), len(CHECK_SEEDS)))
+    which = {} if label == "final" else {"label": label, "pick": int(label.rpartition("-")[2])}
 
     def look(count: int) -> tuple[Any, dict[str, Any]]:
-        job.update(check={"seeds": count})
-        comparison = confirm(config, run_dir, seeds=list(CHECK_SEEDS[:count]), instances=instances, label="final",
+        job.update(check={"seeds": count, **which})
+        comparison = confirm(config, run_dir, seeds=list(CHECK_SEEDS[:count]), instances=instances, label=label,
                              log=log, stop=stop)
         (_cid, result), = comparison.per_candidate.items()
         return comparison, result
 
-    comparison, result = look(seeds)
+    if first is None:
+        comparison, result = look(seeds)
+    else:
+        comparison, seeds = first, len(first.seeds)
+        (_cid, result), = first.per_candidate.items()
+        job.update(check={"seeds": seeds, **which})
+    if begun is not None:
+        extend = False  # decided before it was interrupted: how many runs is not asked again
     if extend and _decision(result) == "keep" and not result.get("identical") and not runs_can_help(result):
         # The runs' noise is a small part of what keeps the answer open (A1.3): only more
         # held-back cases could firm it up, so no run is added.
         log("final check: " + LIMITED_BY_CASES)
-        job.update(check={"seeds": seeds, "limited_by": "cases"})
+        job.update(check={"seeds": seeds, "limited_by": "cases", **which})
         extend = False
     added = _runs_to_add(result, seeds, seed_cost_s, time_left_s, stop) if extend else 0
+    if begun is not None:
+        added = max(0, begun - seeds)
     if added:
         seeds += added
+        if on_second is not None:
+            on_second(seeds)
         log(f"final check: added {added} run{'s' if added != 1 else ''} per held-back case and read the answer again")
         comparison, result = look(seeds)
     looks = getattr(comparison, "looks", None)
@@ -1321,8 +1383,8 @@ def _ended_words(search: dict[str, Any]) -> str:
 def write_tradeoff(root: Path, run_dir: Path, study: Study, harness: Harness) -> Path | None:
     """The run's trade-off document under the study's own goal, as
     `runs/<id>/tradeoff.json`: what `study rerank` makes of the same goal, and
-    in its notes that nothing was checked, how the search ended (`job.json`)
-    and how many combinations broke a limit. Its path; None when the study
+    in its notes that nothing was checked while nothing was, how the search
+    ended (`job.json`) and how many combinations broke a limit. Its path; None when the study
     trades no measures, its starting point has no full-case results, or
     nothing but the starting point was run."""
     from evolvekit.harness import rerank  # it reads runs through this module
@@ -1337,8 +1399,10 @@ def write_tradeoff(root: Path, run_dir: Path, study: Study, harness: Harness) ->
     if all(row.id == found.start.id for row in found.rows):
         return None
     ended = _ended_words((read_job(run_dir) or {}).get("search") or {})
-    document = rerank.document_of(found, goal, study=root.name, notes=[
-        "no point has been checked on the held-back cases", *([ended] if ended else [])])
+    used = picks.used(root, study)
+    unchecked = used is not None and not picks.finished(root, run_dir.name)
+    document = rerank.document_of(found, goal, study=root.name, picks=used, notes=[
+        *(["no point has been checked on the held-back cases"] if unchecked else []), *([ended] if ended else [])])
     broke = sum(1 for point in document["points"] if point["broke"] and point["id"] != found.start.id)
     if broke:
         document["notes"].append(f"{broke} combination{'s' if broke != 1 else ''} broke a limit you set")
@@ -1346,8 +1410,8 @@ def write_tradeoff(root: Path, run_dir: Path, study: Study, harness: Harness) ->
 
 
 def _write_tradeoff(root: Path, run_dir: Path, study: Study, log: Callable[[str], None]) -> Path | None:
-    """`write_tradeoff` once a search has ended, stopped on request included:
-    the run ends as it would have without the document, which `study rerank`
+    """`write_tradeoff` once a search has ended, stopped on request included,
+    and once a pick's check has: the run ends as it would have without the document, which `study rerank`
     can make again. When none is written, one of an earlier end of the search
     does not stay in its place (`_drop_tradeoff`)."""
     if not study.measures:
@@ -1382,7 +1446,7 @@ def tradeoff_of(run_dir: Path, job: dict[str, Any]) -> str | None:
 
 
 NOT_CHOSEN = "no combination has been chosen yet"
-"""Why nothing is exported of a run that trades measures: no one combination is its answer."""
+"""Why nothing is exported of a run that trades measures before a point of it was checked."""
 
 
 class ExportFailed(HarnessError):
@@ -1397,8 +1461,12 @@ def export_path(run_dir: str | Path, name: str, case: str | None = None) -> Path
 
 def _best_values(run_dir: Path) -> dict[str, Any]:
     rows = read_rows(run_dir, strict=False)
-    if trades(rows):
-        raise HarnessError(f"runs/{run_dir.name}: {NOT_CHOSEN}")
+    if trades(rows):  # nobody chose its first: the point of its standing pick
+        standing = picks.answer(run_dir.parent.parent, run_dir.name) or {}
+        chosen = next((row for row in rows if str(row.get("id")) == standing.get("id")), None)
+        if chosen is None:
+            raise HarnessError(f"runs/{run_dir.name}: {NOT_CHOSEN}")
+        return dict(chosen.get("params") or {})
     best = rank(rows, 1)
     if not best:
         raise HarnessError(f"runs/{run_dir.name}: the run has no result to export yet")
@@ -1478,10 +1546,16 @@ def _final_check(study: Study, plan: Plan, config: Any, run_dir: Path, job: Job,
     group's folder of a per-group run). A search that stopped before its
     first round has nothing to check, and says so (`not_run_words`): never
     that the starting point stayed the best, which no round looked into. Of a
-    study that trades measures nothing is checked or exported: no combination
-    is its answer, and it ends with its curve (`tradeoff`, its document)."""
+    study that trades measures nothing is checked here: no combination is its
+    answer before a person picks one, and it ends with its curve (`tradeoff`,
+    its document) and what its picks said so far (`_picked`)."""
     search, traded = job.state.get("search") or {}, _trades(config)
     written = {"tradeoff": tradeoff.name} if tradeoff else {}
+    picked = _picked(run_dir.parent.parent, run_dir.name, written) if traded else None
+    if picked is not None:
+        _write_exports(run_dir, log, up)
+        job.finish("done", final=picked)
+        return
     if search.get("generations") == 0 and search.get("stop_reason") != NO_SEARCH:
         if read_jsonl(run_dir / "runs.jsonl") and not traded:
             _write_exports(run_dir, log, up)  # today's settings, as for any finished run
@@ -1528,6 +1602,195 @@ def _final_check(study: Study, plan: Plan, config: Any, run_dir: Path, job: Job,
     if search.get("converged") and extend:
         final["saved"] = _saved(job, plan, search, result, added=seeds - _first_seeds(plan))
     job.finish("done", final=final)
+
+
+# ---------------------------------------------------------------------------
+# the check of a pick
+# ---------------------------------------------------------------------------
+
+
+def _picked(root: Path, run_id: str, written: dict[str, Any]) -> dict[str, Any] | None:
+    """`job.json`'s `final` of a run that trades measures, once the check of a
+    pick of it is finished: its standing pick (`picks.answer`), every finished
+    one, the one that is not, and the document (`written`)."""
+    standing = picks.answer(root, run_id)
+    if standing is None:
+        return None
+    open_ = picks.unfinished(root, run=run_id)
+    return {"candidate": standing["id"], "confirmed": standing["decision"] == "use", "decision": standing["decision"],
+            "seeds": standing["seeds"], "comparison": f"confirm/{standing['label']}/comparison.json", "pick": standing["n"],
+            "picks": picks.finished(root, run_id), **written, **({"unfinished": open_["n"]} if open_ is not None else {})}
+
+
+def check_pick(root: str | Path, run_id: str, plan: picks.PickPlan | None, *, by: str = "person", job: Job | None = None,
+               log: Callable[[str], None] = print) -> dict[str, Any]:
+    """The check of one picked point on the held-back cases (design 9): `plan`
+    (`picks.plan_pick`), or, None, the pick of the run whose check was stopped
+    or died, finished with the roles and the level it started with. `by` says
+    who picked; `job` is the run's own when its search picked for itself.
+
+    In this order, so that whenever the process dies the same pick is finished
+    and none is lost from the count: the pick in the study's ledger, the run in
+    phase `check`, the comparison declared with its roles, the runs. Its answer
+    is read at most twice (`_extend_check`), the runs of a read that was not
+    written down are read again and not run again, and the study's lock is held
+    all the while. Refused (`picks.PickRefused`) before anything is written.
+    Returns the final `job.json`."""
+    root = Path(root)
+    with picks.study_lock(root):
+        return _check_pick(root, run_id, plan, by=by, job=job, log=log)
+
+
+def _check_pick(root: Path, run_id: str, plan: picks.PickPlan | None, *, by: str = "person", job: Job | None = None,
+                log: Callable[[str], None] = print) -> dict[str, Any]:
+    """`check_pick`, the study's lock held."""
+    run_dir = root / "runs" / run_id
+    state = read_job(run_dir)
+    if state is None:
+        raise picks.PickRefused(f"run {run_id} has no readable {JOB}, so no point of it can be checked")
+    _nobody_else(root, run_dir, state)
+    picks.searched(run_id, state, inside=job is not None)
+    try:
+        study, config = run_study_of(root, run_dir), load_config(run_dir / CONFIG)
+        if not study.measures:
+            raise picks.PickRefused("this run has one goal, so its final check is the check")
+        entry = picks.unfinished(root, run=run_id) if plan is None else picks.draft(root, run_dir, plan, by=by)
+        if entry is None:
+            raise picks.PickRefused(f"no check of run {run_id} is waiting to be finished")
+        planned = _planned_check(root, run_dir, study, config, entry)
+        stored = stored_check(run_dir, planned)
+        if plan is None and (stored is None or stored.looks < 2):  # what is read for good is not asked again
+            picks.same_check(root, run_dir, entry["id"], entry["settings"], entry["cases"],
+                             fix=f"put it back to finish the check of pick {entry['n']}")
+    except picks.PickRefused:
+        raise
+    except (OSError, ValueError, HarnessError) as exc:  # nothing is written yet: no pick is spent
+        raise picks.PickRefused(" ".join(str(exc).split())) from None
+    if plan is not None:
+        entry = picks.declare(root, run_dir, plan, by=by)
+    elif entry["state"] != "checking":
+        picks.update(root, entry["n"], state="checking")
+    stored_plan = state.get("plan") or _read_plan(run_dir)
+    if job is None:
+        (run_dir / STOP_REQUEST).unlink(missing_ok=True)
+        before = {key: value for key, value in state.items() if key not in ("error", "check")}
+        job = Job.resume(run_dir, {**before, "plan": stored_plan}, "check")
+    else:
+        job.update(phase="check")
+    stop = RunStop(run_dir)
+    stop.start(0.0)
+    try:
+        try:
+            comparison = _read_pick(root, study, stored_plan, config, run_dir, job, log, entry, planned, stop=stop.event)
+        except ConfirmStopped:
+            picks.update(root, entry["n"], state="stopped", active_s=_active_s(run_dir, entry))
+            written = _write_tradeoff(root, run_dir, study, log)
+            kept = {"tradeoff": written.name} if written else {}
+            job.finish("stopped", final=_picked(root, run_id, kept) or {"stopped": True, "pick": entry["n"], **kept})
+            return job.state
+        (_cid, result), = comparison.per_candidate.items()
+        picks.update(root, entry["n"], state="done", decision=_decision(result), reads=comparison.looks,
+                     seeds=len(comparison.seeds), active_s=_active_s(run_dir, entry), finished_at=_now(),
+                     limited_by=(job.state.get("check") or {}).get("limited_by"))
+        _final_check(study, _check_plan(stored_plan, study), config, run_dir, job, log,
+                     tradeoff=_write_tradeoff(root, run_dir, study, log))
+    except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended; the pick is finished another time
+        job.finish("failed", error=f"{type(exc).__name__}: {exc}")
+        raise
+    finally:
+        stop.close()
+    return job.state
+
+
+def _nobody_else(root: Path, run_dir: Path, state: dict[str, Any]) -> None:
+    """Refuse while another process searches or checks in this run."""
+    from evolvekit.app import jobs
+    from evolvekit.lock import RunLock, lock_owner_alive
+
+    owner = RunLock(run_dir).read() or {}
+    if jobs.going(run_dir, state) or (owner.get("pid") not in (None, os.getpid()) and lock_owner_alive(owner)):
+        raise picks.PickRefused(f"run {run_dir.name} has not ended yet; wait for it (evolvekit study wait {root.name})")
+
+
+def _planned_check(root: Path, run_dir: Path, study: Study, config: Any, entry: dict[str, Any]) -> Comparison:
+    """The comparison that checks the pick `entry`, as it is declared. Of the
+    same point under other roles (`reread_of`) it is the whole answer, read
+    from the runs of the earlier pick."""
+    from evolvekit.confirm import _first_judged, _with_instances
+
+    pick = picks.as_compared(entry)
+    if entry.get("reread_of") is not None:
+        earlier = next(e for e in picks.entries(root) if e["n"] == entry["reread_of"])
+        return read_again(root / earlier["comparison"], label=entry["label"], measures=entry["judged"], pick=pick)
+    start = next((row for row in reversed(read_rows(run_dir, strict=False)) if row.get("operator") == SEED_OPERATOR), None)
+    if start is None:
+        raise picks.PickRefused(f"run {run_dir.name} has no starting point to compare with")
+    judged = _first_judged(entry["judged"])
+    stage = _with_instances(config, config.final_stage, [f"{UP}/{case}" for case in study.test])
+    return Comparison(
+        label=entry["label"], objective=str(judged["kpi"]), direction=str(judged["direction"]), stage=stage.id, seeds=[],
+        instances=list(stage.instance_names()), baseline_id=str(start["id"]), candidates=[entry["id"]],
+        measures=entry["judged"], pick=pick)
+
+
+def _read_pick(root: Path, study: Study, stored_plan: dict[str, Any], config: Any, run_dir: Path, job: Job,
+               log: Callable[[str], None], entry: dict[str, Any], planned: Comparison, *, stop: threading.Event) -> Comparison:
+    """The answer of the pick `entry`: from what is stored of it, else measured."""
+    folder = run_dir / "confirm" / entry["label"]
+    stored = stored_check(run_dir, planned)
+    if stored is not None and stored.looks >= 1:
+        _atomic_write(folder / "comparison.md", render_markdown(stored))  # it may have died before this
+    else:
+        declare_check(run_dir, planned)
+    if stored is not None and stored.looks >= 2:
+        return stored
+    if entry.get("reread_of") is not None:
+        if stored is not None and stored.looks >= 1:
+            return stored
+        store(folder, planned)
+        return planned
+
+    def read(config: Any, run_dir: Path, *, seeds: list[int], label: str, **how: Any) -> Comparison:
+        try:
+            runs = json.loads((folder / "results.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            runs = []
+        if not complete_runs(runs, configurations=[BASELINE, entry["id"]], instances=planned.instances, seeds=seeds):
+            return confirm(config, run_dir, seeds=seeds, label=label, candidates=entry["id"], measures=entry["judged"],
+                           pick=planned.pick, cache_dir=run_dir / "confirm" / "picks" / "cache", **how)
+        # Every run of this read is there, and it was not written down: a run that failed stays failed.
+        before = stored_check(run_dir, planned)
+        found = read_again(folder / "comparison.json", label=label, measures=entry["judged"], pick=planned.pick, seeds=seeds,
+                           looks=before.looks + (set(before.seeds) != set(seeds)))
+        store(folder, found)
+        return found
+
+    plan = _check_plan(stored_plan, study)
+    comparison, _seeds = _extend_check(
+        study, plan, config, run_dir, job, log, stop=stop, confirm=read, label=entry["label"],
+        time_left_s=partial(_second_read_s, run_dir, stored_plan, plan, len(study.test), entry),
+        extend=entry["ordinal"] in picks.SECOND_READ, first=stored if stored is not None and stored.looks >= 1 else None,
+        begun=entry.get("begun"), on_second=lambda count: picks.update(root, entry["n"], begun=count))
+    return comparison
+
+
+def _second_read_s(run_dir: Path, stored: dict[str, Any], plan: Plan, cases: int, entry: dict[str, Any]) -> float:
+    """The seconds the second read of a pick may take (Decision 15): what the
+    study's plan keeps for its final check (`final_check_s`; a plan without it:
+    what its first read is planned to take), and never less than the first read
+    took. Asked once, after that."""
+    planned = stored.get("final_check_s")
+    if isinstance(planned, bool) or not isinstance(planned, (int, float)):
+        planned = math.ceil(2 * cases * _first_seeds(plan) / plan.workers) * plan.run_s
+    return max(float(planned), _active_s(run_dir, entry))
+
+
+def _active_s(run_dir: Path, entry: dict[str, Any]) -> float:
+    """The seconds the check of a pick has run so far, all its sessions."""
+    from evolvekit.events import read_events
+    from evolvekit.stopping import active_seconds
+
+    return round(active_seconds(read_events(run_dir / "confirm" / entry["label"])), 1)
 
 
 AGAINST_DEFAULTS = "against_defaults.json"

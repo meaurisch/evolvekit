@@ -7,36 +7,56 @@ search's own numbers (`prefill`) and changed as asked. It writes nothing.
 
 The picks of a study are counted in one file, `<study>/picks.json`, across its
 runs and goals, because the held-back cases are what a check spends. It is read
-here: `entries`, `counting`, `unfinished`, `family`, `used`.
+by `entries`, `counting`, `unfinished`, `family`, `used`, `finished`, `answer`,
+and written by `declare` and `update` under the study's one lock
+(`study_lock`). An entry is written before the first held-back case runs for it
+and never removed; of it only how far its check came changes (`MOVING`).
 """
 
 from __future__ import annotations
 
 import json
 import math
+import os
+import socket
+import time
+import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterator, Mapping, Sequence
 
-from evolvekit.confirm import BASELINE, PICKS_ALLOWED, _allowed_words
+from evolvekit.confirm import BASELINE, PICKS_ALLOWED, _allowed_words, pick_alpha
 from evolvekit.evaluate import tradeoff
 from evolvekit.harness import HarnessError
 from evolvekit.harness.study import Study, finite_within
+from evolvekit.leaderboard import read_rows
+from evolvekit.ledger import REPLACE_ATTEMPTS, REPLACE_PAUSE_S, _atomic_write
+from evolvekit.lock import lock_owner_alive
 
 if TYPE_CHECKING:
     from evolvekit.harness.manifest import Harness
 
-__all__ = ["LedgerUnreadable", "MIN_CASES", "PICKS", "PickPlan", "PickRefused", "Role", "allowance", "counting", "entries",
-           "family", "plan_pick", "prefill", "unfinished", "used"]
+__all__ = ["LedgerUnreadable", "MIN_CASES", "PICKS", "PickPlan", "PickRefused", "Role", "SECOND_READ", "allowance", "answer",
+           "counting", "declare", "draft", "entries", "family", "finished", "same_check", "plan_pick", "prefill", "searched",
+           "study_lock", "unfinished", "update", "used"]
 
 PICKS = "picks.json"
+LOCK = "picks.lock"
 SCHEMA = 1
 ROLES = ("must_gain", "may_lose", "report")
 STATES = ("checking", "stopped", "done")
 
 MIN_CASES = 2
 """The held-back cases a pick needs, each of other content: below two there is no chance to read."""
+
+SECOND_READ: tuple[int, ...] = (1, 2, 3)
+"""The picks of a study, by `ordinal`, whose answer may be read a second time."""
+
+MOVING = frozenset({"state", "finished_at", "active_s", "seeds", "begun", "reads", "decision", "limited_by"})
+"""What of an entry changes while it is checked. Everything else was fixed when it was declared."""
 
 NO_GAIN = "no gain was beyond the noise in the search"
 """The note on a plan whose "must gain" is not a gain the search showed."""
@@ -264,6 +284,11 @@ def _cases(root: Path, study: Study) -> list[dict[str, Any]]:
     return [{"name": case, "digest": memory.case_digest(Path(root) / case)} for case in study.test]
 
 
+def _different(cases: Sequence[Mapping[str, Any]]) -> int:
+    """How many of the held-back cases are of other content than the rest."""
+    return len({case["digest"] or case["name"] for case in cases})
+
+
 def plan_pick(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), may_lose: Mapping[str, str] | None = None,
               goal_file: Path | None = None) -> PickPlan:
     """What a pick of `point` of the run `run_id` would check: under the run's
@@ -278,17 +303,22 @@ def plan_pick(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), 
     root = Path(root)
     try:
         run_dir = rerank._run_dir(root, run_id)  # noqa: SLF001
-        job = read_job(run_dir) or {}
-        search = job.get("search") or {}
-        if not search or job.get("phase") == "search":  # ended from outside: only its process is gone
-            raise PickRefused(f"the search of run {run_id} has not ended, so no point can be checked yet")
-        if search.get("aborted"):
-            raise PickRefused(f"the search of run {run_id} was aborted: {search.get('stop_reason')}")
+        searched(run_id, read_job(run_dir) or {})
         return _plan(root, run_dir, point, gain=gain, may_lose=may_lose or {}, goal_file=goal_file)
     except PickRefused:
         raise
     except HarnessError as exc:
         raise PickRefused(str(exc)) from None
+
+
+def searched(run_id: str, job: Mapping[str, Any], *, inside: bool = False) -> None:
+    """Refuse a run (its `job.json`) whose search has not ended by itself;
+    `inside` the run's own process, the phase is still the search's."""
+    search = job.get("search") or {}
+    if not search or (job.get("phase") == "search" and not inside):  # ended from outside: only its process is gone
+        raise PickRefused(f"the search of run {run_id} has not ended, so no point can be checked yet")
+    if search.get("aborted"):
+        raise PickRefused(f"the search of run {run_id} was aborted: {search.get('stop_reason')}")
 
 
 def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_lose: Mapping[str, str],
@@ -301,7 +331,7 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     if not study.measures:
         raise PickRefused("this run has one goal, so its final check is the check")
     cases = _cases(root, study)
-    different = len({case["digest"] or case["name"] for case in cases})
+    different = _different(cases)
     if different < MIN_CASES:
         raise PickRefused(f"a point is checked on at least {_WORDS[MIN_CASES]} held-back cases, and this study holds back "
                           f"{different or 'none'}")
@@ -313,11 +343,7 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     goal, limits = _goal(study, harness, before, goal_file)
     rules = rerank.measures_of(study, harness)
     measures = (*goal.measures, *(replace(rules[level.kpi], direction=level.direction) for level in goal.levels[3:]))
-    known = family(before)
-    outside = [_says(m) for m in measures if known is not None and m.kpi not in known]
-    if outside:
-        raise PickRefused(f"{_family_words(known, rules)}, and {_listed(outside)} {'is' if len(outside) == 1 else 'are'} "
-                          "none of them")
+    _in_family(before, measures, rules)
 
     found = rerank.pool(run_dir, limits=limits, own_at_worst=goal_file is not None)
     document = rerank.document_of(found, goal, study=root.name, limits=limits)
@@ -357,6 +383,16 @@ def _room(root: Path, run_id: str, before: Sequence[Mapping[str, Any]]) -> None:
                           "cases can check more")
 
 
+def _in_family(before: Sequence[Mapping[str, Any]], measures: Sequence[tradeoff.Measure],
+               rules: Mapping[str, tradeoff.Measure]) -> None:
+    """Refuse a pick that judges a measure the study's first pick did not."""
+    known = family(before)
+    outside = [_says(m) for m in measures if known is not None and m.kpi not in known]
+    if outside:
+        raise PickRefused(f"{_family_words(known, rules)}, and {_listed(outside)} {'is' if len(outside) == 1 else 'are'} "
+                          "none of them")
+
+
 def _family_words(known: Sequence[str], rules: Mapping[str, tradeoff.Measure]) -> str:
     return f"the picks of this study judge {_listed([_says(rules[kpi]) if kpi in rules else kpi for kpi in known])}"
 
@@ -368,14 +404,18 @@ def _goal(study: Study, harness: "Harness", before: Sequence[Mapping[str, Any]],
 
     if goal_file is None:
         return rerank.study_goal(study, harness), None
-    known = family(before)
-    if known is not None:
-        raise PickRefused("only the first pick can be under a goal file; "
-                          f"{_family_words(known, rerank.measures_of(study, harness))}")
+    _first_only(before, rerank.measures_of(study, harness))
     goal, limits = rerank.parse_goal(rerank._goal_file(Path(goal_file)), study, harness)  # noqa: SLF001
     if len(goal.levels) > 3:
         raise PickRefused("a pick under a goal file judges at most three measures")
     return goal, limits
+
+
+def _first_only(before: Sequence[Mapping[str, Any]], rules: Mapping[str, tradeoff.Measure]) -> None:
+    """Refuse a goal file for any pick but the first."""
+    known = family(before)
+    if known is not None:
+        raise PickRefused(f"only the first pick can be under a goal file; {_family_words(known, rules)}")
 
 
 def _point(document: Mapping[str, Any], run_id: str, point: str) -> Mapping[str, Any]:
@@ -587,3 +627,231 @@ def used(root: Path, study: Study) -> dict[str, Any] | None:
             "used": [{key: entry.get(key) for key in ("n", "run", "id", "roles", "decision", "comparison")}
                      for entry in found],
             "left": max(0, PICKS_ALLOWED - len(found))}
+
+
+def finished(root: Path, run: str) -> list[dict[str, Any]]:
+    """The finished picks of a run, in their order: those whose comparison is
+    there, as it is not when the run was deleted (also when another was made
+    under its name since)."""
+    return [entry for entry in entries(root)
+            if entry["run"] == run and entry["state"] == "done" and isinstance(entry.get("comparison"), str)
+            and (Path(root) / entry["comparison"]).is_file()]
+
+
+def answer(root: Path, run: str) -> dict[str, Any] | None:
+    """The run's standing pick: its latest "use", else its latest finished one;
+    None without one, or when the ledger cannot be read."""
+    try:
+        found = finished(root, run)
+    except LedgerUnreadable:
+        return None
+    use = [entry for entry in found if entry.get("decision") == "use"]
+    return (use or found or [None])[-1]
+
+
+# ---------------------------------------------------------------------------
+# the ledger, written
+# ---------------------------------------------------------------------------
+
+_HELD: dict[Path, str] = {}
+"""The locks this process holds, each with what its file says."""
+
+GOING = "another check of this study is going"
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _lock_path(root: Path) -> Path:
+    return Path(root).absolute() / LOCK
+
+
+def _made(path: Path, text: str) -> bool:
+    """Make the lock, with its content in the same breath; False when there is one."""
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            return False
+        except PermissionError as exc:  # Windows, of a file that is being deleted
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise PickRefused(f"{path.parent.name}/{LOCK} cannot be made: {exc.strerror}") from None
+            time.sleep(REPLACE_PAUSE_S)
+    try:
+        os.write(handle, text.encode("utf-8"))
+    finally:
+        os.close(handle)
+    return True
+
+
+def _owner(path: Path, text: str) -> dict[str, Any]:
+    """What a lock says of who holds it. One that cannot be read may be held: refused."""
+    try:
+        said = json.loads(text)
+        if isinstance(said, dict) and type(said.get("pid")) is int and isinstance(said.get("host"), str):
+            return said
+    except ValueError:
+        pass
+    raise PickRefused(f"{path.parent.name}/{LOCK} cannot be read; if no check of this study is going, delete it")
+
+
+def _reclaim(path: Path, text: str) -> None:
+    """Take away a lock whose process is gone. It is moved aside and looked at
+    again: one that says something else was made since by somebody who found
+    the same, and is put back."""
+    aside = path.with_name(f"{LOCK}.{uuid.uuid4().hex}")
+    try:
+        os.rename(path, aside)
+        same = aside.read_text(encoding="utf-8") == text
+        if not same:
+            os.rename(aside, path)
+    except OSError:
+        raise PickRefused(GOING) from None
+    if not same:
+        raise PickRefused(GOING)
+    aside.unlink(missing_ok=True)
+
+
+def _take(path: Path) -> str:
+    text = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "started": _now(), "token": uuid.uuid4().hex})
+    if not _made(path, text):
+        try:
+            found = path.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            raise PickRefused(GOING) from None  # it was just let go of, or is being written
+        owner = _owner(path, found)
+        if owner["host"] != socket.gethostname():
+            raise PickRefused(f"{GOING} on {owner['host']}; if it is not, delete {path.parent.name}/{LOCK}")
+        if lock_owner_alive(owner):
+            raise PickRefused(GOING)
+        _reclaim(path, found)
+        if not _made(path, text):
+            raise PickRefused(GOING)
+    return text
+
+
+def _holds(path: Path) -> bool:
+    """Whether the lock at `path` is the one this process made."""
+    try:
+        return path in _HELD and path.read_text(encoding="utf-8") == _HELD[path]
+    except (OSError, ValueError):
+        return False
+
+
+def _let_go(path: Path) -> None:
+    """Remove this process's lock, and no other."""
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            if _holds(path):
+                path.unlink(missing_ok=True)
+            break
+        except PermissionError:  # somebody is reading it
+            if attempt < REPLACE_ATTEMPTS - 1:
+                time.sleep(REPLACE_PAUSE_S)
+    _HELD.pop(path, None)
+
+
+@contextmanager
+def study_lock(root: Path) -> Iterator[None]:
+    """The study's picks in one hand: whoever writes `picks.json` holds this
+    from before it reads it to the end of its check. Refused while somebody
+    does (`PickRefused`); the lock of a process that is gone is taken over."""
+    path = _lock_path(root)
+    text = _take(path)
+    _HELD[path] = text
+    try:
+        yield
+    finally:
+        _let_go(path)
+
+
+def _write(root: Path, found: Sequence[Mapping[str, Any]]) -> None:
+    path = _lock_path(root)
+    if not _holds(path):
+        raise PickRefused(f"{path.parent.name}/{LOCK} is not this check's any more, so nothing was recorded")
+    _atomic_write(path.with_name(PICKS), json.dumps({"schema": SCHEMA, "entries": list(found)}, indent=1, allow_nan=False) + "\n")
+
+
+def same_check(root: Path, run_dir: Path, point: str, settings: Mapping[str, Any], cases: Sequence[Mapping[str, Any]],
+               *, fix: str) -> None:
+    """Refuse to check `point` when the run has no such point with `settings`
+    (any more), or `cases` are not the held-back cases as they are now; `fix`
+    says what to do then."""
+    row = next((row for row in read_rows(run_dir, strict=False) if str(row["id"]) == point), None)
+    if row is None or tradeoff._plain(row.get("params") or {}) != settings:
+        raise PickRefused(f"run {run_dir.name} has no point {point} with these settings any more")
+    from evolvekit.harness import memory
+
+    for case in cases:
+        if memory.case_digest(Path(root) / case["name"]) != case["digest"]:
+            raise PickRefused(f"held-back case {case['name']} is not what it was; {fix}")
+
+
+def draft(root: Path, run_dir: Path, plan: PickPlan, *, by: str) -> dict[str, Any]:
+    """The ledger's entry of `plan` as `declare` would write it, or the sentence
+    why not: whatever `plan_pick` refused is asked again of the study as it is now."""
+    from evolvekit.harness import rerank
+    from evolvekit.harness.execute import TRADEOFF
+
+    root, run_dir = Path(root), Path(run_dir)
+    try:
+        study, harness = rerank._study(root, run_dir), rerank._harness(root, run_dir)  # noqa: SLF001
+        rules = rerank.measures_of(study, harness)
+        if [case["name"] for case in plan.cases] != list(study.test):
+            raise PickRefused("the held-back cases are not those of this pick; plan it again")
+        same_check(root, run_dir, plan.id, plan.settings, plan.cases, fix="plan this pick again")
+        found = entries(root)
+        before = [entry for entry in found if _counts(entry, plan.cases)]
+        _room(root, run_dir.name, before)
+        if plan.goal != TRADEOFF:
+            _first_only(before, rules)
+        _in_family(before, plan.measures, rules)
+        reread = _reread_of(root, run_dir.name, plan.id, plan.settings, plan.measures, plan.roles, plan.cases, before)
+    except PickRefused:
+        raise
+    except HarnessError as exc:
+        raise PickRefused(str(exc)) from None
+    if reread != plan.reread_of:
+        raise PickRefused("the picks of this study are not what they were when this one was planned; plan it again")
+    n = 1 + max((entry["n"] for entry in found), default=0)
+    label = f"pick-{n}"
+    comparison = run_dir / "confirm" / label / "comparison.json"
+    if comparison.exists():
+        raise PickRefused(f"run {run_dir.name} has a check of pick {n} that {PICKS} does not list, so how many picks are "
+                          "used is not known")
+    now = _now()
+    entry = {
+        "n": n, "ordinal": 1 + len(before), "run": run_dir.name, "id": plan.id, "settings": plan.settings, "by": by,
+        "goal": plan.goal, "roles": {m.kpi: plan.roles[m.kpi].to_json() for m in plan.measures}, "judged": plan.judged(),
+        "level": 1 - pick_alpha(len(family(before) or plan.measures), _different(plan.cases)), "fixed_at": now,
+        "label": label, "comparison": comparison.relative_to(root).as_posix(), "reread_of": reread, "cases": plan.cases,
+        "state": "checking", "started_at": now, "finished_at": None, "active_s": 0.0, "seeds": None, "begun": None,
+        "reads": 0, "decision": None, "limited_by": None,
+    }
+    return json.loads(json.dumps(entry, allow_nan=False))
+
+
+def declare(root: Path, run_dir: Path, plan: PickPlan, *, by: str) -> dict[str, Any]:
+    """Record the pick, with its roles and its level, before anything of it
+    runs; returns its entry. Inside `study_lock`; refused as `draft` says."""
+    entry = draft(root, run_dir, plan, by=by)
+    _write(root, [*entries(root), entry])
+    return entry
+
+
+def update(root: Path, n: int, **fields: Any) -> None:
+    """Record how far the check of pick `n` came (`MOVING`). Inside `study_lock`."""
+    fixed = sorted(set(fields) - MOVING)
+    if fixed:
+        raise ValueError(f"a pick's {_listed(fixed)} {'is' if len(fixed) == 1 else 'are'} fixed when it is declared")
+    found = entries(root)
+    if not any(entry["n"] == n for entry in found):
+        raise ValueError(f"there is no pick {n}")
+    _write(root, [{**entry, **fields} if entry["n"] == n else entry for entry in found])
+
+
+def as_compared(entry: Mapping[str, Any]) -> dict[str, Any]:
+    """The pick as its comparison holds it (`Comparison.pick`)."""
+    return {key: entry[key] for key in ("n", "ordinal", "id", "level", "by", "goal")}

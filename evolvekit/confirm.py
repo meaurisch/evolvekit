@@ -72,7 +72,7 @@ __all__ = [
     "WORSE_CHANCE", "RULE_WORDS", "LEGACY_RULE_WORDS", "is_posterior", "apply_holm", "comparison_of",
     "read_on_row", "runs_can_help", "analysed", "PICKS_ALLOWED", "PICK_ALPHA", "PICK_ALPHA_STRICT", "FEW_CASES",
     "pick_alpha", "decide_measures", "apply_pick", "level_pct", "chance_pct", "pick_rule_words", "declare",
-    "complete_runs", "read_again",
+    "complete_runs", "read_again", "stored_check", "store",
 ]
 
 BASELINE = "baseline"
@@ -700,6 +700,16 @@ def _as_fixed(path: Path, measures: Sequence[Mapping[str, Any]], pick: Mapping[s
     return stored
 
 
+def stored_check(run_dir: Path, comparison: Comparison) -> Comparison | None:
+    """The check `comparison` as it is stored under its label, declared or read
+    (`looks`), without its runs; None before it was declared. Refused
+    (`ValueError`) when what is stored is not the check of the same roles, pick,
+    point and held-back cases, or cannot be read."""
+    stored = _as_fixed(Path(run_dir) / "confirm" / comparison.label / "comparison.json", comparison.measures,
+                       comparison.pick, candidates=comparison.candidates, instances=comparison.instances)
+    return None if stored is None else replace(comparison_of(stored), looks=_looks_of(stored))
+
+
 def declare(run_dir: Path, comparison: Comparison) -> Path:
     """Write down what `comparison` will judge before any of its runs: its
     `comparison.json` with its measures, their roles and its pick, no seeds,
@@ -707,9 +717,8 @@ def declare(run_dir: Path, comparison: Comparison) -> Path:
     is written again, with the same roles only; one that was read is refused."""
     _check_roles(comparison.measures, comparison.pick, comparison.candidates)
     path = Path(run_dir) / "confirm" / comparison.label / "comparison.json"
-    stored = _as_fixed(path, comparison.measures, comparison.pick, candidates=comparison.candidates,
-                       instances=comparison.instances)
-    if stored is not None and _looks_of(stored) >= 1:
+    stored = stored_check(run_dir, comparison)
+    if stored is not None and stored.looks >= 1:
         raise ValueError(f"the check '{comparison.label}' was read already: it cannot be declared again")
     declared = replace(comparison, seeds=[], looks=0, runs=[], per_candidate={})
     _atomic_write(path, json.dumps(declared.to_json(), indent=1))
@@ -986,11 +995,18 @@ def _compare(
     _analyse(comparison)
     if family:
         apply_holm(comparison.per_candidate, what=family)
-    (out_dir / "results.json").write_text(json.dumps(comparison.runs, indent=1), encoding="utf-8")
-    (out_dir / "comparison.json").write_text(json.dumps(comparison.to_json(), indent=1), encoding="utf-8")
-    (out_dir / "comparison.md").write_text(render_markdown(comparison), encoding="utf-8", newline="\n")
+    store(out_dir, comparison)
     events.emit("run_finished", stop_reason="comparison finished", candidates=len(jobs))
     heartbeat.stop(phase="finished")
+
+
+def store(out_dir: Path, comparison: Comparison) -> None:
+    """The comparison's files in `out_dir`: its runs first, then what it makes
+    of them, each whole or not there -- a process that dies in between leaves
+    the runs, from which the same read can be made again (`read_again`)."""
+    _atomic_write(out_dir / "results.json", json.dumps(comparison.runs, indent=1))
+    _atomic_write(out_dir / "comparison.json", json.dumps(comparison.to_json(), indent=1))
+    (out_dir / "comparison.md").write_text(render_markdown(comparison), encoding="utf-8", newline="\n")
 
 
 def _build_stage(config: Config) -> StageConfig:

@@ -37,7 +37,7 @@ from evolvekit.evaluate.signature import round_significant
 from evolvekit.evaluate.tradeoff import (GIVES_UP, Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin,
                                          over_limit)
 from evolvekit.events import read_events
-from evolvekit.harness import HarnessError
+from evolvekit.harness import HarnessError, picks
 from evolvekit.harness.compile import CONFIG
 from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, run_study_of, study_harness
 from evolvekit.harness.manifest import Harness
@@ -570,13 +570,13 @@ def _unguarded(goal: Goal, limits: Sequence[Guardrail], study: Study, harness: H
 
 
 def document_of(found: Pool, goal: Goal, *, study: str, limits: list[Guardrail] | None = None,
-                notes: Iterable[str] = ()) -> dict[str, Any]:
-    """The trade-off document of a pool read under `limits`, with `notes` after
-    its own."""
+                picks: Mapping[str, Any] | None = tradeoff.NO_PICKS, notes: Iterable[str] = ()) -> dict[str, Any]:
+    """The trade-off document of a pool read under `limits`, with the study's
+    `picks` (`picks.used`) and with `notes` after its own."""
     unguarded = _unguarded(goal, found.study.guardrails if limits is None else limits, found.study, found.harness, found.rules)
     try:
         return tradeoff.document(study=study, goal=goal, start=found.start, rows=found.rows, noise=found.noise,
-                                 rules=found.rules, per_case=found.per_case, notes=[*unguarded, *notes])
+                                 rules=found.rules, per_case=found.per_case, picks=picks, notes=[*unguarded, *notes])
     except ValueError as exc:
         raise HarnessError(str(exc)) from None
 
@@ -602,8 +602,10 @@ def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     root, goal_file = Path(root), Path(goal_file)
     run_dir = _run_dir(root, run_id)
     raw = _goal_file(goal_file)
-    goal, limits = parse_goal(raw, _study(root, run_dir), _harness(root, run_dir))
-    document = document_of(pool(run_dir, limits=limits, own_at_worst=True), goal, study=root.name, limits=limits)
+    study = _study(root, run_dir)
+    goal, limits = parse_goal(raw, study, _harness(root, run_dir))
+    document = document_of(pool(run_dir, limits=limits, own_at_worst=True), goal, study=root.name, limits=limits,
+                           picks=picks.used(root, study))
     return write(run_dir / document_name(goal_file), document), document
 
 

@@ -130,7 +130,7 @@ def test_the_study_ends_with_its_curve_and_nothing_checked_or_exported(root):
     assert (document["schema"], document["study"]) == (1, SLUG)
     assert [(m["kpi"], m["says"], m["direction"], m["at_worst"]) for m in document["goal"]["measures"]] == [
         ("total", "Total", "lower", {"value": 0.08, "relative": True}), ("picked_count", "Items picked", "higher", None)]
-    assert document["picks"] == {"allowed": 3, "used": []}
+    assert document["picks"] == {"allowed": 3, "used": [], "left": 3}
     assert len(on_curve(document)) >= 2 and document["suggested"]
 
 

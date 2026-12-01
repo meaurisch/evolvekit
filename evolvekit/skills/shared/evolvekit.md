@@ -144,7 +144,7 @@ A study that trades measures writes it as `runs/<id>/tradeoff.json` when its sea
 | `start` | `id`, `values` of the starting point |
 | `points` | one per combination that was run: `id`, `settings`, `round`, `values`, `gain_pct` (against the starting point, positive in the goal's direction), `noise_pct`, `full_data`, `on_curve`, `beaten_by`, `broke` (the limit it breaks, in words), `rank` |
 | `suggested` | points of the curve worth a look: `id`, `why` |
-| `picks` | `allowed`, `used` |
+| `picks` | `allowed`, `used` (the study's picks: `n`, `run`, `id`, `roles`, `decision`, `comparison`), `left`; `null` when they cannot be read |
 | `notes` | what a reader must know, in sentences; quote them as they are |
 
 A re-rank reorders what the search found under its own goal; a combination that only reached the quick look cannot be on the curve.

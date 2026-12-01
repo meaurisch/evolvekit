@@ -31,6 +31,7 @@ from evolvekit.harness.execute import (
     run_bakeoff,
     run_study,
 )
+from evolvekit.harness.picks import PickRefused
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -68,10 +69,15 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     run = resume_study if args.resume else run_study
                     job = run(root, args.run, models=models, log=log)
+    except PickRefused as exc:  # it never began: the run is as it was, and so is what it says
+        print(f"error: {exc}", file=sys.stderr, flush=True)
+        return 1
     except Exception as exc:  # noqa: BLE001 - job.json must say how it ended, whatever ended it
+        from evolvekit.app.jobs import going  # here: a run that goes well has no use for it
+
         traceback.print_exc()
         state = read_job(run_dir)
-        if state is None or state.get("phase") not in ("failed", "done", "stopped"):
+        if state is None or (state.get("phase") not in ("failed", "done", "stopped") and not going(run_dir, state)):
             # It ended before the run began (compiling, the preview): nothing wrote job.json yet.
             run_dir.mkdir(parents=True, exist_ok=True)
             Job.resume(run_dir, state or {"run_id": args.run}, "failed").finish(

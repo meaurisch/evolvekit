@@ -3071,6 +3071,49 @@ Unknown keys are refused by name.
   a campaign's run, a run per kind of case, a code study, a run whose starting
   point has no full-case results, and a goal file that cannot be read.
 
+### Picks of a trade-off
+
+The picks of a study are recorded in `<study>/picks.json`, one file for all its
+runs and goals, because a check spends the held-back cases: `{"schema": 1,
+"entries": [...]}`, absent before the first. An entry counts for a study when one
+of its `cases` (`{"name", "digest"}`) has the content of one of the study's
+held-back cases (by name where a content cannot be read), also after its run was
+deleted, and no entry is ever removed. A copy of a study (duplicate, export,
+another machine) has its own file. One that cannot be read refuses every pick,
+and nothing is written.
+
+- **Fixed before the first held-back case runs**: `n` (of every entry), `ordinal`
+  (the pick's place among those that count, "pick 1 of 3"), `run`, `id`,
+  `settings`, `by` (`person`, `bend` or `levels`), `goal` (the file name of the
+  trade-off document), `roles` (one per measure of the goal), `judged` (as the
+  comparison has them), `level`, `fixed_at`, `label` (`pick-<n>`), `comparison`
+  (relative to the study), `reread_of` (the pick whose stored runs answer this one)
+  and `cases`.
+- **How far its check came**: `state` (`checking`, `stopped`, `done`), `started_at`,
+  `finished_at`, `active_s`, `seeds` (its runs per case), `begun` (the runs per case
+  of the second read, written before its first run), `reads`, `decision` and
+  `limited_by` (`cases` when more runs could not help).
+- **The lock** is `<study>/picks.lock` (process, host and start), held by a check
+  from its start to its end and by a run that is resumed, continued or checked again
+  until `job.json` says so. Another one is refused while its process lives; one of a
+  process that is gone is taken over; one of another computer, or that cannot be
+  read, has to be deleted by hand.
+- **A process that dies** leaves a pick that checking the run again finishes: the
+  same roles and level, the runs that finished are not repeated, a read whose runs
+  are all there is read and not run again, and there is never a third read. Until
+  then the run is neither resumed nor continued, and no other pick begins.
+- **The files** are `confirm/pick-<n>/` in the run's folder; the runs of the
+  starting point are shared between the picks of a run (`confirm/picks/cache`). The
+  second read may take what the plan keeps for the final check, and never less time
+  than the first read took.
+- **`job.json`** of such a run has `search_finished_at`, while a pick is checked
+  `check` with its `label` and `pick`, and as `final` the standing pick -- its latest
+  *use*, else its latest finished one -- with `candidate`, `confirmed`, `decision`,
+  `seeds`, `comparison`, `pick`, `picks` (the entries of the run's finished ones),
+  `tradeoff`, and `unfinished` (a pick's number) while one is. A check that was
+  stopped before any was finished: `{"stopped": true, "pick", "tradeoff"}`. The
+  exports are the standing pick's.
+
 ### Code studies
 
 **What a code study is.** A settings study tries values; a code study tries

@@ -16,6 +16,7 @@ import html
 import io
 import json
 import math
+import os
 import re
 import shutil
 import socket
@@ -227,6 +228,11 @@ def phase(run_dir: Path) -> dict[str, Any]:
         # one that wrote the job is up, and has not written its first word yet.
         return {"phase": "starting", "started_at": job.get("started_at"), "plan": job.get("plan")}
     return job
+
+
+def going(run_dir: Path, job: dict[str, Any]) -> bool:
+    """Whether a process other than this one has the run, as its `job.json` (`job`) says."""
+    return job.get("pid") != os.getpid() and phase(run_dir).get("phase") in ("search", "check")
 
 
 def runs(root: Path) -> list[dict[str, Any]]:
