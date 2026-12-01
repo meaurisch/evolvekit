@@ -63,8 +63,8 @@ T3 (7), T4's `progress.tradeoff` and `tradeoff.json` at a run's end (8), the toy
   console named the starting point as the result. Resume: 270 fuzzed kills, no difference. The whole
   branch one review, one fix wave, one clean re-review.
 - **Statistician**, round 1: one Important finding (the settled margin was widened by the t factor
-  in the wrong direction: at 2 degrees of freedom and one measure 1 sd better, the search settled in
-  48 % of 1-window checks); decision 46, not widened. Round 2: clean.
+  in the wrong direction: at 2 degrees of freedom, with one of two measures 1 sd better, it called
+  the search settled in 48 % of cases); decision 46, not widened. Round 2: clean.
 - **`python benchmarks/operator_mixes.py --seeds 5`**, before and after: identical to the digit.
 
   | problem | lhs only | local only | mix |
