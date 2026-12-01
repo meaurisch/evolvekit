@@ -21,9 +21,13 @@ from evolvekit.confirm import (
     _level_summary,
     _chance2,
     _run_noise_of,
+    apply_pick,
+    chance_pct,
     confirm,
     decide,
+    decide_measures,
     decision_of,
+    level_pct,
     paired_summary,
     t_cdf,
     verdict_summary,
@@ -1394,3 +1398,176 @@ def test_failures_that_strike_both_sides_alike_say_use_or_worse_in_under_one_in_
               + ", ".join(f"false {a} {r:.4f} +- {se:.4f}" for a, (r, se) in rates.items()))
     for answer, (rate, se) in rates.items():
         assert rate + 2 * se < 0.10, f"{rate:.4f} of {studies} null comparisons said {answer} (2 SE = {2 * se:.4f})"
+
+
+# -- a level that is given: the picks of a study -----------------------------
+
+PICK_LEVEL = 1 - 0.05 / 3
+"""A level for these tests, whatever `PICK_ALPHA` is."""
+
+
+def test_one_measure_at_the_rules_own_chance_is_the_rule():
+    """K = 1 at `USE_CHANCE`: `decide` of that measure's summary, for every n >= 2 without failed runs."""
+    rng = random.Random(20261130)
+    seen = set()
+    for _ in range(300):
+        d = [rng.gauss(rng.uniform(-0.04, 0.04), rng.uniform(0.0, 0.03)) for _ in range(rng.randint(2, 8))]
+        s = verdict_summary(d, direction=rng.choice(["minimize", "maximize"]))
+        assert decide_measures([s["chance"]], level=USE_CHANCE) == decide(s), s
+        seen.add(decide(s))
+    assert seen == {"use", "keep", "worse"}
+    for same in (0.0, 0.02, -0.02):
+        s = verdict_summary([same] * 3, direction="minimize")
+        assert decide_measures([s["chance"]], level=USE_CHANCE) == decide(s)
+    for chance in (0.95, math.nextafter(0.95, 0), 0.05, math.nextafter(0.05, 1)):
+        assert decide_measures([chance], level=USE_CHANCE) == decide(_posterior_summary(chance)), chance
+
+
+def test_several_measures_are_use_only_when_each_passes():
+    assert decide_measures([0.9983, 0.9914], level=0.98333) == "use"
+    assert decide_measures([0.9983, 0.9914], level=0.995) == "keep"
+    assert decide_measures([0.99, 0.99], level=0.99) == "use", "at the level passes"
+    with pytest.raises(ValueError):
+        decide_measures([], level=PICK_LEVEL)
+
+
+def test_worse_divides_its_5_percent_over_the_measures():
+    assert decide_measures([0.0459], level=PICK_LEVEL) == "worse"
+    assert decide_measures([0.9983, 0.0459], level=PICK_LEVEL) == "keep"
+    assert decide_measures([0.02, 0.999], level=PICK_LEVEL) == "worse", "0.02 <= 0.025"
+    assert decide_measures([0.999, 0.02], level=PICK_LEVEL) == "worse", "whichever measure it is"
+    assert decide_measures([0.025, 0.999], level=PICK_LEVEL) == "worse"
+    assert decide_measures([0.02, 0.999, 0.999], level=PICK_LEVEL) == "keep", "0.02 > 0.0167"
+
+
+def test_a_measure_without_a_chance_is_keep():
+    """Decision 21: also beside a chance that alone would say worse."""
+    assert decide_measures([None, 0.999], level=PICK_LEVEL) == "keep"
+    assert decide_measures([None, 0.001], level=PICK_LEVEL) == "keep"
+    assert decide_measures([0.001, None], level=PICK_LEVEL) == decide_measures([None], level=PICK_LEVEL) == "keep"
+    assert decide_measures([0.999, math.nan], level=PICK_LEVEL) == "keep", "no number is no use"
+
+
+def test_the_answer_rises_with_each_chance_and_falls_with_the_level():
+    rng, order = random.Random(20261130), ["worse", "keep", "use"]
+    moved = 0
+    for _ in range(300):
+        chances = [rng.choice([rng.random(), 1 - 0.04 * rng.random(), 0.06 * rng.random()])
+                   for _ in range(rng.randint(1, 4))]
+        before = order.index(decide_measures(chances, level=PICK_LEVEL))
+        k = rng.randrange(len(chances))
+        higher = [c + (1 - c) * rng.random() if i == k else c for i, c in enumerate(chances)]
+        after = order.index(decide_measures(higher, level=PICK_LEVEL))
+        assert after >= before, (chances, higher)
+        assert order.index(decide_measures(chances, level=0.995)) <= before, chances
+        moved += after > before
+    assert moved > 20
+
+
+@pytest.mark.parametrize("measures, more_cases, strict", [
+    (1, 0, False), (2, 0, False), (3, 0, False), (3, 5, False),
+    (4, 0, True), (4, 5, True), (5, 5, True), (2, -1, True), (3, -1, True),
+])
+def test_the_level_of_a_pick_is_stricter_for_four_measures_and_for_few_cases(monkeypatch, measures, more_cases, strict):
+    from evolvekit import confirm as module
+
+    monkeypatch.setattr(module, "PICK_ALPHA", 0.02)
+    monkeypatch.setattr(module, "PICK_ALPHA_STRICT", 0.01)
+    assert module.pick_alpha(measures, module.FEW_CASES + more_cases) == (0.01 if strict else 0.02)
+
+
+def test_a_pick_is_never_judged_at_a_weaker_level_than_one_of_three():
+    from evolvekit.confirm import FEW_CASES, PICK_ALPHA, PICK_ALPHA_STRICT, PICKS_ALLOWED
+
+    assert PICKS_ALLOWED == 3 and 0 < PICK_ALPHA_STRICT <= PICK_ALPHA <= 0.05 / PICKS_ALLOWED
+    assert FEW_CASES in (3, 4)
+
+
+def test_a_level_in_percent():
+    assert level_pct(1 - 0.05 / 3) == "98.33 %" and level_pct(0.99) == "99 %" and level_pct(0.95) == "95 %"
+    assert level_pct(0.025) == "2.5 %" and level_pct(0.05 / 3) == "1.667 %"
+
+
+@pytest.mark.parametrize("chance, level, worse, words", [
+    (0.9914, 0.98333, 0.025, "99 %"), (0.9829, 0.98333, 0.025, "98 %"), (0.984, 0.98333, 0.025, "98.4 %"),
+    (0.0253, 0.98333, 0.025, "3 %"), (0.0249, 0.98333, 0.025, "2 %"), (0.5, 0.98333, 0.025, "50 %"),
+    (0.9834, 0.98333, 0.025, "98.34 %"), (0.0251, 0.98333, 0.0253, "2.5 %"),
+    (0.995, 0.98333, 0.025, "over 99 %"), (1.0, 0.98333, 0.025, "over 99 %"), (0.9949, 0.98333, 0.025, "99 %"),
+    (0.995, 0.995, 0.025, "over 99 %"), (0.0049, 0.98333, 0.025, "less than 1 %"),
+    (0.005, 0.98333, 0.025, "less than 1 %"), (0.0, 0.98333, 0.025, "less than 1 %"),
+    # By side, when two decimals do not tell either.
+    (0.983334, 1 - 0.05 / 3, 0.025, "at least 98.33 %"), (0.989999, 0.99, 0.025, "under 99 %"),
+    (0.016666, 0.98333, 0.016667, "at most 1.667 %"), (0.050001, 0.98333, 0.05, "over 5 %"),
+    # A level above 99.5 %: one decimal at least above 99 %, and never 100 %.
+    (0.9914, 0.998, 0.025, "99.1 %"), (0.996, 0.998, 0.025, "99.6 %"), (0.9979, 0.998, 0.025, "99.79 %"),
+    (0.9991, 0.998, 0.025, "99.9 %"), (0.9997, 0.998, 0.025, "99.97 %"), (1.0, 0.998, 0.025, "at least 99.8 %"),
+])
+def test_a_chance_in_percent_stays_on_its_side(chance, level, worse, words):
+    assert chance_pct(chance, level=level, worse=worse) == words
+
+
+def _sides(words: str, level: float, worse: float) -> tuple[bool, bool]:
+    """What a reader takes a chance for: at the level or above, at worse's or below."""
+    if words in ("over 99 %", f"at least {level_pct(level)}"):
+        return True, False
+    if words in ("less than 1 %", f"at most {level_pct(worse)}"):
+        return False, True
+    if words in (f"under {level_pct(level)}", f"over {level_pct(worse)}"):
+        return False, False
+    number = float(words.removesuffix(" %")) / 100  # a plain number, or it fails
+    return number >= level, number <= worse
+
+
+@pytest.mark.parametrize("level", [0.95, 0.975, 1 - 0.05 / 3, 0.99, 0.995, 0.9975])
+@pytest.mark.parametrize("measures", [1, 2, 3, 4])
+def test_a_chance_never_changes_side(level, measures):
+    worse, rng = 0.05 / measures, random.Random(20261130)
+    chances = [i / 999 for i in range(1000)]
+    for edge in (level, worse):
+        chances += [edge, math.nextafter(edge, 0), math.nextafter(edge, 1)]
+        chances += [min(1.0, max(0.0, edge + rng.choice([-1, 1]) * 10 ** rng.uniform(-9, -2))) for _ in range(200)]
+    for chance in chances:
+        words = chance_pct(chance, level=level, worse=worse)
+        assert _sides(words, level, worse) == (chance >= level, chance <= worse), (chance, words)
+        assert not words.startswith(("100", "0 ")), (chance, words)
+
+
+def _picked(*chances, reported=()) -> dict:
+    rows = [{"kpi": f"m{i}", "role": "must_gain" if i == 0 else "may_lose", "chance": c} for i, c in enumerate(chances)]
+    rows += [{"kpi": f"r{i}", "role": "report", "chance": c} for i, c in enumerate(reported)]
+    return {"summary": _posterior_summary(0.5), "measures": {"measures": rows, "decision": "keep"}}
+
+
+def test_a_pick_says_what_it_would_be_as_the_only_check():
+    def record(*chances, level=PICK_LEVEL) -> dict:
+        result = _picked(*chances)
+        apply_pick(result, level=level)
+        return result["holm"]
+
+    held = {"k": 3, "what": "picks", "own": "use", "passed": False, "level": PICK_LEVEL}
+    assert record(0.96, 0.999) == record(0.95) == record(math.nextafter(PICK_LEVEL, 0)) == held
+    assert record(PICK_LEVEL, 0.999) == {**held, "passed": True}
+    for chances, own in (((0.94, 0.999), "keep"), ((0.02, 0.999), "worse"), ((None, 0.999), "keep")):
+        assert record(*chances) == {**held, "own": own, "passed": True}, chances
+    assert record(0.992, 0.999, level=0.995) == {**held, "level": 0.995}, "the level is the one given"
+
+
+def test_a_reported_measure_is_no_matter_of_a_picks_level():
+    result = _picked(0.999, reported=(0.001, None))
+    apply_pick(result, level=PICK_LEVEL)
+    assert result["holm"]["own"] == "use" and result["holm"]["passed"] is True
+
+
+def test_a_failed_run_is_no_matter_of_the_level():
+    """A use that failed runs turn to keep passed its level: the record is made before they are looked at."""
+    result = {**_picked(0.999), "candidate_failed_pairs": 2, "baseline_failed_pairs": 0}
+    apply_pick(result, level=PICK_LEVEL)
+    assert result["holm"]["own"] == "use" and result["holm"]["passed"] is True
+
+
+def test_a_result_without_measures_is_no_pick():
+    for result in ({"summary": _posterior_summary(0.96)},
+                   {"summary": _posterior_summary(0.96), "levels": {"decision": "use"}}):
+        before = json.dumps(result)
+        apply_pick(result, level=PICK_LEVEL)
+        assert json.dumps(result) == before and decision_of(result) == "use"

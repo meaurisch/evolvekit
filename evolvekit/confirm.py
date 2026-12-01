@@ -69,7 +69,8 @@ __all__ = [
     "confirm", "Comparison", "ConfirmStopped", "paired_summary", "wilcoxon_signed_rank", "render_markdown",
     "t_cdf", "decide", "decision_of", "verdict_summary", "identical_runs", "USE_CHANCE", "USE_MARGIN_PCT",
     "WORSE_CHANCE", "RULE_WORDS", "LEGACY_RULE_WORDS", "is_posterior", "apply_holm", "comparison_of",
-    "read_on_row", "runs_can_help", "analysed",
+    "read_on_row", "runs_can_help", "analysed", "PICKS_ALLOWED", "PICK_ALPHA", "PICK_ALPHA_STRICT", "FEW_CASES",
+    "pick_alpha", "decide_measures", "apply_pick", "level_pct", "chance_pct",
 ]
 
 BASELINE = "baseline"
@@ -255,6 +256,89 @@ def apply_holm(results: Mapping[str, dict[str, Any]], *, what: str) -> None:
                 summary.pop("decision_label")
         if isinstance(summary, dict) or isinstance(r.get("levels"), dict):
             r["decision"] = decision_of(r)  # the answer after Holm; the summary's is before it
+
+
+PICKS_ALLOWED = 3
+"""The points of one study that may be checked; each is judged as one of them, whatever the number used."""
+
+PICK_ALPHA = 0.05 / 3
+"""One minus the chance "use" needs of a pick, by `pick_alpha`. This and
+`PICK_ALPHA_STRICT` are the only places the numbers are written."""
+
+PICK_ALPHA_STRICT = 0.05 / 3
+"""The same for a family of four measures, or of fewer held-back cases than `FEW_CASES`."""
+
+FEW_CASES = 3
+"""With fewer held-back cases than this a pick is judged at `PICK_ALPHA_STRICT`."""
+
+
+def pick_alpha(measures: int, cases: int) -> float:
+    """One minus the level of a pick: of the size of the family its measures
+    may range over and the number of held-back cases. It is asked once, when
+    a pick is declared; everything else takes the level from the comparison."""
+    return PICK_ALPHA_STRICT if measures >= 4 or cases < FEW_CASES else PICK_ALPHA
+
+
+def decide_measures(chances: Sequence[float | None], *, level: float) -> str:
+    """`decide` for a pick judged on several measures, each by the chance that
+    it passes: "worse" when some chance is `WORSE_CHANCE` / K or less (any of
+    the K measures can call it, so they share the 5 %), "use" when every one
+    is at least `level`, else "keep". A measure without a chance is "keep",
+    also beside one that would say "worse": it may be the reason. With one
+    measure at `USE_CHANCE` it is `decide` on that measure's summary."""
+    if not chances:
+        raise ValueError("decide_measures: needs at least one judged measure")
+    known = [c for c in chances if c is not None]
+    if len(known) < len(chances):
+        return "keep"
+    if any(c <= WORSE_CHANCE / len(known) for c in known):
+        return "worse"
+    return "use" if all(c >= level for c in known) else "keep"
+
+
+def apply_pick(result: dict[str, Any], *, level: float) -> None:
+    """Pay for the picks a study allows: a result judged on several measures
+    gets `result["holm"] = {"k", "what": "picks", "own", "passed", "level"}`.
+    `own` is what its chances would say as the study's only check (at
+    `USE_CHANCE`), `passed` is False only when that is "use" and at `level`
+    it is not: both of the chances alone, before failed runs are looked at.
+    `apply_holm` has no part in this family: a pick's answer may not move
+    when another is checked. A result without measures is left as it is."""
+    if "measures" not in result:
+        return
+    chances = [row["chance"] for row in result["measures"]["measures"] if row["role"] != "report"]
+    own = decide_measures(chances, level=USE_CHANCE)
+    result["holm"] = {"k": PICKS_ALLOWED, "what": "picks", "own": own,
+                      "passed": own != "use" or decide_measures(chances, level=level) == "use", "level": level}
+
+
+def level_pct(level: float) -> str:
+    """A level in percent, to four digits: "98.33 %", "99 %"."""
+    return f"{100 * level:.4g} %"
+
+
+def chance_pct(chance: float, *, level: float, worse: float) -> str:
+    """The chance of a pick in percent, never on the far side of `level` or of
+    `worse`: whole, else with the first of one or two decimals that stays on
+    its side, else by its side ("at least 98.33 %", "under 99 %"). 99.5 % and
+    above is "over 99 %", unless the level itself is above 99.5 %: then a
+    chance above 99 % has a decimal at least, and is never "100 %". Below
+    0.5 % is "less than 1 %"."""
+    fine = level > 0.995
+    if chance >= 0.995 and not fine:
+        return "over 99 %"
+    if chance <= 0.005:  # 0.5 % itself would round to 0 %
+        return "less than 1 %"
+    for digits in range(1 if fine and chance > 0.99 else 0, 3):
+        text = f"{100 * chance:.{digits}f}"
+        shown = float(text) / 100
+        if shown < 1 and (shown >= level) == (chance >= level) and (shown <= worse) == (chance <= worse):
+            return f"{text} %"
+    if chance >= level:
+        return f"at least {level_pct(level)}"
+    if chance <= worse:
+        return f"at most {level_pct(worse)}"
+    return f"under {level_pct(level)}" if level - chance < chance - worse else f"over {level_pct(worse)}"
 
 
 def read_on_row(levels: dict[str, Any]) -> dict[str, Any] | None:
