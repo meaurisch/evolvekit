@@ -837,7 +837,7 @@ def _refused(exc: Exception) -> RefusedPick:
 
 
 def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
-              goal: Path | None = None) -> dict[str, Any]:
+              goal: Path | None = None, report: Any = ()) -> dict[str, Any]:
     """What a pick of the point `id` of run `run` would check (`PickPlan.to_json()`), and `pick`: the number
     it is to be declared with in the study's ledger (`n`), its place among the picks that count for its
     held-back cases (`ordinal`, "pick 1 of 3"), `allowed` and `finishes` -- true when it finishes the run's
@@ -850,7 +850,7 @@ def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[s
     except AppError as exc:
         raise RefusedPick(str(exc), 404) from None
     try:
-        entry = picks.finishes(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal)
+        entry = picks.finishes(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal, report=list(report))
         if entry is not None:
             try:
                 plan = picks.entry_plan(root, entry)
@@ -858,7 +858,7 @@ def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[s
                 raise picks.PickRefused(f"pick {entry['n']} cannot be read: {exc}") from None
             return {**plan.to_json(), "pick": {"n": entry["n"], "ordinal": entry.get("ordinal") or entry["n"],
                                                "allowed": PICKS_ALLOWED, "finishes": True}}
-        plan = picks.plan_pick(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal)
+        plan = picks.plan_pick(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal, report=list(report))
         every = picks.entries(root)
     except picks.PickRefused as exc:
         raise _refused(exc) from None
@@ -901,7 +901,7 @@ def _pick_claim(root: Path) -> Iterator[None]:
 
 
 def pick(home: Any, root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
-         goal: Path | None = None) -> dict[str, Any]:
+         goal: Path | None = None, report: Any = ()) -> dict[str, Any]:
     """Check the point `id` of run `run` on the held-back cases: planned (`pick_plan`, `RefusedPick`), then,
     under the study's claim (`_pick_claim`: a second session is refused here), launched at once:
     `job.py --pick ID [roles]`, or `--pick ID --finish N` for the run's pick whose check is not finished. The
@@ -909,10 +909,11 @@ def pick(home: Any, root: Path, run: str, id: str, *, gain: Any = (), may_lose: 
     `picks.json` stay as they were, and so does `launch.json` (`_launch(restore=True)`). `{"run", "pick": n}`,
     n the number it is to be declared with (`pick_plan`); `study pick --wait` checks that it was."""
     run_dir = run_folder(root, run)
-    planned = pick_plan(root, run, id, gain=gain, may_lose=may_lose, goal=goal)
+    planned = pick_plan(root, run, id, gain=gain, may_lose=may_lose, goal=goal, report=report)
     said = planned["pick"]
     extra = ["--pick", id, "--finish", str(said["n"])] if said["finishes"] else [
         "--pick", id, *(f"--gain={kpi}" for kpi in gain), *(f"--may-lose={kpi}={text}" for kpi, text in (may_lose or {}).items()),
+        *(f"--report={kpi}" for kpi in report),
         *([f"--goal={Path(goal).resolve()}"] if goal is not None else [])]
     with _pick_claim(root):
         if running(root):

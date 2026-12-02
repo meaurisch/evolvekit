@@ -337,6 +337,11 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
         "ci95": list(row["ci95"]) if percent and row.get("ci95") else None,
         "range90": list(row["range90"]) if percent and row.get("range90") else None,
         "worst_pct": _number(row.get("worst")) if percent else None,
+        # The range a pick's page draws: at its own level, its low end the sentence's "at least" (statistician 2,
+        # J2); none for a measure whose gains tie, which moved the same on every held-back case.
+        "bound_pct": _number(row.get("bound")) if percent else None,
+        "range_pct": list(row["range_at_level"]) if percent and row.get("range_at_level") else None,
+        "range_name": f"{level_pct(2 * level - 1)} range", "tied": bool(row.get("tied")),
         "chance": chance, "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
         "rule": pick_rule_words(level) + (LEVELS_PICK if pick.get("by") == "levels" else ""),
         "numbers_from": {"measure": measures.get("read_on"), "kpi": row.get("kpi"), "role": row.get("role"),
@@ -346,7 +351,7 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
     line, left = pick_line(result, what), _left_words(picked)
     if result.get("identical"):
         return {**base, "mean": None, "ci95": None, "range90": None, "chance": None, "chance_words": "", "worst_pct": None,
-                "decision": "keep", "state": "same", "line": line,
+                "bound_pct": None, "range_pct": None, "decision": "keep", "state": "same", "line": line,
                 "advice": f"{keep} for now: nothing in these runs tells the change from today's.{left}"}
     if decision == "use":
         return {**base, "state": "confirmed", "line": line,
@@ -739,6 +744,7 @@ def _pick_measures(study: Any, harness: Any, measures: dict[str, Any]) -> list[d
             "ci95_pct": list(row["ci95"]) if percent and row.get("ci95") else None,
             "range90_pct": list(row["range90"]) if percent and row.get("range90") else None,
             "worst_pct": _number(row.get("worst")) if percent else None,
+            "bound_pct": _number(row.get("bound")) if percent else None, "tied": bool(row.get("tied")),
             "chance": chance,
             "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
             "gain_chance": _number(row.get("gain_chance")), "judged": row.get("role") != "report",

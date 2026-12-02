@@ -243,6 +243,8 @@ class Pool:
     study: Study
     harness: Harness
     per_case: dict[str, list[float]] = field(default_factory=dict)
+    unchanged: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """By combination, the measures whose every run at the last stage gave exactly the starting point's value."""
 
 
 def _finite(value: Any) -> float | None:
@@ -524,7 +526,15 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None, own_at_worst: bool = 
         known = [value for value in values if value is not None]
         if len(known) == len(asked):
             per_case[kpi] = [fmean(known[i:i + final.seeds]) for i in range(0, len(known), final.seeds)]
-    return Pool(rows, start, noise, rules, study, harness, per_case)
+    unchanged: dict[str, tuple[str, ...]] = {}
+    for row in rows:
+        own, base = runs.get(row.id, {}), runs.get(start_id, {})
+        same = tuple(kpi for kpi in rules if asked and all(
+            (a := _finite(own.get(key, {}).get(kpi))) is not None and (b := _finite(base.get(key, {}).get(kpi))) is not None
+            and abs(a - b) <= 1e-12 * max(1.0, abs(a), abs(b)) for key in asked))
+        if same and row.id != start_id:
+            unchanged[row.id] = same
+    return Pool(rows, start, noise, rules, study, harness, per_case, unchanged)
 
 
 def _run_dir(root: Path, run: str) -> Path:

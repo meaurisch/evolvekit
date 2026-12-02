@@ -20,6 +20,7 @@ from evolvekit import confirm
 from evolvekit.confirm import FEW_CASES, PICK_ALPHA, PICK_ALPHA_STRICT, pick_alpha
 from evolvekit.harness import picks
 from evolvekit.harness.picks import MIN_CASES, SECOND_READ
+from evolvekit.harness.plan import CHECK_SEEDS
 from picks_null import BLOCK, SETTINGS, Cell, Rule, rates
 from test_picks import ran  # noqa: F401  (a fixture)
 from test_picks import some_point
@@ -129,15 +130,13 @@ def test_the_informed_chooser_says_use_in_under_10_percent_of_null_studies(setti
 # -- gains that tie (statistician 1, C1) ---------------------------------------------------------
 
 
-LATTICE_AFTER = {("lattice -1, 0, +1", 2): 0.0, ("lattice -1, 0, +1", 3): 0.0, ("lattice -1, 0, +1", 4): 0.0,
-                 ("lattice 0 (60 %), -1, +1 (20 % each)", 2): 0.0, ("lattice 0 (60 %), -1, +1 (20 % each)", 3): 0.0,
-                 ("lattice 0 (60 %), -1, +1 (20 % each)", 4): 0.0, ("lattice -2 to +2", 2): 0.0,
-                 ("lattice -2 to +2", 3): 0.0, ("lattice -2 to +2", 4): 1 - (1 - 14 / 625) ** 3}
-"""Three search-only picks' false "use" in each lattice world, exactly (`picks_null.lattice_exact`, measured
-first; the build log, project 3 / statistician 1). Only steps of -2 to +2 on four held-back cases keep a "use",
-and from no pattern that ties: 2, 2, 1, 1 (t chance 99.31 %) and 2, 1, 1, 1 (99.23 %) in any order, 6 + 4 of
-the 625 patterns, and 2, 2, 2, 1 (4). Before gains that tie were read by the sign-flip bound: 29.77, 10.70,
-3.66; 11.53, 2.38, 0.48; 22.13, 4.72, 7.49 %."""
+LATTICE_BEFORE = {"lattice -1, 0, +1": (29.77, 10.70, 3.66), "lattice 0 (60 %), -1, +1 (20 % each)": (11.53, 2.38, 0.48),
+                  "lattice -2 to +2": (22.13, 4.72, 7.49)}
+"""Three search-only picks' false "use" in % on 2, 3 and 4 held-back cases, exactly, before gains that tie were
+read by their signs (statistician 1). After round 1's tie rule only -2 to +2 on four cases kept one: 6.57 %,
+from near-ties (2, 2, 1, 1 and 2, 1, 1, 1 in any order, and 2, 2, 2, 1), which J1 of statistician 2 reads by
+their signs too. Now every one is 0: on six cases or fewer the signs cannot show 99 % (the build log, project 3,
+statisticians 1 and 2)."""
 
 
 @pytest.mark.parametrize("setting", list(sim.LATTICES))
@@ -148,7 +147,7 @@ def test_picks_of_gains_that_tie_say_a_false_use_in_under_10_percent_exactly(set
         one, three = sim.lattice_exact(Cell(setting, 2, cases=m), pick_alpha(2, m))
         with capsys.disabled():
             print(f"\n{setting}, m = {m}: one pick {100 * one:.2f} %, three search-only picks {100 * three:.2f} %")
-        assert three == pytest.approx(LATTICE_AFTER[(setting, m)], abs=5e-7) and three < 0.10
+        assert three == 0.0 and LATTICE_BEFORE[setting][m - 2] > 0
 
 
 def test_both_choosers_run_in_a_lattice_world():
@@ -160,6 +159,18 @@ def test_both_choosers_run_in_a_lattice_world():
     assert all(rate.rate == 0.0 for rate in found.values()), "no pattern on four cases passes at 99 %"
     world = sim._World(random.Random(1), cell)
     assert world.start == world.runs(random.Random(2)) and {x for c in world.start for i in c for x in i} == {0.0}
+
+
+def test_a_world_of_whole_counts_from_unequal_starts_is_read_by_its_signs():
+    """J1 (b): whole counts of 3 to 8 a case, compared in percent: one step on every case is no tie in percent,
+    yet the values are whole, so the signs decide. 40 studies, seed 4."""
+    cell = Cell("counts 3 to 8, -2 to +2", 3, cases=4)
+    world = sim._World(random.Random(1), cell)
+    assert all(3 <= n <= 8 for row in world.counts for n in row)
+    runs = sim._runs_of(world, world.combination(random.Random(2), 0), ["a", "b", "c", "d"], [CHECK_SEEDS[0]])
+    assert all(float(v).is_integer() and v > 0 for run in runs for v in run["kpis"].values())
+    found = rates([cell], Rule(PICK_ALPHA, SECOND_READ), 40, 4, choosers=("search only", "informed"), block=20)
+    assert all(rate.rate == 0.0 for rate in found.values())
 
 
 def _declared_on(ran, home: Path, cases: int) -> float:  # noqa: F811

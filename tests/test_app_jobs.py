@@ -728,6 +728,18 @@ def test_a_pick_is_launched_and_checked_by_the_app_s_process(toy_app, toy, world
     assert (status, said) == (409, {"error": "pick 1 checked that point with these roles"}) and snapshot(toy) == before
 
 
+def test_a_pick_of_the_api_may_report_a_measure(toy_app, toy, world, monkeypatch):  # noqa: F811
+    set_to(world, USE)
+    launched = launched_here(monkeypatch)
+    point = points(toy)[0]
+    status, answer = call(toy_app, "POST", f"/api/studies/{TOY}/pick", {"run": "r1", "id": point, "gain": ["total"],
+                                                                        "report": ["picked_count"]})
+    assert (status, answer) == (200, {"run": "r1", "pick": 1})
+    assert launched == [["--pick", point, "--gain=total", "--report=picked_count"]]
+    assert picks.entries(toy)[0]["roles"]["picked_count"]["role"] == "report"
+    assert call(toy_app, "POST", f"/api/studies/{TOY}/pick", {"id": point, "report": "picked_count"})[0] == 400
+
+
 @pytest.mark.parametrize("body, status", [
     ({}, 400), ({"id": 3}, 400), ({"id": "P", "gain": "total"}, 400), ({"id": "P", "may_lose": ["picked_count"]}, 400),
     ({"id": "P", "may_lose": {"picked_count": True}}, 400), ({"id": "P", "goal": 2}, 400),

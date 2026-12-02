@@ -367,11 +367,12 @@ def _one_of_each(cases: Sequence[Mapping[str, Any]]) -> None:
 
 
 def plan_pick(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), may_lose: Mapping[str, str] | None = None,
-              goal_file: Path | None = None) -> PickPlan:
+              goal_file: Path | None = None, report: Sequence[str] = ()) -> PickPlan:
     """What a pick of `point` of the run `run_id` would check: under the run's
     own goal, or the one of `goal_file` (as `study rerank` reads it; the
     study's first pick only), with the pre-filled roles changed by `gain` (the
-    measures that must gain) and `may_lose` (an `allowance` by measure).
+    measures that must gain), `may_lose` (an `allowance` by measure) and
+    `report` (the measures shown, not judged; one must still gain).
     Nothing is run or written; what cannot be checked is refused in one
     sentence (`PickRefused`; `PickNotFound` when the run or the point is not there)."""
     from evolvekit.app import AppError, jobs
@@ -386,7 +387,7 @@ def plan_pick(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), 
     try:
         run_dir = rerank._run_dir(root, run_id)  # noqa: SLF001
         searched(run_id, read_job(run_dir) or {})
-        return _plan(root, run_dir, point, gain=gain, may_lose=may_lose or {}, goal_file=goal_file)
+        return _plan(root, run_dir, point, gain=gain, may_lose=may_lose or {}, goal_file=goal_file, report=report)
     except PickRefused:
         raise
     except HarnessError as exc:
@@ -409,7 +410,7 @@ def allowances(asked: Sequence[str]) -> dict[str, str]:
 
 
 def finishes(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), may_lose: Mapping[str, str] | None = None,
-             goal_file: Path | None = None) -> dict[str, Any] | None:
+             goal_file: Path | None = None, report: Sequence[str] = ()) -> dict[str, Any] | None:
     """The run's pick whose check is not finished, when a pick of `point` asks for that one: the same point,
     and no roles, or roles and a goal it has (an `allowance` read as the same amount). None for any other
     pick, which `plan_pick` judges (and refuses while that one is not finished). Its ledger as `entries`."""
@@ -421,7 +422,7 @@ def finishes(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), m
     if goal_file is not None and rerank.document_name(Path(goal_file)) != entry.get("goal"):
         return None
     roles = {kpi: Role.from_json(raw) for kpi, raw in entry["roles"].items()}
-    if any(roles.get(kpi) != Role("must_gain") for kpi in gain):
+    if any(roles.get(kpi) != Role("must_gain") for kpi in gain) or any(roles.get(kpi) != Role("report") for kpi in report):
         return None
     for kpi, text in (may_lose or {}).items():
         try:
@@ -542,7 +543,7 @@ def first_pick(root: Path, run_id: str) -> PickPlan | str:
 
 
 def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_lose: Mapping[str, str],
-          goal_file: Path | None) -> PickPlan:
+          goal_file: Path | None, report: Sequence[str] = ()) -> PickPlan:
     """`plan_pick` of a run that is known to be one that can be picked from."""
     from evolvekit.harness import rerank
     from evolvekit.harness.execute import TRADEOFF
@@ -580,8 +581,10 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     # Goals in order pre-fill by their order (`roles_of_levels`); where that says nothing, by the search's numbers.
     prefilled: dict[str, Role | None] = dict(roles_of_levels(entry, goal, document["start"], per_case=found.per_case)
                                              or prefill(entry, measures, found.start, gains=gains, margins=margins))
-    roles = _changed(prefilled, measures, found.start, gain=gain, may_lose=may_lose)
+    roles = _changed(prefilled, measures, found.start, gain=gain, may_lose=may_lose, report=report)
     notes = () if any(_gains(m.kpi, gains, margins) for m in measures) else (NO_GAIN,)
+    notes += tuple(unchanged_note(_says(m), _different(cases)) for m in measures
+                   if roles[m.kpi].role == "may_lose" and m.kpi in found.unchanged.get(point, ()))
     return PickPlan(
         id=point, settings=entry["settings"], goal=TRADEOFF if goal_file is None else rerank.document_name(Path(goal_file)),
         cases=cases, measures=measures, roles=roles,
@@ -656,20 +659,40 @@ def _point(document: Mapping[str, Any], run_id: str, point: str) -> Mapping[str,
     return entry
 
 
+def unchanged_note(says: str, cases: int) -> str:
+    """The plan's note on a measure that may lose and that the search shows exactly unchanged on every case
+    of the point: on the held-back cases too it can then show no more than the sign-flip bound of that many
+    cases, 1 - 2^-n, short of the chance a pick needs below seven held-back cases (eight at the strict
+    level); reported, it is shown and not judged. The level itself is asked only when a pick is declared."""
+    from evolvekit.confirm import chance_pct
+
+    most = chance_pct(1.0 - 0.5 ** cases, level=1.0, worse=0.0)
+    return (f"{says} was exactly the starting point's on every case of the search: if it is on the {cases} "
+            f"held-back cases too, they can show at most {most} that it loses no more, and a pick on such a measure "
+            "says use only on seven held-back cases or more (eight at the strict level); to show it without judging "
+            "it, report it (--report)")
+
+
 def _changed(prefilled: Mapping[str, Role | None], measures: Sequence[tradeoff.Measure], start: tradeoff.Start, *,
-             gain: Sequence[str], may_lose: Mapping[str, str]) -> dict[str, Role]:
-    """The pre-filled roles with the changes asked for."""
+             gain: Sequence[str], may_lose: Mapping[str, str], report: Sequence[str] = ()) -> dict[str, Role]:
+    """The pre-filled roles with the changes asked for: `report` names measures shown, not judged."""
     by_name = {m.kpi: m for m in measures}
-    for kpi in (*gain, *may_lose):
+    for kpi in (*gain, *may_lose, *report):
         if kpi not in by_name:
             raise PickRefused(f"{kpi} is not a measure of this goal; it has {_listed(list(by_name))}")
     for kpi in may_lose:
         if kpi in gain:
             raise PickRefused(f"{_says(by_name[kpi])}: either it must gain or it may lose, not both")
+    for kpi in report:
+        if kpi in gain or kpi in may_lose:
+            raise PickRefused(f"{_says(by_name[kpi])}: a measure that is reported is not judged, so it neither must "
+                              "gain nor may lose")
     roles: dict[str, Role] = {}
     for m in measures:
         role = prefilled[m.kpi]
-        if m.kpi in gain:
+        if m.kpi in report:
+            role = Role("report")
+        elif m.kpi in gain:
             role = Role("must_gain")
         elif m.kpi in may_lose:
             role = allowance(may_lose[m.kpi], m, start)

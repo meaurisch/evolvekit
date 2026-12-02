@@ -595,3 +595,57 @@ of a may-lose measure names whose chance it is (I2); a pick that would pass alon
 needs (M4); the reference says what a copied study and a changed held-back case file do to the count
 (I3, M2). The one-measure check, goals in order, bake-offs and kinds of case are unchanged, and
 `tests/golden/verdicts.json` is byte-identical.
+
+### Project 3 / statistician 2: measures in whole steps read by their signs (2026-12-02)
+
+The statistician's J1: after round 1 the informed chooser still read a false *use* in up to 14.12 ± 0.35 %
+of studies on measures whose values are whole steps (three measures, four held-back cases, steps −2 to +2;
+13.56 % on five cases; 11.51 % on whole counts from unequal starts compared in percent), from near-ties
+such as 2, 1, 1, 1 that a posterior on four cases reads as 99.2 %. Now a pick's measure is read by its
+signs (`confirm._by_signs`) when two per-case gains are the same to the last bits, or when its values
+have a quantum (`confirm.quantum`: the fewest decimals, at most six, that make every value of it in the
+comparison whole; then the gcd of their differences) and its per-case differences in its own units lie
+within one quantum of each other. Its chance is then the exact sign-flip chance
+(`confirm.sign_flip_chance`): of the 2^n sign patterns of the per-case distances from the line, the share
+whose sum stays short of the observed one when that is beyond the line, the share at or below it when it
+is short, 0.5 on the line; counted by halves up to 30 cases, the normal limit of the same sum beyond.
+Its "gains at least" is no higher than its smallest per-case gain.
+
+**Re-measured through the real path** (`python tests/picks_null.py --whole-steps --studies 10000
+--processes 3`): `WHOLE_STEP_CELLS`, each at the level a pick on it is read at, the second read for
+`SECOND_READ`, both choosers, 10 000 studies a cell, **seed 2606**, fixed in the code and written down
+before any result. The count worlds (`picks_null.COUNTS`): a starting count of 3 to 8 per study, measure
+and held-back case, repeated on every run, plus a step of the setting's shares, compared in percent.
+About 9 minutes on three processes.
+
+| world | measures | held-back cases | level | search only | informed with (b) | informed without (b) |
+|---|--:|--:|--:|--:|--:|--:|
+| steps −2 to +2 | 3 | 4 | 99 % | 0.00 | 0.00 | 0.00 |
+| steps −2 to +2 | 2 | 4 | 99 % | 0.00 | 0.00 | 0.00 |
+| steps −1, 0, +1 | 3 | 5 | 99 % | 0.00 | 0.00 | 0.00 |
+| steps −2 to +2 | 3 | 5 | 99 % | 0.00 | 0.00 | 0.00 |
+| steps −1, 0, +1 | 3 | 6 | 99 % | 0.00 | 0.00 | 0.00 |
+| steps −2 to +2 | 3 | 6 | 99 % | 0.00 | 0.00 | 0.00 |
+| counts 3 to 8, −1, 0, +1 | 2 | 4 | 99 % | 0.00 | 0.00 | 0.00 |
+| counts 3 to 8, −1, 0, +1 | 3 | 4 | 99 % | 0.00 | 0.00 | 0.00 |
+| counts 3 to 8, −2 to +2 | 2 | 4 | 99 % | 0.00 | 0.00 | 0.00 |
+| counts 3 to 8, −2 to +2 | 3 | 4 | 99 % | 0.00 | 0.00 | 0.00 |
+
+Not one false *use* in 100 000 studies, by any chooser: on six held-back cases or fewer the signs cannot show 99 %
+(1 − 2^−6 = 98.4 %), and in these worlds every measure is read by its signs. The exact lattice table of
+statistician 1 (`--lattice`) is now 0.00 in every row. The reference's "Who the 10 % is for" claims the
+10 % for both choosers again.
+
+**The Gaussian worlds do not trigger it.** Counted with a wrapper of `_analyse_measures` through
+`picks_null.rates` (one process, 2000 studies a cell, seed 2707): "no repeated runs", three measures, four
+cases, 41 325 measure reads, 0 by signs; "cases noisier than runs", two measures, two cases, 28 618, 0;
+"runs noisier than cases", three measures, four cases, 46 233, 0. Values of the form 100·e^x have no
+quantum within six decimals, and two equal per-case gains have probability 0, so the Gaussian tables
+above stand as they are.
+
+Also in this round: a pick's page draws its range at the comparison's own level (`bound_pct`,
+`range_pct`, `range_name`), whose low end is its sentence's "at least", and no range for a measure that
+moved the same on every held-back case (J2); `study pick --report MEASURE` and the API's `report` show a
+measure without judging it, and the plan notes a may-lose measure the search shows exactly unchanged
+(J3); a measure whose gains tie is said by what it did on every held-back case (K2); the reference and
+the skill name the class "values in whole steps of some unit" (K3).

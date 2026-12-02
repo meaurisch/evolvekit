@@ -89,12 +89,14 @@
   };
 
   /** The caption under a pick's range: `pickChance`, or, on a keep that failed more runs than the
-      starting point, that the chance does not decide; then the range when it has one (a measure compared
-      in percent). */
+      starting point, that the chance does not decide; then the range at the pick's own level when it has
+      one (`EK.shownRange`: a measure compared in percent), whose low end is the sentence's "at least"; for
+      a measure that moved the same on every held-back case (`tied`), that, and no range. */
   EK.pickCaption = function (f) {
-    var r = EK.shownRange({ mean: 0, range90: f.range90, ci95: f.ci95 });
+    var r = EK.shownRange(Object.assign({}, f, { mean: f.mean != null ? f.mean : 0 }));
     var said = f.decision === "keep" && f.failed_more ? "The chance does not decide: it failed " + f.failed_more + " run" + (f.failed_more === 1 ? "" : "s") + " the starting point finished" : EK.pickChance(f);
-    return [said, r ? EK.rangeWords(r[1], r[2], r[3], r[4]) : ""].filter(Boolean).join(" · ");
+    var same = f.tied && f.mean != null ? "The same on every held-back case: " + EK.better(f.mean, 1) : "";
+    return [said, r ? EK.rangeWords(r[1], r[2], r[3], r[4]) : same].filter(Boolean).join(" · ");
   };
 
   /** What a start of a scheduled study says (POST /start's `scheduled` answer): "Scheduled: next window

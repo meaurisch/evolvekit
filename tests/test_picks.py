@@ -771,6 +771,67 @@ def test_a_change_that_cannot_be_is_refused_by_the_measure_s_name(root):
     assert refused(root, point, may_lose={"total": "much"}).startswith("Total: expected a tolerance")
 
 
+def test_a_measure_can_be_reported_and_the_level_stays_that_of_the_family(root):
+    """Statistician 2, J3: `report` shows a measure without judging it. One must still gain; the family, and so
+    the level, is the goal's measures, not the judged ones."""
+    point = some_point(root)
+    plan = plan_pick(root, "r1", point, gain=["total"], report=["picked_count"])
+    assert plan.roles == {"total": GAIN, "picked_count": Role("report")}
+    assert [m["role"] for m in plan.judged()] == ["must_gain", "report"]
+    assert "Items picked is reported, not judged" in plan.to_json()["words"]
+    assert refused(root, point, gain=["total"], report=["total"]) == (
+        "Total: a measure that is reported is not judged, so it neither must gain nor may lose")
+    assert refused(root, point, report=["total", "picked_count"]) == (
+        "a check has to show a gain: say which must gain, Total or Items picked")
+    assert refused(root, point, report=["wait"]).startswith("wait is not a measure of this goal")
+    with picks.study_lock(root):
+        entry = picks.declare(root, root / "runs" / "r1", plan, by="person")
+    assert entry["level"] == 1 - confirm.pick_alpha(2, 3), "two measures in the family, one judged"
+    assert picks.family(picks.entries(root)) == ("total", "picked_count")
+
+
+def test_finishing_a_pick_reads_its_reported_measures_too(root):
+    point = some_point(root)
+    plan = plan_pick(root, "r1", point, gain=["total"], report=["picked_count"])
+    with picks.study_lock(root):
+        picks.declare(root, root / "runs" / "r1", plan, by="person")
+    assert picks.finishes(root, "r1", point, gain=["total"], report=["picked_count"])["n"] == 1
+    assert picks.finishes(root, "r1", point, report=["total"]) is None
+
+
+def test_the_plan_notes_a_measure_that_may_lose_and_the_search_shows_unchanged(root, monkeypatch):
+    """J3: a may-lose measure the point leaves exactly as it was on every case of the search caps a pick on
+    three held-back cases at 1 - 1/8 (88 %): the plan says so, and that it may be reported. Not once it is."""
+    point = some_point(root)
+    real = rerank.pool
+    monkeypatch.setattr(rerank, "pool", lambda *a, **kw: replace(real(*a, **kw), unchanged={point: ("picked_count",)}))
+    plan = plan_pick(root, "r1", point, gain=["total"], may_lose={"picked_count": "3 %"})
+    said = [note for note in plan.notes if note.startswith("Items picked")]
+    assert said == ["Items picked was exactly the starting point's on every case of the search: if it is on the 3 "
+                    "held-back cases too, they can show at most 88 % that it loses no more, and a pick on such a "
+                    "measure says use only on seven held-back cases or more (eight at the strict level); to show it "
+                    "without judging it, report it (--report)"]
+    assert not any(n.startswith("Items picked") for n in plan_pick(
+        root, "r1", point, gain=["total"], report=["picked_count"]).notes)
+    assert not any(n.startswith("Total") for n in plan.notes), "a measure that must gain is not noted"
+
+
+def test_the_pool_knows_the_measures_a_combination_left_exactly_as_they_were(root):
+    point, start = some_point(root), start_id(root)
+    path = root / "runs" / "r1" / "events.jsonl"
+    events = list(read_jsonl(path))
+    final = next(e["stage"] for e in events if e.get("type") == "eval_finished" and e.get("candidate_id") == point)
+    of_start = {(e.get("instance"), e.get("seed")): e["kpis"] for e in events if e.get("type") == "eval_finished"
+                and e.get("candidate_id") == start and e.get("stage") == final and e.get("ok")}
+    for e in events:
+        if e.get("type") == "eval_finished" and e.get("candidate_id") == point and e.get("stage") == final:
+            e["kpis"] = {**e["kpis"], "picked_count": of_start[(e.get("instance"), e.get("seed"))]["picked_count"]}
+    path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+    found = rerank.pool(root / "runs" / "r1", limits=None)
+    assert "picked_count" in found.unchanged[point] and "total" not in found.unchanged[point]
+    assert start not in found.unchanged
+
+
 def test_a_start_of_0_needs_to_be_told_what_may_be_lost(root):
     """Nothing the search measured says how much: no loss and no noise on a starting value of 0."""
     point, start = some_point(root), start_id(root)

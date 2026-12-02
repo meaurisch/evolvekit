@@ -46,9 +46,10 @@ import math
 import re
 import statistics
 import threading
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
-from statistics import fmean
+from statistics import NormalDist, fmean
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from evolvekit.candidate import SEED_OPERATOR, Candidate, splice_block
@@ -1483,24 +1484,117 @@ def _tied(gains: Sequence[float], size: float) -> bool:
     return len(gains) >= 2 and posterior_mean_t(gains).scale <= _TIE * size
 
 
-def _chance_beyond(gains: Sequence[float], read_at: float, size: float) -> float:
+QUANTUM_PLACES = 6
+"""The most decimal places a measure's values may need to be whole steps of a quantum (`quantum`)."""
+
+
+def quantum(values: Sequence[float]) -> float | None:
+    """The step every one of `values` is a whole number of, from the values
+    themselves: the smallest d of 0 to `QUANTUM_PLACES` at which every value
+    times 10^d is whole (to 1e-9 of its size), then the greatest common
+    divisor of the whole numbers' differences, over 10^d. None when there is
+    no such d (a measure of continuous values) or nothing differs."""
+    found = [float(v) for v in values]
+    if len(set(found)) < 2:
+        return None
+    for places in range(QUANTUM_PLACES + 1):
+        scaled = [v * 10 ** places for v in found]
+        if all(abs(x - round(x)) <= 1e-9 * max(1.0, abs(x)) for x in scaled):
+            whole = [round(x) for x in scaled]
+            step = 0
+            for x in whole[1:]:
+                step = math.gcd(step, abs(x - whole[0]))
+            return step / 10 ** places if step else None
+    return None
+
+
+def _whole_steps(comparison: Comparison, cid: str, kpi: str) -> tuple[float | None, float | None]:
+    """A measure's `quantum`, from every finished run's value of it in the
+    comparison (both sides, every held-back case, every seed), and the span
+    of its per-case mean differences in its own units (the candidate's value
+    less the starting point's, averaged over the seeds both finished); None
+    with fewer than two cases that have one."""
+    table: dict[str, dict[tuple[str, int], float]] = {}
+    for run in comparison.runs:
+        if run["ok"] and kpi in run["kpis"]:
+            table.setdefault(run["configuration"], {})[(str(run["instance"]), int(run["seed"]))] = float(run["kpis"][kpi])
+    base, mine = table.get(BASELINE, {}), table.get(cid, {})
+    differences = []
+    for instance in comparison.instances:
+        both = [(instance, seed) for seed in comparison.seeds if (instance, seed) in base and (instance, seed) in mine]
+        if both:
+            differences.append(fmean(mine[key] - base[key] for key in both))
+    span = max(differences) - min(differences) if len(differences) >= 2 else None
+    return quantum([*base.values(), *mine.values()]), span
+
+
+def _by_signs(gains: Sequence[float], size: float, step: float | None, span: float | None) -> bool:
+    """Whether a measure's chance is read from the signs of its per-case
+    gains (`sign_flip_chance`) rather than from a posterior: two of the gains
+    are the same to the last bits of numbers of `size` or of their own, or
+    its values are whole steps of `step` (`quantum`) and its per-case
+    differences, in its own units, lie within one step of each other. Gains
+    on a lattice break the normal model a posterior of few cases rests on:
+    near-ties such as 2, 1, 1, 1 would read 99 % there."""
+    ordered = sorted(gains)
+    if any(b - a <= _TIE * max(size, abs(a), abs(b)) for a, b in zip(ordered, ordered[1:])):
+        return True
+    return step is not None and span is not None and span <= step * (1 + 1e-9)
+
+
+SIGN_FLIP_EXACT = 30
+"""Up to this many held-back cases the sign-flip chance counts every one of the 2^n sign patterns (by halves,
+2^(n/2) each); beyond it, the normal limit of the same distribution."""
+
+
+def sign_flip_chance(gains: Sequence[float], read_at: float, size: float) -> float:
+    """The exact sign-flip (Fisher-Pitman) chance that the mean gain is
+    above `read_at`, valid for any null symmetric around that line: of the
+    2^n ways to give the per-case distances x_i = gain_i - read_at their
+    signs, the share whose sum T is short of the observed sum (`1 - #{T >=
+    observed} / 2^n`) when that is beyond the line, the share at or below it
+    (`#{T <= observed} / 2^n`) when it is short of it, and 0.5 with the mean
+    on the line to the last bits of numbers of `size`. With every gain the
+    same: 1 - 2^-n, 2^-n. The 2^n sums are counted by halves (2^(n/2) sums
+    each, sorted); above `SIGN_FLIP_EXACT` cases, T's normal limit, mean 0
+    and variance the sum of x_i^2."""
+    x = [g - read_at for g in gains]
+    n, observed = len(x), sum(x)
+    if abs(observed / n) <= _TIE * size:
+        return 0.5
+    slack = _TIE * max(size, max(abs(v) for v in x)) * n
+    if n > SIGN_FLIP_EXACT:
+        sd = math.sqrt(sum(v * v for v in x))
+        return NormalDist().cdf(observed / sd)
+
+    def sums(half: Sequence[float]) -> list[float]:
+        found = [0.0]
+        for v in half:
+            found = [t + abs(v) for t in found] + [t - abs(v) for t in found]
+        return found
+
+    left, right = sums(x[: n // 2]), sorted(sums(x[n // 2:]))
+    if observed > 0:  # patterns at or beyond the observed sum
+        at_least = sum(len(right) - bisect_left(right, observed - slack - t) for t in left)
+        return 1.0 - at_least / 2 ** n
+    at_most = sum(bisect_right(right, observed + slack - t) for t in left)
+    return at_most / 2 ** n
+
+
+def _chance_beyond(gains: Sequence[float], read_at: float, size: float, signs: bool = False) -> float:
     """The chance that the mean gain is above `read_at`: the posterior's,
-    unless the gains tie (`_tied`). Their spread of 0 says nothing then --
-    under the reference prior it only makes the posterior a point -- so the
-    chance is the exact sign-flip bound of n gains alike: under a null
-    symmetric around the line each case falls on either side of it with
-    chance 1/2, and only all n on one side are this far from it, so
-    1 - 2^-n when they are beyond it, 2^-n when they are short of it, and
-    0.5 on it (a loss of exactly what is allowed, on every case). Nothing
-    is left to lose below minus infinity: 1."""
+    unless its gains are read by their signs (`signs`, `_by_signs`; gains
+    that all tie always are): then the exact `sign_flip_chance`, never a
+    posterior's. A spread of 0 says nothing -- under the reference prior it
+    only makes the posterior a point -- and gains on a lattice break its
+    normal model. With every gain the same that is 1 - 2^-n beyond the line,
+    2^-n short of it and 0.5 on it (a loss of exactly what is allowed, on
+    every case). Nothing is left to lose below minus infinity: 1."""
     if read_at == -math.inf:
         return 1.0
-    post = posterior_mean_t(gains)
-    if _tied(gains, size):
-        if abs(post.mu - read_at) <= _TIE * size:
-            return 0.5
-        return 1.0 - 0.5 ** len(gains) if post.mu > read_at else 0.5 ** len(gains)
-    return post.p_above(read_at)
+    if signs or _tied(gains, size):
+        return sign_flip_chance(gains, read_at, size)
+    return posterior_mean_t(gains).p_above(read_at)
 
 
 def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
@@ -1510,11 +1604,14 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
     their mean (`posterior_mean_t`). Its numbers (`mean_difference`, `ci95`,
     `range90`, `worst`, `gain_chance`) are those of the gains themselves, and
     `bound` is the posterior's `1 - level` quantile, what "gains at least"
-    says; the role moves only the point at which the posterior is read for
-    its `chance` (`_read_at`): above 0 when it must gain, above minus the
-    allowance when it may lose. Gains that all tie (`tied`) have no
-    posterior chance but the sign-flip bound (`_chance_beyond`), and a
-    `bound` of their shared value. With fewer than two instances there is
+    says, and `range_at_level` the central range from it (none when the
+    gains tie); the role moves only the point at which the posterior is read
+    for its `chance` (`_read_at`): above 0 when it must gain, above minus
+    the allowance when it may lose. A measure read by its signs (`by_signs`,
+    `_by_signs`: gains that tie, all or two of them, or values in whole
+    steps of a `quantum` whose per-case differences lie within one step) has
+    no posterior chance but the exact `sign_flip_chance`, and a `bound` no
+    higher than its smallest gain. With fewer than two instances there is
     none. A measure that is only reported has a row without a `chance` and
     no part in the answer.
 
@@ -1534,21 +1631,31 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
         allowed_in_unit, read_at = _read_at(measure, unit, found["baseline_mean"])
         # A log ratio's own size is 1; a difference's is the size of the values it is of.
         size = 1.0 if unit == "percent" else abs(found["baseline_mean"] or 0.0)
-        chance = gain_chance = bound = None
+        step, span = _whole_steps(comparison, cid, str(measure["kpi"]))
+        tied = _tied(gains, size)
+        signs = len(gains) >= 2 and (tied or _by_signs(gains, size, step, span))
+        chance = gain_chance = bound = spread = None
         if len(gains) >= 2:
-            gain_chance = _chance_beyond(gains, 0.0, size)
-            # The bound "gains at least" says, at the level the chance beside it is read at.
-            at = posterior_mean_t(gains).bound(level)
-            bound = pct_from_log(at, direction) if unit == "percent" else at
+            gain_chance = _chance_beyond(gains, 0.0, size, signs)
+            # The bound "gains at least" says, at the level the chance beside it is read at; read by its
+            # signs, no more than the smallest gain of a case. The range at that level ends there.
+            post = posterior_mean_t(gains)
+            low, high = post.bound(level), 2 * post.mu - post.bound(level)
+            if signs:
+                low = min(low, min(gains))
+            bound = pct_from_log(low, direction) if unit == "percent" else low
+            if not tied:
+                spread = [bound, pct_from_log(high, direction) if unit == "percent" else high]
             if role != "report":
-                chance = _chance_beyond(gains, read_at, size)
+                chance = _chance_beyond(gains, read_at, size, signs)
         rows.append({
             "kpi": measure["kpi"], "says": measure.get("says") or measure["kpi"], "direction": direction, "unit": unit,
             "role": role, "allowed": measure.get("allowed"), "allowed_in_unit": allowed_in_unit,
             "baseline_mean": found["baseline_mean"], "mean_difference": summary["mean"], "ci95": summary["ci95"],
             "range90": summary["range90"], "worst": summary["worst"], "bound": bound, "n": summary["n"],
             "wins": summary["wins"], "losses": summary["losses"], "gain_chance": gain_chance, "chance": chance,
-            "tied": _tied(gains, size), "per_case": found["per_case"], "failed": found["failed"],
+            "range_at_level": spread, "tied": tied, "by_signs": signs, "quantum": step, "per_case": found["per_case"],
+            "failed": found["failed"],
         })
     judged = rows[:len(given)]
     chances = [row["chance"] for row in judged]
@@ -1572,35 +1679,58 @@ def _allowed_words(allowed: Mapping[str, Any], unit: str) -> str:
     return f"{100 * value:.10g} %" if allowed["relative"] else _in_units(value, unit)
 
 
+def _on_every_case(row: Mapping[str, Any], unit: str) -> str:
+    """What a measure whose gains tie (`tied`) did on every held-back case:
+    "gains 25.0 % on every held-back case", "loses 1 h on ...", "is
+    unchanged on ...". `unit` is the measure's own."""
+    value = float(row["mean_difference"])
+    if value == 0:
+        return "is unchanged on every held-back case"
+    if row["unit"] == "percent":
+        amount = f"{abs(value):.1f} %" if f"{abs(value):.1f}" != "0.0" else "less than 0.1 %"
+    else:
+        amount = _in_units(float(f"{abs(value):.4g}"), unit)
+    return f"{'gains' if value > 0 else 'loses'} {amount} on every held-back case"
+
+
 def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str], decision: str, read_on: int, *,
                       level: float, worse: float) -> str:
     """A pick's answer in one sentence, without the decision's own word. "Use"
     names every judged measure, those that must gain first; its "at least" is
     each one's own bound at `level` (`bound`), the level the chance beside it
     is read at. "Keep" and "worse" name the measure the answer is read on,
-    the one with the smallest chance. When that one's gains tie (`tied`),
-    its chance is the most, or the least, so many held-back cases can show,
-    and the sentence says so. `units` are the measures' own."""
+    the one with the smallest chance. A measure whose gains tie (`tied`) is
+    said by what it did on every held-back case (`_on_every_case`), and when
+    the answer is read on it, its chance is the most, or the least, so many
+    held-back cases can show: the sentence says so. `units` are the
+    measures' own."""
     row, unit = judged[read_on], units[read_on]
     if row["chance"] is None:
         return f"{row['says']} could not be compared: fewer than two held-back cases have a result"
     said = chance_pct(row["chance"], level=level, worse=worse)
-    if row.get("tied") and 0.0 < row["chance"] < 1.0 and row["chance"] != 0.5:  # not a line at minus infinity
-        said += (f", the {'most' if row['chance'] > 0.5 else 'least'} {row['n']} held-back cases can show when each "
-                 "moved by the same amount")
+    tied = bool(row.get("tied"))
+    if tied and 0.0 < row["chance"] < 1.0 and row["chance"] != 0.5:  # not a line at minus infinity
+        said += f", the {'most' if row['chance'] > 0.5 else 'least'} {row['n']} held-back cases can show"
+    did = f": it {_on_every_case(row, unit)}" if tied else ""
     must_gain = row["role"] == "must_gain"
     if decision == "worse":
-        return (f"loses on {row['says']} (chance of a gain {said})" if must_gain else
-                f"loses more than the {_allowed_words(row['allowed'], unit)} you allowed on {row['says']} "
+        return (f"loses on {row['says']}{did} (chance of a gain {said})" if must_gain else
+                f"loses more than the {_allowed_words(row['allowed'], unit)} you allowed on {row['says']}{did} "
                 f"(chance that it loses no more: {said})")
     if decision != "use":
-        return (f"a gain on {row['says']} is not shown (chance {said})" if must_gain else
-                f"a loss of more than {_allowed_words(row['allowed'], unit)} on {row['says']} is not ruled out "
+        return (f"a gain on {row['says']} is not shown{did} (chance {said})" if must_gain else
+                f"a loss of more than {_allowed_words(row['allowed'], unit)} on {row['says']} is not ruled out{did} "
                 f"(chance that it loses no more: {said})")
     parts = []
     for row, unit in sorted(zip(judged, units), key=lambda pair: pair[0]["role"] != "must_gain"):
-        if row["role"] != "must_gain":
-            parts.append(f"{row['says']} loses no more than the {_allowed_words(row['allowed'], unit)} you allowed")
+        allowed = f"the {_allowed_words(row['allowed'], unit)} you allowed" if row["role"] != "must_gain" else ""
+        if row.get("tied"):
+            every = _on_every_case(row, unit)
+            parts.append(f"{row['says']} {every}" + (f", no more than {allowed}" if allowed and every.startswith("loses")
+                                                    else ""))
+            continue
+        if allowed:
+            parts.append(f"{row['says']} loses no more than {allowed}")
             continue
         bound = max(float(row["bound"]), 0.0)
         if row["unit"] != "percent":

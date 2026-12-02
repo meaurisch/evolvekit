@@ -1330,6 +1330,21 @@ def test_study_pick_show_says_the_pick_and_its_roles_and_records_nothing(toy, ca
     assert snapshot(toy) == before
 
 
+def test_study_pick_report_shows_a_measure_without_judging_it(toy, world, monkeypatch, capsys):  # noqa: F811
+    """Statistician 2, J3: `--report MEASURE` is passed to the check's process and recorded as the role."""
+    set_to(world, USE)
+    launched = _launched_here(monkeypatch)
+    point = points(toy)[0]
+    assert _pick(toy, point, "--gain", "total", "--report", "picked_count", "--show") == 0
+    out, err = capsys.readouterr()
+    assert "  Items picked is reported, not judged" in out.splitlines()
+    assert "--gain total --report picked_count" in err
+    assert _pick(toy, point, "--gain", "total", "--report", "picked_count") == 0
+    assert launched == [["--pick", point, "--gain=total", "--report=picked_count"]]
+    entry, = picks.entries(toy)
+    assert entry["roles"]["picked_count"] == {"role": "report", "value": None, "relative": True}
+
+
 def test_study_pick_starts_its_check_through_the_app_s_process(toy, world, monkeypatch, capsys):  # noqa: F811
     set_to(world, USE)
     launched = _launched_here(monkeypatch)

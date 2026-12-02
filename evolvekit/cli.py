@@ -506,6 +506,8 @@ def build_parser() -> argparse.ArgumentParser:
     s_pick.add_argument("--may-lose", action="append", default=[], metavar="MEASURE=AMOUNT",
                         help="how much a measure may lose: 3%% of the starting point's value, or a number in its "
                              "units (once per measure)")
+    s_pick.add_argument("--report", action="append", default=[], metavar="MEASURE",
+                        help="a measure shown, not judged (once per measure); one must still gain")
     s_pick.add_argument("--goal", metavar="FILE", help="judge it under the goal of this file (the study's first pick only)")
     s_pick.add_argument("--run", help="a run's id (default: the latest)")
     s_pick.add_argument("--show", action="store_true", help="print the pick and its roles, and start nothing")
@@ -1948,7 +1950,7 @@ def _pick(home, root: Path, args: argparse.Namespace) -> int:
     try:
         run = _run_of(root, args.run)
         may_lose = picks.allowances(args.may_lose)
-        plan = jobs.pick_plan(root, run, args.id, gain=args.gain, may_lose=may_lose, goal=goal)
+        plan = jobs.pick_plan(root, run, args.id, gain=args.gain, may_lose=may_lose, goal=goal, report=args.report)
     except (picks.PickRefused, AppError) as exc:  # `RefusedPick`, or a study with no run yet
         return refused(exc, 2)
     if not args.json:
@@ -1961,7 +1963,7 @@ def _pick(home, root: Path, args: argparse.Namespace) -> int:
         return 0
     latest = jobs.latest_run(root)  # before the launch, which makes the run the latest
     try:
-        answer = jobs.pick(home, root, run, args.id, gain=args.gain, may_lose=may_lose, goal=goal)
+        answer = jobs.pick(home, root, run, args.id, gain=args.gain, may_lose=may_lose, goal=goal, report=args.report)
     except jobs.RefusedPick as exc:  # what was planned changed since
         return refused(exc, 2)
     except AppError as exc:  # the study runs, or another study has the computer
@@ -2028,6 +2030,7 @@ def _pick_again(args: argparse.Namespace, run: str) -> str:
     words = ["study", "pick", args.slug, quoted(args.id), *(["--run", quoted(run)] if args.run else [])]
     words += [part for kpi in args.gain for part in ("--gain", quoted(kpi))]
     words += [part for text in args.may_lose for part in ("--may-lose", quoted(text))]
+    words += [part for kpi in args.report for part in ("--report", quoted(kpi))]
     words += ["--goal", quoted(args.goal)] if args.goal else []
     return " ".join(words)
 

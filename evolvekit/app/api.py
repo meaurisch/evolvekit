@@ -761,13 +761,14 @@ def pick_plan(req: Request) -> dict[str, Any]:
 
 
 def pick(req: Request) -> dict[str, Any]:
-    """`{run?, id, gain?: [measure], may_lose?: {measure: "3 %"}, goal?: "name.yaml"}`: check the point `id`
-    of the run (else the latest) on the held-back cases, launched at once (`jobs.pick`: `{"run", "pick"}`).
-    `goal` is a file of the study folder."""
+    """`{run?, id, gain?: [measure], may_lose?: {measure: "3 %"}, report?: [measure], goal?: "name.yaml"}`: check
+    the point `id` of the run (else the latest) on the held-back cases, launched at once (`jobs.pick`: `{"run",
+    "pick"}`). `report` names measures shown, not judged. `goal` is a file of the study folder."""
     root, _, _ = req.home.load(req.params["slug"])
     body = req.json()
     run, point = body.get("run") or _run(req, root), body.get("id")
     gain, may_lose, goal = body.get("gain") or [], body.get("may_lose") or {}, body.get("goal")
+    report = body.get("report") or []
     if not isinstance(run, str):
         raise AppError("run: the name of a run")
     if not isinstance(point, str) or not point:
@@ -777,11 +778,14 @@ def pick(req: Request) -> dict[str, Any]:
     if not isinstance(may_lose, dict) or not all(isinstance(v, (str, int, float)) and not isinstance(v, bool)
                                                  for v in may_lose.values()):
         raise AppError('may_lose: how much each measure may lose, as {"cost": "3 %"}')
+    if not isinstance(report, list) or not all(isinstance(kpi, str) and kpi for kpi in report):
+        raise AppError("report: a list of the measures shown, not judged")
     if goal is not None and not isinstance(goal, str):
         raise AppError("goal: the name of a goal file of the study")
     path = safe_relative(root, goal) if goal is not None else None
     return scheduler.by_hand(req.home, root, lambda: jobs.pick(
-        req.home, root, run, point, gain=gain, may_lose={str(k): str(v) for k, v in may_lose.items()}, goal=path))
+        req.home, root, run, point, gain=gain, may_lose={str(k): str(v) for k, v in may_lose.items()}, goal=path,
+        report=report))
 
 
 def continue_run(req: Request) -> dict[str, Any]:

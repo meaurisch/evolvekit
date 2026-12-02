@@ -75,6 +75,11 @@ measure is a whole number of `LATTICE_STEP`s, drawn from the setting's shares, s
 Not in `SETTINGS`, so no level was set on them; `lattice_exact` and `--lattice` measure them."""
 LATTICE_STEP = math.log(1.25)
 """One step of a lattice world's per-case gain, on the log scale: a value of 100 becomes 125 or 80."""
+COUNTS = {"counts 3 to 8, -1, 0, +1": LATTICES["lattice -1, 0, +1"],
+          "counts 3 to 8, -2 to +2": LATTICES["lattice -2 to +2"]}
+"""Worlds of whole counts (statistician 2, J1): per study, measure and held-back case the starting point's count
+is drawn from 3 to 8 and repeats on every run; a combination's count is it plus a step of the setting's shares,
+symmetric around 0 (the null). Compared in percent, so equal steps from unequal starts are not equal gains."""
 
 CHOOSERS = ("search only", "informed", "informed with (b)", "informed without (b)", "extrapolating", "one pick")
 NEIGHBOUR_AT = 0.9
@@ -143,9 +148,11 @@ class _World:
 
     def __init__(self, rng: random.Random, cell: Cell) -> None:
         self.cell = cell
-        self.lattice = LATTICES.get(cell.setting)
+        self.lattice = LATTICES.get(cell.setting) or COUNTS.get(cell.setting)
         self.case_sd, self.run_sd = (0.0, 0.0) if self.lattice else SETTINGS[cell.setting]
         self.K, self.m, self.most = cell.measures, cell.cases, cell.most
+        self.counts = ([[rng.randint(3, 8) for _ in range(self.m)] for _ in range(self.K)]
+                       if cell.setting in COUNTS else None)
         self.start = self.runs(rng)
         self.made = 0
 
@@ -161,8 +168,13 @@ class _World:
         (fresh unless given), fresh runs, compared with `start` (the study's)."""
         if gains is None and self.lattice:
             steps, shares = list(self.lattice), list(self.lattice.values())
-            gains = [[(self.cell.gain if j == k else 0.0) + LATTICE_STEP * rng.choices(steps, shares)[0]
-                      for _ in range(self.m)] for j in range(self.K)]
+            if self.counts:  # the log ratio of the whole counts start + step and start
+                gains = [[(self.cell.gain if j == k else 0.0) + math.log(
+                    (self.counts[j][i] + rng.choices(steps, shares)[0]) / self.counts[j][i]) for i in range(self.m)]
+                    for j in range(self.K)]
+            else:
+                gains = [[(self.cell.gain if j == k else 0.0) + LATTICE_STEP * rng.choices(steps, shares)[0]
+                          for _ in range(self.m)] for j in range(self.K)]
         elif gains is None:
             gains = [[rng.gauss(self.cell.gain if j == k else 0.0, self.case_sd) for _ in range(self.m)]
                      for j in range(self.K)]
@@ -172,6 +184,12 @@ class _World:
 
 
 def _runs_of(world: _World, c: SimpleNamespace, instances: Sequence[str], seeds: Sequence[int]) -> list[dict[str, Any]]:
+    if world.counts:  # whole counts, every run the same
+        return [run for i, instance in enumerate(instances) for seed in seeds for run in (
+            {"configuration": BASELINE, "instance": instance, "seed": seed, "ok": True,
+             "kpis": {f"m{j}": float(world.counts[j][i]) for j in range(world.K)}},
+            {"configuration": c.id, "instance": instance, "seed": seed, "ok": True,
+             "kpis": {f"m{j}": float(round(world.counts[j][i] * math.exp(c.g[j][i]))) for j in range(world.K)}})]
     runs = []
     for i, instance in enumerate(instances):
         for seed in seeds:
@@ -652,6 +670,33 @@ def lattice_table(studies: int = 0, seed: int = 1303, processes: int = 1) -> Non
             print(line, flush=True)
 
 
+WHOLE_STEP_SEED = 2606
+"""The seed of `whole_steps`, fixed (and logged) before any of its results was seen."""
+WHOLE_STEP_CELLS = [Cell("lattice -2 to +2", 3, cases=4), Cell("lattice -2 to +2", 2, cases=4),
+                    Cell("lattice -1, 0, +1", 3, cases=5), Cell("lattice -2 to +2", 3, cases=5),
+                    Cell("lattice -1, 0, +1", 3, cases=6), Cell("lattice -2 to +2", 3, cases=6),
+                    Cell("counts 3 to 8, -1, 0, +1", 2, cases=4), Cell("counts 3 to 8, -1, 0, +1", 3, cases=4),
+                    Cell("counts 3 to 8, -2 to +2", 2, cases=4), Cell("counts 3 to 8, -2 to +2", 3, cases=4)]
+"""Statistician 2's cells of measures in whole steps, where the posterior's normal model read near-ties as 99 %:
+three measures on four held-back cases, five and six cases, and whole counts from unequal starts."""
+
+
+def whole_steps(seed: int = WHOLE_STEP_SEED, studies: int = 10_000, processes: int = 3) -> bool:
+    """`--whole-steps`: both choosers on `WHOLE_STEP_CELLS`, each at the level a pick on it is read at, the
+    second read for `SECOND_READ`; returns whether every cell holds."""
+    from evolvekit.confirm import pick_alpha
+    from evolvekit.harness.picks import SECOND_READ
+
+    print(f"# whole steps: seed {seed}, {studies} studies a cell, fixed before any result", flush=True)
+    ok = True
+    for cell in WHOLE_STEP_CELLS:
+        alpha = pick_alpha(cell.measures, cell.cases)
+        ok = holds(_measured(f"whole steps @{alpha}", [cell], Rule(alpha, SECOND_READ), studies=studies, seed=seed,
+                             processes=processes)) and ok
+    print(f"# WHOLE STEPS HOLD: {ok}", flush=True)
+    return ok
+
+
 def power_table() -> None:
     """Step 4: one pick, a true gain of 3 % (log 1.03), runs noisier than cases, 2000 studies, seed 4."""
     for most in (6, 12):
@@ -698,11 +743,15 @@ if __name__ == "__main__":
                         help="worlds whose per-case gains can tie (deterministic runs, 2 to 4 held-back cases), "
                              "exactly; with --lattice-studies N also simulated (seed 1303)")
     parser.add_argument("--lattice-studies", type=int, default=0, help="studies a cell of --lattice's simulation")
+    parser.add_argument("--whole-steps", action="store_true",
+                        help=f"both choosers on measures in whole steps (seed {WHOLE_STEP_SEED}, --studies a cell)")
     parser.add_argument("--processes", type=int, default=4, help="processes of --lattice's simulation (at most 4)")
     parser.add_argument("--studies", type=int, default=10_000, help="studies a cell of (3) and of --across-runs")
     args = parser.parse_args()
     if args.lattice:
         lattice_table(args.lattice_studies, processes=args.processes)
+    elif args.whole_steps:
+        whole_steps(studies=args.studies, processes=min(args.processes, 4))
     elif args.across_runs:
         across_runs(studies=args.studies)
     elif args.order == "0":

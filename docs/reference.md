@@ -2188,14 +2188,15 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   measures), `decision`, `confirmed` and the sentence `verdict`. A row's
   `mean_difference`, `ci95`, `range90`, `worst` and `gain_chance` are those of the
   measure's own gains, and `bound` is the value its mean gain is above with the
-  comparison's own level as chance (in percent when it is compared in percent). Its
-  `chance` is the same posterior read above 0 when the
+  comparison's own level as chance (in percent when it is compared in percent), and
+  `range_at_level` the central range from it (`[bound, high]`; `null` when `tied`).
+  Its `chance` is the same posterior read above 0 when the
   measure must gain, and above minus the allowance when it may lose; a reported
-  measure has none. `tied` is true when every held-back case with a result moved
-  by the same amount: such gains have no spread to read, and their chance is not
-  the posterior's (which would be certainty) but the sign-flip bound of n cases,
-  1 − 2^−n when they are beyond the line, 2^−n when they are short of it, 0.5 on
-  it; their `bound` is the shared value itself. `unit` says whether it is compared in `percent` or, where some
+  measure has none. `quantum` is the step the measure's values are whole numbers of
+  (`null` when there is none), `tied` is true when every held-back case with a
+  result moved by the same amount, and `by_signs` when its chance is read from the
+  signs of its per-case gains rather than from a posterior: see [values in whole
+  steps](#the-level-of-a-pick). `unit` says whether it is compared in `percent` or, where some
   value is 0 or below, as an `absolute` difference; `allowed_in_unit` is the
   allowance as it is compared: a relative one on an absolute difference, and an
   absolute one on a percentage, are read against the mean of the starting point's
@@ -2745,7 +2746,7 @@ Every command:
 | `study check SLUG` | what is still missing; exit 2 while anything is. Ready, it names `study start` next, and for a study that waits for a person to pick a point of its trade-off `study pick` after it |
 | `study start SLUG [--now] [--more H] [--wait [--timeout S]] [--json]` | starts the run, or queues it behind the study that is running; a study with a `schedule` is scheduled instead (`scheduled: next window Sat 00:00`, `--json` `{"scheduled": true, "next", "edge"}`: `edge` `start`, or `end` while a window is open), and `--now` starts it at once, as a session no window's end stops; after a finished campaign, a new one; for a study that waits for a person to pick a point of its trade-off the next step it names ends with `study pick`. `--more H` (a scheduled study): its finished run gets H hours more search time (`budget.hours` grows by H), spent in its next window, never now: `Scheduled 18 min more for the next window (Sat 00:00)`, `--json` `{"scheduled", "run", "hours", "next", "edge", "words"}` |
 | `study bakeoff SLUG --ref REF [--ref REF ...] [--wait [--timeout S]] [--json]` | a code study: each branch against the starting point on the held-back cases, with no search; exit 2 when a branch or the study is refused |
-| `study pick SLUG ID [--gain MEASURE]... [--may-lose MEASURE=AMOUNT]... [--goal FILE] [--run ID] [--show] [--wait [--timeout S]] [--json]` | a study that trades measures: the point `ID` of a finished run's trade-off (default: the latest run), checked on the held-back cases, at most three per study. It prints which pick it is ("pick 1 of 3") and each measure's role in words, pre-filled from the search's numbers and changed by `--gain` (it must gain) and `--may-lose` (how much it may lose: `3%` of the starting point's value, or a number in its units); `--goal` judges it under the goal of a YAML file, the study's first pick only. `--show` stops there and records nothing. The same point as the run's pick whose check was not finished, with no other roles, finishes that check. `--json`: the plan with `--show`, else `{"run", "pick", "started", "plan"}`, then with `--wait` this pick's answer, one per line; a refusal `{"ok": false, "error"}`. The plan has `id`, `settings`, `goal` (its trade-off document), `cases`, `measures` (`kpi`, `says`, `unit`, `direction`), `roles` and `prefilled` (`{measure: {"role": "must_gain" | "may_lose" | "report", "value", "relative"}}`), `words` (each role in a sentence, in the measures' order), `gain_pct`, `noise_pct` (what the search showed), `notes`, `reread_of` (the pick whose stored runs answer it, else `null`) and `pick`: `{"n", "ordinal", "allowed", "finishes"}` -- the number it is to be declared with in `picks.json`, its place among the picks that count ("pick 1 of 3"), `allowed` (3), and `finishes`, `true` when it finishes the run's pick whose check was not finished (the document is then that pick's as declared: `prefilled` equal to `roles`, no `notes`). With `--wait` it says this pick's own answer, its line as the verdict's `picks.used` has it, and when the run's answer is another pick's, "The run's answer stays pick 1's: <its line>", then the verdict's advice; `--json` prints this pick's entry of `picks.used` with `standing` (the run's standing pick) and `standing_line` (its line when it is another pick, else `null`). With `--wait`, a pick its process refused (another session declared pick n first, or it was finished meanwhile) is said in a sentence, `pick n (ID) was not checked: <why>`, never with another pick's answer. Exit 0 started or shown (with `--wait`, as `study wait`), 1 an unknown study, or refused by the launcher (the study runs, another study's run has the computer, or another session is starting a pick of it), 2 refused by the plan (no such run or point, the starting point, a point without full-case data or that broke a limit, roles already checked, the same settings in another run, a measure outside the study's picks, a fourth pick, a pick not finished) or, with `--wait`, by its process, 4 `--wait` timed out |
+| `study pick SLUG ID [--gain MEASURE]... [--may-lose MEASURE=AMOUNT]... [--report MEASURE]... [--goal FILE] [--run ID] [--show] [--wait [--timeout S]] [--json]` | a study that trades measures: the point `ID` of a finished run's trade-off (default: the latest run), checked on the held-back cases, at most three per study. It prints which pick it is ("pick 1 of 3") and each measure's role in words, pre-filled from the search's numbers and changed by `--gain` (it must gain), `--may-lose` (how much it may lose: `3%` of the starting point's value, or a number in its units) and `--report` (shown, not judged; one measure must still gain, and the level stays the family's); `--goal` judges it under the goal of a YAML file, the study's first pick only. `--show` stops there and records nothing. The same point as the run's pick whose check was not finished, with no other roles, finishes that check. `--json`: the plan with `--show`, else `{"run", "pick", "started", "plan"}`, then with `--wait` this pick's answer, one per line; a refusal `{"ok": false, "error"}`. The plan has `id`, `settings`, `goal` (its trade-off document), `cases`, `measures` (`kpi`, `says`, `unit`, `direction`), `roles` and `prefilled` (`{measure: {"role": "must_gain" | "may_lose" | "report", "value", "relative"}}`), `words` (each role in a sentence, in the measures' order), `gain_pct`, `noise_pct` (what the search showed), `notes` (among them, for a measure that may lose and that the search shows exactly unchanged on every case of the point, how much the held-back cases can then show and that it may be reported), `reread_of` (the pick whose stored runs answer it, else `null`) and `pick`: `{"n", "ordinal", "allowed", "finishes"}` -- the number it is to be declared with in `picks.json`, its place among the picks that count ("pick 1 of 3"), `allowed` (3), and `finishes`, `true` when it finishes the run's pick whose check was not finished (the document is then that pick's as declared: `prefilled` equal to `roles`, no `notes`). With `--wait` it says this pick's own answer, its line as the verdict's `picks.used` has it, and when the run's answer is another pick's, "The run's answer stays pick 1's: <its line>", then the verdict's advice; `--json` prints this pick's entry of `picks.used` with `standing` (the run's standing pick) and `standing_line` (its line when it is another pick, else `null`). With `--wait`, a pick its process refused (another session declared pick n first, or it was finished meanwhile) is said in a sentence, `pick n (ID) was not checked: <why>`, never with another pick's answer. Exit 0 started or shown (with `--wait`, as `study wait`), 1 an unknown study, or refused by the launcher (the study runs, another study's run has the computer, or another session is starting a pick of it), 2 refused by the plan (no such run or point, the starting point, a point without full-case data or that broke a limit, roles already checked, the same settings in another run, a measure outside the study's picks, a fourth pick, a pick not finished) or, with `--wait`, by its process, 4 `--wait` timed out |
 | `study stop SLUG [--json]` | asks the running run to stop, or takes a queued one out of the line; on a scheduled study it also pauses the campaign (`study start` resumes it) |
 | `study status SLUG [--run ID] [--json]` | the state line; `--json` the document the app's Running screen reads |
 | `study watch SLUG [--every S] [--json]` | the status every `S` seconds (default 5) until the run ends; starts a queued run |
@@ -3336,12 +3337,41 @@ still holds its own level, but a chooser has a little more room, and the false
 pick's own level (the value its gain is above with that chance, rounded to the
 nearest tenth), and the chance beside it is the smallest of the judged measures'
 own chances (each of a gain, or of no larger loss than allowed): each passes with
-at least this chance. When every held-back case moved by exactly the same amount
-on a measure (a count, a program that repeats each case), its chance is no
-certainty: n such cases show at most 1 − 2^−n (93.75 % on four, 99.2 % on seven),
-so a *use* on them needs seven held-back cases at 99 % and eight at 99.4 %, and
-the sentence says "the most 4 held-back cases can show when each moved by the
-same amount".
+at least this chance.
+
+**Values in whole steps of some unit** (a count of late deliveries or of vehicles,
+money in cents, a time in whole minutes) break the normal model the posterior of a
+few cases rests on: per-case gains then tie, or nearly tie, and a posterior would
+read four cases that all improved by one or two steps as 99 %. So a measure of a
+pick is read **by its signs** (`by_signs`) when two of its per-case gains are the
+same to the last bits, or when its values are whole steps of a quantum (`quantum`:
+the smallest number of decimals, at most six, that makes every value of it in the
+comparison whole, both sides, every held-back case and run; then the greatest
+common divisor of their differences) and its per-case differences in its own units
+lie within one step of each other. Its chance is then the exact sign-flip chance of
+its per-case gains about the line (0, or minus the allowance), valid for any null
+symmetric around that line, never a posterior's: of the 2^n ways to give the n
+cases' distances from the line their signs, the share whose sum stays short of the
+one observed when that is beyond the line, the share at or below it when it is
+short, and 0.5 on the line. All 2^n are counted up to 30 held-back cases (by halves,
+2^(n/2) sums each); beyond 30, their normal limit. A measure whose values have no
+quantum and whose gains do not tie is read by the posterior as before. On n cases
+the signs can show at most 1 − 2^−n (93.75 % on four, 98.4 % on six, 99.2 % on
+seven), so a *use* on such a measure needs seven held-back cases at 99 % and eight
+at 99.4 %; its "gains at least" is no higher than its smallest per-case gain. A
+measure that moved by exactly the same amount on every held-back case (`tied`) is
+said by that amount: "gains 2.0 % on every held-back case", "is unchanged on every
+held-back case", and, when the answer is read on it, "(chance 94 %, the most 4
+held-back cases can show)". The page shows it without a range.
+
+**A may-lose measure left exactly unchanged** on every held-back case (an
+unchanged vehicle count, an identical cost) is such a measure: it holds the whole
+pick at 1 − 2^−n, so *keep* on four to six held-back cases however well the other
+measures do. The plan says so before the check when the search shows the point
+unchanged on that measure on every case. The remedy is to name it **reported**
+(`study pick --report MEASURE`, the app's `report`): it is then shown and not
+judged; the level stays the one of the pick's family, which counts the goal's
+measures, not the judged ones. Or hold back seven cases or more.
 A relative allowance on a measure compared as a difference, and an absolute one on
 a measure compared in percent, are read against the mean of the starting point's
 held-back runs: the line moves a little with those runs, and it is not corrected.
@@ -3391,13 +3421,14 @@ that share content are refused (above): read as different cases they gave 22 to
 30 %. Picks of one study made in other runs of it read the starting point's
 held-back runs afresh (each run keeps its own); that was measured too, at both
 levels and for both choosers, and holds (worst 8.79 % ± 0.28 at 99 %, 8.49 % ±
-0.28 at 99.4 %). Measures whose per-case gains can tie (a count, a program that
-repeats each case exactly) were measured exactly in worlds of whole steps per case
-(−1, 0 or +1; −2 to +2; two to four held-back cases, every run of a case the same):
-read by the sign-flip bound above, three search-only picks say a false *use* in at
-most 6.57 % of such studies (29.77 % when a spread of 0 was read as certainty), but
-the informed chooser reached 10.59 % ± 0.31 on steps of −2 to +2 on four held-back
-cases, so for such measures the 10 % is claimed for the search-only chooser alone.
+0.28 at 99.4 %). Measures whose values are whole steps of some unit, read by their
+signs as above, hold it for both choosers too: in worlds of whole steps per case
+(−1, 0 or +1; −2 to +2; two to four held-back cases exactly, and four to six
+simulated, every run of a case the same) and of whole counts from unequal starting
+counts compared in percent, 10 000 studies a cell, both choosers, no study of any
+cell read a false *use* (the build log, project 3, statistician 2): on six held-back
+cases or fewer the signs cannot show 99 %. Read by a posterior those worlds had
+reached 14 % with the informed chooser.
 A duplicated or exported study, or one copied to another computer, re-checks the
 same held-back cases with three picks of its own (above): a person who acts on
 either study's *use* reads a false one about 17 % of the time with the informed

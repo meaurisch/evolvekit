@@ -6,7 +6,7 @@
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --resume   the search again from where it stopped, then the check
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --continue --hours 2    a finished search on for 2 hours more, then the check again
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --bakeoff  the branches in runs/<id>/bakeoff.json against the starting point
-    python -m evolvekit.app.job STUDY_FOLDER RUN_ID --pick ID [--gain M]... [--may-lose M=3%]... [--goal FILE]
+    python -m evolvekit.app.job STUDY_FOLDER RUN_ID --pick ID [--gain M]... [--may-lose M=3%]... [--report M]... [--goal FILE]
                                                          the point ID of the run's trade-off, checked on the held-back cases
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --pick ID --finish N    pick N of ID, whose check is not finished
 
@@ -45,14 +45,14 @@ def _pick(root: Path, run: str, args: argparse.Namespace, log) -> dict:
     `--finish N` only that one, pick N, is finished, and a pick that was finished meanwhile is refused."""
     goal = Path(args.goal) if args.goal else None
     may_lose = allowances(args.may_lose)
-    entry = finishes(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal)
+    entry = finishes(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal, report=args.report)
     if args.finish is not None:
         if entry is None or entry["n"] != args.finish:
             raise PickRefused(f"pick {args.finish} ({args.pick}) of run {run} is not waiting to be finished any more")
         return check_pick(root, run, None, log=log)
     if entry is not None:
         return check_pick(root, run, None, log=log)
-    plan = plan_pick(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal)
+    plan = plan_pick(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal, report=args.report)
     return check_pick(root, run, plan, by="person", log=log)
 
 
@@ -79,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--gain", action="append", default=[], metavar="MEASURE", help="with --pick: it must gain")
     parser.add_argument("--may-lose", action="append", default=[], metavar="MEASURE=AMOUNT",
                         help="with --pick: it may lose up to AMOUNT (3%% of the starting point's value, or a number in its units)")
+    parser.add_argument("--report", action="append", default=[], metavar="MEASURE",
+                        help="with --pick: shown, not judged")
     parser.add_argument("--goal", metavar="FILE", help="with --pick: under the goal of this file (the study's first pick only)")
     parser.add_argument("--finish", type=int, metavar="N", help="with --pick: finish pick N, and nothing else")
     args = parser.parse_args(argv)

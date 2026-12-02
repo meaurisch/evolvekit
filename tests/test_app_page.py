@@ -1244,6 +1244,7 @@ def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
 
     said = chance_pct(0.989, level=0.99, worse=0.05)
     pick = json.dumps({"decision": "keep", "chance": 0.989, "chance_words": said, "range90": [-0.5, 4.2],
+                       "range_pct": [-0.9, 4.6], "range_name": "98 % range", "bound_pct": -0.9,
                        "posterior": True, "n": 4, "mean": 1.8,
                        "numbers_from": {"measure": 1, "kpi": "total", "role": "must_gain", "allowed": None,
                                         "unit": "percent"}})
@@ -1255,11 +1256,11 @@ def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
       process.stdout.write(JSON.stringify({{
         strip: EK.pickCaption(f), low: EK.pickCaption(low),
         failed: EK.pickCaption(Object.assign({{}}, f, {{ failed_more: 2 }})),
-        none: EK.pickCaption(Object.assign({{}}, f, {{ range90: null }})),
+        none: EK.pickCaption(Object.assign({{}}, f, {{ range_pct: null }})),
         compare: answer({{ final: f, what: "settings", goal: {{ tradeoff: true }} }})[2],
         levels: EK.isPick(levels), one: answer({{ final: levels, what: "settings", goal: {{}} }})[2] }}));""")
     assert said == "98.9 %"
-    assert out["strip"] == "Smallest chance among the judged measures: 98.9 % · 90 % range from 0.5 % worse to 4.2 % better"
+    assert out["strip"] == "Smallest chance among the judged measures: 98.9 % · 98 % range from 0.9 % worse to 4.6 % better"
     assert out["low"].startswith("Smallest chance among the judged measures: 93 % · ") and "95 %" not in out["low"]
     assert out["failed"].startswith("The chance does not decide: it failed 2 runs the starting point finished · ")
     assert out["none"] == "Smallest chance among the judged measures: 98.9 %", "a measure in its own units has no range"
@@ -1267,6 +1268,35 @@ def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
     assert out["levels"] is False and out["one"] == "Chance about 99 % · 4 held-back cases", "goals in order keep their words"
     body = _strip_branches(STUDY_PAGE)
     assert body.count("EK.isPick(f) ? EK.pickCaption(f) : ") == 3, "the use, keep and worse strips"
+
+
+def test_a_pick_s_range_starts_at_its_sentence_s_at_least():
+    """Statistician 2, J2: the low end a pick's strip and caption draw is the bound its sentence says "gains at
+    least" of, at the comparison's own level (`bound_pct`, the 98 % range of a 99 % pick), never the one-measure
+    90 % range's; a measure that moved the same on every held-back case shows no range, and says so. The Study
+    strip and a side of Compare both draw `EK.shownRange`."""
+    import math
+    import re
+
+    from test_confirm_measures import _at_least, measure
+    from test_verdict import _pick_words
+
+    # Read on the measure that must gain, at 98.33 %: its range is the central 96.67 %.
+    words, _ = _pick_words([measure("rate")], {"rate": _at_least(2.1, "maximize")})
+    tied, _ = _pick_words([measure("rate")], {"rate": [math.log(1.02)] * 4}, level=0.99)
+    assert words["decision"] == "use" and words["range_name"] == "96.67 % range"
+    assert words["range_pct"][0] == words["bound_pct"] != words["range90"][0]
+    out = _node(f"""var f = {json.dumps(words)}, t = {json.dumps(tied)};
+      process.stdout.write(JSON.stringify({{ caption: EK.pickCaption(f), shown: EK.shownRange(f),
+        tied: EK.pickCaption(t), tiedShown: EK.shownRange(t),
+        one: EK.shownRange({{ mean: 2, range90: [1, 3] }}) }}));""")
+    at_least = re.search(r"gains at least (\d+\.\d) %", words["line"]).group(1)
+    assert f"96.67 % range from {at_least} % better to " in out["caption"], (words["line"], out["caption"])
+    assert out["shown"][1:4] == [*words["range_pct"], "96.67 % range"]
+    assert tied["tied"] is True and tied["range_pct"] is None and out["tiedShown"] is None
+    assert out["tied"] == "Smallest chance among the judged measures: 94 % · The same on every held-back case: 2.0 % better"
+    assert out["one"] == [2, 1, 3, "90 % range", 1], "a one-measure check keeps its 90 % range"
+    assert "var r = EK.shownRange(f) || [f.mean, null, null];" in COMPARE_PAGE
 
 
 def test_a_range_written_before_a1_keeps_its_own_name_and_digits():
