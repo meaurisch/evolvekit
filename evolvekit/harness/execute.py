@@ -1740,6 +1740,11 @@ def _check_pick(root: Path, run_id: str, plan: picks.PickPlan | None, *, by: str
         _final_check(study, _check_plan(stored_plan, study), config, run_dir, job, log,
                      tradeoff=_write_tradeoff(root, run_dir, study, log))
     except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended; the pick is finished another time
+        try:  # the seconds this session ran count, also when it died (the lock is still held)
+            if any(e["n"] == entry["n"] and e["state"] != "done" for e in picks.entries(root)):
+                picks.update(root, entry["n"], active_s=_active_s(run_dir, entry))
+        except Exception as more:  # noqa: BLE001 - a ledger that cannot be written then is no reason to hide `exc`
+            log(f"the seconds of pick {entry['n']}'s check could not be recorded: {more}")
         job.finish("failed", error=f"{type(exc).__name__}: {exc}")
         raise
     finally:

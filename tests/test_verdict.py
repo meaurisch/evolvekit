@@ -1445,6 +1445,27 @@ def test_a_keep_and_a_worse_of_a_pick_name_the_measure_read_and_the_picks_left()
     assert words["advice"] == "Keep today's settings for now: the gain is not proven.", "no ledger, no count"
 
 
+def test_picks_left_that_cannot_be_picked_now_say_why():
+    why = "held-back cases cases/a.json and cases/b.json have the same content; keep only one of each in the study"
+    words, _ = _pick_words(_two(), _gains("keep"), picked={**LEFT_2, "can_pick": False, "why": why})
+    assert words["advice"] == ("Keep today's settings for now: the gain is not proven. You have 2 picks left, but no "
+                               f"point can be picked now: {why}.")
+
+
+def test_a_finished_pick_whose_check_cannot_be_read_says_so_in_the_report():
+    from evolvekit.app.report import render_report
+
+    verdict = {"study": "depot", "line": "Use: x.", "decision": "use", "picks": {"allowed": 3, "left": 1, "used": [
+        {"n": 1, "id": "a", "run": "r1", "decision": "use", "line": "Use: x."},
+        {"n": 2, "id": "b", "run": "r1", "decision": "keep", "line": None},
+        {"n": 3, "id": "c", "run": "r2", "decision": None, "line": None}]}}
+    lines = render_report(verdict).splitlines()
+    picked = lines[lines.index("## Picks of this study") + 2:][:3]
+    assert picked == ["- Pick 1 (a, run r1): Use: x.", "- Pick 2 (b, run r1): its check cannot be read",
+                      "- Pick 3 (c, run r2): its check is not finished"]
+    assert not any(line.endswith(": keep") for line in lines)
+
+
 def test_a_pick_its_chances_would_pass_alone_but_not_as_one_of_three_says_so():
     from test_confirm_measures import gains_with, measure
 

@@ -17,7 +17,9 @@ from evolvekit.app.verdict import build_verdict
 from evolvekit.cli import main
 from evolvekit.confirm import PICKS_ALLOWED, pick_rule_words
 from evolvekit.harness import picks
-from evolvekit.harness.execute import read_job
+from evolvekit.events import read_events
+from evolvekit.harness.execute import continue_study, read_job
+from evolvekit.stopping import active_seconds
 from evolvekit.harness.study import load_study
 from evolvekit.status import build_status
 from test_picks import ran  # noqa: F401  (a fixture)
@@ -264,3 +266,116 @@ def test_a_trade_off_took_its_search_and_its_checks_not_the_days_between(two_pic
     assert build_verdict(root, "r1")["elapsed_s"] == pytest.approx(1800.0 + 120.0)
     assert jobs.status(root, "r1", build_status)["time"]["used_s"] == pytest.approx(1920.0)
     assert jobs.results(root, "r1", build_status)["context"]["took"] == "32 min"
+
+
+def test_a_run_continued_after_a_pick_counts_its_search_sessions_and_each_check_once(root, world, monkeypatch):  # noqa: F811
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    monkeypatch.undo()  # the continued search runs the toy itself
+    run = root / "runs" / "r1"
+    job = continue_study(root, "r1", hours=0.001, log=lambda _m: None)
+    assert job["phase"] == "done" and job["final"]["pick"] == 1
+    job["started_at"] = (datetime.now(timezone.utc) - timedelta(days=3)).isoformat()  # the first session, days ago
+    (run / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    entry, = picks.entries(root)
+    expected = active_seconds(read_events(run)) + entry["active_s"]
+    assert len({e.get("session") for e in read_events(run)}) == 2, "the search's two sessions, and no check's"
+    assert build_verdict(root, "r1")["elapsed_s"] == pytest.approx(expected) and expected < 3600
+    assert jobs.status(root, "r1", build_status)["time"]["used_s"] == pytest.approx(expected)
+
+
+# -- fix round 1 ---------------------------------------------------------------------------------------
+
+
+def test_a_checked_pick_is_said_by_every_reader_also_when_picks_json_is_torn(root, world, capsys):  # noqa: F811
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    roles = picks.entries(root)[0]["roles"]
+    (root / "picks.json").write_text("{", encoding="utf-8")
+    document = build_verdict(root, "r1")
+    assert (document["decision"], document["pick"], document["picks"]) == ("use", 1, None)
+    assert document["line"].startswith("Use: ") and document["advice"].startswith("Use the settings of pick 1:")
+    status = jobs.status(root, "r1", build_status)
+    assert status["sentence"] == "Finished." and "No point has been checked" not in status["best"]["line"]
+    assert (status["picks"], status["can_pick"], status["can_resume"], status["can_continue"]) == (None, False, False, False)
+    results = jobs.results(root, "r1", build_status)
+    assert results["final"]["roles"] == roles and (results["final"]["line"], results["final"]["advice"]) == (
+        document["line"], document["advice"])
+    assert "was checked on 3 held-back cases" in results["summary_text"] and "not run" not in results["summary_text"]
+    page = jobs.report_html(results)
+    assert "The final check" in page and "Held back, and not run" not in page
+    card = jobs.state_line(root, load_study(root), build_status)
+    assert card["line"] == "finished · probably better on the terms you set (pick 1)" and card["picks_left"] is None
+    home = str(root.parents[1])
+    assert said_by(["study", "verdict", SLUG, "--home", home], capsys)[:2] == [document["line"], document["advice"]]
+    assert said_by(["study", "status", SLUG, "--home", home], capsys)[:3] == [card["line"], document["line"],
+                                                                                 document["advice"]]
+    strict(document), strict(status), strict(results), strict(card)
+
+
+def test_a_live_pick_is_said_by_its_number_also_when_picks_json_is_torn(root, world):  # noqa: F811
+    import os
+
+    set_to(world, USE)
+    world.on_run = lambda w: execute_stop(root) if len(w.runs) == 3 else None
+    pick(root, points(root)[0])
+    run = root / "runs" / "r1"
+    job = read_job(run)
+    job.update(phase="check", pid=os.getpid(), check={"seeds": 3, "label": "pick-1", "pick": 1})
+    (run / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    (root / "picks.json").write_text("{", encoding="utf-8")
+    status = jobs.status(root, "r1", build_status)
+    assert status["phase"] == "check" and status["sentence"] == "Checking pick 1 of 3 on the held-back cases."
+    assert (status["can_resume"], status["can_continue"], status["can_check"]) == (False, False, False)
+    assert jobs._pick_open(run) is True, "not known is not none"
+
+
+def test_the_time_left_of_a_pick_counts_from_its_session(root):  # noqa: F811
+    now = datetime.now(timezone.utc)
+    entry = {"n": 1, "started_at": (now - timedelta(days=1)).isoformat()}
+    left, _ = jobs._pick_left(entry, {"final_check_s": 100.0}, {"resumed_at": (now - timedelta(seconds=10)).isoformat()})
+    assert 185.0 <= left <= 190.0
+    left, _ = jobs._pick_left(entry, {"final_check_s": 100.0}, {})
+    assert left == 0.0
+    assert jobs._pick_left({"n": 1}, {"final_check_s": 100.0}, {}) == (None, None)
+
+
+def test_a_check_that_dies_by_an_exception_records_its_seconds(root, world):  # noqa: F811
+    set_to(world, USE)
+
+    def die(w: World) -> None:
+        if len(w.runs) == 1:  # this session began 5 s before
+            events = root / "runs" / "r1" / "confirm" / "pick-1" / "events.jsonl"
+            with events.open("a", encoding="utf-8") as handle:
+                for at in ("10:00:00", "10:00:05"):
+                    handle.write(json.dumps({"type": "x", "session": "before", "ts": f"2026-11-30T{at}+00:00"}) + "\n")
+        if len(w.runs) == 4:
+            raise RuntimeError("the computer fell over")
+
+    world.on_run = die
+    with pytest.raises(RuntimeError):
+        pick(root, points(root)[0])
+    entry, = picks.entries(root)
+    assert entry["state"] == "checking" and entry["active_s"] >= 5.0
+    assert read_job(root / "runs" / "r1")["phase"] == "failed"
+
+
+def test_the_progress_of_a_pick_whose_start_runs_are_shared_reaches_its_planned_runs(root, world):  # noqa: F811
+    """The starting point's runs of a second pick come from the shared cache and are counted as done."""
+    set_to(world, USE)
+    one, two = points(root)[:2]
+    pick(root, one)
+    world.runs.clear()
+    seen = []
+    world.on_run = lambda w: seen.append(jobs._check_progress(root / "runs" / "r1", read_job(root / "runs" / "r1"),
+                                                              read_job(root / "runs" / "r1")["plan"], load_study(root)))
+    pick(root, two)
+    assert not world.of("start"), "its starting point ran no run"
+    job = read_job(root / "runs" / "r1")
+    done = jobs._check_progress(root / "runs" / "r1", {**job, "check": {"seeds": 3, "label": "pick-2", "pick": 2}},
+                                job["plan"], load_study(root))
+    assert done == {"done": 18, "planned": 18}
+    finished = [e for e in read_events(root / "runs" / "r1" / "confirm" / "pick-2") if e.get("type") == "eval_finished"]
+    assert sum(1 for e in finished if e.get("cached") and e.get("candidate_id") == "baseline") == 9
+    counts = [s["done"] for s in seen]
+    assert counts == sorted(counts) and counts[-1] >= 16, counts

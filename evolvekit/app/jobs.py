@@ -486,7 +486,7 @@ def _wants_keys(root: Path, run_dir: Path) -> bool:
 
 def _pick_open(run_dir: Path) -> bool:
     """Whether the run has a pick whose check is not finished (`picks.unfinished`): it is finished first.
-    A study without `picks.json`, or one that cannot be read, has none to finish here."""
+    A study without `picks.json` has none; one that cannot be read may have one (fails closed)."""
     from evolvekit.harness import picks
 
     root = run_dir.parent.parent
@@ -495,7 +495,7 @@ def _pick_open(run_dir: Path) -> bool:
     try:
         return picks.unfinished(root, run=run_dir.name) is not None
     except picks.LedgerUnreadable:
-        return False
+        return True  # not known: the run may have one, so it neither resumes nor goes on
 
 
 def can_resume(run_dir: Path, job: dict[str, Any]) -> bool:
@@ -1182,8 +1182,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         used = verdict_doc.traded_elapsed(run_dir, job, _started(job, run_dir))
     left, finish_at = (None, None) if finished or used is None else _session_left(root, run_dir, job, started, hours, now=now)
     checking = _checking(job, picked)
-    if checking is not None and not finished:
-        left, finish_at = _pick_left(checking, plan)
+    if checking is not None and not finished and _pick_left(checking, plan, job)[0] is not None:
+        left, finish_at = _pick_left(checking, plan, job)  # a pick's own time, from its session's start
 
     generation = (health.get("generation") or {})
     done_rounds = generation.get("last_finished")
@@ -1205,11 +1205,15 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     # The verdict's own test for "there is a final check": the comparison it reads must exist.
     checked = (job.get("phase") == "done" and bool(final_state) and not (final_state.get("skipped") or final_state.get("stopped"))
                and verdict_doc._check_of(run_dir, final_state)[0] is not None)
+    # Of a trade-off: whether a pick of the run is checked is `job.json`'s word (`final.pick` and its comparison),
+    # whatever picks.json says, so the verdict and these lines never disagree.
+    pick_checked = (final_state.get("pick") is not None
+                    and verdict_doc._check_of(run_dir, final_state)[0] is not None) if goal.get("tradeoff") else False
     if HELD_OPEN in (document.get("errors") or []):
         best_line = HELD_OPEN[:1].upper() + HELD_OPEN[1:] + "."
     elif goal.get("tradeoff"):
         best_line = _tradeoff_line(progress, start_words, learned, finished, final_state,
-                                   checked=bool(picked and picked["standing"]))
+                                   checked=pick_checked)
     elif pct is None or verdict in ("none", None) or (pct or 0) <= 0:
         best_line = (f"No combination beat {start_words}." if finished
                      else f"No combination has beaten {start_words} yet.") + _closest(run_dir, finished, rows)
@@ -1273,7 +1277,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "check": ("Checking each branch against the starting point on the held-back cases." if job.get("bakeoff")
                   else f"Checking pick {checking.get('ordinal') or checking['n']} of {PICKS_ALLOWED} on the held-back cases."
                   if checking is not None else "Checking the best on the cases the search never saw."),
-        "done": ("Finished." if not goal.get("tradeoff") or (picked and picked["standing"])
+        # Whether a pick of a trade-off is checked is `job.json`'s word (`final.pick`), whatever picks.json says.
+        "done": ("Finished." if not goal.get("tradeoff") or pick_checked
                  else "Finished: pick a point to check it on the held-back cases." if picked and picked["can_pick"]
                  else "Finished: no point has been checked."),
         "stopped": ("Stopped before the branches were compared." if bakeoff_refs else
@@ -1332,18 +1337,26 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
 
 
 def _checking(job: dict[str, Any], picked: dict[str, Any] | None) -> dict[str, Any] | None:
-    """The run's pick whose check goes now (`job.check.pick`), its entry of `picks.json`; else None."""
-    entry = (picked or {}).get("unfinished")
-    if job.get("phase") != "check" or entry is None or (job.get("check") or {}).get("pick") != entry["n"]:
+    """The run's pick whose check goes now (`job.check.pick`): its entry of `picks.json`, or only `{"n"}`
+    when picks.json cannot be read; else None."""
+    n = (job.get("check") or {}).get("pick")
+    if job.get("phase") != "check" or isinstance(n, bool) or not isinstance(n, int):
         return None
-    return entry
+    entry = (picked or {}).get("unfinished")
+    return entry if entry is not None and entry["n"] == n else {"n": n}
 
 
-def _pick_left(entry: dict[str, Any], plan: dict[str, Any]) -> tuple[float | None, str | None]:
+def _pick_left(entry: dict[str, Any], plan: dict[str, Any], job: dict[str, Any]) -> tuple[float | None, str | None]:
     """The time left of a pick's check that goes, and the clock time it ends: twice the plan's final check
-    (`final_check_s`) from the pick's start, as its two reads may take (decision 15)."""
-    start, planned = _moment(entry.get("started_at")), plan.get("final_check_s")
-    if start is None or isinstance(planned, bool) or not isinstance(planned, (int, float)):
+    (`final_check_s`) from the start of the pick's session -- its start, or the run's latest resume when that
+    is later (`traded_elapsed` counts the same session) -- as its two reads may take (decision 15)."""
+    moments = [m for m in (_moment(entry.get("started_at")), _moment(job.get("resumed_at"))) if m is not None]
+    planned = plan.get("final_check_s")
+    if not entry.get("started_at") or not moments or isinstance(planned, bool) or not isinstance(planned, (int, float)):
+        return None, None
+    try:
+        start = max(moments)
+    except TypeError:  # a time without its zone beside one with it
         return None, None
     finish = start + timedelta(seconds=2 * float(planned))
     try:
@@ -1679,7 +1692,10 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     goal = _goal(study, harness)
     seed, best = _seed_and_best(run_dir, document)
     picked = verdict_doc.pick_state(root, run_dir, study, job, _what(study)) if study.trades else None
-    picked_id = str((job.get("final") or {}).get("candidate") or "") if (job.get("final") or {}).get("pick") is not None else ""
+    # The standing pick is `job.json`'s (`final.pick`, with its comparison), whether or not picks.json can be read.
+    final_of = job.get("final") or {}
+    picked_id = (str(final_of.get("candidate") or "") if final_of.get("pick") is not None and final_of.get("comparison")
+                 and (run_dir / str(final_of["comparison"])).is_file() else "")
     if goal.get("tradeoff"):
         # The first at equal weights is nobody's answer: of a trade-off the best is its standing pick, else none.
         best = next((r for r in _rows(run_dir) if picked_id and str(r.get("id")) == picked_id), None)
@@ -1735,9 +1751,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         final["next"] = ("For a firmer answer: bring more cases (other days or weeks) and start a new study from "
                          "this result that holds more of them back.")
     if picked is not None:  # a trade-off: the roles of its standing pick, and the study's picks
-        used = ((picked["picks"] or {}).get("used") or [])
-        own = next((u for u in used if u["n"] == final_state.get("pick")), None) or picked["standing"] or {}
-        final.update({"roles": own.get("roles") if best is not None else None, "picks": picked["picks"],
+        # Its roles are its comparison's, what it was judged by: readable also when picks.json is not.
+        final.update({"roles": verdict_doc.roles_of(comparison) if best is not None else None, "picks": picked["picks"],
                       "pick": final_state.get("pick") if best is not None else None})
     candidate = str(final_state.get("candidate") or "")
     held_start, held_best = _means(_paired(check_runs, BASELINE, candidate)) if candidate else ({}, {})
@@ -2425,8 +2440,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
         left, finish_at = _session_left(root, run_dir, job, started, hours, now=now,
                                         timed=not (_rounds_by_hand(plan, study) and not _continued(job)))
         checking = _checking(job, picked)
-        if checking is not None:  # a pick's check: its own time, from its start
-            left, finish_at = _pick_left(checking, plan)
+        if checking is not None and _pick_left(checking, plan, job)[0] is not None:  # a pick's own time
+            left, finish_at = _pick_left(checking, plan, job)
         planned = facts["rounds"]["planned"]
         where = ""
         if checking is not None:

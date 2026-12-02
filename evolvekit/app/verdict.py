@@ -284,7 +284,11 @@ def _left_words(picked: dict[str, Any] | None) -> str:
     if left <= 0:
         return (f" The {_NUMBER_WORDS.get(PICKS_ALLOWED, str(PICKS_ALLOWED))} picks are used; a new study that holds "
                 "back other cases can check more.")
-    return f" You have {left} pick{'s' if left != 1 else ''} left."
+    have = f" You have {left} pick{'s' if left != 1 else ''} left"
+    why = str((picked or {}).get("why") or "")
+    if not (picked or {}).get("can_pick") and why:  # left, but none can be picked now: why not
+        return f"{have}, but no point can be picked now: {why}."
+    return f"{have}."
 
 
 def _failed_of(result: dict[str, Any]) -> int | None:
@@ -780,17 +784,47 @@ def _held_cases(root: Path, study: Any) -> list[dict[str, Any]]:
     return cases
 
 
+_LINES: dict[tuple[Any, ...], str | None] = {}
+"""The lines of finished picks by their comparison's path, stamp and pick: a comparison is read once."""
+
+
+def _line_of(root: Path, entry: dict[str, Any], what: str) -> str | None:
+    """The line of a finished pick's check (`pick_line`), None when its comparison cannot be read."""
+    from evolvekit.app import jobs
+
+    if not isinstance(entry.get("comparison"), str):
+        return None
+    path = root / entry["comparison"]
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    key = (str(path), stat.st_mtime_ns, stat.st_size, entry["id"], what)
+    if key not in _LINES:
+        comparison = jobs._read(path) or {}
+        result = (comparison.get("per_candidate") or {}).get(entry["id"])
+        if len(_LINES) > 256:
+            _LINES.clear()
+        _LINES[key] = (pick_line(result, what) if isinstance(result, dict) and isinstance(result.get("measures"), dict)
+                       else None)
+    return _LINES[key]
+
+
+def roles_of(comparison: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The roles of the pick a comparison checks, as `picks.json` holds them (`{kpi: {"role", "value",
+    "relative"}}`), from the comparison itself (`measures`): what it was judged by, whatever the ledger says."""
+    measures = (comparison or {}).get("measures")
+    if not isinstance(measures, list) or not measures:
+        return None
+    return {str(m["kpi"]): {"role": m.get("role"), "value": (m.get("allowed") or {}).get("value"),
+                            "relative": (m.get("allowed") or {}).get("relative", True)}
+            for m in measures if isinstance(m, dict) and m.get("kpi")}
+
+
 def _used(root: Path, entry: dict[str, Any], what: str) -> dict[str, Any]:
     """A pick of the study as the documents list it: its `line` is its check's (`pick_line`), None while
     it is not finished or its comparison cannot be read; `at` is when it finished, else when it started."""
-    from evolvekit.app import jobs
-
-    line = None
-    if entry.get("state") == "done" and isinstance(entry.get("comparison"), str):
-        comparison = jobs._read(Path(root) / entry["comparison"]) or {}
-        result = (comparison.get("per_candidate") or {}).get(entry["id"])
-        if isinstance(result, dict) and isinstance(result.get("measures"), dict):
-            line = pick_line(result, what)
+    line = _line_of(Path(root), entry, what) if entry.get("state") == "done" else None
     return {"n": entry["n"], "run": entry["run"], "id": entry["id"], "by": entry.get("by"),
             "decision": entry.get("decision"), "line": line, "roles": entry["roles"], "comparison": entry.get("comparison"),
             "seeds": entry.get("seeds"), "reads": entry.get("reads"),
@@ -815,12 +849,13 @@ def pick_state(root: Path, run_dir: Path, study: Any, job: dict[str, Any], what:
         return out
     cases = _held_cases(root, study)
     try:
-        found = picks.counting(root, cases)
-        out["unfinished"] = picks.unfinished(root, run=run)
+        every = picks.entries(root)  # read once: every reader below is handed what was read
     except picks.LedgerUnreadable as exc:
         out["why"] = str(exc)
         return out
-    out["standing"] = picks.answer(root, run)
+    found = picks.counting(root, cases, read=every)
+    out["unfinished"] = picks.unfinished(root, run=run, read=every)
+    out["standing"] = picks.answer(root, run, read=every)
     out["picks"] = {"allowed": PICKS_ALLOWED, "used": [_used(root, entry, what) for entry in found],
                     "left": max(0, PICKS_ALLOWED - len(found))}
     try:
@@ -845,11 +880,26 @@ def pick_state(root: Path, run_dir: Path, study: Any, job: dict[str, Any], what:
     return out
 
 
+def _search_seconds(run_dir: Path, started: datetime, ended: datetime) -> float:
+    """The seconds a trade-off's search ran: from its start to `search_finished_at` when it ran in one
+    session; of a search that was resumed or continued (after picks, say), its sessions' own active seconds
+    (`active_seconds` of the run's events, as a resumed search's status counts them), so that neither the
+    days between nor the picks' checks in between are counted. A pick's check writes no event there."""
+    from evolvekit.events import read_events
+    from evolvekit.stopping import active_seconds
+
+    events = read_events(run_dir)
+    if len({str(e.get("session")) for e in events if e.get("ts")}) > 1:
+        return active_seconds(events)
+    return (ended - started).total_seconds()
+
+
 def traded_elapsed(run_dir: Path, job: dict[str, Any], started: datetime | None, *,
                    now: datetime | None = None) -> float | None:
-    """The seconds a run that trades measures has taken (decision 16): its search, from `started` to
-    `search_finished_at`, and the active seconds of the checks of its picks (`active_s`), with the
-    session of a check that goes counted to `now`. None for any other run, or without the times."""
+    """The seconds a run that trades measures has taken (decision 16): its search (`_search_seconds`: from
+    `started` to `search_finished_at`, or its sessions' own seconds when it was resumed or continued), and
+    the active seconds of the checks of its picks (`active_s`, each once), with the session of a check that
+    goes counted to `now`. None for any other run, or without the times."""
     from evolvekit.app import jobs
     from evolvekit.harness import picks
 
@@ -861,7 +911,7 @@ def traded_elapsed(run_dir: Path, job: dict[str, Any], started: datetime | None,
     except picks.LedgerUnreadable:
         mine = []
     try:
-        used = (ended - started).total_seconds() + sum(float(_number(e.get("active_s")) or 0.0) for e in mine)
+        used = _search_seconds(run_dir, started, ended) + sum(float(_number(e.get("active_s")) or 0.0) for e in mine)
         check = job.get("check") or {}
         live = next((e for e in mine if e["n"] == check.get("pick") and e["state"] == "checking"), None)
         moments = [m for m in (jobs._moment((live or {}).get("started_at")), jobs._moment(job.get("resumed_at"))) if m]

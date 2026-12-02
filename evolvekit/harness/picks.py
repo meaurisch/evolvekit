@@ -701,11 +701,12 @@ def _counts(entry: Mapping[str, Any], cases: Sequence[Mapping[str, Any]]) -> boo
     return spent is None or any(_same_case(one, case) for one in spent for case in cases)
 
 
-def counting(root: Path, cases: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def counting(root: Path, cases: Sequence[Mapping[str, Any]], *, read: Sequence[dict[str, Any]] | None = None
+             ) -> list[dict[str, Any]]:
     """The picks that spent one of `cases` (`{"name", "digest"}`): that is what
     the study's picks are counted by, whatever run they were of and whether it
-    is still there."""
-    return [entry for entry in entries(root) if _counts(entry, cases)]
+    is still there. `read`: the ledger's `entries`, when the caller read them already."""
+    return [entry for entry in (entries(root) if read is None else read) if _counts(entry, cases)]
 
 
 def _unfinished(root: Path, found: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
@@ -714,11 +715,12 @@ def _unfinished(root: Path, found: Sequence[dict[str, Any]]) -> dict[str, Any] |
                  if entry["state"] != "done" and (Path(root) / "runs" / entry["run"]).is_dir()), None)
 
 
-def unfinished(root: Path, *, run: str | None = None, cases: Sequence[Mapping[str, Any]] | None = None
-               ) -> dict[str, Any] | None:
+def unfinished(root: Path, *, run: str | None = None, cases: Sequence[Mapping[str, Any]] | None = None,
+               read: Sequence[dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """The pick whose check is not finished, of `run` only when it is given,
-    and of those that spent one of `cases` when they are."""
-    found = entries(root) if cases is None else counting(root, cases)
+    and of those that spent one of `cases` when they are (`read`: as `counting`)."""
+    every = entries(root) if read is None else read
+    found = every if cases is None else counting(root, cases, read=every)
     return _unfinished(root, [entry for entry in found if run is None or entry["run"] == run])
 
 
@@ -740,20 +742,20 @@ def used(root: Path, study: Study) -> dict[str, Any] | None:
             "left": max(0, PICKS_ALLOWED - len(found))}
 
 
-def finished(root: Path, run: str) -> list[dict[str, Any]]:
+def finished(root: Path, run: str, *, read: Sequence[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """The finished picks of a run, in their order: those whose comparison is
     there, as it is not when the run was deleted (also when another was made
-    under its name since)."""
-    return [entry for entry in entries(root)
+    under its name since). `read`: as `counting`."""
+    return [entry for entry in (entries(root) if read is None else read)
             if entry["run"] == run and entry["state"] == "done" and isinstance(entry.get("comparison"), str)
             and (Path(root) / entry["comparison"]).is_file()]
 
 
-def answer(root: Path, run: str) -> dict[str, Any] | None:
+def answer(root: Path, run: str, *, read: Sequence[dict[str, Any]] | None = None) -> dict[str, Any] | None:
     """The run's standing pick: its latest "use", else its latest finished one;
-    None without one, or when the ledger cannot be read."""
+    None without one, or when the ledger cannot be read (`read`: as `counting`)."""
     try:
-        found = finished(root, run)
+        found = finished(root, run, read=read)
     except LedgerUnreadable:
         return None
     use = [entry for entry in found if entry.get("decision") == "use"]
