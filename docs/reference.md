@@ -948,7 +948,9 @@ The seed scores exactly 0, and its values are kept in `work/levels.json` (per st
 `status` reports each level's baseline, best, change and verdict and names the deciding level
 (`progress.levels`); the dashboard's Progress card shows a row per level instead of one
 percentage; [`confirm`](#after-the-run-is-the-improvement-real-confirm-and-export) compares level by
-level.
+level. This key, in a run configured without a study, works as it always did; a study of two levels
+or more is, where it can be, searched as a trade-off of its levels instead and its first point in
+their order checked as a pick ([who picks first](#who-picks-first)).
 
 ### A trade-off: `evaluate.score.measures`
 
@@ -1071,7 +1073,8 @@ a row (`curve_changed` is false) end it. A study: `max(measures + 1, ⌈rounds /
 
 **What it writes**: [a run that trades measures](#a-run-that-trades-measures) has the row keys, the
 events, `work/balance.json`, `archive.json` and the status document; a study ends with
-`runs/<id>/tradeoff.json`, without a final check and without exports.
+`runs/<id>/tradeoff.json`, and a point of it is checked on the held-back cases, and exported, only
+once it is picked ([picks of a trade-off](#picks-of-a-trade-off)).
 
 **What cannot go with it**, each refused with a sentence that names the key:
 
@@ -1089,7 +1092,8 @@ A study writes none of these, and cannot have `goal.measures` together with `goa
 study, a schedule, or a run per kind of case. `evolvekit confirm` refuses a run that trades measures
 (*this run's goal is a trade-off between several measures; its points cannot be confirmed yet*, exit
 1), and `evolvekit export` refuses to pick a best one (no combination has been chosen yet) but exports
-one you name with `--candidate`.
+one you name with `--candidate`. In a study a point is checked once it is picked: `study pick`
+([picks of a trade-off](#picks-of-a-trade-off)).
 `study rerank` reorders the finished run under any goal ([re-ranking](#re-ranking-a-finished-study)).
 
 **What the score is good for, on two made-up problems** (`benchmarks/tradeoff_toys.py`: two and
@@ -2186,12 +2190,15 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   value is 0 or below, as an `absolute` difference; `allowed_in_unit` is the
   allowance as it is compared: a relative one on an absolute difference, and an
   absolute one on a percentage, are read against the mean of the starting point's
-  held-back runs. *Use* when every judged chance is at least the level, *worse*
+  held-back runs, so the line moves a little with those runs. *Use* when every
+  judged chance is at least the comparison's own level
+  ([the level of a pick](#the-level-of-a-pick)), *worse*
   when one is at most `worse_at`, *keep* otherwise, and always when a judged measure
   has no chance (fewer than two held-back cases have a result). In the sentence of a
   *use*, "gains at least 2.1 %" is the 95 % bound of that measure's own gain; the
-  chance beside it is the smallest of the measures' chances, each of any gain, or of
-  no larger loss than allowed. A point that failed
+  chance beside it is the one every judged measure passes with: the smallest of
+  the measures' chances, each of any gain, or of no larger loss than allowed. A
+  point that failed
   more runs than the starting point, as a run or on one judged measure (`failed`),
   is never *use*. `holm` is `{k: 3, what: "picks", own, passed, level}`: `own` is
   what the chances would say as the study's only check, at 95 %. The file is
@@ -2516,7 +2523,7 @@ Three harnesses come with evolvekit:
 
 A fourth, [`examples/trade-off/`](../examples/trade-off/README.md), is an example and no built-in
 (`--harness examples/trade-off`): a made-up program whose measures pull against each other, for a
-study that ends with a curve.
+study that ends with a curve and checks the point of it you pick.
 
 A harness shows every case, and every solution, as **tables** — for PyVRP
 `tasks`, `vehicle_types`, `routes`, `visits` and a few more — and everything a
@@ -2921,7 +2928,11 @@ stops `wait` and `watch`, never the run.
   the whole quarter disc, 0.5 % and 1.6 % (5.9 % and 16 % at 2).
 
   **A trade-off study ends with its curve.** It has no one answer, so its search
-  ends without a final check and without exports: the run is `done` with *no point
+  ends without a final check of a best and without exports until a point of the
+  curve is picked and checked: by you (`pick: wait`, `study pick`), or by the
+  search itself at the bend (`pick: bend`) or first in the order of its levels
+  (`pick: levels`) ([who picks first](#who-picks-first)). While none is, the run
+  is `done` with *no point
   of the trade-off has been checked* (the verdict document's `decision` is
   `skipped`), `job.json`'s `search.best_id` is `null`, and `runs/<id>/` has
   `tradeoff.json`, the trade-off document under the study's own goal
@@ -2936,13 +2947,15 @@ stops `wait` and `watch`, never the run.
   a search that goes on first removes the one of its earlier end. A document that
   cannot be written or removed is a line in the log; `study rerank` can make it
   later. The verdict document's `tradeoff` names it (`null` while there is none),
-  and has no `rule`: no point is judged by it. Before the run the plan says that
-  the final check's time is kept for checking a point and that none is checked
-  yet. The app's documents have `goal.tradeoff: true`, and `goal.first` is the
+  and has no `rule` until a pick is checked: no point is judged by it. Before the
+  run the plan says that the final check's time is kept for checking a point you
+  pick and that none is checked yet (with `pick: bend` or `levels`, "a final
+  check of the point picked on N held-back cases"). The app's documents have
+  `goal.tradeoff: true`, and `goal.first` is the
   words of the first measure, the only one `goal.direction` goes with
-  ([app.md](app.md#for-developers)). The starting point's
-  settings stay the ones to keep: choosing a point and checking it comes with a
-  later version. The time a settled search saved is not spent.
+  ([app.md](app.md#for-developers)). The starting point's settings stay the ones
+  to keep until a pick says *use*. The time a settled search saved is not spent;
+  a pick's check has time of its own ([below](#picks-of-a-trade-off)).
 
   When a search has settled, `job.json`'s `search` has `converged: true`, `flat_rounds`, `window`
   and `used_s` (the active seconds when it ended). **The time saved is the
@@ -2986,7 +2999,7 @@ What `study.yaml` can say:
 | `vary.code` | a change to the application's source: `{repo, from, open, brief}` ([code studies](#code-studies)) |
 | `constraints` | `{says, expr}` over the tuned values (`truck_per_km >= van_per_km`), which the search never breaks; `{says, sql}` over the changed request, checked on every case before solving |
 | `kpis` | `{from: harness}`, `{template, params}`, `{sql, direction}`, or `{weighted: {kpi: weight}}` |
-| `goal.levels` | one KPI; or up to four in order of importance, each but the last with `equal_within` (`"1 %"` or a number), as in [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels); or one weighted KPI |
+| `goal.levels` | one KPI; or up to four in order of importance, each but the last with `equal_within` (`"1 %"` or a number), as in [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels); or one weighted KPI. Two levels or more are, where the study allows it, searched as a trade-off of them and the first point in their order is checked as a pick ([who picks first](#who-picks-first)) |
 | `goal.measures` | instead of `levels`: two or three measures of the study, each `{kpi, direction, at_worst}`: the study searches along [the trade-off between them](#a-trade-off-evaluatescoremeasures) and ends with its curve. `direction` is `lower` or `higher` and has to be given; `at_worst` (`"10 %"` of the starting point's value, or a number in the measure's units) is the most a combination may lose on it. Each names an entry of `kpis`; whether it is `positive` comes from the harness, so one written in SQL, a template or a weighted sum is compared as a difference. Not together with `goal.levels`, a code study, a schedule or a run per kind of case; a measure the data changes distort is refused |
 | `pick` | who picks the first point of a trade-off to check ([who picks first](#who-picks-first)): `wait` (a person; the default of `goal.measures`), `bend` (the search, at the bend of the curve; with `goal.measures`) or `levels` (the search, the first point in the order of `goal.levels`; the default of two levels or more when the study can be searched as a trade-off of them). Left out, it is decided when the study runs; refused beside a goal of one measure, `levels` beside `goal.measures`, `wait` or `bend` beside `goal.levels`, and `levels` where the levels cannot be traded |
 | `guardrails` | `{kpi, max}` or `{kpi, min}`: a candidate that breaks one is out of the running, as a [gate](#gates-conditions-every-candidate-has-to-meet-evaluategates) |
@@ -3059,8 +3072,13 @@ Unknown keys are refused by name.
   at most 0)`, and one whose runs lack the measure says `Late stops was not
   recorded`. Later runs of the best (`reevaluations.jsonl`) have no events, so
   they are not judged again. Under the study's own limits (no `guardrails` in
-  the goal file) a combination the search kept out stays out; one it kept out
-  for what it loses on a traded measure says `gives up more than 8 % on Cost`.
+  the goal file) a combination the search kept out for a limit stays out. One
+  it kept out only for what it lost on a traded measure (the search's
+  `at_worst`) is judged by the goal file's own `at_worst` when it has full data:
+  the re-rank's own `at_worst` decides, so it may be on the new curve, and a pick
+  of it under that goal (`study pick --goal`) is judged so too. Without full data
+  it says `gives up more than 8 % on Cost`. The study's own `tradeoff.json`
+  keeps the search's gate.
   When a measure of the goal does not count broken
   rules (its `guard` in the harness) and no limit in force is on the measure
   that does, a note names the limit to add.
@@ -3072,9 +3090,11 @@ Unknown keys are refused by name.
   written.
 - **What it cannot do.** It reorders what the search found under its own goal.
   Combinations that only reached the quick look have no full-case results, so
-  they cannot be on the curve. A combination picked from it needs a final check
-  of its own, which counts as one of the study's three picks, because the
-  held-back cases are the same.
+  they cannot be on the curve. A combination picked from it needs a check of its
+  own, which counts as one of the study's three picks, because the held-back
+  cases are the same: `study pick SLUG ID --goal FILE` for the study's first
+  pick, and later picks judge only measures of the first one's goal
+  ([picks of a trade-off](#picks-of-a-trade-off)).
 - **Refused**, in one sentence (exit 2): a run that has not ended, a bake-off,
   a campaign's run, a run per kind of case, a code study, a run whose starting
   point has no full-case results, and a goal file that cannot be read.
@@ -3097,7 +3117,30 @@ be given up; a fourth level is recorded and ranked by, never traded), its
 written whole when the line cannot be added). Every other study, and every run
 started before, is searched and checked as it always was: a run's copy of goals in
 order without `pick` is such a run, and a copy of `goal.measures` without `pick`
-waits.
+waits. A study of one level is not traded either. Those are checked once, as
+[`confirm`](#after-the-run-is-the-improvement-real-confirm-and-export) checks goals in
+order: at 95 %, on the first level that is not equal. A draft's plan (Set up's,
+`study compile`'s) says a study of goals in order in those words until its cases
+are split: with fewer than two held-back cases it cannot be searched as a
+trade-off yet, and it says so once they are.
+
+**What this changes for goals in order.** A study whose levels are searched as a
+trade-off is checked as a pick, the first of its three:
+
+- *use* needs the chance every pick needs, the level its comparison is declared
+  with ([the level of a pick](#the-level-of-a-pick)), not the 95 % of a study's
+  one final check;
+- which level decides is settled from the search before the check (the roles
+  above), not found on the held-back cases;
+- on a level above the deciding one, *equal within the tolerance* is now *a loss
+  beyond the tolerance is ruled out*: the check need not show the two equal, only
+  that the point loses no more than `equal_within` there; the levels below are
+  reported and not judged, as before.
+
+The order and the tolerances can be changed afterwards (`study rerank` with a goal
+of levels) to see which point comes first then; it is checked as one of the picks
+left (`study pick`, pre-filled by the study's own order and changed with `--gain`
+and `--may-lose`).
 
 **The search's own first pick** is made when the search ends by itself (not
 aborted, not stopped on request, not before its first round) and the run has no
@@ -3120,19 +3163,58 @@ order is pre-filled the same way.
 
 ### Picks of a trade-off
 
-The picks of a study are recorded in `<study>/picks.json`, one file for all its
-runs and goals, because a check spends the held-back cases: `{"schema": 1,
-"entries": [...]}`, absent before the first. An entry counts for a study when one
-of its `cases` (`{"name", "digest"}`) has the content of one of the study's
-held-back cases (by name where a content cannot be read), also after its run was
-deleted, and no entry is ever removed. A copy of a study (duplicate, export,
-another machine) has its own file. One that cannot be read refuses every pick,
-and nothing is written.
+A **pick** is one point of a finished run's trade-off, with full-case results and
+no broken limit, checked against the starting point on the held-back cases with a
+role per measure of its goal: *must gain* (the check has to show a gain), *may lose*
+up to an amount (it has to rule out a larger loss), or, for the levels below the
+deciding one of goals in order, *reported* (shown, not judged). At least one must
+gain. The roles are pre-filled from the search's numbers: a measure whose gain in
+the search is beyond its noise must gain; any other may lose the loss the search
+saw plus one noise margin, rounded up to the next half percent and at least 1 %
+(where a percentage says nothing, in its units, rounded up to two digits), never
+more than its `at_worst`; when no measure gains beyond its noise, the one nearest
+to it must gain and the plan notes *no gain was beyond the noise in the search*.
+`study pick` (`--gain`, `--may-lose`) and the app change them until the check
+starts; from then on they are fixed.
+
+A study allows **three picks**, counted per study and by its held-back cases, for
+ever: every run and every goal of the study counts against the same three,
+because a check spends the held-back cases. **A pick cannot be undone**: once its
+check has started it counts, whatever it said, also when it was stopped or its run
+was later deleted. The picks are recorded in `<study>/picks.json`, one file for all
+its runs and goals: `{"schema": 1, "entries": [...]}`, absent before the first. An
+entry counts for a study when one of its `cases` (`{"name", "digest"}`) has the
+content of one of the study's held-back cases (by name where a content cannot be
+read), also after its run was deleted, and no entry is ever removed. The count is
+of this folder on this machine: a copy of a study (duplicate, export, another
+computer) has its own file and its own three. A `picks.json` that cannot be read
+(torn, edited) refuses every pick, and nothing is written.
 
 A pick needs at least two held-back cases of different content. It is refused
 while two or more held-back case files hold the same content, because the check
 would count that content once per file: keep only one of each in the study
 before a point is picked. Nothing is spent or written.
+
+- **Which measures later picks may judge.** The measures of the study's first pick
+  (its `roles`) are the family every later pick's goal must lie in; a pick whose
+  goal has another measure is refused, *the picks of this study judge deliveries
+  per hour and cost, and waiting is none of them*. The first pick may be judged under
+  a goal file (`study pick --goal`, at most three measures; only the first); its
+  measures are then the family, so a later pick under the study's own goal is
+  refused when that goal has a measure the file did not. A study whose `study.yaml`
+  was edited between runs keeps its first pick's family.
+- **The same point with other roles** is another pick: it counts as one of the
+  three, and where an earlier pick of that point in the same run finished on the
+  same held-back cases, as they are now, with numbers of every measure it judges,
+  it is read once on those stored runs and gets no new runs. Its allowance is read
+  against the same stored starting runs: on a measure compared as a difference a
+  relative allowance is a share of their mean (below). A held-back case changed
+  since, or a measure those runs lack, gives it new runs of its own. The same
+  point with the same roles, the same settings in another run, or under another
+  name is refused.
+- **Read once, or twice.** Only the study's first pick may be read a second time,
+  with more runs per case, when its first read is open and more runs can help; the
+  second and third picks are read once.
 
 - **Fixed before the first held-back case runs**: `n` (of every entry), `ordinal`
   (the pick's place among those that count, "pick 1 of 3"), `run`, `id`,
@@ -3188,6 +3270,82 @@ before a point is picked. Nothing is spent or written.
   of it is not finished; a finished card has `picks_left` and, once one is checked,
   `pick`. `results`' `final` has `roles`, `pick` and `picks`. The time such a run
   took is its search plus the active seconds of its picks' checks.
+
+#### The level of a pick
+
+A study's one final check says *use* at a chance of 95 %. A pick is one of up to
+three checks on the same held-back cases, chosen by someone who has seen the
+search's results and the earlier checks' answers, so it needs more. **The level is
+the comparison's own**: it is set once, when the pick is declared, from the size
+of its family and the number of held-back cases of different content
+(`confirm.pick_alpha`), written into the comparison (`pick.level`) and into
+`picks.json` (`level`), and every sentence, document and reader takes it from
+there. A pick declared at one level keeps it, whatever the rule says later. How it
+is set:
+
+- `confirm.PICK_ALPHA` is 0.01: *use* needs a chance of 99 % on every judged
+  measure;
+- `confirm.PICK_ALPHA_STRICT` is 0.006, 99.4 %, when the family has four measures
+  (a goal of four levels), or when the study holds back fewer than
+  `confirm.FEW_CASES` (4) cases of different content: three held-back cases are
+  read at it, and two (`picks.MIN_CASES`, the fewest a pick is checked on);
+- *worse* when a judged measure's chance is at most 5 % divided by the number of
+  judged measures, since any of them can call it.
+
+The level is set by the held-back cases declared, also when some give no result;
+the comparison then reads fewer cases at that level. In the sentence of a *use*,
+x in "gains at least x %" is the 95 % bound of that measure's own gain, and the
+chance beside it is the one every judged measure passes with: the smallest of
+their own chances, each of a gain or of no larger loss than allowed. A relative
+allowance on a measure compared as a difference, and an absolute one on a measure
+compared in percent, are read against the mean of the starting point's held-back
+runs: the line moves a little with those runs, and it is not corrected.
+
+**How the level was set**, by a repeatable simulation of studies in which nothing truly
+gains (`tests/picks_null.py`; every number below is in the build log,
+`docs/superpowers/reviews/2026-11-29-v2-tradeoffs-build-log.md`, project 3, Task
+5). Each study checks up to three picks, each stopped at its first *use*, through
+the real `execute._extend_check` and the rule's own analysis: one measure must gain,
+the starting point's runs are shared, and only the first pick may be read twice.
+Four settings (runs noisier than cases, pure run noise, cases noisier than runs, no
+repeated runs) and two choosers: one that picks among the combinations the search
+tried, and one that also reads every earlier check's stored results and picks the
+combination and the roles most likely to pass. A study reads a false *use* when any
+of its picks says *use*; a level holds when that rate plus two standard errors is
+under 10 % in every cell (10 000 studies a cell). At 98.3 % (0.05 / 3) the second
+chooser read *use* in up to 14.29 % ± 0.35, so:
+
+| Picks of | level | worst cell, false *use* |
+|---|--:|--:|
+| two or three measures, four held-back cases | 99 % | 8.87 % ± 0.28 (three measures, runs noisier than cases) |
+| two or three measures, three held-back cases | 99 % | 9.47 % ± 0.29: rate + 2 SE 10.06 %, so these are read at 99.4 % |
+| four measures on four or three held-back cases, two or three on three | 99.4 % | 7.59 % ± 0.26 |
+| two to four measures, two held-back cases | 99.4 % | 9.11 % ± 0.29 |
+
+**Who the 10 % is for.** It holds for a chooser who picks among the combinations
+the search tried, guided by the checks' stored results however they like. It does
+not hold for one who fits the held-back results of earlier checks, case by case,
+and builds a new combination from the fit (one between or beyond two checked
+points): where cases differ more than runs, 18 to 34 % of such studies read a false
+*use*. Held-back cases that share content are refused (above): read as different
+cases they gave 22 to 30 %.
+
+**What three picks cost.** One pick of two measures, one truly gaining 3 %, runs
+noisier than cases, 3 runs per case and 6 at a second read (2000 studies):
+
+| Held-back cases | level | a true 3 % gain reads *use* |
+|--:|--:|--:|
+| 4 | 95 % (a study's one check) | 94.4 % ± 0.5 |
+| 4 | 99 % | 65.8 % ± 1.1 |
+| 6 | 99 % | 95.2 % ± 0.5 |
+| 8 | 99 % | 99.4 % ± 0.2 |
+| 3 | 99.4 % | 25.9 % ± 1.0 |
+| 2 | 99.4 % | 8.2 % ± 0.6 |
+
+So **hold back six cases** for a study that trades measures: a pick then finds such
+a gain about as often as a study's one check does on four. Picks on two or three
+held-back cases are allowed and keep their false *use* under 10 %, but they rarely
+find a real gain of this size.
 
 ### Code studies
 

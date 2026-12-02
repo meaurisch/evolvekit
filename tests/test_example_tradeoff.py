@@ -117,6 +117,50 @@ def test_a_study_from_the_template_ends_with_its_curve(tmp_path, capsys):
     assert set(book["view"]["front"]) == {p["id"] for p in curve}
 
 
+def test_a_point_of_the_example_s_curve_is_picked_and_checked_end_to_end(tmp_path, capsys):
+    """The README's way, in this process: the study runs to its curve and waits; its bend is shown as a pick
+    (`study pick --show`, which records nothing), checked as `study pick` launches it (`python -m
+    evolvekit.app.job STUDY RUN --pick ID`), and the run's verdict is that pick's, at the level its comparison
+    was declared with. Measured on this machine: 11 to 14 s in all (the brief allows 60), about 8 s of it the
+    search and 6 s the pick's 48 held-back runs."""
+    from evolvekit import confirm
+    from evolvekit.app import job as job_process
+    from evolvekit.harness import picks
+
+    home = tmp_path / "home"
+    root = a_study(home)
+    assert main(["study", "run", str(root), "--run-id", "r1"]) == 0
+    run = root / "runs" / "r1"
+    assert read_job(run)["final"] == {"skipped": "no point of the trade-off has been checked", "tradeoff": "tradeoff.json"}
+    document = json.loads((run / "tradeoff.json").read_text(encoding="utf-8"))
+    bend = next(s["id"] for s in document["suggested"] if s["why"] == "the bend")
+    assert bend != document["start"]["id"]
+
+    capsys.readouterr()
+    assert main(["study", "pick", "deliveries", bend, "--show", "--json", "--home", str(home)]) == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["id"] == bend and plan["pick"] == {"n": 1, "ordinal": 1, "allowed": 3, "finishes": False}
+    assert "must_gain" in {role["role"] for role in plan["roles"].values()}
+    assert not (root / "picks.json").exists(), "--show records nothing"
+
+    assert job_process.main([str(root), "r1", "--pick", bend]) == 0
+    entry, = picks.entries(root)
+    assert (entry["n"], entry["id"], entry["by"], entry["state"]) == (1, bend, "person", "done")
+    assert entry["level"] == 1 - confirm.pick_alpha(2, 2), "two held-back cases: the stricter level"
+    compared = json.loads((root / entry["comparison"]).read_text(encoding="utf-8"))
+    assert compared["pick"]["level"] == entry["level"] and compared["looks"] in (1, 2)
+    job = read_job(run)
+    assert job["phase"] == "done" and job["final"]["pick"] == 1 and job["final"]["candidate"] == bend
+
+    capsys.readouterr()
+    main(["study", "verdict", "deliveries", "--json", "--home", str(home)])
+    verdict = json.loads(capsys.readouterr().out)
+    assert verdict["pick"] == 1 and verdict["decision"] in ("use", "keep", "worse")
+    assert verdict["line"].split(":", 1)[0] == verdict["decision"].capitalize()
+    assert verdict["picks"]["left"] == 2 and [used["id"] for used in verdict["picks"]["used"]] == [bend]
+    assert f"{100 * entry['level']:g} %" in verdict["rule"], "the rule says its comparison's own level"
+
+
 def test_the_three_measures_of_the_readme_compile_with_their_limit(tmp_path):
     readme = (HARNESS / "README.md").read_text(encoding="utf-8")
     goals = [yaml.safe_load(block) for block in re.findall(r"```yaml\n(.*?)```", readme, re.S)]

@@ -10,3 +10,6 @@ goal:
   measures:
     - {kpi: deliveries_per_hour, direction: higher}
     - {kpi: cost, direction: lower}
+# Who picks the point of the curve to check on the held-back cases: you (wait, the default),
+# or the search itself, at the bend of its curve when it ends (bend).
+# pick: bend

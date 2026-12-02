@@ -379,7 +379,11 @@ is keep, and its line says so first (*Not proven on 3 held-back cases: it
 failed 4 runs the starting point finished; …*). A keep's chance just above 5 %
 reads *over 5 %*, never like worse's; one just under 95 % reads *under 95 %*. With no true gain, the worst
 case (pure run noise) reads *use* in about 8.9 % of studies and *worse* in
-about 5 %. The chance shown is
+about 5 %. A picked point of a trade-off is one of up to three checks on the
+same held-back cases, so its rule asks more, at the level its own comparison was
+declared with (*Use when every judged measure passes: a chance of at least …*;
+how that level is set: [the level of a pick](reference.md#the-level-of-a-pick)).
+The chance shown is
 the chance the rule reads, so a *use* never shows a loss as its worst case.
 Every estimate shows its **90 % range** (the posterior's 5 % and 95 %
 quantiles) as a band through *today*, with both ends marked, the *low end* and

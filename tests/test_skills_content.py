@@ -195,7 +195,7 @@ SAMPLES = sorted((ROOT / "harnesses" / "demo-tour" / "samples").glob("*.json"))
 VENDORS = ("claude", "anthropic", "copilot", "github", "openai", "codex", "cursor", "gemini", "chatgpt",
            "microsoft", "azure", "openrouter")
 STUDY_STEPS = ["1. Ground", "2. Interview", "3. Make the study", "4. Show the plan", "5. Start and hand over",
-               "6. Report the verdict", "Code studies", "When it goes wrong"]
+               "6. Report the verdict", "Code studies", "Trade-off studies", "When it goes wrong"]
 COMPLETENESS = (
     "Ask only what the request did not say.",
     "A request that answers every question is complete: go on without asking.",
@@ -219,7 +219,7 @@ THIN_WARNING = ("K is the number of entries under `problem.parameters` in the co
                 "(the settings tuned). When N is under 6 × K, add: \"The app will call this plan thin: K settings in N "
                 "combinations; more time or fewer settings would sharpen it.\"")
 STUDY_PATH = re.compile(r"`((?:study\.yaml|cases/|inputs/|runs/)[^`\s]*)`")
-RUN_FILES = ("job.json", "job.log", "downloads/", "confirm/final/", "evolvekit.yaml")
+RUN_FILES = ("job.json", "job.log", "downloads/", "confirm/final/", "evolvekit.yaml", "tradeoff.json")
 
 
 def test_study_skill_frontmatter():
@@ -609,3 +609,117 @@ def test_the_study_skill_repeats_study_prs_thin_check_note():
     commands = _section(_text(REFERENCE), "Commands")
     row = next(line for line in commands.splitlines() if line.startswith("| `evolvekit study pr SLUG"))
     assert "a `note:` line under it" in row, "the reference's row says when study pr prints a note"
+
+
+# Picks of a trade-off (v2 stage 1, project 3, Task 9): the measured figures, and the level as the comparison's own.
+
+MANUAL = ROOT / "docs" / "reference.md"
+BUILD_LOG = ROOT / "docs" / "superpowers" / "reviews" / "2026-11-29-v2-tradeoffs-build-log.md"
+LEVEL_IS_ITS_OWN = re.compile(r"comparison's own|its own comparison|its comparison (?:was|is) declared with|"
+                              r"own comparison (?:was|is) declared with")
+PICK_PAGES = (ROOT / "docs" / "app.md", ROOT / "docs" / "new-experiment.md", ROOT / "examples" / "trade-off" / "README.md",
+              REFERENCE, STUDY)
+
+
+def _manual(heading: str) -> str:
+    """The part of the manual under `heading`, up to the next heading of its level or above."""
+    text = _text(MANUAL)
+    level = len(heading) - len(heading.lstrip("#"))
+    assert text.count(f"\n{heading}\n") == 1, heading
+    return re.split(rf"^#{{1,{level}}} ", text.split(f"\n{heading}\n", 1)[1], maxsplit=1, flags=re.M)[0]
+
+
+def _task_5() -> str:
+    log = _text(BUILD_LOG)
+    return log.split("### Task 5", 1)[1].split("\n## ", 1)[0]
+
+
+def test_the_manual_says_the_level_of_a_pick_as_the_code_sets_it():
+    from evolvekit.confirm import FEW_CASES, PICK_ALPHA, PICK_ALPHA_STRICT, pick_alpha
+    from evolvekit.harness.picks import MIN_CASES, SECOND_READ
+
+    level = _manual("#### The level of a pick")
+    assert LEVEL_IS_ITS_OWN.search(level) and "`pick.level`" in level
+    assert f"`confirm.PICK_ALPHA` is {PICK_ALPHA:g}: *use* needs a chance of {100 * (1 - PICK_ALPHA):g} %" in level
+    assert f"`confirm.PICK_ALPHA_STRICT` is {PICK_ALPHA_STRICT:g}, {100 * (1 - PICK_ALPHA_STRICT):g} %" in level
+    assert f"`confirm.FEW_CASES` ({FEW_CASES})" in level and "`picks.MIN_CASES`" in level and MIN_CASES == 2
+    assert pick_alpha(4, 6) == pick_alpha(2, 3) == pick_alpha(3, 2) == PICK_ALPHA_STRICT == 0.006
+    assert pick_alpha(3, FEW_CASES) == PICK_ALPHA, "three measures on four held-back cases: the normal level"
+    assert SECOND_READ == (1,) and "only the first pick may be read twice" in level
+    assert "**hold back six cases**" in level and "18 to 34 %" in level and "22 to 30 %" in level
+
+
+def test_every_figure_of_the_level_of_a_pick_is_the_build_log_s():
+    """Task 5 measured them; the manual rounds as the log does. The brief's older guess (about 69 % on four
+    held-back cases) is nowhere."""
+    level, log = _manual("#### The level of a pick"), _task_5()
+    figures = re.findall(r"(\d+\.\d+) %(?: ± (\d+\.\d+))?", level)
+    assert len(figures) >= 15
+    for rate, se in figures:
+        assert (f"{rate} ± {se}" if se else rate) in log, (rate, se)
+    for power in ("| 4 | **99 %** (normal) | 65.8 ± 1.1", "| 6 | **99 %** (normal) | 95.2 ± 0.5",
+                  "| 3 | **99.4 %** (strict) | 25.9 ± 1.0", "| 2 | **99.4 %** (strict) | 8.2 ± 0.6"):
+        assert power in log, power
+    for rate, se in (("65.8", "1.1"), ("95.2", "0.5"), ("25.9", "1.0"), ("8.2", "0.6")):
+        assert f"{rate} % ± {se}" in level
+    assert "17.75 to 34.24 %" in log and "22 to 30 %" in log
+    for page in (MANUAL, *PICK_PAGES, ROOT / "README.md"):
+        assert not re.search(r"\b69 %", _text(page)), page.name
+
+
+def test_no_page_names_the_level_of_a_pick_but_the_manual_s_explanation():
+    for page in PICK_PAGES:
+        text = _text(page)
+        assert LEVEL_IS_ITS_OWN.search(text), f"{page.name} does not say the level is the comparison's own"
+        assert not re.search(r"(?<!over )\b(98\.3|99|99\.4) %", text), page.name  # "over 99 %": a chance in words
+    manual = _text(MANUAL)
+    explained = _manual("#### The level of a pick")
+    assert manual.count("99.4 %") == explained.count("99.4 %")
+    for part in ("### Who picks first", "### Picks of a trade-off"):
+        assert LEVEL_IS_ITS_OWN.search(_manual(part)) or "the-level-of-a-pick" in _manual(part), part
+    assert not re.search(r"\b(98\.3|99|99\.4) %", _manual("### Who picks first"))
+
+
+def test_what_was_untrue_of_picks_is_gone():
+    for page in (MANUAL, ROOT / "examples" / "trade-off" / "README.md", ROOT / "docs" / "new-experiment.md"):
+        assert "comes with a later version" not in _text(page), page.name
+    rerank = _manual("### Re-ranking a finished study")
+    assert "a combination the search kept out stays out" not in rerank
+    assert "the re-rank's own `at_worst` decides" in rerank
+    picks = " ".join(_manual("### Picks of a trade-off").split())
+    for said in ("**A pick cannot be undone**", "for ever", "this folder on this machine", "its run was deleted",
+                 "refuses every pick", "the family every later pick's goal must lie in", "gets no new runs",
+                 "A held-back case changed since", "compared as a difference"):
+        assert said in picks, said
+    who = " ".join(_manual("### Who picks first").split())
+    for said in ("*a loss beyond the tolerance is ruled out*", "settled from the search", "until its cases are split"):
+        assert said in who, said
+
+
+def test_the_links_to_picks_lead_there():
+    anchors = {re.sub(r"[^a-z0-9 -]", "", line.lstrip("# ").lower()).replace(" ", "-")
+               for line in _text(MANUAL).splitlines() if line.startswith("#")}
+    for page in (MANUAL, ROOT / "docs" / "app.md", ROOT / "docs" / "new-experiment.md", ROOT / "README.md",
+                 ROOT / "examples" / "trade-off" / "README.md"):
+        targets = set(re.findall(r"\((?:[./]*(?:docs/)?reference\.md)?#((?:the-level|picks-of|who-picks)[^)]*)\)", _text(page)))
+        assert targets and targets <= anchors, (page.name, targets - anchors)
+
+
+def test_the_front_page_says_picks_in_one_paragraph():
+    paragraphs = [p for p in re.split(r"\n\s*\n", _text(ROOT / "README.md")) if "picked" in p]
+    assert len(paragraphs) == 1
+    said = " ".join(paragraphs[0].split())
+    for word in ("curve", "by you", "bend", "order of importance", "checked on the held-back cases", "three"):
+        assert word in said, word
+    assert NEVER_SAID.findall(_prose(said)) == []
+
+
+def test_the_skills_say_picks_in_the_app_s_words():
+    words = _section(_text(REFERENCE), "Words")
+    assert re.search(r"^\| point \|", words, re.M) and re.search(r"^\| pick \|.*cannot be undone", words, re.M)
+    rules = _section(_text(REFERENCE), "Rules")
+    nine = re.search(r"^9\. (.+)$", rules, re.M)
+    assert nine and "`study pick SLUG ID --show` first" in nine.group(1) and "cannot be undone" in nine.group(1)
+    trade = _section(_body(STUDY), "Trade-off studies")
+    assert trade.index("evolvekit study pick SLUG ID --show") < trade.index("evolvekit study pick SLUG ID --wait")
+    assert "Only after the engineer's yes" in trade and "never a number of your own" in trade
