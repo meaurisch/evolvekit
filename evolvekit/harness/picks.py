@@ -52,8 +52,10 @@ STATES = ("checking", "stopped", "done")
 MIN_CASES = 2
 """The held-back cases a pick needs, each of other content: below two there is no chance to read."""
 
-SECOND_READ: tuple[int, ...] = (1, 2, 3)
-"""The picks of a study, by `ordinal`, whose answer may be read a second time."""
+SECOND_READ: tuple[int, ...] = (1,)
+"""The picks of a study, by `ordinal`, whose answer may be read a second time:
+the first only, design 9.5's first lever, measured by the null simulation of the
+picks (`tests/picks_null.py`, decision 22 of plan v2-1c)."""
 
 MOVING = frozenset({"state", "finished_at", "active_s", "seeds", "begun", "reads", "decision", "limited_by"})
 """What of an entry changes while it is checked. Everything else was fixed when it was declared."""

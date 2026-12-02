@@ -1,0 +1,500 @@
+"""The null simulation of a study's picks (design 9.4 and 9.5; plan v2-1c, Task 5).
+
+A study whose every combination truly gains nothing is checked as the product
+checks it: up to three picks, one after another, each stopped at the first
+"use". Every pick goes through the real `execute._extend_check`, its `confirm`
+a closure that builds a `Comparison` with `measures` and `pick` and calls the
+real `confirm._analyse`; its answer is `confirm.decision_of`. A pick of a
+checked combination under other roles goes through the real `read_again`, on
+the runs stored for it. Nothing of the rule is written here again: only the
+world and the choosers are.
+
+The world of one study (`Cell`): `cases` held-back cases, a first read of
+`first` runs per case and a second of at most `most`. K = `measures` measures,
+all to maximise, with positive values `100 * exp(x)`. Every combination's
+true per-case gain is N(0, case sd) per measure, each run adds N(0, run sd) per
+measure, and the starting point's runs are drawn once per study and shared by
+its picks (`Rule.fresh_start`: once per pick). One measure must gain; the
+others may lose 100 % (`allowed` relative 1.0), which a measure to maximise
+always passes (chance 1.0), so the one that must gain decides.
+
+The choosers (`CHOOSERS`):
+- "search only": pick p is a fresh combination that must gain on measure p mod K.
+- "informed" sees every run stored so far. Before picks 2 and 3: (a) a checked
+  combination whose stored chance on another measure is at the level, under
+  those roles; else (b) a neighbour of the checked combination with the
+  highest stored chance on any measure, when that chance is 0.9 or more (the
+  same true per-case gains, fresh runs, must gain on that measure); else (c)
+  a fresh combination that must gain on the measure on which the starting
+  point's runs, on the seeds the next read will use, look worst against every
+  checked combination. "informed with (b)" and "informed without (b)" are the
+  two; "informed" is the one of them with the higher rate.
+- "extrapolating" (d): picks 1 and 2 independent (pick 2 fresh, must gain on
+  measure 2 mod K); pick 3 the combination of their two observed per-case
+  vectors with the highest t, any sign, each weight at most 1 in absolute
+  value, on the measure where that t is highest; its true per-case gains are
+  that same combination of theirs, its runs fresh.
+- "one pick": pick 1 alone (the rule of a study that is checked once).
+
+Pick 1 of a study is shared by every chooser. The studies of a cell are run in
+blocks of `BLOCK`, block b from `random.Random(f"{seed}/{cell}/{b}")`, each
+chooser after pick 1 from its own stream: the numbers depend neither on the
+number of processes nor on which choosers are asked for, and two rules on the
+same seed meet the same worlds.
+
+`python tests/picks_null.py` prints the cells that bind nothing (Task 5 (3)).
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import sys
+import threading
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, Iterator, Sequence
+
+from evolvekit.confirm import BASELINE, Comparison, _analyse, decision_of, read_again
+from evolvekit.harness.execute import _extend_check
+from evolvekit.harness.plan import CHECK_SEEDS
+
+SETTINGS = {"runs noisier than cases": (0.005, 0.02), "pure run noise": (0.0, 0.002),  # (case sd, run sd)
+            "cases noisier than runs": (0.02, 0.005), "no repeated runs": (0.02, 0.0)}
+
+CHOOSERS = ("search only", "informed", "informed with (b)", "informed without (b)", "extrapolating", "one pick")
+NEIGHBOUR_AT = 0.9
+"""(b): the stored chance from which the informed chooser offers a neighbour."""
+BLOCK = 250
+"""Studies per block of seeds."""
+PICKS = 3
+
+
+@dataclass(frozen=True)
+class Rule:
+    """The procedure: `alpha` is one minus the level of every pick, `second` the
+    picks (by their place, 1 to 3) whose answer may be read a second time."""
+
+    alpha: float
+    second: tuple[int, ...]
+    fresh_start: bool = False
+
+
+@dataclass(frozen=True)
+class Cell:
+    """One world: a setting of `SETTINGS`, K measures, held-back cases, runs per
+    case at the first read and at most at the second. `gain` is the true mean
+    gain (log) on the measure a pick must gain on (0: the null; power only)."""
+
+    setting: str
+    measures: int
+    cases: int = 4
+    first: int = 3
+    most: int = 12
+    gain: float = 0.0
+
+
+@dataclass(frozen=True)
+class Rate:
+    """The share of studies with a "use" at any of their picks, its SE, the most
+    reads any pick took, the most picks any study made, and the studies."""
+
+    rate: float
+    se: float
+    most_reads: int
+    picks: int
+    studies: int
+
+    def text(self) -> str:
+        return f"{100 * self.rate:.2f} +- {100 * self.se:.2f}"
+
+
+_JOB = SimpleNamespace(update=lambda **fields: None)
+_NEVER = threading.Event()
+
+
+def _quiet(_message: str) -> None:
+    return None
+
+
+def _roles(K: int, k: int) -> list[dict[str, Any]]:
+    """Measure k must gain; every other one may lose 100 %, which it always passes."""
+    return [{"kpi": f"m{j}", "says": f"measure {j}", "unit": "", "direction": "maximize",
+             "role": "must_gain" if j == k else "may_lose",
+             "allowed": None if j == k else {"value": 1.0, "relative": True}} for j in range(K)]
+
+
+class _World:
+    """One study's held-back cases and its starting point's runs."""
+
+    def __init__(self, rng: random.Random, cell: Cell) -> None:
+        self.cell = cell
+        self.case_sd, self.run_sd = SETTINGS[cell.setting]
+        self.K, self.m, self.most = cell.measures, cell.cases, cell.most
+        self.start = self.runs(rng)
+        self.made = 0
+
+    def runs(self, rng: random.Random) -> list[list[list[float]]]:
+        g, sd = rng.gauss, self.run_sd
+        return [[[g(0.0, sd) for _ in range(self.most)] for _ in range(self.m)] for _ in range(self.K)]
+
+    def combination(self, rng: random.Random, k: int, gains: list[list[float]] | None = None,
+                    start: list[list[list[float]]] | None = None) -> SimpleNamespace:
+        """A combination that must gain on measure k: its true per-case gains
+        (fresh unless given), fresh runs, compared with `start` (the study's)."""
+        if gains is None:
+            gains = [[rng.gauss(self.cell.gain if j == k else 0.0, self.case_sd) for _ in range(self.m)]
+                     for j in range(self.K)]
+        self.made += 1
+        return SimpleNamespace(id=f"c{self.made}", k=k, g=gains, e=self.runs(rng), start=start or self.start,
+                               comparison=None, result=None, n=0, reads=0, again={}, stored=None)
+
+
+def _runs_of(world: _World, c: SimpleNamespace, instances: Sequence[str], seeds: Sequence[int]) -> list[dict[str, Any]]:
+    runs = []
+    for i, instance in enumerate(instances):
+        for seed in seeds:
+            s = seed - CHECK_SEEDS[0]
+            runs += [{"configuration": BASELINE, "instance": instance, "seed": seed, "ok": True,
+                      "kpis": {f"m{j}": 100.0 * math.exp(c.start[j][i][s]) for j in range(world.K)}},
+                     {"configuration": c.id, "instance": instance, "seed": seed, "ok": True,
+                      "kpis": {f"m{j}": 100.0 * math.exp(c.g[j][i] + c.e[j][i][s]) for j in range(world.K)}}]
+    return runs
+
+
+def check(world: _World, c: SimpleNamespace, p: int, rule: Rule) -> str:
+    """Pick p of `c` through the real `_extend_check`; returns its decision.
+    `c.reads` is how often its answer was read, `c.n` its runs per case."""
+    cell, level = world.cell, 1.0 - rule.alpha
+    measures, pick = _roles(world.K, c.k), {"level": level, "id": c.id}
+    reads: list[int] = []
+
+    def confirm(config: Any, run_dir: Any, *, seeds: list[int], instances: list[str], label: str, log: Any,
+                stop: Any) -> Comparison:
+        reads.append(len(seeds))
+        comparison = Comparison(label=label, objective=f"m{c.k}", direction="maximize", stage="full", seeds=list(seeds),
+                                instances=list(instances), baseline_id="start", candidates=[c.id],
+                                measures=measures, pick=pick, looks=len(reads))
+        comparison.runs = _runs_of(world, c, instances, seeds)
+        _analyse(comparison)
+        return comparison
+
+    study = SimpleNamespace(test=[f"cases/c{i}.json" for i in range(world.m)])
+    plan = SimpleNamespace(check_seeds=cell.first, workers=1, run_s=1.0)
+    seed_cost = 2 * world.m  # ceil(2 m / workers) * run_s
+    comparison, n = _extend_check(study, plan, None, None, _JOB, _quiet, stop=_NEVER,
+                                  time_left_s=lambda: (cell.most - cell.first) * seed_cost + 0.5, confirm=confirm,
+                                  extend=p in rule.second, label=f"pick-{p}")
+    c.comparison, c.result, c.n, c.reads = comparison, comparison.per_candidate[c.id], n, len(reads)
+    return decision_of(c.result)
+
+
+def _row(result: dict[str, Any], j: int) -> dict[str, Any]:
+    return next(row for row in result["measures"]["measures"] if row["kpi"] == f"m{j}")
+
+
+_FILES: dict[str, str] = {}
+"""The stored checks of the study being simulated, by path: `read_again` reads
+them as files. They are kept in memory because on Windows opening a file just
+written costs about 3 ms, most of a study's time; nothing else differs."""
+
+
+@contextmanager
+def _files_in_memory() -> Iterator[None]:
+    """`Path.read_text` of a path in `_FILES` reads it from there, for as long as this lasts."""
+    real = Path.read_text
+
+    def read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        text = _FILES.get(str(self))
+        return real(self, *args, **kwargs) if text is None else text
+
+    Path.read_text = read_text  # type: ignore[method-assign]
+    try:
+        yield
+    finally:
+        Path.read_text = real  # type: ignore[method-assign]
+
+
+def stored_chance(c: SimpleNamespace, j: int) -> float | None:
+    """What the stored check of `c` says of measure j: its chance of a gain
+    (`gain_chance`, the posterior of its gains read at 0)."""
+    return _row(c.result, j)["gain_chance"]
+
+
+AGAIN_FROM = 1e-3
+"""(a) asks `read_again` of every measure whose stored chance is within this of the level."""
+
+
+def again(world: _World, c: SimpleNamespace, j: int, rule: Rule) -> str:
+    """Pick `c` again with measure j to gain: the real `read_again` on its
+    stored runs, which runs and reads nothing new; returns its decision."""
+    if j not in c.again:
+        if c.stored is None:
+            c.stored = _STORED / c.id / "comparison.json"
+            _FILES[str(c.stored)] = json.dumps({**c.comparison.to_json(), "per_candidate": {}})
+            _FILES[str(c.stored.parent / "results.json")] = json.dumps(c.comparison.runs)
+        with _files_in_memory():
+            compared = read_again(c.stored, label="pick-again", measures=_roles(world.K, j),
+                                  pick={"level": 1.0 - rule.alpha, "id": c.id})
+        assert compared.looks == 1 and len(compared.seeds) == c.n, "a pick under other roles reads the stored runs once"
+        result = compared.per_candidate[c.id]
+        chance = _row(result, j)["chance"]
+        assert chance is not None and abs(chance - stored_chance(c, j)) < 1e-9, "its chance is the stored one"
+        c.again[j] = decision_of(result)
+    return c.again[j]
+
+
+def _worst_start(world: _World, checked: Sequence[SimpleNamespace], seeds: int) -> int:
+    """(c): the measure on which the starting point's runs, on the first `seeds`
+    seeds, look worst against every checked combination's stored runs."""
+    def ahead(j: int) -> float:
+        return sum(c.g[j][i] + c.e[j][i][s] - c.start[j][i][s]
+                   for c in checked for i in range(world.m) for s in range(min(seeds, c.n)))
+    return max(range(world.K), key=ahead)
+
+
+def _t(v: Sequence[float]) -> float:
+    n = len(v)
+    mu = sum(v) / n
+    ss = sum((x - mu) ** 2 for x in v)
+    if ss <= 0:
+        return math.inf if mu > 0 else -math.inf if mu < 0 else 0.0
+    return mu / math.sqrt(ss / (n - 1) / n)
+
+
+def extrapolated(world: _World, one: SimpleNamespace, two: SimpleNamespace) -> tuple[int, list[float], float]:
+    """(d): the measure and the weights (each within [-1, 1], the largest 1 in
+    absolute value) of the combination of the two checked combinations' observed
+    per-case gains with the highest t, and that t. Per measure the best
+    direction is S^-1 mu (S the cases' covariance of the two vectors, mu their
+    means): it maximises the t of a weighted sum, t^2 = m mu' S^-1 mu."""
+    m, best = world.m, None
+    for j in range(world.K):
+        D = [[row["gain"] for row in _row(c.result, j)["per_case"]] for c in (one, two)]
+        mu = [sum(v) / m for v in D]
+        S = [[sum((D[a][i] - mu[a]) * (D[b][i] - mu[b]) for i in range(m)) / (m - 1) for b in range(2)] for a in range(2)]
+        ridge = (S[0][0] + S[1][1]) * 1e-9 + 1e-18
+        S[0][0] += ridge
+        S[1][1] += ridge
+        det = S[0][0] * S[1][1] - S[0][1] * S[1][0]
+        w = [(S[1][1] * mu[0] - S[0][1] * mu[1]) / det, (S[0][0] * mu[1] - S[1][0] * mu[0]) / det]
+        top = max(abs(x) for x in w) or 1.0
+        w = [x / top for x in w]
+        t = _t([w[0] * D[0][i] + w[1] * D[1][i] for i in range(m)])
+        if best is None or t > best[2]:
+            best = (j, w, t)
+    assert best is not None
+    return best
+
+
+def _branch(world: _World, first: SimpleNamespace, chooser: str, rule: Rule, rng: random.Random,
+            trace: list[tuple[Any, ...]] | None) -> tuple[int, int, int]:
+    """Picks 2 and 3 of `chooser` after a pick 1 that did not say "use":
+    (use, most reads of one pick, picks made)."""
+    K, checked = world.K, [first]
+    with_b = chooser == "informed with (b)"
+    informed = chooser.startswith("informed")
+    most_reads = first.reads
+    for p in range(2, PICKS + 1):
+        start = world.runs(rng) if rule.fresh_start else world.start
+        if informed:
+            level = 1.0 - rule.alpha
+            if any(again(world, c, j, rule) == "use" for c in checked for j in range(K)
+                   if j != c.k and (stored_chance(c, j) or 0.0) >= level - AGAIN_FROM):
+                # (a): pick p is that combination with those roles, its answer read on its stored runs
+                if trace is not None:
+                    trace.append(("again", chooser, p, "use"))
+                return 1, most_reads, p
+            stored = [(stored_chance(c, j), c, j) for c in checked for j in range(K) if stored_chance(c, j) is not None]
+            chance, near, j = max(stored, key=lambda found: found[0], default=(None, None, 0))
+            if with_b and chance is not None and chance >= NEIGHBOUR_AT:
+                pick = world.combination(rng, j, gains=near.g, start=start)  # (b)
+            else:
+                k = _worst_start(world, checked, world.most if p in rule.second else world.cell.first)
+                pick = world.combination(rng, k, start=start)  # (c)
+        elif chooser == "extrapolating" and p == PICKS:
+            j, w, _t_best = extrapolated(world, checked[0], checked[1])
+            gains = [[w[0] * checked[0].g[i][c] + w[1] * checked[1].g[i][c] for c in range(world.m)] for i in range(K)]
+            pick = world.combination(rng, j, gains=gains, start=start)
+        else:  # search only, and (d)'s picks 1 and 2
+            pick = world.combination(rng, p % K, start=start)
+        decision = check(world, pick, p, rule)
+        if trace is not None:
+            trace.append(("check", chooser, p, decision, pick.reads))
+        most_reads = max(most_reads, pick.reads)
+        if decision == "use":
+            return 1, most_reads, p
+        checked.append(pick)
+    return 0, most_reads, PICKS
+
+
+_STORED = Path("picks-null-stored")
+"""Where the stored checks of a study are, in `_FILES` only."""
+
+
+def study(study_seed: int, cell: Cell, rule: Rule, choosers: Sequence[str], *,
+          trace: list[tuple[Any, ...]] | None = None) -> dict[str, tuple[int, int, int]]:
+    """One study: {chooser: (use, most reads of one pick, picks made)}. Pick 1 is
+    shared. `trace` gets ("check", chooser, p, decision, reads) per pick checked
+    and ("again", chooser, p, decision) per pick of a checked combination."""
+    rng = random.Random(study_seed)
+    world = _World(rng, cell)
+    first = world.combination(rng, 1 % cell.measures)
+    said = check(world, first, 1, rule)
+    if trace is not None:
+        trace.append(("check", "pick 1", 1, said, first.reads))
+    out = {}
+    for chooser in choosers:
+        if said == "use" or chooser == "one pick":
+            out[chooser] = (int(said == "use"), first.reads, 1)
+        else:
+            out[chooser] = _branch(world, first, chooser, rule, random.Random(f"{study_seed}/{chooser}"), trace)
+    _FILES.clear()
+    return out
+
+
+def _wanted(choosers: Sequence[str]) -> list[str]:
+    unknown = [c for c in choosers if c not in CHOOSERS]
+    if unknown:
+        raise ValueError(f"unknown choosers: {unknown}")
+    run = [c for c in choosers if c != "informed"]
+    if "informed" in choosers:
+        run += ["informed with (b)", "informed without (b)"]
+    return list(dict.fromkeys(run))
+
+
+def _block(job: tuple[Cell, Rule, tuple[str, ...], int, int, int]) -> dict[str, list[int]]:
+    cell, rule, choosers, seed, b, n = job
+    rng = random.Random(f"{seed}/{cell}/{b}")
+    totals = {c: [0, 0, 0] for c in choosers}
+    for _ in range(n):
+        for chooser, (use, reads, picks) in study(rng.getrandbits(64), cell, rule, choosers).items():
+            total = totals[chooser]
+            total[0] += use
+            total[1] = max(total[1], reads)
+            total[2] = max(total[2], picks)
+    return totals
+
+
+def rates(cells: Sequence[Cell], rule: Rule, studies: int, seed: int, *,
+          choosers: Sequence[str] = ("search only", "informed"), processes: int = 1,
+          block: int = BLOCK) -> dict[tuple[Cell, str], Rate]:
+    """The rate of studies with a "use" at any pick, per cell and chooser, in
+    blocks of `block` studies on at most four `processes`. With "informed"
+    asked for, both "informed with (b)" and "informed without (b)" are in the
+    answer too, and "informed" is the higher of them."""
+    run = tuple(_wanted(choosers))
+    jobs = [(cell, rule, run, seed, b, min(block, studies - b * block))
+            for cell in cells for b in range(math.ceil(studies / block))]
+    if processes > 1:
+        from multiprocessing import get_context
+
+        with get_context("spawn").Pool(min(processes, 4)) as pool:
+            done = pool.map(_block, jobs, chunksize=1)
+    else:
+        done = [_block(job) for job in jobs]
+    out: dict[tuple[Cell, str], Rate] = {}
+    for cell in cells:
+        for chooser in run:
+            parts = [d[chooser] for job, d in zip(jobs, done) if job[0] == cell]
+            uses = sum(part[0] for part in parts)
+            r = uses / studies
+            out[(cell, chooser)] = Rate(r, math.sqrt(r * (1 - r) / studies), max(p[1] for p in parts),
+                                        max(p[2] for p in parts), studies)
+        if "informed" in choosers:
+            out[(cell, "informed")] = max(out[(cell, "informed with (b)")], out[(cell, "informed without (b)")],
+                                          key=lambda rate: rate.rate)
+    return out
+
+
+def holds(found: dict[tuple[Cell, str], Rate], bound: float = 0.10) -> bool:
+    """Every cell's rate + 2 SE under `bound`."""
+    return all(rate.rate + 2 * rate.se < bound for rate in found.values())
+
+
+def analyse_ms(measures: int, runs: int, *, cases: int = 4, times: int = 200) -> float:
+    """Milliseconds per real `_analyse` of one pick's comparison (Task 5 (0))."""
+    rng = random.Random(f"ms/{measures}/{runs}")
+    cell = Cell("runs noisier than cases", measures, cases=cases, most=max(runs, 3))
+    world = _World(rng, cell)
+    comparisons = []
+    for _ in range(times):
+        c = world.combination(rng, 0)
+        instances = [f"../../cases/c{i}.json" for i in range(cases)]
+        comparison = Comparison(label="pick-1", objective="m0", direction="maximize", stage="full",
+                                seeds=list(CHECK_SEEDS[:runs]), instances=instances, baseline_id="start",
+                                candidates=[c.id], measures=_roles(measures, 0), pick={"level": 0.99, "id": c.id})
+        comparison.runs = _runs_of(world, c, instances, CHECK_SEEDS[:runs])
+        comparisons.append(comparison)
+    began = time.perf_counter()
+    for comparison in comparisons:
+        _analyse(comparison)
+    return 1000 * (time.perf_counter() - began) / times
+
+
+def _power_block(job: tuple[Cell, float, int, int, int]) -> int:
+    cell, alpha, seed, b, n = job
+    rng = random.Random(f"power/{seed}/{cell}/{b}")
+    rule = Rule(alpha, (1,))
+    uses = 0
+    for _ in range(n):
+        world = _World(rng, cell)
+        uses += check(world, world.combination(rng, 0), 1, rule) == "use"
+    return uses
+
+
+def power(cell: Cell, alpha: float, studies: int, seed: int, *, processes: int = 1) -> Rate:
+    """The share of single picks with a true gain (`cell.gain`) that say "use" (Task 5, step 4)."""
+    jobs = [(cell, alpha, seed, b, min(BLOCK, studies - b * BLOCK)) for b in range(math.ceil(studies / BLOCK))]
+    if processes > 1:
+        from multiprocessing import get_context
+
+        with get_context("spawn").Pool(min(processes, 4)) as pool:
+            uses = sum(pool.map(_power_block, jobs, chunksize=1))
+    else:
+        uses = sum(map(_power_block, jobs))
+    r = uses / studies
+    return Rate(r, math.sqrt(r * (1 - r) / studies), 2, 1, studies)
+
+
+def table(found: dict[tuple[Cell, str], Rate], rule: Rule, seed: int, tag: str = "") -> str:
+    """The rows of a measurement, one per cell and chooser, as the build log has them."""
+    lines = []
+    for (cell, chooser), rate in found.items():
+        lines.append(json.dumps({"tag": tag, "alpha": round(rule.alpha, 6), "second": list(rule.second),
+                                 "fresh_start": rule.fresh_start, "setting": cell.setting, "K": cell.measures,
+                                 "m": cell.cases, "first": cell.first, "most": cell.most, "chooser": chooser,
+                                 "rate": round(100 * rate.rate, 2), "se": round(100 * rate.se, 2),
+                                 "plus2se": round(100 * (rate.rate + 2 * rate.se), 2), "studies": rate.studies,
+                                 "seed": seed, "most_reads": rate.most_reads, "picks": rate.picks}))
+    return "\n".join(lines)
+
+
+def _non_binding(normal: float, C1: tuple[int, ...], studies: int = 10_000, seed: int = 1, processes: int = 4) -> None:
+    """Task 5 (3): what binds nothing, printed once for the build log, at the normal level."""
+    settings = list(SETTINGS)
+    runs = [
+        ("(d) extrapolating, m = 4", Rule(normal, C1), [Cell(s, K) for s in settings for K in (2, 3)], ("extrapolating",)),
+        ("K = 4 at the normal level", Rule(normal, C1), [Cell(s, 4) for s in settings], ("search only", "informed")),
+        ("m = 8", Rule(normal, C1), [Cell(s, K, cases=8) for s in settings for K in (2, 3)], ("search only", "informed")),
+        ("first read of 2 runs", Rule(normal, C1), [Cell(s, K, first=2) for s in settings for K in (2, 3)],
+         ("search only", "informed")),
+        ("second read of 6 runs (the product's allowance)", Rule(normal, C1),
+         [Cell(s, K, most=6) for s in settings for K in (2, 3)], ("search only", "informed")),
+    ]
+    for tag, rule, cells, choosers in runs:
+        began = time.time()
+        found = rates(cells, rule, studies, seed, choosers=choosers, processes=processes)
+        print(table(found, rule, seed, tag), flush=True)
+        print(f"# {tag}: {time.time() - began:.0f} s", flush=True)
+
+
+if __name__ == "__main__":
+    from evolvekit.confirm import PICK_ALPHA
+    from evolvekit.harness.picks import SECOND_READ
+
+    _non_binding(PICK_ALPHA, SECOND_READ, **({"studies": int(sys.argv[1])} if len(sys.argv) > 1 else {}))

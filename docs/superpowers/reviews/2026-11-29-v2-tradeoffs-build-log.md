@@ -105,3 +105,334 @@ T3 (7), T4's `progress.tradeoff` and `tradeoff.json` at a run's end (8), the toy
   `start.js` and `store.py` before a goal exists; the setup page's goal drawer, which replaces a
   trade-off without a word (the app lane's); `progress.tradeoff`'s `unit` is empty for an absolute
   measure (project 4); ranges of an outlier (stage 2).
+
+## Project 3 — picks (in progress)
+
+Branch `v2/1c-pick`, cut from `v2/1b-search`, plan `docs/superpowers/plans/2026-11-29-v2-1c-pick.md`.
+
+### Task 5 — the levels of a pick, measured (2026-12-02)
+
+The null simulation is `tests/picks_null.py`. Every pick goes through the real `execute._extend_check`;
+its `confirm` builds a `Comparison` with `measures` and `pick` and calls the real `_analyse`, and
+`decision_of` answers. A pick of a checked combination under other roles goes through the real
+`read_again` on that combination's stored runs, and reads nothing new. The world is the plan's: K
+measures to maximise, positive values, per-case true gains N(0, case sd), run noise N(0, run sd), the
+starting point's runs shared, one "must gain" measure, the others "may lose" 100 % (chance 1.0). A
+study is "use" when any of its up to three picks says "use". The informed chooser ranks by what the
+stored checks say of each measure (`gain_chance`), and asks `read_again` for every measure within
+0.001 of the level: (a) is that pick, and the simulation asserts that its chance is the stored one
+(to 1e-9). Stored checks are read from memory: on this machine opening a file just written costs about
+3 ms, 70 % of a study's time. The studies of a cell run in blocks of 250, block b on
+`Random(f"{seed}/{cell}/{b}")`. Pick 1 is shared by the choosers, and each chooser draws from its own
+stream after it, so two levels on one seed meet the same worlds. The pool has 4 processes.
+
+- **(0) ms per real `_analyse`** (four held-back cases, 400 comparisons each): K = 2: 1.03 (3 runs)
+  and 1.39 (12 runs); K = 3: 1.29 and 1.74; K = 4: 1.53 and 2.21. The builder check expected about
+  3.3. A study (search only and both informed choosers) takes 9 ms at K = 2 and 12 ms at K = 3.
+- **The simulation against the product's own null test**: one pick, one measure, at 95 %, 20 000
+  studies, seed 7: runs noisier than cases 8.71 ± 0.20 %, pure run noise 8.91 ± 0.20 %.
+  `_settled_null_rate` measured 8.3 to 9.1 %, and the builder check 8.78 and 8.83 %.
+
+**(1) The normal level.** Seed 1, 10 000 studies a cell. The cells are four settings × K = 2, 3 ×
+(search only, informed), all on four held-back cases. "Informed" is the higher of with (b) and without
+(b). A configuration holds when every cell's rate + 2 SE is under 10 %. The worst cell of each:
+
+| configuration | worst search only | worst informed | holds |
+|---|---|---|---|
+| C0: 0.05/3, every pick read twice | 9.37 ± 0.29 (runs noisier, K = 3) | 18.06 ± 0.38 (runs noisier, K = 3) | no |
+| C1: 0.05/3, the first pick read twice | 6.48 ± 0.25 (runs noisier, K = 2) | 14.29 ± 0.35 (runs noisier, K = 3) | no |
+| C2: C1 with fresh start runs for picks 2 and 3 | 6.50 ± 0.25 (runs noisier, K = 3) | 13.84 ± 0.35 (cases noisier, K = 3) | no |
+| C1 at 0.015 | 5.90 ± 0.24 (runs noisier, K = 3) | 12.94 ± 0.34 (runs noisier, K = 3) | no |
+| C1 at 0.0125 | 4.93 ± 0.22 (runs noisier, K = 2) | 10.90 ± 0.31 (runs noisier, K = 3) | no |
+| **C1 at 0.01** | 3.95 ± 0.19 (runs noisier, K = 2) | **8.87 ± 0.28** (runs noisier, K = 3) | **yes** |
+
+C2 is dropped. Against C1, cell by cell, fresh start runs lower the informed rate where the runs are
+noisy (K = 3: −1.08 runs noisier, −0.63 pure run noise). They raise it where the cases are noisy
+(+1.31 at K = 2, +0.77 at K = 3). In no configuration do they decide whether it holds (Decision 2).
+**Set: `SECOND_READ = (1,)`, `PICK_ALPHA = 0.01`.** That is the builder check's expectation (C1 at
+0.01: 8.79 ± 0.20).
+
+**m = 3 binds (Decision 42).** K = 2, 3 on three held-back cases at 0.01, seed 1, 10 000 studies:
+the worst cell, cases noisier than runs, K = 3, informed with (b), is 9.47 ± 0.29, so rate + 2 SE
+is **10.05 %: it does not hold**. **Set: `FEW_CASES = 4`.** Three held-back cases are read at the
+strict level, and K = 2, 3, 4 on three cases joined the strict grid.
+
+**(2) The strict level.** C1, seed 1, 10 000 studies a cell. The cells are K = 4 on four cases,
+K = 2, 3, 4 on three, and K = 2, 3, 4 on two, in four settings, both choosers:
+
+| level | K = 4, m = 4 and m = 3: worst | m = 2: worst | holds |
+|---|---|---|---|
+| 0.0075 | 9.08 ± 0.29 (cases noisier, K = 4, m = 3) | 11.01 ± 0.31 (cases noisier, K = 4, informed with (b)) | no |
+| **0.006** | 7.59 ± 0.26 (cases noisier, K = 4, m = 3) | **9.11 ± 0.29** (cases noisier, K = 4, informed with (b)) | **yes** |
+
+**Set: `PICK_ALPHA_STRICT = 0.006`.** Two held-back cases hold there, so `MIN_CASES` stays 2.
+`pick_alpha(K, m)` is 0.006 for K ≥ 4 or m < 4 and 0.01 otherwise: 99 % and 99.4 %.
+
+**(3) Printed, not binding** (`python tests/picks_null.py`, seed 1, 10 000 studies a cell, at the
+normal level, C1). The extrapolating chooser (d) is well above 10 % wherever the cases' own spread
+dominates: 17.75 to 34.24 %. That is open point 2 and Decision 38, and the reference has to limit
+the 10 % to choosers who use the stored numbers of the checked points. K = 4 at the normal level
+does not hold (11.32 ± 0.32 at worst), which is why K = 4 is strict. Eight held-back cases, a
+first read of 2 runs, and the product's own second read of 3 → 6 runs all stay under the bound
+(worst 8.42, 8.72 and 8.66).
+
+**Power** (Step 4). One pick, K = 2, one true gain of 3 % (log 1.03) on the measure that must gain,
+runs noisier than cases, 2000 studies, seed 4, in % ± SE:
+
+| held-back cases | level | 3 → 6 runs | 3 → 12 runs |
+|--:|--:|--:|--:|
+| 4 | 95 % | 94.4 ± 0.5 | 96.4 ± 0.4 |
+| 4 | 98.33 % | 77.7 ± 0.9 | 89.2 ± 0.7 |
+| 4 | **99 %** (normal) | 65.8 ± 1.1 | 81.5 ± 0.9 |
+| 4 | 99.4 % | 52.8 ± 1.1 | 70.5 ± 1.0 |
+| 6 | 95 % | 99.5 ± 0.2 | 99.4 ± 0.2 |
+| 6 | **99 %** (normal) | 95.2 ± 0.5 | 97.5 ± 0.3 |
+| 8 | 99 % | 99.4 ± 0.2 | 99.5 ± 0.2 |
+| 3 | 99 % | 37.9 ± 1.1 | 47.2 ± 1.1 |
+| 3 | **99.4 %** (strict) | 25.9 ± 1.0 | 33.1 ± 1.1 |
+| 2 | **99.4 %** (strict) | 8.2 ± 0.6 | 10.1 ± 0.7 |
+
+The builder check measured 95, 80 and 69 % on four cases, and 95 % on six. Six held-back cases at
+99 % find a 3 % gain 95 % of the time, and four cases 66 %. On three cases it is 26 % and on two
+8 %: picks on fewer than four held-back cases are allowed and their false "use" stays under 10 %,
+but they rarely find a real gain of this size. The reference's advice of six held-back cases
+(Task 9) is measured here.
+
+**Tests.** The fast tests in `tests/test_picks_null.py` (seed 3, 600 studies, informed without (b),
+`PICK_ALPHA`, `SECOND_READ`) measured runs noisier than cases K = 2 7.17 ± 1.05, K = 3
+6.50 ± 1.01, and pure run noise K = 3 7.00 ± 1.04. One pick at 95 % on 2000 studies:
+8.90 ± 0.64. The fast file takes 30 s, 11 s of it in the three cells. The slow test (`test_every_binding_cell_..._two_standard_errors_clear`: 40 binding cells, 4000 studies, seed 2, four processes) passed in **613 s**, over the 8 minutes the plan allows. All of its cells but one held on 4000 studies (worst: 99 %, runs noisier than cases, K = 3, informed, 9.05 ± 0.45). The one, 99.4 %, cases noisier than runs, K = 4, m = 2, informed, held on its 20 000 at 8.76 ± 0.20. 92 % of the time is the real `_analyse`. The binding set grew by twelve strict cells when `FEW_CASES` became 4. The one lever left, sharing the two informed choosers' common picks, changes the random streams the tables above were measured on, so it is not taken: reported instead.
+
+**The full tables** (rate ± SE in %; ✗: rate + 2 SE ≥ 10 %). Every row is one cell; "informed" is
+the higher of its two columns.
+
+*(1) The normal level; seed 1.*
+**C0@0.01667** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 9.17 ± 0.29 | 13.60 ± 0.34 ✗ | 13.01 ± 0.34 ✗ | 13.60 ± 0.34 ✗ |
+| runs noisier than cases | 3 | 4 | 9.37 ± 0.29 | 18.06 ± 0.38 ✗ | 16.58 ± 0.37 ✗ | 18.06 ± 0.38 ✗ |
+| pure run noise | 2 | 4 | 8.84 ± 0.28 | 12.83 ± 0.33 ✗ | 12.81 ± 0.33 ✗ | 12.83 ± 0.33 ✗ |
+| pure run noise | 3 | 4 | 9.34 ± 0.29 | 16.35 ± 0.37 ✗ | 16.83 ± 0.37 ✗ | 16.83 ± 0.37 ✗ |
+| cases noisier than runs | 2 | 4 | 5.34 ± 0.22 | 10.06 ± 0.30 ✗ | 8.56 ± 0.28 | 10.06 ± 0.30 ✗ |
+| cases noisier than runs | 3 | 4 | 5.11 ± 0.22 | 13.72 ± 0.34 ✗ | 12.01 ± 0.33 ✗ | 13.72 ± 0.34 ✗ |
+| no repeated runs | 2 | 4 | 5.37 ± 0.23 | 7.43 ± 0.26 | 8.14 ± 0.27 | 8.14 ± 0.27 |
+| no repeated runs | 3 | 4 | 5.18 ± 0.22 | 9.60 ± 0.29 ✗ | 11.33 ± 0.32 ✗ | 11.33 ± 0.32 ✗ |
+
+**C1@0.01667** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 6.48 ± 0.25 | 9.74 ± 0.30 ✗ | 9.68 ± 0.30 ✗ | 9.74 ± 0.30 ✗ |
+| runs noisier than cases | 3 | 4 | 6.44 ± 0.25 | 14.29 ± 0.35 ✗ | 13.97 ± 0.35 ✗ | 14.29 ± 0.35 ✗ |
+| pure run noise | 2 | 4 | 6.11 ± 0.24 | 9.96 ± 0.30 ✗ | 9.46 ± 0.29 ✗ | 9.96 ± 0.30 ✗ |
+| pure run noise | 3 | 4 | 6.44 ± 0.25 | 12.54 ± 0.33 ✗ | 13.08 ± 0.34 ✗ | 13.08 ± 0.34 ✗ |
+| cases noisier than runs | 2 | 4 | 4.96 ± 0.22 | 9.53 ± 0.29 ✗ | 8.23 ± 0.27 | 9.53 ± 0.29 ✗ |
+| cases noisier than runs | 3 | 4 | 4.70 ± 0.21 | 13.07 ± 0.34 ✗ | 11.72 ± 0.32 ✗ | 13.07 ± 0.34 ✗ |
+| no repeated runs | 2 | 4 | 5.37 ± 0.23 | 7.43 ± 0.26 | 8.14 ± 0.27 | 8.14 ± 0.27 |
+| no repeated runs | 3 | 4 | 5.18 ± 0.22 | 9.60 ± 0.29 ✗ | 11.33 ± 0.32 ✗ | 11.33 ± 0.32 ✗ |
+
+**C2@0.01667** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 6.42 ± 0.25 | 9.98 ± 0.30 ✗ | 9.71 ± 0.30 ✗ | 9.98 ± 0.30 ✗ |
+| runs noisier than cases | 3 | 4 | 6.50 ± 0.25 | 13.21 ± 0.34 ✗ | 11.98 ± 0.32 ✗ | 13.21 ± 0.34 ✗ |
+| pure run noise | 2 | 4 | 6.08 ± 0.24 | 8.85 ± 0.28 | 9.27 ± 0.29 | 9.27 ± 0.29 |
+| pure run noise | 3 | 4 | 6.39 ± 0.24 | 12.45 ± 0.33 ✗ | 12.23 ± 0.33 ✗ | 12.45 ± 0.33 ✗ |
+| cases noisier than runs | 2 | 4 | 5.10 ± 0.22 | 10.84 ± 0.31 ✗ | 8.31 ± 0.28 | 10.84 ± 0.31 ✗ |
+| cases noisier than runs | 3 | 4 | 5.14 ± 0.22 | 13.84 ± 0.35 ✗ | 11.40 ± 0.32 ✗ | 13.84 ± 0.35 ✗ |
+| no repeated runs | 2 | 4 | 5.08 ± 0.22 | 7.32 ± 0.26 | 8.24 ± 0.27 | 8.24 ± 0.27 |
+| no repeated runs | 3 | 4 | 4.95 ± 0.22 | 9.28 ± 0.29 | 10.98 ± 0.31 ✗ | 10.98 ± 0.31 ✗ |
+
+**C1@0.01500** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 5.76 ± 0.23 | 8.81 ± 0.28 | 8.74 ± 0.28 | 8.81 ± 0.28 |
+| runs noisier than cases | 3 | 4 | 5.90 ± 0.24 | 12.94 ± 0.34 ✗ | 12.90 ± 0.34 ✗ | 12.94 ± 0.34 ✗ |
+| pure run noise | 2 | 4 | 5.43 ± 0.23 | 9.06 ± 0.29 | 8.59 ± 0.28 | 9.06 ± 0.29 |
+| pure run noise | 3 | 4 | 5.73 ± 0.23 | 11.28 ± 0.32 ✗ | 11.85 ± 0.32 ✗ | 11.85 ± 0.32 ✗ |
+| cases noisier than runs | 2 | 4 | 4.47 ± 0.21 | 8.64 ± 0.28 | 7.44 ± 0.26 | 8.64 ± 0.28 |
+| cases noisier than runs | 3 | 4 | 4.23 ± 0.20 | 11.67 ± 0.32 ✗ | 10.66 ± 0.31 ✗ | 11.67 ± 0.32 ✗ |
+| no repeated runs | 2 | 4 | 4.91 ± 0.22 | 6.60 ± 0.25 | 7.39 ± 0.26 | 7.39 ± 0.26 |
+| no repeated runs | 3 | 4 | 4.60 ± 0.21 | 8.67 ± 0.28 | 10.18 ± 0.30 ✗ | 10.18 ± 0.30 ✗ |
+
+**C1@0.01250** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 4.93 ± 0.22 | 7.62 ± 0.27 | 7.50 ± 0.26 | 7.62 ± 0.27 |
+| runs noisier than cases | 3 | 4 | 4.91 ± 0.22 | 10.90 ± 0.31 ✗ | 10.90 ± 0.31 ✗ | 10.90 ± 0.31 ✗ |
+| pure run noise | 2 | 4 | 4.55 ± 0.21 | 7.56 ± 0.26 | 7.27 ± 0.26 | 7.56 ± 0.26 |
+| pure run noise | 3 | 4 | 4.85 ± 0.21 | 9.71 ± 0.30 ✗ | 10.09 ± 0.30 ✗ | 10.09 ± 0.30 ✗ |
+| cases noisier than runs | 2 | 4 | 3.93 ± 0.19 | 7.47 ± 0.26 | 6.38 ± 0.24 | 7.47 ± 0.26 |
+| cases noisier than runs | 3 | 4 | 3.49 ± 0.18 | 10.05 ± 0.30 ✗ | 8.99 ± 0.29 | 10.05 ± 0.30 ✗ |
+| no repeated runs | 2 | 4 | 4.17 ± 0.20 | 5.50 ± 0.23 | 6.29 ± 0.24 | 6.29 ± 0.24 |
+| no repeated runs | 3 | 4 | 3.92 ± 0.19 | 7.37 ± 0.26 | 8.76 ± 0.28 | 8.76 ± 0.28 |
+
+**C1@0.01000** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 3.95 ± 0.19 | 6.17 ± 0.24 | 6.08 ± 0.24 | 6.17 ± 0.24 |
+| runs noisier than cases | 3 | 4 | 3.89 ± 0.19 | 8.87 ± 0.28 | 8.69 ± 0.28 | 8.87 ± 0.28 |
+| pure run noise | 2 | 4 | 3.58 ± 0.19 | 6.00 ± 0.24 | 5.79 ± 0.23 | 6.00 ± 0.24 |
+| pure run noise | 3 | 4 | 3.87 ± 0.19 | 7.96 ± 0.27 | 8.16 ± 0.27 | 8.16 ± 0.27 |
+| cases noisier than runs | 2 | 4 | 3.25 ± 0.18 | 6.10 ± 0.24 | 5.27 ± 0.22 | 6.10 ± 0.24 |
+| cases noisier than runs | 3 | 4 | 2.97 ± 0.17 | 8.28 ± 0.28 | 7.08 ± 0.26 | 8.28 ± 0.28 |
+| no repeated runs | 2 | 4 | 3.41 ± 0.18 | 4.42 ± 0.21 | 4.97 ± 0.22 | 4.97 ± 0.22 |
+| no repeated runs | 3 | 4 | 3.08 ± 0.17 | 5.84 ± 0.23 | 7.23 ± 0.26 | 7.23 ± 0.26 |
+
+*m = 3 at the normal level, and (2) the strict level; seed 1.*
+**m=3 @0.01** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 3 | 3.76 ± 0.19 | 6.02 ± 0.24 | 6.00 ± 0.24 | 6.02 ± 0.24 |
+| runs noisier than cases | 3 | 3 | 3.98 ± 0.20 | 8.47 ± 0.28 | 8.01 ± 0.27 | 8.47 ± 0.28 |
+| pure run noise | 2 | 3 | 3.68 ± 0.19 | 6.16 ± 0.24 | 6.17 ± 0.24 | 6.17 ± 0.24 |
+| pure run noise | 3 | 3 | 3.95 ± 0.19 | 9.06 ± 0.29 | 8.83 ± 0.28 | 9.06 ± 0.29 |
+| cases noisier than runs | 2 | 3 | 3.17 ± 0.18 | 6.98 ± 0.25 | 5.21 ± 0.22 | 6.98 ± 0.25 |
+| cases noisier than runs | 3 | 3 | 3.20 ± 0.18 | 9.47 ± 0.29 ✗ | 7.10 ± 0.26 | 9.47 ± 0.29 ✗ |
+| no repeated runs | 2 | 3 | 2.96 ± 0.17 | 4.49 ± 0.21 | 5.02 ± 0.22 | 5.02 ± 0.22 |
+| no repeated runs | 3 | 3 | 3.00 ± 0.17 | 5.52 ± 0.23 | 6.39 ± 0.24 | 6.39 ± 0.24 |
+
+**strict @0.0075 K4m4+m3** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 4 | 4 | 2.95 ± 0.17 | 8.52 ± 0.28 | 8.19 ± 0.27 | 8.52 ± 0.28 |
+| pure run noise | 4 | 4 | 2.68 ± 0.16 | 7.90 ± 0.27 | 7.68 ± 0.27 | 7.90 ± 0.27 |
+| cases noisier than runs | 4 | 4 | 2.63 ± 0.16 | 8.23 ± 0.27 | 6.79 ± 0.25 | 8.23 ± 0.27 |
+| no repeated runs | 4 | 4 | 2.13 ± 0.14 | 5.01 ± 0.22 | 6.42 ± 0.25 | 6.42 ± 0.25 |
+| runs noisier than cases | 2 | 3 | 2.77 ± 0.16 | 4.45 ± 0.21 | 4.68 ± 0.21 | 4.68 ± 0.21 |
+| runs noisier than cases | 3 | 3 | 2.97 ± 0.17 | 6.28 ± 0.24 | 5.88 ± 0.24 | 6.28 ± 0.24 |
+| runs noisier than cases | 4 | 3 | 3.14 ± 0.17 | 8.11 ± 0.27 | 8.12 ± 0.27 | 8.12 ± 0.27 |
+| pure run noise | 2 | 3 | 2.93 ± 0.17 | 4.61 ± 0.21 | 4.78 ± 0.21 | 4.78 ± 0.21 |
+| pure run noise | 3 | 3 | 2.93 ± 0.17 | 6.80 ± 0.25 | 6.81 ± 0.25 | 6.81 ± 0.25 |
+| pure run noise | 4 | 3 | 3.13 ± 0.17 | 7.65 ± 0.27 | 7.79 ± 0.27 | 7.79 ± 0.27 |
+| cases noisier than runs | 2 | 3 | 2.42 ± 0.15 | 5.36 ± 0.23 | 3.91 ± 0.19 | 5.36 ± 0.23 |
+| cases noisier than runs | 3 | 3 | 2.54 ± 0.16 | 7.56 ± 0.26 | 5.32 ± 0.22 | 7.56 ± 0.26 |
+| cases noisier than runs | 4 | 3 | 2.57 ± 0.16 | 9.08 ± 0.29 | 6.84 ± 0.25 | 9.08 ± 0.29 |
+| no repeated runs | 2 | 3 | 2.26 ± 0.15 | 3.37 ± 0.18 | 3.67 ± 0.19 | 3.67 ± 0.19 |
+| no repeated runs | 3 | 3 | 2.36 ± 0.15 | 4.16 ± 0.20 | 4.75 ± 0.21 | 4.75 ± 0.21 |
+| no repeated runs | 4 | 3 | 2.16 ± 0.15 | 5.27 ± 0.22 | 6.54 ± 0.25 | 6.54 ± 0.25 |
+
+**strict @0.0075 m2** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 2 | 2.82 ± 0.17 | 5.01 ± 0.22 | 4.79 ± 0.21 | 5.01 ± 0.22 |
+| runs noisier than cases | 3 | 2 | 3.05 ± 0.17 | 6.41 ± 0.24 | 6.71 ± 0.25 | 6.71 ± 0.25 |
+| runs noisier than cases | 4 | 2 | 3.10 ± 0.17 | 7.50 ± 0.26 | 7.65 ± 0.27 | 7.65 ± 0.27 |
+| pure run noise | 2 | 2 | 2.53 ± 0.16 | 4.36 ± 0.20 | 4.21 ± 0.20 | 4.36 ± 0.20 |
+| pure run noise | 3 | 2 | 2.72 ± 0.16 | 5.78 ± 0.23 | 5.97 ± 0.24 | 5.97 ± 0.24 |
+| pure run noise | 4 | 2 | 2.78 ± 0.16 | 7.84 ± 0.27 | 7.73 ± 0.27 | 7.84 ± 0.27 |
+| cases noisier than runs | 2 | 2 | 2.68 ± 0.16 | 6.40 ± 0.24 | 4.28 ± 0.20 | 6.40 ± 0.24 |
+| cases noisier than runs | 3 | 2 | 3.14 ± 0.17 | 9.25 ± 0.29 | 5.89 ± 0.24 | 9.25 ± 0.29 |
+| cases noisier than runs | 4 | 2 | 2.89 ± 0.17 | 11.01 ± 0.31 ✗ | 7.27 ± 0.26 | 11.01 ± 0.31 ✗ |
+| no repeated runs | 2 | 2 | 2.16 ± 0.15 | 3.08 ± 0.17 | 3.55 ± 0.19 | 3.55 ± 0.19 |
+| no repeated runs | 3 | 2 | 2.21 ± 0.15 | 3.99 ± 0.20 | 4.97 ± 0.22 | 4.97 ± 0.22 |
+| no repeated runs | 4 | 2 | 2.27 ± 0.15 | 4.98 ± 0.22 | 6.50 ± 0.25 | 6.50 ± 0.25 |
+
+**strict @0.006 K4m4+m3** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 4 | 4 | 2.44 ± 0.15 | 7.06 ± 0.26 | 6.68 ± 0.25 | 7.06 ± 0.26 |
+| pure run noise | 4 | 4 | 2.14 ± 0.14 | 6.31 ± 0.24 | 6.31 ± 0.24 | 6.31 ± 0.24 |
+| cases noisier than runs | 4 | 4 | 2.13 ± 0.14 | 6.96 ± 0.25 | 5.62 ± 0.23 | 6.96 ± 0.25 |
+| no repeated runs | 4 | 4 | 1.63 ± 0.13 | 4.01 ± 0.20 | 5.09 ± 0.22 | 5.09 ± 0.22 |
+| runs noisier than cases | 2 | 3 | 2.23 ± 0.15 | 3.50 ± 0.18 | 3.69 ± 0.19 | 3.69 ± 0.19 |
+| runs noisier than cases | 3 | 3 | 2.51 ± 0.16 | 5.19 ± 0.22 | 4.73 ± 0.21 | 5.19 ± 0.22 |
+| runs noisier than cases | 4 | 3 | 2.46 ± 0.15 | 6.38 ± 0.24 | 6.58 ± 0.25 | 6.58 ± 0.25 |
+| pure run noise | 2 | 3 | 2.34 ± 0.15 | 3.67 ± 0.19 | 3.83 ± 0.19 | 3.83 ± 0.19 |
+| pure run noise | 3 | 3 | 2.38 ± 0.15 | 5.36 ± 0.23 | 5.47 ± 0.23 | 5.47 ± 0.23 |
+| pure run noise | 4 | 3 | 2.49 ± 0.16 | 6.25 ± 0.24 | 6.42 ± 0.25 | 6.42 ± 0.25 |
+| cases noisier than runs | 2 | 3 | 1.92 ± 0.14 | 4.38 ± 0.20 | 3.00 ± 0.17 | 4.38 ± 0.20 |
+| cases noisier than runs | 3 | 3 | 2.17 ± 0.15 | 6.41 ± 0.24 | 4.40 ± 0.21 | 6.41 ± 0.24 |
+| cases noisier than runs | 4 | 3 | 2.02 ± 0.14 | 7.59 ± 0.26 | 5.57 ± 0.23 | 7.59 ± 0.26 |
+| no repeated runs | 2 | 3 | 1.77 ± 0.13 | 2.74 ± 0.16 | 2.95 ± 0.17 | 2.95 ± 0.17 |
+| no repeated runs | 3 | 3 | 1.88 ± 0.14 | 3.38 ± 0.18 | 3.74 ± 0.19 | 3.74 ± 0.19 |
+| no repeated runs | 4 | 3 | 1.76 ± 0.13 | 4.30 ± 0.20 | 5.38 ± 0.23 | 5.38 ± 0.23 |
+
+**strict @0.006 m2** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 2 | 2.29 ± 0.15 | 4.13 ± 0.20 | 3.79 ± 0.19 | 4.13 ± 0.20 |
+| runs noisier than cases | 3 | 2 | 2.49 ± 0.16 | 5.25 ± 0.22 | 5.49 ± 0.23 | 5.49 ± 0.23 |
+| runs noisier than cases | 4 | 2 | 2.32 ± 0.15 | 5.89 ± 0.24 | 6.02 ± 0.24 | 6.02 ± 0.24 |
+| pure run noise | 2 | 2 | 2.05 ± 0.14 | 3.63 ± 0.19 | 3.46 ± 0.18 | 3.63 ± 0.19 |
+| pure run noise | 3 | 2 | 2.17 ± 0.15 | 4.71 ± 0.21 | 4.87 ± 0.22 | 4.87 ± 0.22 |
+| pure run noise | 4 | 2 | 2.13 ± 0.14 | 6.26 ± 0.24 | 6.19 ± 0.24 | 6.26 ± 0.24 |
+| cases noisier than runs | 2 | 2 | 2.14 ± 0.14 | 5.27 ± 0.22 | 3.55 ± 0.19 | 5.27 ± 0.22 |
+| cases noisier than runs | 3 | 2 | 2.52 ± 0.16 | 7.63 ± 0.27 | 4.81 ± 0.21 | 7.63 ± 0.27 |
+| cases noisier than runs | 4 | 2 | 2.31 ± 0.15 | 9.11 ± 0.29 | 5.87 ± 0.24 | 9.11 ± 0.29 |
+| no repeated runs | 2 | 2 | 1.73 ± 0.13 | 2.50 ± 0.16 | 2.74 ± 0.16 | 2.74 ± 0.16 |
+| no repeated runs | 3 | 2 | 1.75 ± 0.13 | 3.35 ± 0.18 | 3.95 ± 0.19 | 3.95 ± 0.19 |
+| no repeated runs | 4 | 2 | 1.85 ± 0.13 | 4.02 ± 0.20 | 5.18 ± 0.22 | 5.18 ± 0.22 |
+
+*(3) Printed, not binding (`python tests/picks_null.py`); seed 1, at 99 %.*
+**(d) extrapolating, m = 4** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | extrapolating |
+|---|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 4.21 ± 0.20 |
+| runs noisier than cases | 3 | 4 | 4.07 ± 0.20 |
+| pure run noise | 2 | 4 | 3.58 ± 0.19 |
+| pure run noise | 3 | 4 | 3.97 ± 0.20 |
+| cases noisier than runs | 2 | 4 | 17.75 ± 0.38 ✗ |
+| cases noisier than runs | 3 | 4 | 23.76 ± 0.43 ✗ |
+| no repeated runs | 2 | 4 | 24.03 ± 0.43 ✗ |
+| no repeated runs | 3 | 4 | 34.24 ± 0.47 ✗ |
+
+**K = 4 at the normal level** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 4 | 4 | 3.87 ± 0.19 | 11.32 ± 0.32 ✗ | 10.72 ± 0.31 ✗ | 11.32 ± 0.32 ✗ |
+| pure run noise | 4 | 4 | 3.79 ± 0.19 | 10.34 ± 0.30 ✗ | 10.50 ± 0.31 ✗ | 10.50 ± 0.31 ✗ |
+| cases noisier than runs | 4 | 4 | 3.42 ± 0.18 | 10.48 ± 0.31 ✗ | 9.04 ± 0.29 | 10.48 ± 0.31 ✗ |
+| no repeated runs | 4 | 4 | 2.77 ± 0.16 | 6.79 ± 0.25 | 8.68 ± 0.28 | 8.68 ± 0.28 |
+
+**m = 8** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 8 | 3.91 ± 0.19 | 7.20 ± 0.26 | 6.49 ± 0.25 | 7.20 ± 0.26 |
+| runs noisier than cases | 3 | 8 | 4.06 ± 0.20 | 8.24 ± 0.27 | 8.42 ± 0.28 | 8.42 ± 0.28 |
+| pure run noise | 2 | 8 | 3.63 ± 0.19 | 5.98 ± 0.24 | 5.87 ± 0.24 | 5.98 ± 0.24 |
+| pure run noise | 3 | 8 | 3.95 ± 0.19 | 8.08 ± 0.27 | 8.42 ± 0.28 | 8.42 ± 0.28 |
+| cases noisier than runs | 2 | 8 | 3.15 ± 0.17 | 6.13 ± 0.24 | 5.26 ± 0.22 | 6.13 ± 0.24 |
+| cases noisier than runs | 3 | 8 | 2.92 ± 0.17 | 7.56 ± 0.26 | 6.79 ± 0.25 | 7.56 ± 0.26 |
+| no repeated runs | 2 | 8 | 2.81 ± 0.17 | 3.93 ± 0.19 | 4.60 ± 0.21 | 4.60 ± 0.21 |
+| no repeated runs | 3 | 8 | 2.92 ± 0.17 | 5.95 ± 0.24 | 6.81 ± 0.25 | 6.81 ± 0.25 |
+
+**first read of 2 runs** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 3.78 ± 0.19 | 6.59 ± 0.25 | 6.77 ± 0.25 | 6.77 ± 0.25 |
+| runs noisier than cases | 3 | 4 | 3.91 ± 0.19 | 8.70 ± 0.28 | 8.19 ± 0.27 | 8.70 ± 0.28 |
+| pure run noise | 2 | 4 | 3.75 ± 0.19 | 5.89 ± 0.24 | 5.81 ± 0.23 | 5.89 ± 0.24 |
+| pure run noise | 3 | 4 | 3.68 ± 0.19 | 8.13 ± 0.27 | 7.89 ± 0.27 | 8.13 ± 0.27 |
+| cases noisier than runs | 2 | 4 | 3.16 ± 0.17 | 6.58 ± 0.25 | 4.93 ± 0.22 | 6.58 ± 0.25 |
+| cases noisier than runs | 3 | 4 | 3.04 ± 0.17 | 8.72 ± 0.28 | 6.91 ± 0.25 | 8.72 ± 0.28 |
+| no repeated runs | 2 | 4 | 3.04 ± 0.17 | 4.20 ± 0.20 | 4.81 ± 0.21 | 4.81 ± 0.21 |
+| no repeated runs | 3 | 4 | 3.06 ± 0.17 | 5.76 ± 0.23 | 7.61 ± 0.27 | 7.61 ± 0.27 |
+
+**second read of 6 runs (the product's allowance)** (10000 studies a cell, seed 1; rate ± SE in %, ✗: rate + 2 SE ≥ 10 %)
+
+| setting | K | m | search only | informed with (b) | informed without (b) | informed |
+|---|--:|--:|--:|--:|--:|--:|
+| runs noisier than cases | 2 | 4 | 3.32 ± 0.18 | 6.27 ± 0.24 | 5.48 ± 0.23 | 6.27 ± 0.24 |
+| runs noisier than cases | 3 | 4 | 3.99 ± 0.20 | 8.48 ± 0.28 | 8.41 ± 0.28 | 8.48 ± 0.28 |
+| pure run noise | 2 | 4 | 3.46 ± 0.18 | 6.06 ± 0.24 | 6.03 ± 0.24 | 6.06 ± 0.24 |
+| pure run noise | 3 | 4 | 3.76 ± 0.19 | 7.38 ± 0.26 | 7.52 ± 0.26 | 7.52 ± 0.26 |
+| cases noisier than runs | 2 | 4 | 2.88 ± 0.17 | 5.61 ± 0.23 | 5.07 ± 0.22 | 5.61 ± 0.23 |
+| cases noisier than runs | 3 | 4 | 3.17 ± 0.18 | 8.66 ± 0.28 | 7.15 ± 0.26 | 8.66 ± 0.28 |
+| no repeated runs | 2 | 4 | 3.04 ± 0.17 | 4.55 ± 0.21 | 5.09 ± 0.22 | 5.09 ± 0.22 |
+| no repeated runs | 3 | 4 | 3.05 ± 0.17 | 5.63 ± 0.23 | 6.88 ± 0.25 | 6.88 ± 0.25 |

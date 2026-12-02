@@ -267,15 +267,22 @@ def apply_holm(results: Mapping[str, dict[str, Any]], *, what: str) -> None:
 PICKS_ALLOWED = 3
 """The points of one study that may be checked; each is judged as one of them, whatever the number used."""
 
-PICK_ALPHA = 0.05 / 3
+PICK_ALPHA = 0.01
 """One minus the chance "use" needs of a pick, by `pick_alpha`. This and
-`PICK_ALPHA_STRICT` are the only places the numbers are written."""
+`PICK_ALPHA_STRICT` are the only places the numbers are written. Measured by the
+null simulation of the picks (`tests/picks_null.py`, decision 22 of plan v2-1c):
+the first level of the grid at which three picks, the first read twice, say a
+false "use" in under 10 % (rate + 2 SE) of studies of two and three measures on
+four held-back cases."""
 
-PICK_ALPHA_STRICT = 0.05 / 3
-"""The same for a family of four measures, or of fewer held-back cases than `FEW_CASES`."""
+PICK_ALPHA_STRICT = 0.006
+"""The same for a family of four measures, or of fewer held-back cases than
+`FEW_CASES`: the first level of its grid that holds for four measures on four
+held-back cases and for two to four measures on two and on three."""
 
-FEW_CASES = 3
-"""With fewer held-back cases than this a pick is judged at `PICK_ALPHA_STRICT`."""
+FEW_CASES = 4
+"""With fewer held-back cases than this a pick is judged at `PICK_ALPHA_STRICT`:
+on three, `PICK_ALPHA` missed the bound (rate + 2 SE 10.05 %, decision 22)."""
 
 
 def pick_alpha(measures: int, cases: int) -> float:
