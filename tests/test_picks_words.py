@@ -168,7 +168,8 @@ def test_the_report_has_a_table_of_the_judged_measures_and_a_line_per_pick(two_p
     picked = lines[lines.index("## Picks of this study") + 2:][:2]
     assert picked == [f"- Pick {u['n']} ({u['id']}, run r1): {u['line']}" for u in document["picks"]["used"]]
     assert "## What changed (recommended)" in lines
-    assert "Chance that every judged measure passes: " + document["chance_words"] + "." in text
+    assert "Smallest chance among the judged measures: " + document["chance_words"] + "." in text
+    assert "Chance that every judged measure passes" not in text, "the number is no joint chance"
     assert not re.search(r"\b\d+ in \d+\b|\bodds\b", text)
 
 

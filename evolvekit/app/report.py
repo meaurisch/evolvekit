@@ -173,7 +173,7 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
                      f"{_change(verdict.get('mean_pct'), direction)}, {_between(low, high, direction)} ({range_name}).")
     if verdict.get("chance_words"):
         # A pick reads the smallest of its judged measures' chances: that each gains, or loses no more than allowed.
-        chance = "Chance that every judged measure passes" if verdict.get("measures") else "Chance of a gain"
+        chance = "Smallest chance among the judged measures" if verdict.get("measures") else "Chance of a gain"
         facts.append(f"{chance}: {verdict['chance_words']}.")
     reason = verdict.get("reason") or ""
     if reason and reason.lower() not in verdict.get("line", "").lower():

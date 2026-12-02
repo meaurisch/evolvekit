@@ -132,7 +132,7 @@ When the engineer names two or three measures that pull against each other, with
 - To pick, show the engineer the `suggested` points and the `notes` of `runs/<id>/tradeoff.json`, and let them choose the point and what each measure may do. Run `evolvekit study pick SLUG ID --show` and show its lines as they are, "pick 1 of 3" included.
 - Only after the engineer's yes run `evolvekit study pick SLUG ID --wait`, with `--gain MEASURE` and `--may-lose MEASURE=AMOUNT` as they said. A pick spends one of the study's three and cannot be undone.
 - Report as in step 6: the line and its advice. A *use* needs the chance the pick's own comparison was declared with: quote the verdict's `rule` when asked, never a number of your own. When `--wait` says the run's answer stays another pick's, say that line too.
-- `study pick` exits 2 with a sentence when it refuses (a fourth pick, a point that broke a limit, a measure outside the study's picks): relay it, and stop.
+- `study pick` exits 2 with a sentence when it refuses the pick (a fourth pick, a point that broke a limit, a measure outside the study's picks), and 1 when it cannot launch it now (the study runs, another study's run has the computer, another session is starting a pick of it): relay the sentence, and stop.
 - Goals in order of two levels or more are searched the same way and their first point in that order is checked by itself; report as in step 6.
 
 ## When it goes wrong

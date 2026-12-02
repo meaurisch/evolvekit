@@ -2196,9 +2196,9 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   when one is at most `worse_at`, *keep* otherwise, and always when a judged measure
   has no chance (fewer than two held-back cases have a result). In the sentence of a
   *use*, "gains at least 2.1 %" is the 95 % bound of that measure's own gain; the
-  chance beside it is the one every judged measure passes with: the smallest of
-  the measures' chances, each of any gain, or of no larger loss than allowed. A
-  point that failed
+  chance beside it is the smallest of the judged measures' own chances, each of
+  any gain, or of no larger loss than allowed: each passes with at least this
+  chance. A point that failed
   more runs than the starting point, as a run or on one judged measure (`failed`),
   is never *use*. `holm` is `{k: 3, what: "picks", own, passed, level}`: `own` is
   what the chances would say as the study's only check, at 95 %. The file is
@@ -3117,21 +3117,23 @@ be given up; a fourth level is recorded and ranked by, never traded), its
 written whole when the line cannot be added). Every other study, and every run
 started before, is searched and checked as it always was: a run's copy of goals in
 order without `pick` is such a run, and a copy of `goal.measures` without `pick`
-waits. A study of one level is not traded either. Those are checked once, as
-[`confirm`](#after-the-run-is-the-improvement-real-confirm-and-export) checks goals in
-order: at 95 %, on the first level that is not equal. A draft's plan (Set up's,
-`study compile`'s) says a study of goals in order in those words until its cases
-are split: with fewer than two held-back cases it cannot be searched as a
-trade-off yet, and it says so once they are.
+waits. A study of one level is not traded either. Goals in order that are not
+traded (one level, a study that cannot be, a run started before) are checked once,
+as [`confirm`](#after-the-run-is-the-improvement-real-confirm-and-export) checks
+goals in order: at 95 %, on the first level that is not equal. A draft's plan (Set
+up's, `study compile`'s) says a study of goals in order in those words until its
+cases are split: with fewer than two held-back cases it cannot be searched as a
+trade-off yet; once two or more are held back, the plan says it is searched as a
+trade-off of its levels.
 
 **What this changes for goals in order.** A study whose levels are searched as a
 trade-off is checked as a pick, the first of its three:
 
-- *use* needs the chance every pick needs, the level its comparison is declared
-  with ([the level of a pick](#the-level-of-a-pick)), not the 95 % of a study's
-  one final check;
+- *use* needs the chance a pick needs, as its own comparison is declared with
+  it ([the level of a pick](#the-level-of-a-pick)), not the 95 % of a study's one
+  final check;
 - which level decides is settled from the search before the check (the roles
-  above), not found on the held-back cases;
+  below), not found on the held-back cases;
 - on a level above the deciding one, *equal within the tolerance* is now *a loss
   beyond the tolerance is ruled out*: the check need not show the two equal, only
   that the point loses no more than `equal_within` there; the levels below are
@@ -3275,13 +3277,16 @@ before a point is picked. Nothing is spent or written.
 
 A study's one final check says *use* at a chance of 95 %. A pick is one of up to
 three checks on the same held-back cases, chosen by someone who has seen the
-search's results and the earlier checks' answers, so it needs more. **The level is
-the comparison's own**: it is set once, when the pick is declared, from the size
-of its family and the number of held-back cases of different content
-(`confirm.pick_alpha`), written into the comparison (`pick.level`) and into
-`picks.json` (`level`), and every sentence, document and reader takes it from
-there. A pick declared at one level keeps it, whatever the rule says later. How it
-is set:
+search's results and the earlier checks' answers, so it needs more. Two rules
+hold. **Every pick is judged as one of three**, whatever the number used: a study
+that only ever checks one pick still needs the chance a pick needs. And **a
+pick's answer never changes when a later pick is checked**: nothing a later pick
+reads is applied to an earlier one. **The level is the comparison's own**: it is
+set once, when the pick is declared, from the size of its family and the number
+of held-back cases of different content (`confirm.pick_alpha`), written into the
+comparison (`pick.level`) and into `picks.json` (`level`), and every sentence,
+document and reader takes it from there. A pick declared at one level keeps it,
+whatever the rule says later. How it is set:
 
 - `confirm.PICK_ALPHA` is 0.01: *use* needs a chance of 99 % on every judged
   measure;
@@ -3293,27 +3298,41 @@ is set:
   judged measures, since any of them can call it.
 
 The level is set by the held-back cases declared, also when some give no result;
-the comparison then reads fewer cases at that level. In the sentence of a *use*,
-x in "gains at least x %" is the 95 % bound of that measure's own gain, and the
-chance beside it is the one every judged measure passes with: the smallest of
-their own chances, each of a gain or of no larger loss than allowed. A relative
-allowance on a measure compared as a difference, and an absolute one on a measure
-compared in percent, are read against the mean of the starting point's held-back
-runs: the line moves a little with those runs, and it is not corrected.
+the comparison then reads fewer cases at that level. The rates below were measured
+with every held-back case giving a result: where some give none, each comparison
+still holds its own level, but a chooser has a little more room, and the false
+*use* of such studies may lie a point or two above them. In the sentence of a
+*use*, x in "gains at least x %" is the 95 % bound of that measure's own gain, and
+the chance beside it is the smallest of the judged measures' own chances (each of
+a gain, or of no larger loss than allowed): each passes with at least this chance.
+A relative allowance on a measure compared as a difference, and an absolute one on
+a measure compared in percent, are read against the mean of the starting point's
+held-back runs: the line moves a little with those runs, and it is not corrected.
 
 **How the level was set**, by a repeatable simulation of studies in which nothing truly
 gains (`tests/picks_null.py`; every number below is in the build log,
 `docs/superpowers/reviews/2026-11-29-v2-tradeoffs-build-log.md`, project 3, Task
-5). Each study checks up to three picks, each stopped at its first *use*, through
-the real `execute._extend_check` and the rule's own analysis: one measure must gain,
-the starting point's runs are shared, and only the first pick may be read twice.
-Four settings (runs noisier than cases, pure run noise, cases noisier than runs, no
-repeated runs) and two choosers: one that picks among the combinations the search
-tried, and one that also reads every earlier check's stored results and picks the
-combination and the roles most likely to pass. A study reads a false *use* when any
-of its picks says *use*; a level holds when that rate plus two standard errors is
-under 10 % in every cell (10 000 studies a cell). At 98.3 % (0.05 / 3) the second
-chooser read *use* in up to 14.29 % ± 0.35, so:
+5). Each study checks up to three picks, through the real `execute._extend_check`
+and the rule's own analysis, and stops at its first *use*: one measure must gain,
+the others may lose anything, the starting point's runs are shared, and only the
+first pick may be read twice. Four settings (runs noisier than cases, pure run
+noise, cases noisier than runs, no repeated runs) and two choosers:
+
+- *search only*: each pick a combination the search tried, chosen without the
+  held-back results, a different measure must gain each time;
+- *informed*: before picks 2 and 3 it reads every earlier check's stored results.
+  It picks a checked combination again with another measure to gain when that
+  measure's stored chance is within 0.1 points of the chance a pick needs (read on
+  the stored runs, as such a pick is); else, in one of its two forms, a combination
+  like the checked one whose stored chance on some measure is highest, when that is
+  90 % or more, to gain on that measure; else a new combination to gain on the
+  measure on which the starting point's stored held-back runs, summed over every
+  checked combination, look weakest.
+
+A study reads a false *use* when any of its picks says *use*; a level holds when
+that rate plus two standard errors is under 10 % in every cell (10 000 studies a
+cell). At 98.3 % (0.05 / 3) the informed chooser read *use* in up to 14.29 % ±
+0.35, so:
 
 | Picks of | level | worst cell, false *use* |
 |---|--:|--:|
@@ -3322,16 +3341,21 @@ chooser read *use* in up to 14.29 % ± 0.35, so:
 | four measures on four or three held-back cases, two or three on three | 99.4 % | 7.59 % ± 0.26 |
 | two to four measures, two held-back cases | 99.4 % | 9.11 % ± 0.29 |
 
-**Who the 10 % is for.** It holds for a chooser who picks among the combinations
-the search tried, guided by the checks' stored results however they like. It does
-not hold for one who fits the held-back results of earlier checks, case by case,
-and builds a new combination from the fit (one between or beyond two checked
-points): where cases differ more than runs, 18 to 34 % of such studies read a false
-*use*. Held-back cases that share content are refused (above): read as different
-cases they gave 22 to 30 %.
+**Who the 10 % is for.** It holds for those two choosers, in those settings: one
+who picks among the combinations the search tried without the held-back results,
+and one who picks by the chances the earlier checks stored, as above, and may
+change the roles of a checked point near the chance a pick needs. It is not
+claimed for any other strategy. It does not hold for one who fits the held-back
+results of earlier checks, case by case, and builds a combination from the fit (one
+between or beyond two checked points): where cases differ more than runs, 18 to
+34 % of such studies read a false *use*. Nor is it claimed for any strategy that
+reads the held-back cases' own numbers, case by case, to choose. Held-back cases
+that share content are refused (above): read as different cases they gave 22 to
+30 %.
 
-**What three picks cost.** One pick of two measures, one truly gaining 3 %, runs
-noisier than cases, 3 runs per case and 6 at a second read (2000 studies):
+**What three picks cost.** A first pick of two measures, one truly gaining 3 %, the
+other allowed any loss, runs noisier than cases, 3 runs per case and 6 at its
+second read (2000 studies):
 
 | Held-back cases | level | a true 3 % gain reads *use* |
 |--:|--:|--:|
@@ -3342,10 +3366,12 @@ noisier than cases, 3 runs per case and 6 at a second read (2000 studies):
 | 3 | 99.4 % | 25.9 % ± 1.0 |
 | 2 | 99.4 % | 8.2 % ± 0.6 |
 
-So **hold back six cases** for a study that trades measures: a pick then finds such
-a gain about as often as a study's one check does on four. Picks on two or three
-held-back cases are allowed and keep their false *use* under 10 %, but they rarely
-find a real gain of this size.
+So **hold back six cases** for a study that trades measures: a first pick then
+finds such a gain about as often as a study's one check does on four. A second or
+third pick is read once, so it finds it less often, and a may-lose allowance close
+to the loss the point truly has lowers it further. Picks on two or three held-back
+cases are allowed and keep their false *use* under 10 %, but they rarely find a
+real gain of this size.
 
 ### Code studies
 

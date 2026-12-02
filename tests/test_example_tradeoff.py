@@ -117,14 +117,17 @@ def test_a_study_from_the_template_ends_with_its_curve(tmp_path, capsys):
     assert set(book["view"]["front"]) == {p["id"] for p in curve}
 
 
-def test_a_point_of_the_example_s_curve_is_picked_and_checked_end_to_end(tmp_path, capsys):
-    """The README's way, in this process: the study runs to its curve and waits; its bend is shown as a pick
-    (`study pick --show`, which records nothing), checked as `study pick` launches it (`python -m
-    evolvekit.app.job STUDY RUN --pick ID`), and the run's verdict is that pick's, at the level its comparison
-    was declared with. Measured on this machine: 11 to 14 s in all (the brief allows 60), about 8 s of it the
+def test_a_point_of_the_example_s_curve_is_picked_and_checked_end_to_end(tmp_path, capsys, monkeypatch):
+    """The README's way: the study runs to its curve and waits; its bend is shown as a pick (`study pick --show`,
+    which records nothing), refused while another session holds the claim on a pick's launch
+    (`picks.launching`), then checked by `study pick` itself. Its launcher starts `python -m evolvekit.app.job
+    STUDY RUN --pick ID`; here `jobs._launch` runs that in this process, as `tests/test_cli_study.py` does,
+    while the study's claim is held. The run's verdict is that pick's, at the level its comparison was declared
+    with. Measured on this machine: 11 to 14 s in all (the brief allows 60, not asserted), about 8 s of it the
     search and 6 s the pick's 48 held-back runs."""
     from evolvekit import confirm
     from evolvekit.app import job as job_process
+    from evolvekit.app import jobs
     from evolvekit.harness import picks
 
     home = tmp_path / "home"
@@ -143,7 +146,26 @@ def test_a_point_of_the_example_s_curve_is_picked_and_checked_end_to_end(tmp_pat
     assert "must_gain" in {role["role"] for role in plan["roles"].values()}
     assert not (root / "picks.json").exists(), "--show records nothing"
 
-    assert job_process.main([str(root), "r1", "--pick", bend]) == 0
+    claim = root / jobs.PICK_CLAIM
+    claim.write_text("{}", encoding="utf-8")  # another session is launching a pick of this study
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    assert main(["study", "pick", "deliveries", bend, "--json", "--home", str(home)]) == 1
+    assert json.loads(capsys.readouterr().out)["error"] == jobs.LAUNCHING.format(study="deliveries")
+    assert not (root / "picks.json").exists() and read_job(run)["phase"] == "done", "the refusal wrote nothing"
+    claim.unlink()
+
+    launched = []
+
+    def launch(home_, root_, run_dir, extra, **_how):
+        assert claim.exists(), "the launch holds the study's claim"
+        launched.append(extra)
+        assert job_process.main([str(root_), run_dir.name, *extra]) == 0
+        return 4242
+
+    monkeypatch.setattr(jobs, "_launch", launch)
+    assert main(["study", "pick", "deliveries", bend, "--home", str(home)]) == 0
+    assert "started the check of pick 1 of 3 (run r1)" in capsys.readouterr().out.splitlines()
+    assert launched == [["--pick", bend]] and not claim.exists()
     entry, = picks.entries(root)
     assert (entry["n"], entry["id"], entry["by"], entry["state"]) == (1, bend, "person", "done")
     assert entry["level"] == 1 - confirm.pick_alpha(2, 2), "two held-back cases: the stricter level"
