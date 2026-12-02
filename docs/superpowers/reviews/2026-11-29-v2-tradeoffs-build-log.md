@@ -106,9 +106,51 @@ T3 (7), T4's `progress.tradeoff` and `tradeoff.json` at a run's end (8), the toy
   trade-off without a word (the app lane's); `progress.tradeoff`'s `unit` is empty for an absolute
   measure (project 4); ranges of an outlier (stage 2).
 
-## Project 3 — picks (in progress)
+## Project 3 — picks of a trade-off (2026-12-02)
 
-Branch `v2/1c-pick`, cut from `v2/1b-search`, plan `docs/superpowers/plans/2026-11-29-v2-1c-pick.md`.
+Branch `v2/1c-pick`, cut from `v2/1b-search`, plan `docs/superpowers/plans/2026-11-29-v2-1c-pick.md`
+(decisions 1 to 43; 22 filled by Task 5). Sections built: 5 (T1.2, `pick`), 8.1 and 8.3 (`picks`),
+9 (picks, roles, the verdict, the level), 10 (goals in order as a trade-off), 14 and 15.
+
+- **Built**: roles per measure and `decide_measures` at a level that travels with the comparison; the
+  study's ledger `picks.json` (with `picks.lock` and `picks.launching`); `execute.check_pick` through
+  the same `_extend_check` as every final check; `pick: wait | bend | levels` and `goal.levels`
+  folded; the search's own first pick; memory of a traded study; the words of a pick in the verdict,
+  the status, the cards, the report and the CLI; `evolvekit study pick` and
+  `GET`/`POST /api/studies/{slug}/pick`; the docs, the skills and the example, picked and checked end
+  to end (11–14 s).
+- **The level** (Task 5, below): a "use" needs 99 %, and 99.4 % with four measures or fewer than four
+  different held-back cases; only the first pick is read twice. Worst measured false "use", rate + 2
+  SE: 9.36 % (statistician 1's four-level pick); every binding cell holds, also for picks made in other
+  runs of the study (below).
+- **Reviews**: every task by a fresh reviewer (two or three rounds each). Important findings fixed on
+  the way include: held-back cases of the same content counted once for the level but analysed twice
+  (22–30 % false "use"; now refused); a pick's answer lost after a stopped continuation; a launch that
+  lost a race told as started; `study pick --wait` printing another pick's answer; the page's caption
+  of a pick by the one-measure 95 % rule. The whole branch: one review (3 Important), one fix wave, one
+  clean re-review.
+- **Statistician**, five rounds and two checks, until nothing Critical or Important: tied per-case
+  gains no longer read as certainty (exact 29.8 % false "use" on two held-back cases before; sign-flip
+  chance now); measures in whole steps read by the signs of their cases (up to 14 % for the informed
+  chooser before, 0.00 % after, 40 cells); the "at least" of a pick at its own level; one range on the
+  page, in the report and in the document; `--report` for a measure only shown. Tables below.
+- **A fresh reader**, twice, on the example picked on four held-back cases: the second read got the
+  answer, what decided it, the rule and what may be done next; the pick's words were changed after the
+  first read.
+- **`python benchmarks/operator_mixes.py --seeds 5`**, before and after: identical to the digit.
+
+  | problem | lhs only | local only | mix |
+  |---|--:|--:|--:|
+  | far | 1043.33 | 1098.02 | 1035.44 |
+  | mature | 102.52 | 100.30 | 99.89 |
+
+- **Gate**: (`python tasks.py check`, head fd02e46, 1 h 1 min): 3 failed, **5065 passed**, 5 skipped. One is the known `test_check_a_sample_that_fails_names_the_engineer_s_program` (the worktree's path contains "trees"; passes in a clone). The other two, both in `tests/test_picks_null.py`, never ran: Windows refused to start their worker processes (`OSError: [WinError 193]` launching the Store Python behind the venv), an environment failure, not a result. Run again alone at once: **17 passed** in 16 min (the binding cells 931 s). Beside the gate: another lane's app on port 8787 and a made-up study of it, about 1 % of one core.
+- **Left, on purpose**: the one-measure check reads zero spread as certainty too (master, unchanged
+  here; for the owner); picks are counted per study, so a duplicated study checks its held-back cases
+  again (about 17 % for the informed chooser; documented, for the owner); a point that gains more on
+  one case can read less sure (as with any rule on a mean and its spread; documented); Compare's
+  headline words for a pick side (project 4); one-measure words a fresh reader stumbled on ("own
+  defaults", "Rounds", "found, not recommended").
 
 ### Task 5 — the levels of a pick, measured (2026-12-02)
 
