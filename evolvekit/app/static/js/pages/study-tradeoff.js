@@ -1,0 +1,195 @@
+/* evolvekit app: the Study page's Trade-off tab (`tradeoffHtml`), of a study whose goal trades two or three measures.
+   It draws the served trade-off document (GET …/tradeoff, `S.st.tradeoff`; while the route answers 404 or 409
+   `{error, status}`, whose sentence is all the tab says): the curve's sentence and the document's notes, one chart
+   (`EK.tradeoffChart`), the table of the points on the curve, those off it on request, and the points without
+   full-case data apart. It computes no gain, curve, suggestion or decision: it scales the served numbers, sorts the
+   rows and says the served percentages. Picking a point is not here. */
+(function () {
+  "use strict";
+  var EK = window.EK, html = EK.html;
+  var S = (EK.study = EK.study || {});
+
+  var SENTENCE = "Each point is a combination no other beats on every measure. Moving along it trades one measure for another.";
+  var SEARCHING = "The search is running again; this is the trade-off as its last search ended.";
+  var READING = "Reading the trade-off of this run.";
+  var APART = 20;
+
+  /** What the person chose on the tab: `axes` ([x, y] of three measures), `sort` ({kpi, best}), `off` (the points
+      off the curve shown), `partial` (every point without full-case data shown). */
+  function ui() { return S.st.tradeoffUi || (S.st.tradeoffUi = {}); }
+  function measures(d) { return ((d.goal || {}).measures || []).filter(function (m) { return m && m.kpi; }); }
+  function saysOf(m) { return m.says || m.kpi; }
+  function gainOf(p, kpi) { var v = (p.gain_pct || {})[kpi]; return typeof v === "number" && isFinite(v) ? v : null; }
+  function startOf(d) { return (d.start || {}).id; }
+  function pointOf(d, id) { return (d.points || []).filter(function (p) { return p.id === id; })[0]; }
+
+  /** The two measures on the axes and the one that is the dots' colour: the switch's pair, else the first two. */
+  function axesOf(d) {
+    var keys = measures(d).map(function (m) { return m.kpi; }), pair = ui().axes;
+    if (!pair || pair.length !== 2 || pair[0] === pair[1] || keys.indexOf(pair[0]) < 0 || keys.indexOf(pair[1]) < 0) pair = keys.slice(0, 2);
+    return { x: pair[0], y: pair[1], colour: keys.filter(function (k) { return pair.indexOf(k) < 0; })[0] || null };
+  }
+  /** The picks of this run, by the id of their point, in the server's words: "pick 2: Use", "pick 3" before its check. */
+  function picksOf(d) {
+    var out = {}, run = (d.served || {}).run;
+    (((d.picks || {}).used) || []).forEach(function (u) {
+      if (!u || (run && u.run !== run)) return;
+      (out[u.id] = out[u.id] || []).push("pick " + (u.ordinal || u.n) + (u.decision ? ": " + EK.capital(u.decision) : ""));
+    });
+    return out;
+  }
+  function suggestedOf(d) {
+    var out = {};
+    (d.suggested || []).forEach(function (s) { if (s && s.why) (out[s.id] = out[s.id] || []).push(s.why); });
+    return out;
+  }
+  /** "Starting point", or the combination's number in the table (its id where the table has none). */
+  function nameOf(d, p) { return p.id === startOf(d) ? "Starting point" : p.n != null ? String(p.n) : String(p.id); }
+  /** The settings in which a point differs from the starting point: "Depth: 3 · Mode: y"; "–" where none does. */
+  function differs(d, p) {
+    var start = pointOf(d, startOf(d)), base = start && start.settings, own = p.settings || {};
+    if (p.id === startOf(d)) return "–";
+    var keys = Object.keys(own).filter(function (k) { return !base || JSON.stringify(own[k]) !== JSON.stringify(base[k]); });
+    return keys.length ? keys.map(function (k) { return S.labelOf(k) + ": " + EK.value(own[k]); }).join(" · ") : "–";
+  }
+  /** What else is said of a point: why it is suggested; off the curve, the limit it breaks or what beats it. */
+  function noteOf(d, p, suggested) {
+    var said = (suggested[p.id] || []).slice();
+    if (p.full_data && !p.on_curve) {
+      var by = p.beaten_by != null ? pointOf(d, p.beaten_by) || { id: p.beaten_by } : null;
+      said.push(p.broke ? String(p.broke) : by ? "beaten by " + (by.id === startOf(d) ? "the starting point" : "combination " + nameOf(d, by)) : "off the curve");
+    }
+    return said.join(" · ");
+  }
+
+  // ------------------------------------------------------------------ the tab
+  function tradeoffHtml() {
+    var d = S.st.tradeoff;
+    if (!d) return S.slot("view", html`${goalChoice(null)}${empty(READING)}`);
+    if (d.error) return S.slot("view", html`${goalChoice(null)}${empty(d.error)}`);
+    return html`${S.slot("tradeoff-head", head(d))}${S.slot("tradeoff-chart", chart(d))}${S.slot("tradeoff-table", table(d))}`;
+  }
+  function empty(sentence) { return html`<div class="plot-empty"><p class="type-body">${sentence}</p></div>`; }
+  /** The goal the curve is drawn under: the study's own, or a re-rank of the run (`others`); none without re-ranks. */
+  function goalChoice(d) {
+    var others = (d ? d.others : S.st.tradeoffOthers) || [], chosen = d ? (d.served || {}).goal || "" : S.st.tradeoffGoal || "";
+    if (!others.length && !chosen) return "";
+    var options = [{ goal: "", says: "the study’s own" }].concat(others);
+    return html`<label class="tc-goal type-small"><span>Goal</span><select class="input" data-change="tradeoff-goal">${options.map(function (o) {
+      return html`<option${EK.attrs({ value: o.goal, selected: o.goal === chosen })}>${o.says || o.goal}</option>`;
+    })}</select></label>`;
+  }
+  function head(d) {
+    var notes = (d.notes || []).filter(Boolean);
+    return html`<p class="type-body tc-sentence">${SENTENCE}</p>
+      ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
+      ${(d.served || {}).searching ? EK.notice("info", SEARCHING) : ""}
+      ${goalChoice(d)}
+      ${(d.served || {}).goal && d.why_not ? html`<p class="type-small ink-2 tc-why">${d.why_not}</p>` : ""}`;
+  }
+  /** The switch of three measures (the three pairs on the axes), the chart and what its signs are. */
+  function chart(d) {
+    var keys = measures(d);
+    if (keys.length < 2) return "";
+    var a = axesOf(d), drawn = EK.tradeoffChart(d, { W: S.viewWidth(), phone: EK.isPhone(), x: a.x, y: a.y, colour: a.colour, marked: null });
+    S.plotPoints.push({ el: "tradeoff", points: drawn.points, card: dotCard, actions: dotActs, hint: "Click to keep it open" });
+    var pairs = keys.length < 3 ? [] : [[0, 1], [0, 2], [1, 2]].map(function (ij) { return [keys[ij[0]], keys[ij[1]]]; });
+    var axes = pairs.length ? html`<div class="actions tc-axes" role="group" aria-label="The measures across and up">${pairs.map(function (p) {
+      var on = p[0].kpi === a.x && p[1].kpi === a.y;
+      return EK.button(saysOf(p[0]) + " and " + saysOf(p[1]), { kind: on ? "primary" : "secondary", size: "s", act: "tradeoff-axes", arg: p[0].kpi, arg2: p[1].kpi,
+        attrs: { "aria-pressed": on ? "true" : "false" } });
+    })}</div>` : "";
+    return html`${axes}<div class="tc-chart">${EK.raw(drawn.svg)}</div>${EK.raw(drawn.legend)}`;
+  }
+  /** A dot's card: its name and round; each measure's value, its gain against the starting point and its noise; what
+      else is said of it. */
+  function dotCard(dot) {
+    var d = S.st.tradeoff || {}, p = pointOf(d, dot.id) || { id: dot.id }, start = p.id === startOf(d);
+    var values = start && d.start && d.start.values ? d.start.values : p.values || {};
+    var head = start ? "Starting point" : "Combination " + nameOf(d, p) + (p.round != null ? " · round " + p.round : "");
+    var said = measures(d).map(function (m) {
+      var v = values[m.kpi], noise = (p.noise_pct || {})[m.kpi], unit = m.compared === "absolute" && m.unit && m.unit !== "%" ? " " + m.unit : "";
+      var range = typeof noise === "number" && isFinite(noise) ? " ± " + Math.abs(noise).toFixed(1) + " %" : "";
+      return EK.capital(saysOf(m)) + " " + (v == null ? "–" : EK.value(v) + unit) + " (" + EK.gainWords(gainOf(p, m.kpi)) + range + ")";
+    }).join(" · ");
+    var more = [noteOf(d, p, suggestedOf(d))].concat(picksOf(d)[p.id] || []).filter(Boolean).join(" · ");
+    return [head, said, more];
+  }
+  /** On a card that stays: its combination in full, where the table has it. */
+  function dotActs(dot) {
+    var p = pointOf(S.st.tradeoff || {}, dot.id) || {};
+    return p.n != null ? html`<span class="actions">${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: dot.id })}</span>` : "";
+  }
+
+  // ------------------------------------------------------------------ the table
+  function sortOf(d) {
+    var keys = measures(d).map(function (m) { return m.kpi; }), s = ui().sort;
+    return s && keys.indexOf(s.kpi) >= 0 ? s : { kpi: axesOf(d).x || keys[0], best: true };
+  }
+  /** The rows by the measure sorted on, the best first (or last); a point without its figure after the others. */
+  function sorted(list, s) {
+    return list.map(function (p, i) { return [p, i]; }).sort(function (a, b) {
+      var x = gainOf(a[0], s.kpi), y = gainOf(b[0], s.kpi);
+      if (x == null || y == null) return (x == null ? 1 : 0) - (y == null ? 1 : 0) || a[1] - b[1];
+      return (s.best ? y - x : x - y) || a[1] - b[1];
+    }).map(function (pi) { return pi[0]; });
+  }
+  function numberCell(d, p) {
+    var name = nameOf(d, p);
+    if (p.n == null) return name;
+    return EK.link(name, { href: S.linkTo({ view: "combinations", n: p.n }), cls: "in-line",
+      attrs: { "data-act": "tradeoff-row", "data-arg": p.id, "aria-label": "Open " + (p.id === startOf(d) ? "the starting point" : "combination " + p.n) + " in Combinations" } });
+  }
+  function table(d) {
+    var all = (d.points || []).filter(function (p) { return p && p.id != null; }), s = sortOf(d), keys = measures(d);
+    var on = all.filter(function (p) { return p.full_data && p.on_curve; }), off = all.filter(function (p) { return p.full_data && !p.on_curve; });
+    var rows = sorted(on, s).concat(ui().off ? sorted(off, s) : []), suggested = suggestedOf(d), picked = picksOf(d);
+    var heads = keys.map(function (m) {
+      var it = s.kpi === m.kpi, way = it ? (s.best ? "descending" : "ascending") : null;
+      return html`<th scope="col"${EK.attrs({ "aria-sort": way })}><button type="button" class="th-sort" data-act="tradeoff-sort" data-arg="${m.kpi}">${EK.capital(saysOf(m))}${it ? (s.best ? " ↓" : " ↑") : ""}</button></th>`;
+    });
+    var body = rows.map(function (p) {
+      return html`<tr${EK.attrs({ class: p.on_curve ? null : "is-off" })}><th scope="row">${numberCell(d, p)}</th><td>${p.round != null ? p.round : "–"}</td>
+        <td class="tc-settings">${differs(d, p)}</td>${keys.map(function (m) { return html`<td class="num">${EK.gainWords(gainOf(p, m.kpi))}</td>`; })}
+        <td>${noteOf(d, p, suggested) || "–"}</td><td>${(picked[p.id] || []).join(" · ") || "–"}</td></tr>`;
+    });
+    var toggle = off.length ? EK.button(ui().off ? "Hide the points off the curve" : "Show the points off the curve (" + off.length + ")", { kind: "secondary", size: "s", act: "tradeoff-off",
+      attrs: { "aria-expanded": ui().off ? "true" : "false" } }) : "";
+    return html`<p class="type-small ink-2">Each measure in % against the starting point, + when better, as the search found it (not checked).</p>
+      <div class="tc-scroll"><table class="tc-table"><thead><tr><th scope="col">No.</th><th scope="col">Round</th><th scope="col">Differs from the starting point</th>${heads}<th scope="col">Note</th><th scope="col">Picked</th></tr></thead>
+      <tbody>${body.length ? body : html`<tr><td colspan="${keys.length + 5}">No point is on the curve.</td></tr>`}</tbody></table></div>
+      ${toggle ? html`<div class="actions">${toggle}</div>` : ""}${apart(d, all)}`;
+  }
+  /** The points without full-case data, apart: their cases or time limit were others, so they are not compared. */
+  function apart(d, all) {
+    var rest = all.filter(function (p) { return !p.full_data; });
+    if (!rest.length) return "";
+    var shown = ui().partial ? rest : rest.slice(0, APART);
+    return html`<h3 class="type-heading tc-apart-head">Without full-case data</h3>
+      <p class="type-small ink-2">${EK.plural(rest.length, "combination")} ran on other cases or with another time limit, so ${rest.length === 1 ? "it is" : "they are"} not compared.</p>
+      <div class="tc-scroll"><table class="tc-apart"><thead><tr><th scope="col">No.</th><th scope="col">Round</th><th scope="col">Differs from the starting point</th></tr></thead>
+      <tbody>${shown.map(function (p) { return html`<tr><th scope="row">${numberCell(d, p)}</th><td>${p.round != null ? p.round : "–"}</td><td class="tc-settings">${differs(d, p)}</td></tr>`; })}</tbody></table></div>
+      ${rest.length > shown.length ? html`<p>${EK.link("Show all " + rest.length, { act: "tradeoff-partial" })}</p>` : ""}`;
+  }
+
+  // ------------------------------------------------------------------ what is pressed
+  function again() { S.st.lastPlot = ""; S.drawView(); }
+  function tradeoffActs() {
+    return {
+      "tradeoff-goal": function (el) { S.st.tradeoffGoal = el.value || ""; S.loadTradeoff(); },
+      "tradeoff-axes": function (el) { ui().axes = [el.getAttribute("data-arg"), el.getAttribute("data-arg2")]; again(); },
+      "tradeoff-sort": function (el) {
+        var d = S.st.tradeoff || {}, kpi = el.getAttribute("data-arg"), s = sortOf(d);
+        ui().sort = { kpi: kpi, best: s.kpi === kpi ? !s.best : true };
+        again();
+        var m = measures(d).filter(function (x) { return x.kpi === kpi; })[0];
+        S.sayTable("Sorted by " + (m ? saysOf(m) : kpi) + (ui().sort.best ? ", the best first" : ", the best last"));
+      },
+      "tradeoff-off": function () { ui().off = !ui().off; again(); },
+      "tradeoff-partial": function () { ui().partial = true; again(); },
+      "tradeoff-row": function (el) { var id = el.getAttribute("data-arg"); S.showView("combinations", null, el); S.comboDrawer(id); }
+    };
+  }
+
+  Object.assign(S, { tradeoffHtml: tradeoffHtml, tradeoffActs: tradeoffActs });
+})();

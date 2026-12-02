@@ -105,8 +105,9 @@
     return Math.max(300, Math.round((panel && panel.clientWidth) || Math.min(1216, window.innerWidth - 64)));
   }
   /** The tabs whose content is designed next: one sentence each. */
-  var RESERVED = { tradeoff: "Designed next: the trade-off between your goals.", ai: "Designed next: what the AI proposed, and what came of it." };
-  /** The points of the plots on screen: [{el, setting, points}], for `drawPlots`. */
+  var RESERVED = { ai: "Designed next: what the AI proposed, and what came of it." };
+  /** The points of the plots on screen: [{el, setting, points}], for `drawPlots`; a plot with cards of its own says
+      them (`card(point)`: the card's lines; `actions(point)`: what a card that stays holds; `hint`). */
   S.plotPoints = [];
   /** What a tab holds. Its parts are slots (`S.slot`): a poll redraws the ones that changed. */
   function viewHtml(view) {
@@ -114,6 +115,7 @@
     if (view === "overview") return S.overview();
     if (view === "combinations") return S.combinationsHtml();
     if (view === "run") return S.theRun();
+    if (view === "tradeoff") return S.tradeoffHtml();
     return S.slot("view", RESERVED[view] ? EK.reservedPlace(RESERVED[view]) : viewBody(view));
   }
   /** What a plot's place says before there are tries; nothing once there are. */
@@ -212,13 +214,13 @@
         if (top < 0) top = m.r.top - hr.top + p.y * m.s + 16;
         var old = document.getElementById("hover-card");
         if (old) old.remove();
-        var picked = S.picks().indexOf(p.id) >= 0;
-        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(cardLines(p), { hint: pinned ? "" : "Click to pick or open it", close: !!pinned })));
+        var picked = S.picks().indexOf(p.id) >= 0, own = !!group.card;
+        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(own ? group.card(p) : cardLines(p), { hint: pinned ? "" : own ? group.hint || "" : "Click to pick or open it", close: !!pinned })));
         var card = document.getElementById("hover-card");
         card.style.left = left + "px"; card.style.top = top + "px";
         if (pinned) {
           card.classList.add("is-pinned");
-          card.insertAdjacentHTML("beforeend", String(html`<span class="actions">${EK.button(picked ? "Unpick" : "Pick it", { kind: "secondary", size: "s", act: picked ? "unpick" : "pick", arg: p.id })}
+          card.insertAdjacentHTML("beforeend", String(own ? group.actions ? group.actions(p) : "" : html`<span class="actions">${EK.button(picked ? "Unpick" : "Pick it", { kind: "secondary", size: "s", act: picked ? "unpick" : "pick", arg: p.id })}
             ${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: p.id })}</span>`));
         }
         svg.setAttribute("aria-describedby", "hover-card");
@@ -248,7 +250,7 @@
         else if ((ev.key === "Enter" || ev.key === " ") && cursor >= 0) {
           ev.preventDefault();
           show(cursor, true);
-          var first = EK.$("#hover-card button[data-act='pick'], #hover-card button[data-act='unpick']");
+          var first = EK.$("#hover-card button[data-act='pick'], #hover-card button[data-act='unpick'], #hover-card button[data-act='details']");
           if (first) first.focus({ preventScroll: true });
         }
       });

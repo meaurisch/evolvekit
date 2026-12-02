@@ -1430,7 +1430,7 @@ def test_a_reserved_tab_says_one_sentence_and_nothing_else():
       function words(view) { S.st.view = view; return String(S.viewHtml(view)).replace(/<[^>]*>/g, "").trim(); }
       S.st.picks = ["c1"];
       process.stdout.write(JSON.stringify({tradeoff: words("tradeoff"), ai: words("ai"), bar: String(S.pickedHtml())}));""")
-    assert out["tradeoff"] == "Designed next: the trade-off between your goals."
+    assert out["tradeoff"] == "Reading the trade-off of this run.", "the Trade-off tab draws its document (test_tradeoff_page)"
     assert out["ai"] == "Designed next: what the AI proposed, and what came of it."
     assert out["bar"] == "", "nor what is picked"
 
