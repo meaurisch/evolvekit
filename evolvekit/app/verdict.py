@@ -331,12 +331,13 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
     percent = row.get("unit") == "percent"
     chance = _number(measures.get("chance"))
     pick = comparison.get("pick") or {}
+    posterior = percent and not row.get("by_signs")  # read by its signs, no posterior figure is its range
     base.update({
         "decision": decision, "n": int(row.get("n") or 0),
         "mean": _number(row.get("mean_difference")) if percent else None,
-        "ci95": list(row["ci95"]) if percent and row.get("ci95") else None,
-        "range90": list(row["range90"]) if percent and row.get("range90") else None,
-        "worst_pct": _number(row.get("worst")) if percent else None,
+        "ci95": list(row["ci95"]) if posterior and row.get("ci95") else None,
+        "range90": list(row["range90"]) if posterior and row.get("range90") else None,
+        "worst_pct": _number(row.get("worst")) if posterior else None,
         # The range a pick's page draws: at its own level, its low end the sentence's "at least" (statistician 2,
         # J2); none for a measure read by its signs, whose sentence says what its held-back cases did.
         "bound_pct": _number(row.get("bound")) if percent else None,
@@ -737,6 +738,7 @@ def _pick_measures(study: Any, harness: Any, measures: dict[str, Any]) -> list[d
     entries = []
     for index, row in enumerate(measures.get("measures") or [], start=1):
         percent = row.get("unit") == "percent"
+        signs = bool(row.get("by_signs"))  # read by the signs of its held-back cases: no posterior range (L2, N1)
         chance = _number(row.get("chance"))
         entries.append({
             **_measure_of(study, harness, str(row.get("kpi") or ""), _level_direction(row)),
@@ -744,10 +746,12 @@ def _pick_measures(study: Any, harness: Any, measures: dict[str, Any]) -> list[d
             "allowed_pct": _number(row.get("allowed_in_unit")) if percent and row.get("role") == "may_lose" else None,
             "mean_pct": _number(row.get("mean_difference")) if percent else None,
             "ci95_pct": list(row["ci95"]) if percent and row.get("ci95") else None,
-            "range90_pct": list(row["range90"]) if percent and row.get("range90") else None,
-            "worst_pct": _number(row.get("worst")) if percent else None,
+            "range90_pct": list(row["range90"]) if percent and row.get("range90") and not signs else None,
+            "worst_pct": _number(row.get("worst")) if percent and not signs else None,
             "bound_pct": _number(row.get("bound")) if percent else None, "tied": bool(row.get("tied")),
-            "by_signs": bool(row.get("by_signs")),
+            "by_signs": signs,
+            "range_pct": list(row["range_at_level"]) if percent and row.get("range_at_level") else None,
+            "range_name": None if signs or not percent else f"{level_pct(2 * level - 1)} range",
             "chance": chance,
             "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
             "gain_chance": _number(row.get("gain_chance")), "judged": row.get("role") != "report",
@@ -1000,6 +1004,13 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
         document.update({"mean_pct": words.get("mean"), "ci95_pct": words.get("ci95"), "range90_pct": words.get("range90"),
                          "worst_pct": words.get("worst_pct"), "chance": words.get("chance"),
                          "chance_words": words.get("chance_words", "")})
+        if judged:
+            # A pick's range is at its own level, its low end the sentence's "at least"; read by the signs of its
+            # held-back cases it has none, and no posterior figure stands in for one (statistician 4, N1).
+            document.update({key: words.get(key) for key in ("bound_pct", "range_pct", "range_name")})
+            document.update(by_signs=bool(words.get("by_signs")), tied=bool(words.get("tied")))
+            if words.get("by_signs"):
+                document.update(range90_pct=None, worst_pct=None, ci95_pct=None)
         if words.get("numbers_from"):
             # With levels the figures are those of the level the descent stopped on: which one, said here.
             document["numbers_from"] = words["numbers_from"]

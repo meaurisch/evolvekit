@@ -110,9 +110,13 @@ def _without_empty(lines: list[str]) -> list[str]:
 def _measures_judged(measures: list[dict[str, Any]]) -> list[str]:
     """The judged measures of a pick's check (the verdict's `measures`), one row each: its role, its change
     on the held-back cases in the words of its direction (in its own units where it is compared so), its
-    90 % range and the chance the answer reads. No rows, no section."""
+    range at the pick's own level (`range_pct`, named `range_name`; "read by its signs" for a measure read by
+    the signs of its held-back cases, which has none) and the chance the answer reads. A document written
+    before a pick's range had one keeps its 90 % range. No rows, no section."""
     from evolvekit.confirm import _allowed_words
 
+    own = any("range_name" in m for m in measures)
+    name = next((m["range_name"] for m in measures if m.get("range_name")), "Range") if own else RANGE_NAME
     rows = []
     for m in measures:
         if not m.get("judged"):
@@ -122,17 +126,18 @@ def _measures_judged(measures: list[dict[str, Any]]) -> list[str]:
                 f"may lose up to {_allowed_words(m['allowed'], unit)}" if m.get("allowed") else str(m.get("role") or ""))
         if m.get("compared_in") == "percent":
             change = _change(m.get("mean_pct"), direction)
-            span = _between(*m["range90_pct"], direction) if m.get("range90_pct") else "-"
+            shown = m.get("range_pct") if own else m.get("range90_pct")
+            span = (_between(*shown, direction) if shown else "read by its signs" if m.get("by_signs") else "-")
         else:
             difference, (toward, away) = m.get("difference"), _lower(direction)
             change = ("-" if difference is None else "the same" if difference == 0 else
                       f"{_number(abs(difference))}{' ' + unit if unit else ''} {toward if difference > 0 else away}")
-            span = "-"
+            span = "read by its signs" if m.get("by_signs") else "-"
         rows.append([m.get("label") or m.get("kpi") or "", role, change, span, m.get("chance_words") or "-"])
     if not rows:
         return []
     return ["", "## Measures judged", ""] + _table(
-        ["Measure", "Role", "Change on the held-back cases", RANGE_NAME, "Chance"], rows)
+        ["Measure", "Role", "Change on the held-back cases", name, "Chance"], rows)
 
 
 def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None,
@@ -167,6 +172,12 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
     # (decision 15); a comparison written before A1 has only its 95 % interval, and keeps it.
     shown, range_name = ((verdict["range90_pct"], RANGE_NAME) if verdict.get("range90_pct") else
                          (verdict.get("ci95_pct"), "95 % interval"))
+    if "range_name" in verdict:  # a pick: its range at its own level, whose low end is its sentence's "at least"
+        shown, range_name = verdict.get("range_pct"), verdict.get("range_name") or "range"
+        if not shown and verdict.get("by_signs") and verdict.get("mean_pct") is not None:
+            facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
+                         f"{_change(verdict.get('mean_pct'), direction)}, read by the signs of its held-back cases: "
+                         "no range.")
     if shown:
         low, high = shown
         facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "

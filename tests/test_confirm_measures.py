@@ -165,7 +165,7 @@ def test_a_row_says_the_gains_themselves_and_only_its_chance_is_shifted():
     assert set(row) == {
         "kpi", "says", "direction", "unit", "role", "allowed", "allowed_in_unit", "baseline_mean", "mean_difference",
         "ci95", "range90", "worst", "bound", "n", "wins", "losses", "gain_chance", "chance", "range_at_level", "tied",
-        "by_signs", "quantum", "per_case", "failed"}
+        "by_signs", "quantum", "in_units", "per_case", "failed"}
     assert row["mean_difference"] == pytest.approx(summary["mean"]) and row["worst"] == pytest.approx(summary["worst"])
     assert row["ci95"] == pytest.approx(summary["ci95"]) and row["range90"] == pytest.approx(summary["range90"])
     assert row["gain_chance"] == pytest.approx(summary["chance"])
@@ -330,6 +330,25 @@ def test_a_keep_read_by_its_signs_says_how_much_its_cases_can_show():
     assert got["verdict"] == ("a gain on deliveries per hour is not shown: it gains 10.0 % on average over its 4 "
                               "held-back cases, read by their signs (chance 69 %, where 4 held-back cases can show at "
                               "most 94 % by their signs)")
+
+
+def test_an_absolute_allowance_is_said_in_its_units_and_a_ceiling_in_its_digits():
+    """Statistician 4, N3 and N2. Seven late deliveries on every case, one more on one of eight, may lose 1:
+    compared in percent, but said in the allowance's own units, 0.125 on average. The one case is exactly on the
+    line (a loss of 1), the seven are beyond it: 2 of the 256 sign patterns reach the observed sum, 254/256,
+    short of what eight cases can show by their signs, 255/256 = 99.609 %, said "99.6 %", not "over 99 %"."""
+    got = judged([measure("rate"), measure("late", "may_lose", 1.0, unit="deliveries")],
+                 {"rate": GAINS_8, "late": [(7.0, 7.0)] * 7 + [(7.0, 8.0)]}, level=0.99)
+    row = got["measures"][1]
+    assert row["unit"] == "percent" and row["by_signs"] is True and row["chance"] == 254 / 256
+    assert row["in_units"] == [0.0] * 7 + [-1.0]
+    assert got["decision"] == "use" and got["read_on"] == 2
+    assert got["verdict"].endswith(", and lateness loses no more than the 1 deliveries you allowed (it loses 0.125 "
+                                   "deliveries on average over its 8 held-back cases, read by their signs) (chance 99 %, "
+                                   "where 8 held-back cases can show at most 99.6 % by their signs)")
+    every = judged([measure("rate"), measure("late", "may_lose", 3.0, unit="deliveries")],
+                   {"rate": GAINS_8[:4], "late": [(7.0, 9.0)] * 4}, level=0.99)
+    assert "it loses 2 deliveries on every held-back case, read by the signs of its 4 held-back cases" in every["verdict"]
 
 
 def test_above_thirty_cases_the_signs_are_counted_exactly():

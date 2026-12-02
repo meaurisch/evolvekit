@@ -28,8 +28,8 @@ from test_picks_run import (KEEP, USE, World, execute_stop, pick, points, root, 
 
 SLUG = "toy-depot"
 MEASURE_KEYS = {"kpi", "label", "unit", "direction", "role", "allowed", "allowed_pct", "mean_pct", "ci95_pct", "range90_pct",
-                "worst_pct", "bound_pct", "tied", "by_signs", "chance", "chance_words", "gain_chance", "judged", "read_on",
-                "compared_in", "difference"}
+                "worst_pct", "bound_pct", "tied", "by_signs", "range_pct", "range_name", "chance", "chance_words",
+                "gain_chance", "judged", "read_on", "compared_in", "difference"}
 USED_KEYS = {"n", "ordinal", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}
 PICK = ("Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick toy-depot <id>), or keep "
         "today's settings.")
@@ -172,6 +172,67 @@ def test_the_report_has_a_table_of_the_judged_measures_and_a_line_per_pick(two_p
     assert "Smallest chance among the judged measures: " + document["chance_words"] + "." in text
     assert "Chance that every judged measure passes" not in text, "the number is no joint chance"
     assert not re.search(r"\b\d+ in \d+\b|\bodds\b", text)
+
+
+def _said_everywhere(root):  # noqa: F811
+    """The verdict document, the report and the page's caption (node) of run r1's standing pick."""
+    from test_app_page import _node
+
+    document = build_verdict(root, "r1")
+    text = report.render_report(document, jobs.results(root, "r1", build_status), root=root)
+    final = jobs.results(root, "r1", build_status)["final"]
+    caption = _node(f"var f = {json.dumps(final)}; process.stdout.write(JSON.stringify(EK.pickCaption(f)));")
+    return document, text, final, caption
+
+
+def test_a_pick_s_range_is_its_own_in_the_document_the_report_and_the_page(root, world):  # noqa: F811
+    """Statistician 4, N1: read by the posterior, a pick's range is at its own level: the document's `range_pct`
+    (named `range_name`), the report's figure and table and the page's caption start at the same low end, the
+    sentence's "at least"; the posterior's 90 % range is the report's nowhere."""
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    document, text, final, caption = _said_everywhere(root)
+    assert document["by_signs"] is False and document["range_pct"][0] == document["bound_pct"]
+    assert document["range_pct"] == final["range_pct"] and document["range_name"] == final["range_name"]
+    name, (low, high) = document["range_name"], document["range_pct"]
+    assert name.endswith(" % range") and name != "90 % range" and "90 % range" not in text
+    fact = next(line for line in text.splitlines() if line.startswith("- Change in "))
+    assert fact.endswith(f"({name}).")
+    assert report._between(low, high, document["measure"]["direction"]) in fact, "its low end is the bound's"
+    assert f"| {name} |" in text, "the table's column is the pick's own range"
+    assert f"{name} from " in caption
+    read = next(row for row in document["measures"] if row["read_on"])
+    assert read["range_pct"] == document["range_pct"] and read["range_name"] == name
+
+
+def test_a_pick_read_by_its_signs_has_no_range_in_the_document_the_report_or_the_page(root, world):  # noqa: F811
+    """N1: the same pick's comparison made of whole counts, one less on every held-back case from 10, 11 and 12
+    (read by its signs): no range anywhere, and each says the signs read it."""
+    from evolvekit.confirm import BASELINE, _analyse, comparison_of
+
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    entry = picks.entries(root)[-1]
+    path = root / entry["comparison"]
+    comparison = comparison_of(json.loads(path.read_text(encoding="utf-8")))
+    cid = comparison.candidates[0]
+    comparison.runs = [{"configuration": who, "instance": instance, "seed": seed, "ok": True,
+                        "kpis": {"total": float(10 + i - (who != BASELINE)), "picked_count": float(20 + i)}}
+                       for i, instance in enumerate(comparison.instances) for seed in comparison.seeds
+                       for who in (BASELINE, cid)]
+    comparison.per_candidate = {}
+    _analyse(comparison)
+    path.write_text(json.dumps(comparison.to_json()), encoding="utf-8")
+    document, text, final, caption = _said_everywhere(root)
+    assert document["by_signs"] is True
+    assert {document[k] for k in ("range_pct", "range_name", "bound_pct", "range90_pct", "worst_pct")} == {None}
+    assert final["range_pct"] is None and final["range90"] is None
+    assert all(row["range90_pct"] is None and row["range_pct"] is None for row in document["measures"]
+               if row["by_signs"])
+    assert "range (" not in text and "read by the signs of its held-back cases: no range." in text
+    assert "| read by its signs |" in text
+    assert caption.endswith("Read by the signs of its 3 held-back cases: no range")
+    assert "read by the signs of its 3 held-back cases" in document["line"]
 
 
 def test_a_keep_standing_pick_says_the_picks_left(root, world):  # noqa: F811

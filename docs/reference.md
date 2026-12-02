@@ -3221,6 +3221,9 @@ before a point is picked. Nothing is spent or written.
   measures are then the family, so a later pick under the study's own goal is
   refused when that goal has a measure the file did not. A study whose `study.yaml`
   was edited between runs keeps its first pick's family.
+- **Comparing picks.** Compare two picks by their per-case results, not only by
+  their answers: a measure read by the signs of its held-back cases can read less
+  sure than a point that gains less on it and is read by the posterior.
 - **The same point with other roles** is another pick: it counts as one of the
   three, and where an earlier pick of that point in the same run finished on the
   same held-back cases, as they are now, with numbers of every measure it judges,
@@ -3291,8 +3294,14 @@ before a point is picked. Nothing is spent or written.
   be read) and `pick` (its standing pick's `n`, or `null`); once a pick of it is
   finished it is that pick's check, with `measures` (per measure `kpi`, `label`,
   `unit`, `direction`, `role`, `allowed`, `allowed_pct`, `mean_pct`, `ci95_pct`,
-  `range90_pct`, `worst_pct`, `chance`, `chance_words`, `gain_chance`, `judged`,
-  `read_on`, `compared_in`, `difference`), `rule` at the comparison's own level,
+  `range90_pct`, `worst_pct`, `bound_pct`, `range_pct`, `range_name`, `tied`,
+  `by_signs`, `chance`, `chance_words`, `gain_chance`, `judged`, `read_on`,
+  `compared_in`, `difference`), the same `bound_pct`, `range_pct`, `range_name`,
+  `tied` and `by_signs` at the top for the measure the answer is read on: a pick's
+  range is `range_pct`, at its own level, whose low end is its sentence's "at least",
+  and the report draws it under `range_name`; `range90_pct` and `worst_pct` are the
+  posterior's, for engineers, and `null` (with `ci95_pct`) for a measure read by its
+  signs, which has no range anywhere. `rule` at the comparison's own level,
   `numbers_from` (`{"measure", "kpi", "role", "allowed", "unit"}`, the measure the
   answer is read on, whose figures and held-back rows the document gives) and the
   line "Use: …", "Keep: …" or "Worse: …". A run's `status` has `picks` and
