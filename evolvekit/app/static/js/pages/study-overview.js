@@ -179,13 +179,20 @@
       <tr><td>${c.label || "The source"}</td><td class="mono">${c.old_text}</td><td class="new">${c.new_text}</td></tr></tbody></table></div>
       ${r.best_id && S.combo(r.best_id) ? html`<div class="actions">${EK.button("Show the change", { kind: "secondary", act: "details", arg: r.best_id })}</div>` : ""}`;
   }
+  /** The measure the held-back rows are of: of a pick's check the one its answer is read on (`results().measure`), named,
+      which need not be the trade-off's first; else the goal's, unnamed. */
+  function heldMeasure() {
+    var m = results().measure || {};
+    return EK.isPick(S.finalOf()) && m.direction ? { direction: m.direction, label: m.label } : { direction: goalDirection() };
+  }
   /** The held-back cases: the document's counts, and a bar per case from today. */
   function heldCard() {
     var r = results(), counts = r.held_back || {}, runs = (r.check || {}).runs_per_case, rows = (r.by_case || {}).held || [], panel = S.viewWidth();
+    var of = heldMeasure();
     var line = counts.better == null ? "" : html`<p class="held-counts">${EK.int(counts.better)} of ${EK.int(counts.cases)} better${counts.worse ? html`, <span class="is-worse">${EK.int(counts.worse)} worse</span>` : ""}${
       counts.same ? ", " + EK.int(counts.same) + " the same" : ""}${counts.failed ? html`, <span class="is-worse">${EK.int(counts.failed)} failed</span>` : ""}</p>`;
-    var bars = EK.caseBars(rows, { direction: goalDirection(), mean: checkedMean(), width: EK.isPhone() ? panel - 250 : wide() ? (panel - 20) * 5 / 12 - 290 : panel - 290 });
-    return EK.card({ id: "held", title: "Held-back cases", sub: runs ? "mean of " + EK.plural(runs, "paired run") + " each" : "" }, String(line) || String(bars) ? html`${line}${bars}` : "");
+    var bars = EK.caseBars(rows, { direction: of.direction, mean: checkedMean(), width: EK.isPhone() ? panel - 250 : wide() ? (panel - 20) * 5 / 12 - 290 : panel - 290 });
+    return EK.card({ id: "held", title: "Held-back cases" + (of.label ? ", on " + EK.uncapital(of.label) : ""), sub: runs ? "mean of " + EK.plural(runs, "paired run") + " each" : "" }, String(line) || String(bars) ? html`${line}${bars}` : "");
   }
   /** Every measure on the held-back cases, the goal first; with goals to trade, one that moved against its direction says so. */
   function measuresCard() {

@@ -577,7 +577,9 @@ help, *AI so far*.
   recommended*.
 - *Held-back cases*: how many came out better and worse, and a bar per case from
   *today*, the overall figure dashed. A case's change is the verdict's, the mean
-  of the paired runs.
+  of the paired runs. Of a pick's check the cases are those of the measure its
+  answer is read on, named in the title (*Held-back cases, on items picked*) and
+  said in its direction.
 - *Every measure, on the held-back cases*: today → new, and a bar to the right
   where it is better. One that moved against its direction says so before its
   figure (*worse: 1.5 % lower*); with several goals it has *See the trade-off*.

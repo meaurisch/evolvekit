@@ -1192,6 +1192,31 @@ def test_the_pages_range_is_the_90_range_and_its_low_end_is_the_sentences_at_lea
     assert "range90: f.range90" in STUDY_PAGE and "EK.shownRange(f)" in STUDY_PAGE
 
 
+def test_a_pick_s_held_back_cases_are_of_the_measure_its_answer_is_read_on_in_its_direction():
+    """A pick's held-back rows and their counts are of the measure its answer is read on (`results.measure`), which
+    need not be the trade-off's first: the Overview's card names it, and says a case's change in its direction. A
+    one-measure study's card keeps its title and the goal's direction."""
+    overview = (STATIC / "js" / "pages" / "study-overview.js").read_text(encoding="utf-8")
+    out = _node(_page_function(overview, "heldCard"), _page_function(overview, "heldMeasure"), """
+      var r = {held_back: {cases: 3, better: 1, worse: 0, same: 2, failed: 0}, check: {runs_per_case: 3},
+               by_case: {held: [{case: "s3", change_pct: 0.42, outcome: "better"}]},
+               measure: {kpi: "picked_count", label: "Items picked", direction: "higher"}};
+      var f = {decision: "use", numbers_from: {measure: 2, kpi: "picked_count", role: "may_lose"}};
+      function results() { return r; }
+      function goalDirection() { return "lower"; }
+      function checkedMean() { return null; }
+      function wide() { return true; }
+      S.viewWidth = function () { return 900; }; EK.isPhone = function () { return false; };
+      S.finalOf = function () { return f; };
+      var pick = String(heldCard());
+      f = {decision: "use"}; r.measure = {kpi: "length", label: "Tour length", direction: "lower"};
+      r.by_case.held[0].change_pct = 4.2;
+      process.stdout.write(JSON.stringify({pick: pick, one: String(heldCard())}));""")
+    assert "Held-back cases, on items picked" in out["pick"] and "0.4 % higher" in out["pick"], out["pick"]
+    assert "0.4 % lower" not in out["pick"]
+    assert ">Held-back cases<" in out["one"] and "on tour length" not in out["one"] and "4.2 % lower" in out["one"]
+
+
 def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
     """I2 of the final review: a pick's chance is the smallest of its judged measures' chances at its comparison's
     own level (99 % or 99.4 %). The Study strip and a side of Compare say the server's `chance_words`, never the
