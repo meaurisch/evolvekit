@@ -449,23 +449,6 @@
     return html`<div class="tabs" role="tablist" aria-label="Views">${out}</div>`;
   };
 
-<<<<<<< HEAD
-  /** ChosenChip: the one chosen combination, carried across the views. */
-  /* The figure as the report says it: one decimal, the measure's direction (o.direction) -- and its
-     name (o.of), when it is one of several -- and o.pct in place of the combination's own when the
-     page has the verdict document's figure. */
-  EK.chosenChip = function (c, o) {
-    if (!c) return html`<span class="type-small ink-3 chip-hint">Click a dot to follow it</span>`;
-    o = o || {};
-    var pct = o.pct != null ? o.pct : c.pct;
-    var said = c.failed || pct == null ? "did not finish" : EK.change(pct, o.direction) + (o.of ? " " + o.of : "");
-    // After the final check's decision (o.after): its word on the checked one, no figure on any.
-    var text = c.excluded ? html` · excluded: ${c.excluded}` : o.after != null ? html`${o.after ? " · " + o.after : ""}`
-      : html` · ${said}<span class="wide-only"> on the cases it learned from, not checked</span>`;
-    return html`<div class="chip"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.5"/></svg>
-      <span class="chip-text"><span class="wide-only">Combination </span><span class="phone-only">No. </span>${c.n}${text}</span>
-      <button type="button" class="chip-close" aria-label="Stop following combination ${c.n}" data-act="unchoose">${EK.gl("close", 14)}</button></div>`;
-=======
   /** The sign of a run that goes: a pulse, or, when it is quiet, the calm ring. */
   EK.pulse = function (calm) { return calm ? html`<span class="calm" aria-hidden="true"></span>` : html`<span class="pulse breathe" aria-hidden="true"></span>`; };
 
@@ -1165,7 +1148,6 @@
   EK.pickedTray = function (picks) {
     if (!picks.length) return "";
     return html`<div class="tray" role="region" aria-label="Picked combinations"><p>${picks.length} picked · ${picks.map(function (p) { return p.n; }).join(", ")}</p>${EK.button("Clear", { kind: "secondary", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare", { act: "compare-two" }) : ""}</div>`;
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
   };
 
   /** HoverCard: the combination under the pointer (or focus, or tap). */

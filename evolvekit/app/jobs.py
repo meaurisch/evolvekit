@@ -40,12 +40,8 @@ from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py
 from evolvekit.confirm import BASELINE, read_on_row
 from evolvekit.evaluate.balance import HELD_OPEN
 from evolvekit.evaluate.process import scrubbed_environment
-<<<<<<< HEAD
 from evolvekit.evaluate.tradeoff import GIVES_UP
-from evolvekit.events import HEARTBEAT_INTERVAL_S, read_events, read_heartbeat
-=======
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, GROUPS, STUDY_RUN
 from evolvekit.harness.execute import (
@@ -1019,12 +1015,12 @@ def _tradeoff_line(progress: dict[str, Any], start_words: str, learned: str, fin
 
 def _gated_line(rows: list[dict[str, Any]]) -> str:
     """The combinations that do not count, in a sentence for those that broke a
-    guardrail and one for those that gave up more of a traded measure than the
+    rule (a guardrail) and one for those that gave up more of a traded measure than the
     study allows (`at_worst`)."""
     gated = [str(r["gated"]) for r in rows if r.get("gated")]
     gave = [reason for reason in gated if reason.startswith(GIVES_UP)]
     on = list(dict.fromkeys(_in_sentence(reason.split(" on ", 1)[-1]) for reason in gave))
-    said = [(len(gated) - len(gave), "broke a guardrail"), (len(gave), f"gave up too much on {' or '.join(on)}")]
+    said = [(len(gated) - len(gave), "broke a rule"), (len(gave), f"gave up too much on {' or '.join(on)}")]
     return " ".join(f"{n} combination{'s' if n != 1 else ''} {did} and {'do' if n != 1 else 'does'} not count."
                     for n, did in said if n)
 
@@ -1339,12 +1335,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
                                        float((_read(run_dir / STUDY_RUN) or {}).get("time_limit_s") or study.limits.time_per_case_s)),
         "gated": gated,
-<<<<<<< HEAD
         "gated_line": _gated_line(rows),
-=======
-        "gated_line": (f"{gated} combination{'s' if gated != 1 else ''} broke a rule and {'do' if gated != 1 else 'does'} not count."
-                       if gated else ""),
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
         "busy_line": ("Other programs kept this computer busy during the study. A run with a time limit then finds a "
                       "little less than it would alone, so close heavy programs while a study runs." if busy else ""),
         "final": job.get("final"),
@@ -1771,12 +1762,9 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
     rules = [c.says for c in study.constraints] + [combinations.guardrail_text(study, harness, g) for g in study.guardrails]
 
-<<<<<<< HEAD
     # Of a trade-off none: the starting point's settings are not what its search found.
-    changed = [] if study.measures else verdict_doc._changed(root, study, harness, seed, best)
-=======
-    changed = verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best))
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+    changed = ([] if study.measures
+               else verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best)))
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
@@ -1918,16 +1906,11 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     """`(bytes, content type, file name)` of a download. A per-group run's
     `settings_by_group` and `rule` are the run's own (written now when they
     are missing); its other downloads are one group's (`group`, as `results`
-<<<<<<< HEAD
-    reads it)."""
-    run_dir = run_folder(root, run)
-=======
     reads it). `combinations` is the run's combinations as a file
     (`combinations.to_csv`), of a live run too, and of a per-group run's group,
     whose name the file then carries, as one combination's settings file does.
     `settings_json` is the best's, or the one of `combination`."""
-    run_dir = _run_dir(root, run)
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+    run_dir = run_folder(root, run)
     slug = root.name
     if export == "combinations":
         from evolvekit.app import combinations  # it reads runs through this module
@@ -2238,7 +2221,6 @@ def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], st
     and a result kept from an earlier read when the stage takes it again.
     `reading` is that log's (`tries.reading_of`) when the caller has it."""
     from evolvekit.app import tries
-
     seeds = int((job.get("check") or {}).get("seeds") or plan.get("check_seeds") or 0)
     cases = len(study.test) if study is not None else 0
     if not cases or not seeds:

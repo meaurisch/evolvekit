@@ -1327,7 +1327,6 @@ def test_a_later_defaults_study_is_not_measured_when_the_chains_root_held_back_t
     assert got == {"measured": False, "why": reason, "line": f"Against the harness defaults: not measured ({reason})."}
 
 
-<<<<<<< HEAD
 @pytest.mark.parametrize("what, keep", [("settings", "Keep today's settings"), ("data changes", "Keep today's data"),
                                         ("combination of settings and data changes", "Keep today's settings and data")])
 def test_a_trade_off_says_that_no_point_was_checked_and_to_keep_todays(what, keep):
@@ -1341,7 +1340,8 @@ def test_a_trade_off_says_that_no_point_was_checked_and_to_keep_todays(what, kee
     assert _final_words({}, None, goal, what, "Toy's own defaults") == {"state": "missing", "line": line, "advice": advice}
     not_run = {"final": {"skipped": NOT_RUN, "not_run": True}}
     assert _final_words(not_run, None, goal, what)["line"].startswith("The search did not run")
-=======
+
+
 # -- the keys the Study page reads (stage 3a): when the best was found, how many came near, why keep
 
 
@@ -1900,4 +1900,3 @@ def test_the_change_of_a_measure_is_there_only_with_the_answers_figures(tmp_path
         assert all("change_pct" in row for row in page["kpis"])
     else:
         assert "measures" not in v and not any("change_pct" in row for row in page["kpis"])
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049

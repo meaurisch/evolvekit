@@ -89,7 +89,6 @@ this old, whether or not a file changed: a process that dies writes nothing
 more, and the page must still turn to `gone`. As long as a live run's own
 heartbeat, which is a file that changes: shorter than that, every poll of an
 open page would build again what a long run takes a second to."""
-
 RunStamp = tuple[tuple[int, int] | None, ...]
 """`(size, mtime_ns)` of each of `STATUS_FILES`, or `None` where the file is missing."""
 
@@ -414,16 +413,12 @@ class AppServer:
 
     def status_document(self, run_dir: Path) -> Any:
         """`build_status`, rebuilt only when a file of the run changed: a page
-<<<<<<< HEAD
         that polls a run that waits, or one that ended, costs no more than a
-        `stat` call per file of `STATUS_FILES`. A document that could not read
-        the run's view (`HELD_OPEN`) is not kept."""
+        `stat` call per file of `STATUS_FILES`. A run that is alive is also
+        rebuilt once its document is `STATUS_FRESH_S` old, for the death that
+        leaves no file. A document that could not read the run's view
+        (`HELD_OPEN`) is not kept."""
         from evolvekit.evaluate.balance import HELD_OPEN
-=======
-        that polls a run that waits, or one that ended, costs no more than
-        three `stat` calls. A run that is alive is also rebuilt once its
-        document is `STATUS_FRESH_S` old, for the death that leaves no file."""
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
         from evolvekit.status import build_status
 
         key, stamp = str(run_dir), _run_stamp(run_dir)

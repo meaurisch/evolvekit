@@ -631,8 +631,8 @@ def test_a_resumed_campaign_session_says_its_own_time_left(tmp_path):
     card = jobs.state_line(root, load_study(root), now=local("2026-11-14 05:50"))
     assert card["kind"] == "running" and card["left_s"] == pytest.approx(600, abs=5) and "10 min left" in card["line"]
     outside = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 08:00"))
-<<<<<<< HEAD
-    assert outside["time"]["left_s"] == pytest.approx(1800, abs=5), "outside a window: the search time left"
+    assert outside["time"]["left_s"] == pytest.approx(1800 + 120, abs=5), \
+        "outside a window: the search time left and, since the page has one end, the final check"
 
 
 def test_the_goal_of_a_trade_off_is_its_first_measure_and_says_both(tmp_path):
@@ -697,14 +697,11 @@ def test_what_is_on_a_trade_off_in_words(progress, finished, line):
 def test_a_combination_that_gave_up_too_much_broke_no_guardrail():
     broke, gave = {"gated": "guardrail_violation 1 > 0"}, {"gated": "gives up more than 8 % on Waiting on site"}
     assert jobs._gated_line([{"gated": None}]) == ""
-    assert jobs._gated_line([broke]) == "1 combination broke a guardrail and does not count."
-    assert jobs._gated_line([broke, broke, gave]) == ("2 combinations broke a guardrail and do not count. "
+    assert jobs._gated_line([broke]) == "1 combination broke a rule and does not count."
+    assert jobs._gated_line([broke, broke, gave]) == ("2 combinations broke a rule and do not count. "
                                                       "1 combination gave up too much on waiting on site and does not count.")
     assert jobs._gated_line([gave, {"gated": "gives up more than 3 on Cost"}, gave]) == (
         "3 combinations gave up too much on waiting on site or cost and do not count.")
-=======
-    assert outside["time"]["left_s"] == pytest.approx(1800 + 120, abs=5), \
-        "outside a window: the search time left and, since the page has one end, the final check"
 
 
 # ---------------------------------------------------------------------------
@@ -825,4 +822,3 @@ def test_the_download_of_a_running_combinations_settings_is_of_what_its_runs_wer
     assert json.loads(body)["init"] == "sweep" and kind == "application/json" and name == f"{root.name}-combination-15.json"
     with pytest.raises(jobs.AppError, match="kept no values of combination 18"):
         jobs.download(root, RUN, "settings_json", lambda _d: {}, combination=cid_of(18, 2))
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049

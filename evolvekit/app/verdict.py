@@ -37,15 +37,13 @@ only on a warm-started study whose final check answered, sets the same held-back
 those of the latest study that started from the harness defaults (`against_defaults_of`):
 information about the same runs, by the same rule, never another answer. `spent`, on a run
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
-<<<<<<< HEAD
-`{requests, line}` for a provider that counts requests. `tradeoff`, only on
-a run that trades measures, is its trade-off document in the study folder (None
-while it has none): no point of it was checked, so once such a run is done its
-decision is `skipped`, `measure` is the first of its measures, there is no
-`rule`, and nothing here speaks for any point. The page
-=======
 `{requests, line}` for a provider that counts requests; both with `requests`,
 `tokens_in`, `tokens_out` and `tokens`, the two together.
+
+`tradeoff`, only on a run that trades measures, is its trade-off document in
+the study folder (None while it has none): no point of it was checked, so once
+such a run is done its decision is `skipped`, `measure` is the first of its
+measures, there is no `rule`, and nothing here speaks for any point.
 
 What a finished run's page shows beside its answer is here too, all of it
 absent while the run is live and where its files do not say it: `found`
@@ -58,7 +56,6 @@ study declared for each setting (`with_ranges`), and `unchanged` the labels of
 the settings that stayed. None of them has a say in `decision`, `line` or
 `advice`, and a kind of case whose answer the run still holds back has none
 that says anything of it (`withhold`). The page
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 (`jobs.results`), the command line and the report all render from it, so they
 cannot disagree.
 
@@ -266,7 +263,10 @@ def rule_words(summary: dict[str, Any] | None = None) -> str:
 
 def rule_of(run_dir: Path, job: dict[str, Any], study: Any) -> str | None:
     """The rule that decides the run at `run_dir`, before its final check and after it (the status route's
-    `rule`); None when no case is held back and nothing was compared: then nothing decides."""
+    `rule`); None when no case is held back and nothing was compared: then nothing decides. A study that trades
+    measures has none: no point of it is checked, so no rule decides it."""
+    if getattr(study, "measures", None):
+        return None
     final = job.get("final") or {}
     comparison = None if final.get("skipped") or final.get("stopped") or job.get("phase") != "done" else _check_of(run_dir, final)[0]
     if comparison is None:
@@ -759,10 +759,13 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     if named and seed_row is not None and best_row is not None and getattr(study, "code", None) is None:
         document["unchanged"] = [c["label"] for c in changed if not c["changed"]]
     if not live:
-        more = {"found": found_of(run_dir, job, seed_row, best_row, decision),
-                "near": near_of(root, run_dir, study, job, goal, decision),
+        # A trade-off has no best the search found, nor one others came close to: no point of it is the
+        # search's answer.
+        traded = bool(goal.get("tradeoff"))
+        more = {"found": None if traded else found_of(run_dir, job, seed_row, best_row, decision),
+                "near": None if traded else near_of(root, run_dir, study, job, goal, decision),
                 "measures": measures_of(study, harness, goal, document, candidate, check_runs or []),
-                "why_not_search": "" if job.get("bakeoff") else why_not_search(document, goal),
+                "why_not_search": "" if job.get("bakeoff") or traded else why_not_search(document, goal),
                 "check": check_of(run_dir, comparison, document["decision"])}
         document.update({key: value for key, value in more.items() if value})
     if not named:

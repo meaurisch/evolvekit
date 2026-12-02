@@ -2158,97 +2158,6 @@ def test_the_charts_best_line_is_best_line_not_the_digests_best():
     assert len(ys) == 3 and abs(ys[1] - got["at"]["c2"][1]) < 0.11 and abs(ys[2] - got["at"]["c3"][1]) < 0.11
     assert _chart(more="{best: []}")["svg"] == got["svg"]
     plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
-<<<<<<< HEAD
-    legend = plots[plots.index("EK.triesLegend = function"):]
-    legend = legend[:legend.index("};")]
-    assert '(d.cases.length === 1 ? " case" : " cases")' in legend
-    assert '(d.quick_cases === 1 ? " case" : " cases")' in legend
-
-
-def test_the_plan_bar_of_a_trade_off_promises_no_final_check():
-    """As `Plan.summary`: the check's time is kept for checking a point, and no point is checked yet."""
-    plan = {key: value for key, value in PLAN.items() if key != "window"}
-    traded = {"study": {"goal": {"measures": [{"kpi": "a"}, {"kpi": "b"}]}}}
-    one = {"study": {"goal": {"levels": [{"kpi": "a"}]}}}
-    said = [_plan_block(traded, plan), _plan_block(traded, plan, phone=True), _plan_block(traded, plan, aria=True),
-            _plan_block(traded, {**plan, "final_check_s": 0, "test_cases": 0}),
-            _plan_block(traded, {**plan, "final_check_s": 0, "test_cases": 0}, aria=True)]
-    assert "Kept for a check · 2 held back · 1 min (no point is checked yet)" in said[0], said[0]
-    assert "Kept for a check (no point is checked yet)" in said[1], said[1]
-    assert "of search, 17 min, then 1 min kept for a check (no point is checked yet); done around " in said[2], said[2]
-    assert "No point can be checked" in said[3] and "No point can be checked" not in said[0]
-    assert "of search, 17 min, and no point can be checked; done around " in said[4], said[4]
-    assert "inal check" not in " ".join(said)
-    assert "Final check · 2 held back · 1 min" in _plan_block(one, plan)
-    assert "of search, 17 min, then the final check, 1 min; done around " in _plan_block(one, plan, aria=True)
-    assert "No final check" in _plan_block(one, {**plan, "final_check_s": 0})
-
-
-def test_setup_says_a_trade_off_goal_in_words():
-    parts = "\n".join(_page_function(SETUP_PAGE, name) for name in ("kpiLabel", "kpiDirection", "levels", "goalSummary"))
-    out = _node(parts, """
-      var st = {h: {kpis: {dph: {label: "Deliveries per hour"}, cost: {label: "PyVRP's cost"}, wait: {label: "Waiting"}}}};
-      var doc = {cases: {training: ["a", "b"], test: ["c"]}, kpis: {}, goal: {}};
-      function study() { return doc; }
-      var none = goalSummary();
-      doc.goal = {measures: [{kpi: "dph"}, {kpi: "wait"}], levels: []};
-      var two = goalSummary();
-      doc.goal = {measures: [{kpi: "dph"}, {kpi: "cost"}, {kpi: "wait"}]};
-      process.stdout.write(JSON.stringify({none: none, two: two, three: goalSummary()}));""")
-    assert out["none"]["value"] == "No goal yet"
-    assert out["two"] == {"kicker": "Goal", "act": "goal", "value": "A trade-off between deliveries per hour and waiting",
-                          "sub": "On the 2 study cases; 1 more held back, and not run."}
-    assert out["three"]["value"] == "A trade-off between deliveries per hour, PyVRP's cost and waiting"
-
-
-def test_a_card_of_a_trade_off_names_no_one_way_and_no_best():
-    """The measures of a trade-off have ways of their own: "on cost and speed (lower)" would be of neither."""
-    goal = '{says: "cost and speed", label: "Cost and speed", direction: "lower", tradeoff: true}'
-    out = _node("var goal = " + goal + """, run = {slug: "t", name: "T", kind: "running", phase: "search", rounds: {done: 1, planned: 4}, goal: goal};
-      var live = EK.cardOf(run), found = EK.cardOf(Object.assign({}, run, {tradeoff_says: "5 combinations on the trade-off"}));
-      var stopped = EK.cardOf({slug: "t", name: "T", kind: "stopped", phase: "stopped", rounds: {done: 2, planned: 4}, goal: goal,
-                               tradeoff_says: "1 combination on the trade-off"});
-      var one = EK.cardOf(Object.assign({}, run, {goal: {says: "cost", direction: "lower"}}));
-      process.stdout.write(JSON.stringify({on: EK.goalWords(goal), answer: EK.answerWords({decision: "skipped", goal: goal, what: "settings"}),
-        live: live.head, found: found.head, sub: found.sub, stopped: stopped.head, one: one.head}));""")
-    assert out == {"on": " on cost and speed", "live": "Nothing on the trade-off yet",
-                   "found": "5 combinations on the trade-off so far", "sub": "Not checked yet",
-                   "stopped": "1 combination on the trade-off", "one": "Nothing better yet",
-                   "answer": {"head": "No point of the trade-off has been checked", "sub": "Keep today’s settings for now."}}
-
-
-def test_the_study_page_of_a_trade_off_names_the_measure_of_a_figure_and_no_best():
-    out = _node(*(_page_function(STUDY_PAGE, name) for name in ("goalOf", "trades", "tradeHead", "searchFigure", "searchChange",
-                                                                "foundWords")), """
-      var goal = {says: "cost and speed", first: "cost", direction: "lower", tradeoff: true};
-      var st = {results: null, status: {goal: goal, best: {line: "So far 5 combinations."}}, tries: {best: []}};
-      var said = [trades(), tradeHead(), searchChange(4.8), foundWords()];
-      st.status = {goal: {says: "cost", direction: "lower"}, best: {}};
-      process.stdout.write(JSON.stringify(said.concat([trades(), searchChange(4.8), foundWords()])));""")
-    assert out == [True, "A trade-off between cost and speed", "4.8 % lower cost (not checked)", "So far 5 combinations.",
-                   False, "4.8 % lower (not checked)", ""]
-    strip = _strip_branches(STUDY_PAGE)
-    assert strip.count("head: trades() ? tradeHead()") == 2, "searching and stopped"
-    assert "!s.group && !trades()" in _page_function(STUDY_PAGE, "nextSteps"), "no result to start a study from"
-    table = _page_function(STUDY_PAGE, "changedTable")
-    assert table.index('if (trades()) return "";') < table.index("No changes."), "nothing changed is a claim about a result"
-    plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
-    assert '(o.of ? "up by its change in " + o.of + " (not checked)" : "up by how much better")' in plots
-    assert STUDY_PAGE.count("of: (goalOf() || {}).first") == 2, "the chip's figure and a setting's panel"
-
-
-def test_compare_says_that_a_trade_off_has_no_checked_point():
-    out = _node(*(_page_function(COMPARE_PAGE, name) for name in ("sideKind", "checked", "answer", "overlap", "goalText",
-                                                                  "verdictHead")), """
-      var t = {goal: {says: "cost and speed", direction: "lower", tradeoff: true}, final: {state: "skipped"}, what: "settings"};
-      var one = {goal: {says: "cost", direction: "lower"}, final: {state: "missing"}, improvement_pct: null};
-      process.stdout.write(JSON.stringify([answer(t), goalText(t.goal), goalText(one.goal),
-        verdictHead({same_goal: true, a: t, b: t})[2], verdictHead({same_goal: true, a: t, b: one})[2],
-        verdictHead({same_goal: true, a: one, b: one})[2]]));""")
-    assert out == [["none", "No point of the trade-off has been checked", "Keep today’s settings for now."],
-                   "Cost and speed: a trade-off", "Cost, lower", "No point of either trade-off has been checked.",
-                   "The other number is on its own cases.", "Both numbers are on their own cases."]
-=======
     chart = plots[plots.index("EK.bestChart = function"):plots.index("EK.chartLegend = function")]
     assert "d.best)" not in chart and "d.best." not in chart and "c.pct" not in chart and "EK.changeOf(" in chart
     assert "bc-best" not in _chart("{steps: []}", "{best_line: []}")["svg"]
@@ -3326,4 +3235,95 @@ def test_a_press_on_a_kind_of_case_is_given_up_as_a_poll_is():
       go();""")
     assert out == {"b": 4, "poll": True, "two": [0, 4], "waits": True, "over": [0, "", ["The kind of case c could not be read"]]}, out
     assert "showKind(el.getAttribute" in STUDY_PAGE
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+
+
+def test_the_plan_bar_of_a_trade_off_promises_no_final_check():
+    """As `Plan.summary`: the check's time is kept for checking a point, and no point is checked yet."""
+    plan = {key: value for key, value in PLAN.items() if key != "window"}
+    traded = {"study": {"goal": {"measures": [{"kpi": "a"}, {"kpi": "b"}]}}}
+    one = {"study": {"goal": {"levels": [{"kpi": "a"}]}}}
+    said = [_plan_block(traded, plan), _plan_block(traded, plan, phone=True), _plan_block(traded, plan, aria=True),
+            _plan_block(traded, {**plan, "final_check_s": 0, "test_cases": 0}),
+            _plan_block(traded, {**plan, "final_check_s": 0, "test_cases": 0}, aria=True)]
+    assert "Kept for a check · 2 held back · 1 min (no point is checked yet)" in said[0], said[0]
+    assert "Kept for a check (no point is checked yet)" in said[1], said[1]
+    assert "of search, 17 min, then 1 min kept for a check (no point is checked yet); done around " in said[2], said[2]
+    assert "No point can be checked" in said[3] and "No point can be checked" not in said[0]
+    assert "of search, 17 min, and no point can be checked; done around " in said[4], said[4]
+    assert "inal check" not in " ".join(said)
+    assert "Final check · 2 held back · 1 min" in _plan_block(one, plan)
+    assert "of search, 17 min, then the final check, 1 min; done around " in _plan_block(one, plan, aria=True)
+    assert "No final check" in _plan_block(one, {**plan, "final_check_s": 0})
+
+
+def test_setup_says_a_trade_off_goal_in_words():
+    parts = "\n".join(_page_function(SETUP_PAGE, name) for name in ("kpiLabel", "kpiDirection", "levels", "goalSummary"))
+    out = _node(parts, """
+      var st = {h: {kpis: {dph: {label: "Deliveries per hour"}, cost: {label: "PyVRP's cost"}, wait: {label: "Waiting"}}}};
+      var doc = {cases: {training: ["a", "b"], test: ["c"]}, kpis: {}, goal: {}};
+      function study() { return doc; }
+      var none = goalSummary();
+      doc.goal = {measures: [{kpi: "dph"}, {kpi: "wait"}], levels: []};
+      var two = goalSummary();
+      doc.goal = {measures: [{kpi: "dph"}, {kpi: "cost"}, {kpi: "wait"}]};
+      process.stdout.write(JSON.stringify({none: none, two: two, three: goalSummary()}));""")
+    assert out["none"]["value"] == "No goal yet"
+    assert out["two"] == {"kicker": "Goal", "act": "goal", "value": "A trade-off between deliveries per hour and waiting",
+                          "sub": "On the 2 study cases; 1 more held back, and not run."}
+    assert out["three"]["value"] == "A trade-off between deliveries per hour, PyVRP's cost and waiting"
+
+
+def test_a_card_of_a_trade_off_names_no_one_way_and_no_best():
+    """The measures of a trade-off have ways of their own: "on cost and speed (lower)" would be of neither."""
+    goal = '{says: "cost and speed", label: "Cost and speed", direction: "lower", tradeoff: true}'
+    out = _node("var goal = " + goal + """, run = {slug: "t", name: "T", kind: "running", phase: "search", rounds: {done: 1, planned: 4}, goal: goal};
+      var live = EK.cardOf(run), found = EK.cardOf(Object.assign({}, run, {tradeoff_says: "5 combinations on the trade-off"}));
+      var stopped = EK.cardOf({slug: "t", name: "T", kind: "stopped", phase: "stopped", rounds: {done: 2, planned: 4}, goal: goal,
+                               tradeoff_says: "1 combination on the trade-off"});
+      var one = EK.cardOf(Object.assign({}, run, {goal: {says: "cost", direction: "lower"}}));
+      process.stdout.write(JSON.stringify({on: EK.goalWords(goal), answer: EK.answerWords({decision: "skipped", goal: goal, what: "settings"}),
+        live: live.head, found: found.head, sub: found.sub, stopped: stopped.head, one: one.head}));""")
+    assert out == {"on": " on cost and speed", "live": "Nothing on the trade-off yet",
+                   "found": "5 combinations on the trade-off so far", "sub": "Not checked yet",
+                   "stopped": "1 combination on the trade-off", "one": "Nothing better yet",
+                   "answer": {"head": "No point of the trade-off has been checked", "sub": "Keep today’s settings for now."}}
+
+
+def test_the_study_page_of_a_trade_off_names_the_measure_of_a_figure_and_no_best():
+    views = (STATIC / "js" / "pages" / "study-views.js").read_text(encoding="utf-8")
+    out = _node(*(_page_function(views, name) for name in ("trades", "searchFigure", "searchChange")), """
+      var goal = {says: "cost and speed", first: "cost", direction: "lower", tradeoff: true};
+      S.goalOf = function () { return goal; };
+      var said = [trades(), searchChange(4.8)];
+      goal = {says: "cost", direction: "lower"};
+      process.stdout.write(JSON.stringify(said.concat([trades(), searchChange(4.8)])));""")
+    assert out == [True, "4.8 % lower cost (not checked)", False, "4.8 % lower (not checked)"]
+    head = _node(_page_function(STUDY_PAGE, "trades"), _page_function(STUDY_PAGE, "tradeHead"), """
+      S.goalOf = function () { return {says: "cost and speed", first: "cost", direction: "lower", tradeoff: true}; };
+      process.stdout.write(JSON.stringify(tradeHead()));""")
+    assert head == "A trade-off between cost and speed"
+    strip = _strip_branches(STUDY_PAGE)
+    assert strip.count("head: trades() ? tradeHead() : best") == 1 and "head: notCompared || (trades() ? tradeHead() : best)" in strip, \
+        "searching and stopped"
+    assert "trades() && (s.best || {}).line ? s.best.line : " in strip, "a stopped trade-off says what is on it"
+    assert "if (trades()) return null;" in _page_function(STUDY_PAGE, "bestRead"), "no one best of a trade-off"
+    assert "!s.group && !trades()" in _page_function(STUDY_PAGE, "nextSteps"), "no result to start a study from"
+    rows = _page_function(STUDY_PAGE, "changedRows")
+    assert rows.index('if (!ch.length && trades()) return { markup: "" };') < rows.index("No changes."), \
+        "nothing changed is a claim about a result"
+    plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
+    assert '(o.of ? "up by its change in " + o.of : "up by how much "' in plots
+    assert STUDY_PAGE.count("of: (S.goalOf() || {}).first") == 1, "a setting's panel"
+
+
+def test_compare_says_that_a_trade_off_has_no_checked_point():
+    out = _node(*(_page_function(COMPARE_PAGE, name) for name in ("sideKind", "checked", "answer", "overlap", "goalText",
+                                                                  "verdictHead")), """
+      var t = {goal: {says: "cost and speed", direction: "lower", tradeoff: true}, final: {state: "skipped"}, what: "settings"};
+      var one = {goal: {says: "cost", direction: "lower"}, final: {state: "missing"}, improvement_pct: null};
+      process.stdout.write(JSON.stringify([answer(t), goalText(t.goal), goalText(one.goal),
+        verdictHead({same_goal: true, a: t, b: t})[2], verdictHead({same_goal: true, a: t, b: one})[2],
+        verdictHead({same_goal: true, a: one, b: one})[2]]));""")
+    assert out == [["none", "No point of the trade-off has been checked", "Keep today’s settings for now."],
+                   "Cost and speed: a trade-off", "Cost, lower", "No point of either trade-off has been checked.",
+                   "The other number is on its own cases.", "Both numbers are on their own cases."]

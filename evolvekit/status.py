@@ -49,12 +49,8 @@ from typing import Any, Callable, Mapping, Sequence
 from evolvekit.economics import DEFAULT_WINDOW, series
 from evolvekit.evaluate.balance import HELD_OPEN, BalanceBook, described_measures, trades, unscored, viewed
 from evolvekit.evaluate.levels import K as LEVEL_STEPS
-<<<<<<< HEAD
-from evolvekit.evaluate.noise import NOISE_FILE, Noise
+from evolvekit.evaluate.noise import NOISE_FILE, Noise, run_noise
 from evolvekit.evaluate.tradeoff import Measure, pct_of, unit_of
-=======
-from evolvekit.evaluate.noise import run_noise
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 from evolvekit.events import TERMINAL_EVENTS, _jsonable, read_events, read_heartbeat
 from evolvekit.leaderboard import (
     RANKED,

@@ -682,7 +682,7 @@ def document(root: Path, run: str, group: str | None = None) -> dict[str, Any]:
     """The combinations document of `run`; a run per kind of case is read from one group's folder (`group`, else
     the one `jobs._group_folder` picks), and a *use* it still holds back is on no row."""
     root = Path(root)
-    run_dir = jobs._run_dir(root, run)
+    run_dir = jobs.run_folder(root, run)
     job = jobs.phase(run_dir)
     folder, name = run_dir, None
     if is_per_group(run_dir, job):
