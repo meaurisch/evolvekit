@@ -2962,15 +2962,21 @@ stops `wait` and `watch`, never the run.
   as the verdict document has them), each point's and the start's number in the
   Combinations table (`n`), the run's re-ranked documents (`others`), whether a
   point can be picked now and why not (`can_pick`, `why_not`; never from a
-  re-ranked one) and `served` (`run`, `goal`, `written`, `searching`); without
-  one it answers in one sentence why ([app.md](app.md#for-developers)). The
+  re-ranked one) and `served` (`run`, `goal`, `written`, `searching`: true only
+  while a search after the run's search ended is launched, before it begins);
+  `picks` is `null` when `picks.json` cannot be read or the run trades no
+  measures (a re-rank of a one-measure run). Without one it answers in one
+  sentence why ([app.md](app.md#for-developers)). While a pick is checked the
+  file stays; a run that searches again (more time, a resume) removes it when
+  that search begins, so the tab says "The trade-off is drawn when the search
+  ends." again until it ends. The
   study page's Trade-off tab offers *Pick this point* where `can_pick` is true
   (a point with full-case data, no limit broken, a gain of every measure, not the
   starting point), and says `why_not` above its table otherwise; its panel shows
   the plan of `GET …/pick` and sends the roles a person changed to `POST …/pick`.
   In the Combinations table (`GET …/combinations`) each combination with a
   finished pick of the run has `checked`, the decision of its latest pick (by its
-  `n`). It is written whenever a search ends, also one that
+  `n`). `tradeoff.json` is written whenever a search ends, also one that
   was stopped, resumed or given more time, but not when it was aborted, its
   starting point has no full-case results or nothing but the starting point ran;
   a search that goes on first removes the one of its earlier end. A document that
@@ -3368,18 +3374,25 @@ the search found it (not checked), the suggested ones with their `why`, the
 points off the curve on request and those without full-case data apart; and,
 per point, its picks of this run with their decisions ("pick 2: Use"). A point
 is picked from its row, its card on a phone or its dot ("Pick this point"):
-only where the served `can_pick` is `true`, never the starting point nor a
-point without full-case data; otherwise the tab says `why_not` as the server
+only where the served `can_pick` is `true`, never the starting point, a point
+without full-case data, one that broke a limit nor one without a gain of every
+measure; otherwise the tab says `why_not` as the server
 words it. The panel under the table shows what `study pick --show` shows
 (`GET …/pick`: "Pick 1 of 3: …", the roles pre-filled, what each measure may
-lose) and *Check this pick on the held-back cases* starts its check (`POST
+lose; where the points carry measures the goal does not trade, "The check
+judges only these measures; … not part of it.") and *Check this pick on the
+held-back cases* starts its check (`POST
 …/pick`); a refusal, another session's pick among them, is said in the server's
 sentence and the tab redraws with the ledger's picks. A re-ranked document
 (`study rerank`, `tradeoff.<goal>.json`) can be shown from the tab's *Goal*
 list, read-only: "A pick is checked under the study's own goal; to pick under
 this one, use evolvekit study pick --goal FILE." While no document is written
-(the search runs, the run was stopped before its search ended, the file is torn,
-an older run) the tab says why in one sentence. On Compare, a side whose check
+(the search runs, or runs again after more time or a resume; the run was
+stopped before its search ended; the file is torn; an older run; a run of goals
+in order not searched as a trade-off, with the reason) the tab says why in one
+sentence; while a pick is checked the curve stays. Where the points carry a
+measure the goal does not trade, the table's first line says "The curve is on
+…; … shown, not traded.". On Compare, a side whose check
 is a pick heads with its place and decision ("Pick 2 of 3: Use"); a pick's range
 is of the measure it is read on (`numbers_from.kpi`), so two sides not read on
 the same measure are not ranked by their ranges: Compare says each side's answer

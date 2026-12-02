@@ -1020,8 +1020,8 @@ def tradeoff(root: Path, run: str, *, goal: str | None = None, document_of: Docu
     (`verdict.pick_state`, as the verdict document has them), each point's and the start's `n` (its number in the
     Combinations table, None for an id the table has no row for), `others` (`[{goal, says}]`, the run's re-ranked
     documents), `can_pick` and `why_not` (the server's own pick state; on a re-ranked document False and
-    `RERANKED_NO_PICK`) and `served` (`{run, goal, written, searching}`: `searching` while the run searches again
-    after its search ended). No document: an `AppError` 404 with the sentence why (`TRADEOFF_WAITS`, `NO_TRADE` and
+    `RERANKED_NO_PICK`) and `served` (`{run, goal, written, searching}`: `searching` while a search after the run's
+    search ended is launched, before it begins and drops the file). No document: an `AppError` 404 with the sentence why (`TRADEOFF_WAITS`, `NO_TRADE` and
     the fold's reason, the status's `progress.tradeoff.why`, `NO_TRADEOFF`, `NO_SUCH_GOAL`); one that cannot be read
     a 409 (`TORN_TRADEOFF`). Nothing is written. `document_of` reads a run's status document (`build_status`)."""
     from evolvekit.harness import rerank

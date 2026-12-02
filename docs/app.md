@@ -745,15 +745,21 @@ nothing itself:
   measure, a note (why it is suggested: *lowest cost*, *the bend*; off the curve,
   the limit it breaks or what beats it) and *Picked*: this run's picks of it with
   their answers (*pick 2: Use*). Sorted by any measure; the points off the curve
-  on request; those without full-case data apart, with no figure.
+  on request; those without full-case data apart, with no figure. Where the
+  points carry a measure the goal does not trade, the line above the table says
+  which the curve is on and that the others are shown, not traded (*The curve
+  is on total cost and items picked; waiting time is shown, not traded.*).
 - **Picking.** *Pick this point*, on a row, a card or a dot, stands only where
-  a point can be picked now (`can_pick`): never on the starting point or a point
-  without full-case data, and where none can be, the tab says why in the
+  a point can be picked now (`can_pick`): never on the starting point, a point
+  without full-case data, one that broke a limit or one without a gain of every
+  measure, and where none can be, the tab says why in the
   server's sentence (`why_not`: too few held-back cases, a pick still being
   checked, the three picks used, ...). It opens a panel under the table with what
   the check would ask (*Pick 1 of 3: …*): a role per measure (*must gain*, *may
   lose up to* a share or an amount, *only shown*), pre-filled as `study pick`
-  fills them. *Check this pick on the held-back cases* starts its check, which
+  fills them; where the points carry other measures, it says that the check
+  judges only these and names the others (*The check judges only these
+  measures; waiting time is not part of it.*). *Check this pick on the held-back cases* starts its check, which
   the strip then follows. A pick cannot be undone; one refused
   (another session picked first, say) says why, and the tab shows the picks as
   they are now.
@@ -763,10 +769,13 @@ nothing itself:
   FILE.*
 
 While the run's first search goes the tab says *The trade-off is drawn when the
-search ends.*; while a pick is checked, or the run searches again, the last
-curve stays. A run without a curve (stopped before its search ended, its file
-torn, an older run) says why in one sentence, and the rest of the page is as
-always.
+search ends.*; while a pick is checked the curve stays. A run that searches
+again (more time, a resume) removes its curve when that search begins, and the
+tab says *The trade-off is drawn when the search ends.* again until it ends. A
+run without a curve (stopped before its search ended, its file torn, an older
+run, a run of goals in order that was not searched as a trade-off, whose
+sentence gives the reason) says why in one sentence, and the rest of the page
+is as always.
 
 ### AI
 
@@ -1090,7 +1099,7 @@ curve of a study that trades measures, with the best gain on each of them and
 how both grew round by round: `available`, `why`, `measures` (each `kpi`,
 `says`, `direction`, `unit` and `compared`: `unit` is `%` for a measure compared
 in percent, else the measure's own unit, as `tradeoff.json` words it, empty when
-it has none), `curve`, `ids`, `best`, `series`, and `picks` once the study's `picks.json` lists one, `{"allowed", "used": [{"n", "id",
+it has none, and in a run started before the run's description carried it), `curve`, `ids`, `best`, `series`, and `picks` once the study's `picks.json` lists one, `{"allowed", "used": [{"n", "id",
 "decision", "comparison"}]}` of every pick in it (`null` when it cannot be read) -- also of those that spent none of
 the held-back cases the study holds now, so `allowed` minus their number is not the picks left: how many count and are
 left is the verdict's `picks` (`used`, `left`), counted by the held-back cases; `available: false` with a `why` for
@@ -1166,7 +1175,7 @@ also have `first`, the first measure's words, for a figure that is of it alone
 (a try's). A card that shows how far the run got has `tradeoff_says` ("5
 combinations on the trade-off") in place of `best_says`, and `compare`'s
 `same_goal` asks for the same measures, each the same way, in any order. `run_started` of such a
-run has its `measures`, with their words. While `work/balance.json` is held
+run has its `measures`, with their words (`says`, `unit`). While `work/balance.json` is held
 open by another program the document has no scores and its `errors` say so,
 `status`'s `best.line` says it, and the app asks again at the next look). Managing studies: `DELETE
 /api/studies/{name}` moves one to the trash (409 while it runs or waits) and
@@ -1495,21 +1504,23 @@ nothing in it was checked on the held-back cases. Its keys keep the engine's nam
 serves the trade-off document of a run (else the latest): `runs/<id>/tradeoff.json`,
 or with `goal` the re-ranked `tradeoff.<goal>.json` (`goal` the name in the file's
 name, or the goal file's name, `cheaper` or `cheaper.yaml`). It is served whenever
-it is on disk, whatever the run does: while a pick is checked the curve stays,
-and while the run searches again after its search ended (more time, a resume) it
-is the last search's. It is the file as written, which never changes, with these
+it is on disk, whatever the run does: while a pick is checked the curve stays.
+A run that searches again after its search ended (more time, a resume) removes
+the file when its new search begins, so from then until that search ends the
+route answers 404 "The trade-off is drawn when the search ends.". It is the file as written, which never changes, with these
 laid over it, so the page calculates nothing:
 
 | Key | Holds |
 |---|---|
-| `picks` | the study's picks now, from the same function as the verdict document's `picks` (`{allowed, used, left}`, `null` when `picks.json` cannot be read): a pick made since the file was written is in it |
+| `picks` | the study's picks now, from the same function as the verdict document's `picks` (`{allowed, used, left}`, `null` when `picks.json` cannot be read or the run trades no measures, as a re-rank of a one-measure run): a pick made since the file was written is in it |
 | `n` | on each of `points` and on `start`: the combination's number in the Combinations table of the same run; `null` for an id the table has no row for |
 | `others` | `[{goal, says}]`: the run's re-ranked documents, `goal` the `<goal>` of `tradeoff.<goal>.json`, `says` the words of its measures ("items picked and total"; `null` for one that cannot be read); `[]` without |
 | `can_pick`, `why_not` | whether a point of this run can be picked now, and the sentence why not, as `POST …/pick` would refuse it (`verdict.pick_state`'s `can_pick` and `why`): held-back cases, the cases' contents, a pick still being checked, the ledger, a run that has not ended. On a re-ranked document `false` and "A pick is checked under the study's own goal; to pick under this one, use evolvekit study pick --goal FILE." |
-| `served` | `{run, goal, written, searching}`: the run, the re-rank's `goal` (`null` for the study's own), when the file was written (its time, ISO), and `searching`, true while the run searches again after its search ended |
+| `served` | `{run, goal, written, searching}`: the run, the re-rank's `goal` (`null` for the study's own), when the file was written (its time, ISO), and `searching`, true only while a search after the run's search ended (more time, a resume) is being launched, before it begins and removes the file |
 
 Without a document it is a 404 with one sentence: "The trade-off is drawn when
-the search ends." while the run's first search goes; "This run does not trade
+the search ends." while the run searches (its first search, or one after more
+time or a resume); "This run does not trade
 measures." for a run of one measure, from before trade-offs, or of goals in order
 that were not searched as a trade-off, then with the reason when its copy of
 `study.yaml` gives one ("This run does not trade measures: a point is checked on
