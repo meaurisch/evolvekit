@@ -578,3 +578,39 @@ def test_see_the_trade_off_opens_the_tab_of_a_study_of_measures_too():
       process.stdout.write(JSON.stringify(String(S.overview())));""")
     measures = _between(out, 'data-slot="measures"')
     assert "See the trade-off" in _words(measures) and 'data-act="view"' in measures and 'data-arg="tradeoff"' in measures
+
+
+# -- the goal's words on the page -----------------------------------------------------------------------------------
+
+
+def test_a_trade_off_s_goal_puts_no_direction_before_all_its_measures():
+    """Final review W1: `jobs._goal` gives a trade-off `says` = every measure's words and `direction` = the first
+    measure's only, never said with the others. The header says the trade-off without a direction; the search chart's
+    caption and the range band's side say the first measure, which they plot; a pick read on another measure, its own.
+    A folded goals-in-order run says each goal in its order with its own direction."""
+    out = _study(r"""
+      var goal = {kpi: "dph", says: "deliveries per hour and cost", label: "Deliveries per hour and cost", first: "deliveries per hour",
+                  direction: "higher", tradeoff: true};
+      var t = {available: true, base: "s", cases: ["a"], quick_cases: 1, combinations: [{id: "s", base: true, n: 1, end_s: 1, change_pct: 0, full: true, cases: {}}], rounds: [], running: []};
+      var final = {state: "unclear", decision: "keep", mean: 1.2, range90: [-0.5, 3.0], line: "Keep."};
+      function words(m) { return String(m).replace(/<[^>]*>/g, " ").replace(/\s+/g, " "); }
+      function look(g, results) {
+        study({tries: t, status: {phase: "done", goal: g, timeline: [], best: {}}, results: Object.assign({best_id: "s", final: final}, results)});
+        return {head: words(S.header()), strip: words(S.statusStrip()),
+                sub: /class="card-sub">([^<]*)</.exec(String(S.overview()).split('data-slot="chart"')[1])[1]};
+      }
+      var folded = {kpi: "length", says: "tour length, then longest leg", label: "Tour length, then longest leg", first: "tour length",
+                    direction: "lower", tradeoff: true};
+      study({status: {goal: folded, best: {levels: [{kpi: "length", direction: "minimize"}, {kpi: "leg", direction: "minimize"}]}},
+             results: {kpis: [{name: "length", says: "Tour length"}, {name: "leg", says: "Longest leg"}]}});
+      var levels = words(S.header());
+      process.stdout.write(JSON.stringify({two: look(goal, {}), cost: look(goal, {measure: {kpi: "cost", label: "Cost", direction: "lower"}}), levels: levels}));""")
+    two = out["two"]
+    assert "goal: a trade-off of deliveries per hour and cost " in two["head"]
+    assert two["sub"] == "% higher deliveries per hour than today · cases it learned from"
+    assert "higher deliveries per hour →" in two["strip"]
+    for where, said in two.items():
+        assert "higher deliveries per hour and cost" not in said, where
+    assert "lower cost →" in out["cost"]["strip"] and "and cost" not in out["cost"]["strip"], "a pick read on cost"
+    assert "goals: lower tour length, then lower longest leg " in out["levels"]
+    assert "then longest leg, then" not in out["levels"]

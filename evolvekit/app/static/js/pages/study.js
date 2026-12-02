@@ -410,14 +410,16 @@
     });
   }
   /** "goal: lower tour length"; with two or more "goals: lower tour length, then lower longest leg". A measure's name inside
-      the sentence: "Longest leg" is "longest leg", "CO2 share" stays (the first is the server's, `goal.says`). */
+      the sentence: "Longest leg" is "longest leg", "CO2 share" stays (the first is the server's, `goal.says`; of a trade-off
+      `goal.first`, as `says` has every measure's words). A trade-off has no one direction: "goal: a trade-off of
+      deliveries per hour and cost". */
   function goalLine() {
     var goal = goalOf(), goals = goalsOf();
     function words(higher, says) { return (higher ? "higher " : "lower ") + says; }
     if (!goal || !(goal.says || goal.label)) return "";
-    if (!goals.length) return "goal: " + words(goal.direction === "higher", goal.says || goal.label);
+    if (!goals.length) return "goal: " + (goal.tradeoff ? "a trade-off of " + (goal.says || goal.label) : words(goal.direction === "higher", goal.says || goal.label));
     return "goals: " + goals.map(function (g, i) {
-      return words(g.higher, i ? g.label.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, function (w) { return w.toLowerCase(); }) : goal.says || goal.label);
+      return words(g.higher, i ? g.label.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, function (w) { return w.toLowerCase(); }) : (goal.tradeoff && goal.first) || goal.says || goal.label);
     }).join(", then ");
   }
   function hasExport(name) { return ((S.st.results && S.st.results.downloads) || []).some(function (d) { return d.name === name; }); }

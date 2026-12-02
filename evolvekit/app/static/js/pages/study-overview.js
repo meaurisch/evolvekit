@@ -74,7 +74,9 @@
     var hollow = t.combinations.some(function (c) { return !c.base && !c.full && !c.failed && !c.excluded && !c.running; });
     var why = hollow ? html`<span class="chart-why">${phone ? "" : html`<span>Why is a higher dot not the best?</span> `}${S.openNote("higher-dot", "Why is a higher dot not the best?",
       "Hollow dots are quick looks on a few cases. Only a full look, on every study case, can become the best so far.")}</span>` : "";
-    var sub = "% " + (goal.direction === "higher" ? "higher" : "lower") + (goal.says ? " " + goal.says : "") + " than today · cases it learned from" + (d ? "" : " · not checked");
+    // Of a trade-off the chart plots the first measure, whose direction `goal.direction` is (`goal.says` is every measure's words).
+    var says = goal.tradeoff && goal.first ? goal.first : goal.says;
+    var sub = "% " + (goal.direction === "higher" ? "higher" : "lower") + (says ? " " + says : "") + " than today · cases it learned from" + (d ? "" : " · not checked");
     var drawn = html`<div class="chart-main">${say ? html`<p class="type-small ink-2">${say}</p>` : ""}${EK.raw(p.svg)}<div class="chart-foot">${EK.chartLegend(t, o)}${phone ? "" : why}</div></div>`;
     return EK.card({ id: "chart", title: title, sub: sub, side: phone ? why : "" }, facts.length ? html`<div class="chart-beside">${drawn}<dl class="chart-facts">${facts}</dl></div>` : drawn);
   }
