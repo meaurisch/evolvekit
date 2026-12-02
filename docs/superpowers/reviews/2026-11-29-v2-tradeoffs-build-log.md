@@ -123,8 +123,23 @@ stored checks say of each measure (`gain_chance`), and asks `read_again` for eve
 0.001 of the level: (a) is that pick, and the simulation asserts that its chance is the stored one
 (to 1e-9). Stored checks are read from memory: on this machine opening a file just written costs about
 3 ms, 70 % of a study's time. The studies of a cell run in blocks of 250, block b on
-`Random(f"{seed}/{cell}/{b}")`. Pick 1 is shared by the choosers, and each chooser draws from its own
-stream after it, so two levels on one seed meet the same worlds. The pool has 4 processes.
+`Random(f"{seed}/{cell}/{b}")` (`picks_null.stream`, whose string a test pins: it holds `Cell`'s
+repr). Pick 1 is shared by the choosers, and each chooser draws from its own stream after it, so two
+levels on one seed meet the same worlds. The pool has 4 processes.
+
+**Re-running.** From the worktree, with `PYTHONPATH` on it and on `tests/`, each command prints the
+rows the tables below are made of (one JSON line per cell and chooser) and a `#` line per measurement:
+
+- `python tests/picks_null.py --order 0` for (0);
+- `python tests/picks_null.py --one-pick` for the check against the product's own null test;
+- `python tests/picks_null.py --order 1` for (1), stopping at the first configuration that holds;
+- `python tests/picks_null.py --order 2` for three held-back cases at `PICK_ALPHA` and the strict
+  grid of (2);
+- `python tests/picks_null.py` for (3);
+- `python tests/picks_null.py --power` for the power table.
+
+They call `order_0`, `one_pick`, `order_1`, `order_2(PICK_ALPHA)`, `_non_binding` and `power_table`
+in `tests/picks_null.py`, the same calls of `rates` and `power` that made the tables, on four processes.
 
 - **(0) ms per real `_analyse`** (four held-back cases, 400 comparisons each): K = 2: 1.03 (3 runs)
   and 1.39 (12 runs); K = 3: 1.29 and 1.74; K = 4: 1.53 and 2.21. The builder check expected about
@@ -146,15 +161,17 @@ stream after it, so two levels on one seed meet the same worlds. The pool has 4 
 | C1 at 0.0125 | 4.93 ± 0.22 (runs noisier, K = 2) | 10.90 ± 0.31 (runs noisier, K = 3) | no |
 | **C1 at 0.01** | 3.95 ± 0.19 (runs noisier, K = 2) | **8.87 ± 0.28** (runs noisier, K = 3) | **yes** |
 
-C2 is dropped. Against C1, cell by cell, fresh start runs lower the informed rate where the runs are
-noisy (K = 3: −1.08 runs noisier, −0.63 pure run noise). They raise it where the cases are noisy
-(+1.31 at K = 2, +0.77 at K = 3). In no configuration do they decide whether it holds (Decision 2).
+C2 is dropped. Against C1, cell by cell, fresh start runs move the informed rate by −1.08 to +1.31
+points. They lower it in four cells: runs noisier than cases K = 3 (−1.08), pure run noise K = 2 and
+3 (−0.69, −0.63) and no repeated runs K = 3 (−0.35). They raise it in the other four: runs noisier
+than cases K = 2 (+0.24), no repeated runs K = 2 (+0.10) and cases noisier than runs (+1.31 at K = 2,
++0.77 at K = 3). In no configuration do they decide whether it holds (Decision 2).
 **Set: `SECOND_READ = (1,)`, `PICK_ALPHA = 0.01`.** That is the builder check's expectation (C1 at
 0.01: 8.79 ± 0.20).
 
 **m = 3 binds (Decision 42).** K = 2, 3 on three held-back cases at 0.01, seed 1, 10 000 studies:
 the worst cell, cases noisier than runs, K = 3, informed with (b), is 9.47 ± 0.29, so rate + 2 SE
-is **10.05 %: it does not hold**. **Set: `FEW_CASES = 4`.** Three held-back cases are read at the
+is **10.06 %: it does not hold**. **Set: `FEW_CASES = 4`.** Three held-back cases are read at the
 strict level, and K = 2, 3, 4 on three cases joined the strict grid.
 
 **(2) The strict level.** C1, seed 1, 10 000 studies a cell. The cells are K = 4 on four cases,
@@ -201,7 +218,13 @@ but they rarely find a real gain of this size. The reference's advice of six hel
 **Tests.** The fast tests in `tests/test_picks_null.py` (seed 3, 600 studies, informed without (b),
 `PICK_ALPHA`, `SECOND_READ`) measured runs noisier than cases K = 2 7.17 ± 1.05, K = 3
 6.50 ± 1.01, and pure run noise K = 3 7.00 ± 1.04. One pick at 95 % on 2000 studies:
-8.90 ± 0.64. The fast file takes 30 s, 11 s of it in the three cells. The slow test (`test_every_binding_cell_..._two_standard_errors_clear`: 40 binding cells, 4000 studies, seed 2, four processes) passed in **613 s**, over the 8 minutes the plan allows. All of its cells but one held on 4000 studies (worst: 99 %, runs noisier than cases, K = 3, informed, 9.05 ± 0.45). The one, 99.4 %, cases noisier than runs, K = 4, m = 2, informed, held on its 20 000 at 8.76 ± 0.20. 92 % of the time is the real `_analyse`. The binding set grew by twelve strict cells when `FEW_CASES` became 4. The one lever left, sharing the two informed choosers' common picks, changes the random streams the tables above were measured on, so it is not taken: reported instead.
+8.90 ± 0.64. The fast file takes 30 s, 11 s of it in the three cells. The slow test (`test_every_binding_cell_..._two_standard_errors_clear`: 36 binding cells, 8 at 99 % and 28 at 99.4 %, 4000 studies, seed 2, four processes) passed in **613 s**, over the 8 minutes the plan allows. All of its cells but one held on 4000 studies (worst: 99 %, runs noisier than cases, K = 3, informed, 9.05 ± 0.45). The one, 99.4 %, cases noisier than runs, K = 4, m = 2, informed, held on its 20 000 at 8.76 ± 0.20. 92 % of the time is the real `_analyse`. The binding set grew by twelve strict cells when `FEW_CASES` became 4. The one lever left, sharing the two informed choosers' common picks, changes the random streams the tables above were measured on, so it is not taken: reported instead.
+
+**Held-back cases that share content are refused** (Task 5's review, I1). The level counts each
+content once, and the check would count each file. The reviewer's probe on the real path (three files of
+two contents, read at 99.4 %, seed 11, 2000 studies) gave 22 to 30 % false "use" for the informed
+chooser. So `plan_pick` and `declare` refuse such a pick, after the refusal of too few held-back cases,
+and no such cell is simulated.
 
 **The full tables** (rate ± SE in %; ✗: rate + 2 SE ≥ 10 %). Every row is one cell; "informed" is
 the higher of its two columns.

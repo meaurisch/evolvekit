@@ -668,6 +668,42 @@ def test_held_back_cases_of_one_content_are_one(root):
     assert refused(root, point) == "a point is checked on at least two held-back cases, and this study holds back 1"
 
 
+SAME = "keep only one of each in the study before a point is picked"
+
+
+def test_held_back_cases_that_share_content_are_refused(root):
+    """I1 of Task 5's review: the level counts a content once, the check would count each file, and the
+    false "use" of such a study was measured at 22 to 30 %. Two contents in three files are still enough
+    cases, so this is the sentence; one content in three is too few, and that sentence comes first."""
+    point = some_point(root)
+    shutil.copy(root / "cases" / "s2.json", root / "cases" / "s4.json")
+    before = snapshot(root)
+    assert refused(root, point) == f"held-back cases cases/s2.json and cases/s4.json have the same content; {SAME}"
+    assert snapshot(root) == before
+    for n in (5, 6):
+        shutil.copy(root / "cases" / "s3.json", root / "cases" / f"s{n}.json")
+    pinned = root / "runs" / "r1" / "study.yaml"  # the run's own copy of the study says which cases are held back
+    run = yaml.safe_load(pinned.read_text(encoding="utf-8"))
+    test = [*run["cases"]["test"], "cases/s5.json", "cases/s6.json"]
+    pinned.write_text(yaml.safe_dump({**run, "cases": {**run["cases"], "test": test}}), encoding="utf-8")
+    assert refused(root, point) == (f"held-back cases cases/s2.json and cases/s4.json have the same content, and so do "
+                                    f"cases/s3.json, cases/s5.json and cases/s6.json; {SAME}")
+    for n in (3, 5, 6):
+        shutil.copy(root / "cases" / "s2.json", root / "cases" / f"s{n}.json")
+    assert refused(root, point) == "a point is checked on at least two held-back cases, and this study holds back 1"
+
+
+def test_a_plan_over_held_back_cases_that_share_content_is_never_declared(root):
+    plan = plan_pick(root, "r1", some_point(root))
+    shutil.copy(root / "cases" / "s2.json", root / "cases" / "s4.json")
+    plan = replace(plan, cases=picks._cases(root, load_study(root)))  # noqa: SLF001  (made by hand: plan_pick refuses it)
+    before = snapshot(root)
+    with pytest.raises(PickRefused) as said, picks.study_lock(root):
+        picks.declare(root, root / "runs" / "r1", plan, by="person")
+    assert str(said.value) == f"held-back cases cases/s2.json and cases/s4.json have the same content; {SAME}"
+    assert snapshot(root) == before
+
+
 def test_a_held_back_case_whose_file_is_gone_is_refused(root):
     (root / "cases" / "s3.json").unlink()
     assert refused(root, some_point(root)) == "held-back case cases/s3.json cannot be read, so no point can be checked"

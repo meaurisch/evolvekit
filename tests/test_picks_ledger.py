@@ -75,18 +75,18 @@ def test_an_entry_fixes_the_pick_before_anything_runs(root):
     assert entry["reads"] == 0 and entry["active_s"] == 0.0
 
 
-def test_the_level_is_asked_once_by_the_family_and_the_cases_of_other_content(root, monkeypatch):
+def test_the_level_is_asked_once_by_the_family_and_the_held_back_cases(root, monkeypatch):
+    """Held-back cases that share content are refused before a level is asked (`test_picks`)."""
     asked = []
     monkeypatch.setattr(picks, "pick_alpha", lambda measures, cases: asked.append((measures, cases)) or 0.02)
     plan = plan_pick(root, "r1", some_point(root))
     assert declared(root, plan)["level"] == 0.98
     assert asked == [(2, 3)]
-    shutil.copy(root / "cases" / "s2.json", root / "cases" / "s4.json")  # two contents in three files
     wider = {**TRADED, "value_moved": LOSE(0.1).to_json()}
     write_ledger(root, {**another(root, 1), "roles": wider})
     asked.clear()
     declared(root, plan_pick(root, "r1", some_point(root)))
-    assert asked == [(3, 2)], "the measures the picks of this study may range over, not this pick's"
+    assert asked == [(3, 3)], "the measures the picks of this study may range over, not this pick's"
 
 
 def test_the_number_is_of_every_pick_and_the_place_of_those_that_count(root):

@@ -3084,6 +3084,11 @@ deleted, and no entry is ever removed. A copy of a study (duplicate, export,
 another machine) has its own file. One that cannot be read refuses every pick,
 and nothing is written.
 
+A pick needs at least two held-back cases of different content. It is refused
+while two or more held-back case files hold the same content, because the check
+would count that content once per file: keep only one of each in the study
+before a point is picked. Nothing is spent or written.
+
 - **Fixed before the first held-back case runs**: `n` (of every entry), `ordinal`
   (the pick's place among those that count, "pick 1 of 3"), `run`, `id`,
   `settings`, `by` (`person`, `bend` or `levels`), `goal` (the file name of the

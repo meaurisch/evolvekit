@@ -291,6 +291,21 @@ def _different(cases: Sequence[Mapping[str, Any]]) -> int:
     return len({case["digest"] or case["name"] for case in cases})
 
 
+def _one_of_each(cases: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse held-back cases of which two or more share their content: the
+    check would count that content once per file, while the level a pick is
+    judged at counts it once (`_different`). Measured, such a study says a
+    false "use" in 22 to 30 % of studies (decision 22 of plan v2-1c)."""
+    groups: dict[str, list[str]] = {}
+    for case in cases:
+        groups.setdefault(case["digest"] or case["name"], []).append(case["name"])
+    same = [_listed(names) for names in groups.values() if len(names) > 1]
+    if same:
+        raise PickRefused(f"held-back cases {same[0]} have the same content"
+                          + "".join(f", and so do {names}" for names in same[1:])
+                          + "; keep only one of each in the study before a point is picked")
+
+
 def plan_pick(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), may_lose: Mapping[str, str] | None = None,
               goal_file: Path | None = None) -> PickPlan:
     """What a pick of `point` of the run `run_id` would check: under the run's
@@ -340,6 +355,7 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     for case in cases:
         if case["digest"] is None:
             raise PickRefused(f"held-back case {case['name']} cannot be read, so no point can be checked")
+    _one_of_each(cases)
     before = counting(root, cases)
     _room(root, run_dir.name, before)
     goal, limits = _goal(study, harness, before, goal_file)
@@ -827,6 +843,7 @@ def draft(root: Path, run_dir: Path, plan: PickPlan, *, by: str) -> dict[str, An
         if [case["name"] for case in plan.cases] != list(study.test):
             raise PickRefused("the held-back cases are not those of this pick; plan it again")
         same_check(root, run_dir, plan.id, plan.settings, plan.cases, fix="plan this pick again")
+        _one_of_each(plan.cases)
         found = entries(root)
         before = [entry for entry in found if _counts(entry, plan.cases)]
         _room(root, run_dir.name, before)

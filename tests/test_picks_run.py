@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -981,6 +982,22 @@ def automatic(root: Path, plan, **how) -> execute.Job:
     job = execute.Job.resume(run, read_job(run), "search")
     check_pick(root, "r1", plan, by="bend", job=job, **{**QUIET, **how})
     return job
+
+
+def test_the_search_s_own_pick_over_held_back_cases_that_share_content_is_refused(root, world):
+    """The same `PickRefused` as any other refusal, in the search's own process: nothing runs or is written,
+    and the run's job is as it was (what an automatic pick then records is Task 6's, R6)."""
+    started(world, USE)
+    plan = a_plan(root)
+    shutil.copy(root / "cases" / "s2.json", root / "cases" / "s4.json")
+    plan = replace(plan, cases=picks._cases(root, load_study(root)))  # noqa: SLF001  (plan_pick refuses to make it)
+    run = root / "runs" / "r1"
+    job = execute.Job.resume(run, read_job(run), "search")
+    before, state = snapshot(root), dict(job.state)
+    said = refused(lambda: check_pick(root, "r1", plan, by="bend", job=job, **QUIET))
+    assert said == ("held-back cases cases/s2.json and cases/s4.json have the same content; keep only one of each in the "
+                    "study before a point is picked")
+    assert snapshot(root) == before and job.state == state and not world.runs and not picks.entries(root)
 
 
 def phase_check_killed(monkeypatch):

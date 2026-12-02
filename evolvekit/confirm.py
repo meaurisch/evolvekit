@@ -282,7 +282,7 @@ held-back cases and for two to four measures on two and on three."""
 
 FEW_CASES = 4
 """With fewer held-back cases than this a pick is judged at `PICK_ALPHA_STRICT`:
-on three, `PICK_ALPHA` missed the bound (rate + 2 SE 10.05 %, decision 22)."""
+on three, `PICK_ALPHA` missed the bound (rate + 2 SE 10.06 %, decision 22)."""
 
 
 def pick_alpha(measures: int, cases: int) -> float:

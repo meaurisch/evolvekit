@@ -50,7 +50,6 @@ from __future__ import annotations
 import json
 import math
 import random
-import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -367,9 +366,16 @@ def _wanted(choosers: Sequence[str]) -> list[str]:
     return list(dict.fromkeys(run))
 
 
+def stream(seed: int, cell: Cell, b: int) -> str:
+    """What block b of `cell` is seeded with. It holds `Cell`'s repr, so adding,
+    renaming or reordering a field of `Cell`, or changing a default, changes
+    every stream and every measured table: a test pins it."""
+    return f"{seed}/{cell}/{b}"
+
+
 def _block(job: tuple[Cell, Rule, tuple[str, ...], int, int, int]) -> dict[str, list[int]]:
     cell, rule, choosers, seed, b, n = job
-    rng = random.Random(f"{seed}/{cell}/{b}")
+    rng = random.Random(stream(seed, cell, b))  # the stream of every measured table: see `stream`
     totals = {c: [0, 0, 0] for c in choosers}
     for _ in range(n):
         for chooser, (use, reads, picks) in study(rng.getrandbits(64), cell, rule, choosers).items():
@@ -474,6 +480,84 @@ def table(found: dict[tuple[Cell, str], Rate], rule: Rule, seed: int, tag: str =
     return "\n".join(lines)
 
 
+A = 0.05 / 3
+"""Design 9.5's level per pick before any was measured."""
+C0, C1 = (1, 2, 3), (1,)
+"""Every pick read twice; the first only."""
+NORMAL_ORDER = [("C0", Rule(A, C0)), ("C1", Rule(A, C1)), ("C2", Rule(A, C1, fresh_start=True)),
+                ("C1", Rule(0.015, C1)), ("C1", Rule(0.0125, C1)), ("C1", Rule(0.01, C1)), ("C1", Rule(0.0075, C1))]
+"""Task 5 (1): the configurations, in design 9.5's order."""
+STRICT_GRID = (0.0075, 0.006, 0.005, 0.004, 0.003, 0.002)
+POWER_ROWS = [(4, 0.05), (4, A), (4, 0.01), (4, 0.006), (6, 0.05), (6, 0.01), (8, 0.01), (3, 0.01), (3, 0.006), (2, 0.006)]
+"""Step 4: (held-back cases, alpha) of the power table."""
+
+
+def _measured(tag: str, cells: Sequence[Cell], rule: Rule, studies: int = 10_000, seed: int = 1,
+              processes: int = 4) -> dict[tuple[Cell, str], Rate]:
+    """One measurement of the choosers that bind, printed as the build log's rows, with its worst cell."""
+    began = time.time()
+    found = rates(cells, rule, studies, seed, choosers=("search only", "informed"), processes=processes)
+    print(table(found, rule, seed, tag), flush=True)
+    binding = {key: rate for key, rate in found.items() if key[1] in ("search only", "informed")}
+    (cell, chooser), worst = max(binding.items(), key=lambda kv: kv[1].rate + 2 * kv[1].se)
+    print(f"# {tag}: holds={holds(binding)}; worst {cell.setting} K={cell.measures} m={cell.cases} {chooser} "
+          f"{worst.text()}; {time.time() - began:.0f} s", flush=True)
+    return binding
+
+
+def order_0() -> None:
+    """Task 5 (0): ms per real `_analyse`."""
+    for K in (2, 3, 4):
+        for n in (3, 12):
+            print(f"# (0) ms per _analyse K={K} runs={n}: {analyse_ms(K, n, times=400):.2f}", flush=True)
+
+
+def one_pick() -> None:
+    """One pick, one measure, at 95 %: the product's own null test (seed 7, 20 000 studies)."""
+    for setting in ("runs noisier than cases", "pure run noise"):
+        found = rates([Cell(setting, 1)], Rule(0.05, (1,)), 20_000, 7, choosers=("one pick",), processes=4)
+        print(table(found, Rule(0.05, (1,)), 7, "K=1 one pick"), flush=True)
+
+
+def order_1() -> float:
+    """Task 5 (1): the normal level, the first configuration that holds; returns its alpha."""
+    cells = [Cell(s, K) for s in SETTINGS for K in (2, 3)]
+    for tag, rule in NORMAL_ORDER:
+        if holds(_measured(f"{tag}@{rule.alpha:.5f}", cells, rule)) and tag != "C2":
+            print(f"# FIRST THAT HOLDS: {tag}@{rule.alpha}", flush=True)
+            return rule.alpha
+    raise SystemExit("# no normal level holds")
+
+
+def order_2(normal: float) -> None:
+    """Task 5: three held-back cases at the normal level (Decision 42), then (2) the strict level."""
+    few = 3 if holds(_measured(f"m=3 @{normal}", [Cell(s, K, cases=3) for s in SETTINGS for K in (2, 3)],
+                               Rule(normal, C1))) else 4
+    print(f"# FEW_CASES = {few}", flush=True)
+    other = [Cell(s, 4) for s in SETTINGS] + ([Cell(s, K, cases=3) for s in SETTINGS for K in (2, 3, 4)] if few == 4 else [])
+    two = [Cell(s, K, cases=2) for s in SETTINGS for K in (2, 3, 4)]
+    seen = []
+    for alpha in STRICT_GRID:
+        if alpha > normal:
+            continue
+        a = holds(_measured(f"strict @{alpha} K4m4{'+m3' if few == 4 else ''}", other, Rule(alpha, C1)))
+        b = holds(_measured(f"strict @{alpha} m2", two, Rule(alpha, C1)))
+        seen.append((alpha, a))
+        if a and b:
+            print(f"# STRICT: {alpha}, MIN_CASES = 2", flush=True)
+            return
+    print(f"# NO STRICT LEVEL HOLDS ON TWO CASES: MIN_CASES = 3; strict on the rest: "
+          f"{next((x for x, ok in seen if ok), None)}", flush=True)
+
+
+def power_table() -> None:
+    """Step 4: one pick, a true gain of 3 % (log 1.03), runs noisier than cases, 2000 studies, seed 4."""
+    for most in (6, 12):
+        for m, alpha in POWER_ROWS:
+            r = power(Cell("runs noisier than cases", 2, cases=m, most=most, gain=math.log(1.03)), alpha, 2000, 4, processes=4)
+            print(f"power m={m} level={100 * (1 - alpha):.4g} % 3->{most}: {r.text()} (2000, seed 4)", flush=True)
+
+
 def _non_binding(normal: float, C1: tuple[int, ...], studies: int = 10_000, seed: int = 1, processes: int = 4) -> None:
     """Task 5 (3): what binds nothing, printed once for the build log, at the normal level."""
     settings = list(SETTINGS)
@@ -494,7 +578,28 @@ def _non_binding(normal: float, C1: tuple[int, ...], studies: int = 10_000, seed
 
 
 if __name__ == "__main__":
+    import argparse
+
     from evolvekit.confirm import PICK_ALPHA
     from evolvekit.harness.picks import SECOND_READ
 
-    _non_binding(PICK_ALPHA, SECOND_READ, **({"studies": int(sys.argv[1])} if len(sys.argv) > 1 else {}))
+    parser = argparse.ArgumentParser(description="The null simulation of a study's picks (plan v2-1c, Task 5). "
+                                     "Without an option: the cells that bind nothing, (3).")
+    parser.add_argument("--order", choices=["0", "1", "2"], help="(0) ms per _analyse; (1) the normal level; "
+                        "(2) three held-back cases and the strict level, at PICK_ALPHA")
+    parser.add_argument("--one-pick", action="store_true", help="one pick, one measure, at 95 %% (seed 7)")
+    parser.add_argument("--power", action="store_true", help="the power table (seed 4)")
+    parser.add_argument("--studies", type=int, default=10_000, help="studies a cell of (3)")
+    args = parser.parse_args()
+    if args.order == "0":
+        order_0()
+    elif args.order == "1":
+        order_1()
+    elif args.order == "2":
+        order_2(PICK_ALPHA)
+    elif args.one_pick:
+        one_pick()
+    elif args.power:
+        power_table()
+    else:
+        _non_binding(PICK_ALPHA, SECOND_READ, studies=args.studies)

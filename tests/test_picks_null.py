@@ -6,11 +6,14 @@ Every rate asserted here was measured first (the build log, project 3, Task 5)."
 
 from __future__ import annotations
 
+import json
 import random
 import shutil
 import time
+from pathlib import Path
 
 import pytest
+import yaml
 
 import picks_null as sim
 from evolvekit import confirm
@@ -123,17 +126,43 @@ def test_the_informed_chooser_says_use_in_under_10_percent_of_null_studies(setti
     assert rate.rate < (0.10 + 2 * rate.se if measures == 3 else 0.10)
 
 
-def test_a_pick_is_declared_at_one_minus_the_level_of_its_family_and_cases(ran, tmp_path):  # noqa: F811
-    """The level `declare` writes is 1 - `pick_alpha(family size, held-back cases)`, of the measured constants:
-    two measures on three held-back cases of other content."""
-    shutil.copytree(ran, tmp_path / "home")
-    root = tmp_path / "home" / "studies" / "toy-depot"
+def _declared_on(ran, home: Path, cases: int) -> float:  # noqa: F811
+    """The level `declare` writes for a pick of two measures on `cases` held-back cases of other content."""
+    shutil.copytree(ran, home)
+    root = home / "studies" / "toy-depot"
+    pinned = root / "runs" / "r1" / "study.yaml"  # the run's own copy of the study says which cases are held back
+    run = yaml.safe_load(pinned.read_text(encoding="utf-8"))
+    test = list(run["cases"]["test"])
+    for n in range(len(test) + 2, cases + 2):  # s5, ...: of other content than s2 to s4
+        items = json.loads((root / "cases" / "s2.json").read_text(encoding="utf-8"))["items"]
+        (root / "cases" / f"s{n}.json").write_text(json.dumps({"items": [{**i, "value": i["value"] + n} for i in items]}),
+                                                   encoding="utf-8")
+        test.append(f"cases/s{n}.json")
+    pinned.write_text(yaml.safe_dump({**run, "cases": {**run["cases"], "test": test[:cases]}}), encoding="utf-8")
     with picks.study_lock(root):
         entry = picks.declare(root, root / "runs" / "r1", picks.plan_pick(root, "r1", some_point(root)), by="person")
-    expected = PICK_ALPHA if 3 >= FEW_CASES else PICK_ALPHA_STRICT
-    assert entry["level"] == 1 - pick_alpha(2, 3) == 1 - expected
-    assert pick_alpha(4, 4) == pick_alpha(2, 2) == PICK_ALPHA_STRICT < PICK_ALPHA
+    assert len(entry["cases"]) == cases
+    return entry["level"]
+
+
+def test_a_pick_is_declared_at_one_minus_the_level_of_its_family_and_cases(ran, tmp_path):  # noqa: F811
+    """The level `declare` writes is 1 - `pick_alpha(family size, held-back cases)` of the measured constants:
+    two measures on four held-back cases at the normal level, on three at the strict one (`FEW_CASES` 4).
+    A `declare` that always wrote one of the two constants fails one of the two."""
+    assert _declared_on(ran, tmp_path / "four", 4) == 1 - pick_alpha(2, 4) == 1 - PICK_ALPHA
+    assert _declared_on(ran, tmp_path / "three", 3) == 1 - pick_alpha(2, 3) == 1 - PICK_ALPHA_STRICT
+    assert PICK_ALPHA_STRICT < PICK_ALPHA and FEW_CASES == 4
+    assert pick_alpha(4, 4) == pick_alpha(2, 2) == PICK_ALPHA_STRICT
     assert confirm.PICKS_ALLOWED == 3 and MIN_CASES in (2, 3)
+
+
+def test_the_stream_of_a_cell_is_pinned():
+    """M3 of Task 5's review: every measured table's numbers depend on this string. A changed field of `Cell`
+    (added, renamed, reordered, another default) changes them all, and fails here first."""
+    assert sim.stream(1, Cell("runs noisier than cases", 3), 0) == (
+        "1/Cell(setting='runs noisier than cases', measures=3, cases=4, first=3, most=12, gain=0.0)/0")
+    assert sim.stream(2, Cell("cases noisier than runs", 4, cases=2), 15) == (
+        "2/Cell(setting='cases noisier than runs', measures=4, cases=2, first=3, most=12, gain=0.0)/15")
 
 
 # -- the binding cells (slow) -------------------------------------------------------------------
