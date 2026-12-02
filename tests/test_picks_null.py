@@ -126,6 +126,42 @@ def test_the_informed_chooser_says_use_in_under_10_percent_of_null_studies(setti
     assert rate.rate < (0.10 + 2 * rate.se if measures == 3 else 0.10)
 
 
+# -- gains that tie (statistician 1, C1) ---------------------------------------------------------
+
+
+LATTICE_AFTER = {("lattice -1, 0, +1", 2): 0.0, ("lattice -1, 0, +1", 3): 0.0, ("lattice -1, 0, +1", 4): 0.0,
+                 ("lattice 0 (60 %), -1, +1 (20 % each)", 2): 0.0, ("lattice 0 (60 %), -1, +1 (20 % each)", 3): 0.0,
+                 ("lattice 0 (60 %), -1, +1 (20 % each)", 4): 0.0, ("lattice -2 to +2", 2): 0.0,
+                 ("lattice -2 to +2", 3): 0.0, ("lattice -2 to +2", 4): 1 - (1 - 14 / 625) ** 3}
+"""Three search-only picks' false "use" in each lattice world, exactly (`picks_null.lattice_exact`, measured
+first; the build log, project 3 / statistician 1). Only steps of -2 to +2 on four held-back cases keep a "use",
+and from no pattern that ties: 2, 2, 1, 1 (t chance 99.31 %) and 2, 1, 1, 1 (99.23 %) in any order, 6 + 4 of
+the 625 patterns, and 2, 2, 2, 1 (4). Before gains that tie were read by the sign-flip bound: 29.77, 10.70,
+3.66; 11.53, 2.38, 0.48; 22.13, 4.72, 7.49 %."""
+
+
+@pytest.mark.parametrize("setting", list(sim.LATTICES))
+def test_picks_of_gains_that_tie_say_a_false_use_in_under_10_percent_exactly(setting, capsys):
+    """Every pattern of the must-gain measure's per-case steps, through the real check, at the level a pick on
+    those held-back cases is read at: a pick never reads certainty from cases that moved alike."""
+    for m in sim.LATTICE_CASES:
+        one, three = sim.lattice_exact(Cell(setting, 2, cases=m), pick_alpha(2, m))
+        with capsys.disabled():
+            print(f"\n{setting}, m = {m}: one pick {100 * one:.2f} %, three search-only picks {100 * three:.2f} %")
+        assert three == pytest.approx(LATTICE_AFTER[(setting, m)], abs=5e-7) and three < 0.10
+
+
+def test_both_choosers_run_in_a_lattice_world():
+    """The informed chooser reads a checked pick again under other roles (`again`), whose chance must be the
+    stored one: with gains that tie too. 40 studies, seed 4; and nothing is drawn for a run."""
+    cell = Cell("lattice -1, 0, +1", 2, cases=4)
+    found = rates([cell], Rule(PICK_ALPHA, SECOND_READ), 40, 4, choosers=("search only", "informed"), block=20)
+    assert {chooser for _cell, chooser in found} >= {"search only", "informed with (b)", "informed without (b)"}
+    assert all(rate.rate == 0.0 for rate in found.values()), "no pattern on four cases passes at 99 %"
+    world = sim._World(random.Random(1), cell)
+    assert world.start == world.runs(random.Random(2)) and {x for c in world.start for i in c for x in i} == {0.0}
+
+
 def _declared_on(ran, home: Path, cases: int) -> float:  # noqa: F811
     """The level `declare` writes for a pick of two measures on `cases` held-back cases of other content."""
     shutil.copytree(ran, home)

@@ -1477,16 +1477,29 @@ _TIE = 1e-12
 """What a logarithm's or a difference's last bits can be, as a share of the numbers' size."""
 
 
+def _tied(gains: Sequence[float], size: float) -> bool:
+    """Whether two or more gains are all the same, to the last bits of
+    numbers of `size`: every held-back case moved by the same amount."""
+    return len(gains) >= 2 and posterior_mean_t(gains).scale <= _TIE * size
+
+
 def _chance_beyond(gains: Sequence[float], read_at: float, size: float) -> float:
-    """The posterior chance that the mean gain is above `read_at`. With no
-    spread and the mean on that line, both to the last bits of numbers of
-    `size` (a loss of exactly what is allowed, on every case), it is a tie,
-    0.5, as `Posterior.p_above` says when the bits agree."""
+    """The chance that the mean gain is above `read_at`: the posterior's,
+    unless the gains tie (`_tied`). Their spread of 0 says nothing then --
+    under the reference prior it only makes the posterior a point -- so the
+    chance is the exact sign-flip bound of n gains alike: under a null
+    symmetric around the line each case falls on either side of it with
+    chance 1/2, and only all n on one side are this far from it, so
+    1 - 2^-n when they are beyond it, 2^-n when they are short of it, and
+    0.5 on it (a loss of exactly what is allowed, on every case). Nothing
+    is left to lose below minus infinity: 1."""
     if read_at == -math.inf:
         return 1.0
-    post, bits = posterior_mean_t(gains), _TIE * size
-    if post.scale <= bits and abs(post.mu - read_at) <= bits:
-        return 0.5
+    post = posterior_mean_t(gains)
+    if _tied(gains, size):
+        if abs(post.mu - read_at) <= _TIE * size:
+            return 0.5
+        return 1.0 - 0.5 ** len(gains) if post.mu > read_at else 0.5 ** len(gains)
     return post.p_above(read_at)
 
 
@@ -1495,11 +1508,15 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
 
     Per measure the paired gains of `_measure_gains` and the posterior of
     their mean (`posterior_mean_t`). Its numbers (`mean_difference`, `ci95`,
-    `range90`, `worst`, `gain_chance`) are those of the gains themselves; the
-    role moves only the point at which the posterior is read for its `chance`
-    (`_read_at`): above 0 when it must gain, above minus the allowance when it
-    may lose. With fewer than two instances there is none. A measure that is
-    only reported has a row without a `chance` and no part in the answer.
+    `range90`, `worst`, `gain_chance`) are those of the gains themselves, and
+    `bound` is the posterior's `1 - level` quantile, what "gains at least"
+    says; the role moves only the point at which the posterior is read for
+    its `chance` (`_read_at`): above 0 when it must gain, above minus the
+    allowance when it may lose. Gains that all tie (`tied`) have no
+    posterior chance but the sign-flip bound (`_chance_beyond`), and a
+    `bound` of their shared value. With fewer than two instances there is
+    none. A measure that is only reported has a row without a `chance` and
+    no part in the answer.
 
     The K judged measures decide together (`decide_measures`): `chance` is the
     smallest of theirs (None when one has none), `read_on` the 1-based row it
@@ -1515,18 +1532,23 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
         unit, gains = found["unit"], found["gains"]
         summary = _level_summary(gains, unit, direction)
         allowed_in_unit, read_at = _read_at(measure, unit, found["baseline_mean"])
-        chance = None
-        if role != "report" and len(gains) >= 2:
-            # A log ratio's own size is 1; a difference's is the size of the values it is of.
-            size = 1.0 if unit == "percent" else abs(found["baseline_mean"] or 0.0)
-            chance = _chance_beyond(gains, read_at, size)
+        # A log ratio's own size is 1; a difference's is the size of the values it is of.
+        size = 1.0 if unit == "percent" else abs(found["baseline_mean"] or 0.0)
+        chance = gain_chance = bound = None
+        if len(gains) >= 2:
+            gain_chance = _chance_beyond(gains, 0.0, size)
+            # The bound "gains at least" says, at the level the chance beside it is read at.
+            at = posterior_mean_t(gains).bound(level)
+            bound = pct_from_log(at, direction) if unit == "percent" else at
+            if role != "report":
+                chance = _chance_beyond(gains, read_at, size)
         rows.append({
             "kpi": measure["kpi"], "says": measure.get("says") or measure["kpi"], "direction": direction, "unit": unit,
             "role": role, "allowed": measure.get("allowed"), "allowed_in_unit": allowed_in_unit,
             "baseline_mean": found["baseline_mean"], "mean_difference": summary["mean"], "ci95": summary["ci95"],
-            "range90": summary["range90"], "worst": summary["worst"], "n": summary["n"], "wins": summary["wins"],
-            "losses": summary["losses"], "gain_chance": summary["chance"], "chance": chance,
-            "per_case": found["per_case"], "failed": found["failed"],
+            "range90": summary["range90"], "worst": summary["worst"], "bound": bound, "n": summary["n"],
+            "wins": summary["wins"], "losses": summary["losses"], "gain_chance": gain_chance, "chance": chance,
+            "tied": _tied(gains, size), "per_case": found["per_case"], "failed": found["failed"],
         })
     judged = rows[:len(given)]
     chances = [row["chance"] for row in judged]
@@ -1554,13 +1576,18 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
                       level: float, worse: float) -> str:
     """A pick's answer in one sentence, without the decision's own word. "Use"
     names every judged measure, those that must gain first; its "at least" is
-    each one's own 95 % bound (`worst`). "Keep" and "worse" name the measure
-    the answer is read on, the one with the smallest chance. `units` are the
-    measures' own."""
+    each one's own bound at `level` (`bound`), the level the chance beside it
+    is read at. "Keep" and "worse" name the measure the answer is read on,
+    the one with the smallest chance. When that one's gains tie (`tied`),
+    its chance is the most, or the least, so many held-back cases can show,
+    and the sentence says so. `units` are the measures' own."""
     row, unit = judged[read_on], units[read_on]
     if row["chance"] is None:
         return f"{row['says']} could not be compared: fewer than two held-back cases have a result"
     said = chance_pct(row["chance"], level=level, worse=worse)
+    if row.get("tied") and 0.0 < row["chance"] < 1.0 and row["chance"] != 0.5:  # not a line at minus infinity
+        said += (f", the {'most' if row['chance'] > 0.5 else 'least'} {row['n']} held-back cases can show when each "
+                 "moved by the same amount")
     must_gain = row["role"] == "must_gain"
     if decision == "worse":
         return (f"loses on {row['says']} (chance of a gain {said})" if must_gain else
@@ -1569,17 +1596,17 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
     if decision != "use":
         return (f"a gain on {row['says']} is not shown (chance {said})" if must_gain else
                 f"a loss of more than {_allowed_words(row['allowed'], unit)} on {row['says']} is not ruled out "
-                f"(chance {said})")
+                f"(chance that it loses no more: {said})")
     parts = []
     for row, unit in sorted(zip(judged, units), key=lambda pair: pair[0]["role"] != "must_gain"):
         if row["role"] != "must_gain":
             parts.append(f"{row['says']} loses no more than the {_allowed_words(row['allowed'], unit)} you allowed")
             continue
-        bound = max(float(row["worst"]), 0.0)
+        bound = max(float(row["bound"]), 0.0)
         if row["unit"] != "percent":
             parts.append(f"{row['says']} gains at least {_in_units(float(f'{bound:.2g}'), unit)}")
         elif f"{bound:.1f}" == "0.0":
-            parts.append(f"{row['says']} gains (by its 95 % bound less than 0.1 %)")
+            parts.append(f"{row['says']} gains (by its {level_pct(level)} bound less than 0.1 %)")
         else:
             parts.append(f"{row['says']} gains at least {bound:.1f} %")
     sentence = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"

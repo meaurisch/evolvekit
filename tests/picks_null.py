@@ -47,6 +47,7 @@ same seed meet the same worlds.
 
 from __future__ import annotations
 
+import itertools
 import json
 import math
 import random
@@ -64,6 +65,16 @@ from evolvekit.harness.plan import CHECK_SEEDS
 
 SETTINGS = {"runs noisier than cases": (0.005, 0.02), "pure run noise": (0.0, 0.002),  # (case sd, run sd)
             "cases noisier than runs": (0.02, 0.005), "no repeated runs": (0.02, 0.0)}
+
+LATTICES = {"lattice -1, 0, +1": {-1: 1 / 3, 0: 1 / 3, 1: 1 / 3},
+            "lattice 0 (60 %), -1, +1 (20 % each)": {-1: 0.2, 0: 0.6, 1: 0.2},
+            "lattice -2 to +2": {-2: 0.2, -1: 0.2, 0: 0.2, 1: 0.2, 2: 0.2}}
+"""Worlds of a deterministic application whose per-case gains can tie (statistician 1, C1): every run of a
+case repeats (no run noise, the starting point's runs too), and a combination's true per-case gain on each
+measure is a whole number of `LATTICE_STEP`s, drawn from the setting's shares, symmetric around 0: the null.
+Not in `SETTINGS`, so no level was set on them; `lattice_exact` and `--lattice` measure them."""
+LATTICE_STEP = math.log(1.25)
+"""One step of a lattice world's per-case gain, on the log scale: a value of 100 becomes 125 or 80."""
 
 CHOOSERS = ("search only", "informed", "informed with (b)", "informed without (b)", "extrapolating", "one pick")
 NEIGHBOUR_AT = 0.9
@@ -132,12 +143,15 @@ class _World:
 
     def __init__(self, rng: random.Random, cell: Cell) -> None:
         self.cell = cell
-        self.case_sd, self.run_sd = SETTINGS[cell.setting]
+        self.lattice = LATTICES.get(cell.setting)
+        self.case_sd, self.run_sd = (0.0, 0.0) if self.lattice else SETTINGS[cell.setting]
         self.K, self.m, self.most = cell.measures, cell.cases, cell.most
         self.start = self.runs(rng)
         self.made = 0
 
     def runs(self, rng: random.Random) -> list[list[list[float]]]:
+        if self.lattice:  # every run repeats: nothing is drawn
+            return [[[0.0] * self.most for _ in range(self.m)] for _ in range(self.K)]
         g, sd = rng.gauss, self.run_sd
         return [[[g(0.0, sd) for _ in range(self.most)] for _ in range(self.m)] for _ in range(self.K)]
 
@@ -145,7 +159,11 @@ class _World:
                     start: list[list[list[float]]] | None = None) -> SimpleNamespace:
         """A combination that must gain on measure k: its true per-case gains
         (fresh unless given), fresh runs, compared with `start` (the study's)."""
-        if gains is None:
+        if gains is None and self.lattice:
+            steps, shares = list(self.lattice), list(self.lattice.values())
+            gains = [[(self.cell.gain if j == k else 0.0) + LATTICE_STEP * rng.choices(steps, shares)[0]
+                      for _ in range(self.m)] for j in range(self.K)]
+        elif gains is None:
             gains = [[rng.gauss(self.cell.gain if j == k else 0.0, self.case_sd) for _ in range(self.m)]
                      for j in range(self.K)]
         self.made += 1
@@ -585,6 +603,55 @@ def across_runs(seed: int = ACROSS_RUNS_SEED, studies: int = 10_000) -> bool:
     return ok
 
 
+LATTICE_CASES = (2, 3, 4)
+"""The held-back cases of the lattice worlds: those a pick may be checked on below where 99 % could be reached by
+gains that all tie (seven)."""
+
+_LATTICE_DECISIONS: dict[tuple[Any, ...], str] = {}
+
+
+def lattice_exact(cell: Cell, alpha: float) -> tuple[float, float]:
+    """A lattice world's (`LATTICES`) false "use", exactly: (one pick's, three search-only picks'). Every pattern
+    of the must-gain measure's per-case steps is checked as pick 1 through the real `check` (so
+    `_extend_check`, `_analyse` and `decision_of`, its second read allowed) and weighed by its share; the
+    other measures gain nothing and may lose 100 %, which they always pass. The starting point's runs repeat
+    and the search-only chooser's picks are fresh combinations, each the same in law whatever measure it must
+    gain on, so three picks say "use" in 1 - (1 - q)^3 of studies."""
+    shares = LATTICES[cell.setting]
+    rule, k = Rule(alpha, (1,)), 1 % cell.measures
+    world = _World(random.Random(0), cell)
+    q = 0.0
+    for pattern in itertools.product(sorted(shares), repeat=cell.cases):
+        key = (cell.measures, cell.cases, cell.first, cell.most, alpha, pattern)
+        if key not in _LATTICE_DECISIONS:
+            gains = [[LATTICE_STEP * step for step in pattern] if j == k else [0.0] * cell.cases
+                     for j in range(cell.measures)]
+            _LATTICE_DECISIONS[key] = check(world, world.combination(random.Random(0), k, gains=gains), 1, rule)
+        if _LATTICE_DECISIONS[key] == "use":
+            q += math.prod(shares[step] for step in pattern)
+    return q, 1.0 - (1.0 - q) ** PICKS
+
+
+def lattice_table(studies: int = 0, seed: int = 1303, processes: int = 1) -> None:
+    """`--lattice`: every lattice world on 2 to 4 held-back cases, K = 2, at the level a pick on them is read
+    at (`confirm.pick_alpha`), exactly; with `studies`, also both choosers simulated (seed fixed beforehand)."""
+    from evolvekit.confirm import pick_alpha
+
+    print(f"# lattice worlds: exact; simulated: {studies} studies a cell, seed {seed}", flush=True)
+    for setting in LATTICES:
+        for m in LATTICE_CASES:
+            cell, alpha = Cell(setting, 2, cases=m), pick_alpha(2, m)
+            one, three = lattice_exact(cell, alpha)
+            line = (f"{setting} | m={m} | level {100 * (1 - alpha):.4g} % | one pick {100 * one:.2f} % | "
+                    f"three search-only picks {100 * three:.2f} %")
+            if studies:
+                found = rates([cell], Rule(alpha, (1,)), studies, seed, choosers=("search only", "informed"),
+                              processes=processes)
+                line += "".join(f" | {chooser} {found[(cell, chooser)].text()}"
+                                for chooser in ("search only", "informed with (b)", "informed without (b)"))
+            print(line, flush=True)
+
+
 def power_table() -> None:
     """Step 4: one pick, a true gain of 3 % (log 1.03), runs noisier than cases, 2000 studies, seed 4."""
     for most in (6, 12):
@@ -627,9 +694,16 @@ if __name__ == "__main__":
     parser.add_argument("--across-runs", action="store_true",
                         help=f"picks made in different runs (fresh starting runs, C2) on every binding cell at its "
                              f"level (seed {ACROSS_RUNS_SEED})")
+    parser.add_argument("--lattice", action="store_true",
+                        help="worlds whose per-case gains can tie (deterministic runs, 2 to 4 held-back cases), "
+                             "exactly; with --lattice-studies N also simulated (seed 1303)")
+    parser.add_argument("--lattice-studies", type=int, default=0, help="studies a cell of --lattice's simulation")
+    parser.add_argument("--processes", type=int, default=4, help="processes of --lattice's simulation (at most 4)")
     parser.add_argument("--studies", type=int, default=10_000, help="studies a cell of (3) and of --across-runs")
     args = parser.parse_args()
-    if args.across_runs:
+    if args.lattice:
+        lattice_table(args.lattice_studies, processes=args.processes)
+    elif args.across_runs:
         across_runs(studies=args.studies)
     elif args.order == "0":
         order_0()

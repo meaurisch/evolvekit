@@ -169,6 +169,11 @@ def test_the_posterior_is_students_t_under_the_reference_prior():
     assert (low, high) == pytest.approx(tuple(paired_summary(d)["ci95"]))
     assert high - low == pytest.approx(2 * 3.182 * post.scale, rel=1e-3)
     assert post.p_above(post.quantile_low(0.05)) == pytest.approx(0.95, abs=1e-6)
+    for level in (0.95, 0.99, 0.994):  # the bound at any level: above it with exactly that chance
+        assert post.p_above(post.bound(level)) == pytest.approx(level, abs=1e-9)
+    assert post.bound(0.95) == pytest.approx(post.quantile_low(0.05), abs=1e-9)
+    assert post.bound(0.99) == pytest.approx(0.0125 - 4.5407 * s / 2, abs=1e-6), "t_3(0.99) = 4.5407"
+    assert posterior_mean_t([0.01] * 3).bound(0.99) == 0.01, "no spread: the shared value"
     with pytest.raises(ValueError):
         posterior_mean_t([])
     with pytest.raises(ValueError):

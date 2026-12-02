@@ -530,3 +530,68 @@ measured too.
 | pure run noise | 4 | 2 | 2.11 ± 0.14 | 5.57 ± 0.23 | 5.88 ± 0.24 | 5.88 ± 0.24 |
 | cases noisier than runs | 4 | 2 | 2.11 ± 0.14 | 8.49 ± 0.28 | 5.86 ± 0.23 | 8.49 ± 0.28 |
 | no repeated runs | 4 | 2 | 1.64 ± 0.13 | 4.07 ± 0.20 | 5.13 ± 0.22 | 5.13 ± 0.22 |
+
+### Project 3 / statistician 1: measures whose per-case gains tie (2026-12-02)
+
+The statistician's C1: a measure whose held-back cases all moved by the same amount (a count, a program
+that repeats each case) had a spread of 0, and the posterior read that as certainty, a chance of 100 %
+from two cases. Now, for a pick only, such gains get no t chance but the sign-flip bound of n cases with
+a result: 1 − 2^−n beyond the line (0 to gain, minus the allowance to lose no more), 2^−n short of it,
+0.5 on it. Under a null symmetric around the line each case's gain falls on either side of it with
+chance 1/2 whatever its size, and only all n on one side are this far from it: 2^−n is the exact p-value.
+A use on gains that tie needs seven held-back cases at 99 % and eight at 99.4 %.
+
+The worlds (`picks_null.LATTICES`, `python tests/picks_null.py --lattice`): two measures, every run of a
+case the same (the starting point's too), a combination's true per-case gain a whole number of steps of
+log 1.25 drawn from the shares below, symmetric around 0; the other measure may lose 100 %, which it
+always passes. Exact: every pattern of the must-gain measure's steps through the real `check`
+(`_extend_check`, `_analyse`, `decision_of`), three search-only picks 1 − (1 − q)³. Simulated: 2000
+studies a cell, **seed 1303**, fixed in the code before any run; the worst cell after the fix again on
+10 000 studies.
+
+**Exact, three search-only picks** (q one pick; rate of studies with a false *use*, %)
+
+| world | cases held back | level | before | after |
+|---|--:|--:|--:|--:|
+| −1, 0, +1 (1/3 each) | 2 | 99.4 % | 29.77 (q 11.11) | 0.00 |
+| −1, 0, +1 (1/3 each) | 3 | 99.4 % | 10.70 (q 3.70) | 0.00 |
+| −1, 0, +1 (1/3 each) | 4 | 99 % | 3.66 (q 1.23) | 0.00 |
+| 0 (60 %), −1, +1 (20 % each) | 2 | 99.4 % | 11.53 (q 4.00) | 0.00 |
+| 0 (60 %), −1, +1 (20 % each) | 3 | 99.4 % | 2.38 (q 0.80) | 0.00 |
+| 0 (60 %), −1, +1 (20 % each) | 4 | 99 % | 0.48 (q 0.16) | 0.00 |
+| −2 to +2 (1/5 each) | 2 | 99.4 % | 22.13 (q 8.00) | 0.00 |
+| −2 to +2 (1/5 each) | 3 | 99.4 % | 4.72 (q 1.60) | 0.00 |
+| −2 to +2 (1/5 each) | 4 | 99 % | 7.49 (q 2.56) | 6.57 (q 2.24) |
+
+The "before" column is the statistician's `discrete.py`, reproduced to the digit. What is left after the
+fix comes from no pattern that ties: 2, 2, 2, 1 (t chance 99.70 %), 2, 2, 1, 1 (99.31 %) and 2, 1, 1, 1
+(99.23 %) in any order, 14 of the 625 patterns.
+
+**Simulated, both choosers** (2000 studies a cell, seed 1303; rate ± SE in %)
+
+| world | cases held back | before: search only / with (b) / without (b) | after: search only / with (b) / without (b) |
+|---|--:|---|---|
+| −1, 0, +1 | 2 | 31.00 ± 1.03 / 44.20 ± 1.11 / 45.85 ± 1.11 | 0 / 0 / 0 |
+| −1, 0, +1 | 3 | 10.65 ± 0.69 / 14.90 ± 0.80 / 16.45 ± 0.83 | 0 / 0 / 0 |
+| −1, 0, +1 | 4 | 3.65 ± 0.42 / 4.45 ± 0.46 / 4.80 ± 0.48 | 0 / 0 / 0 |
+| 0 (60 %), ±1 | 2 | 11.75 ± 0.72 / 19.30 ± 0.88 / 17.90 ± 0.86 | 0 / 0 / 0 |
+| 0 (60 %), ±1 | 3 | 2.25 ± 0.33 / 3.10 ± 0.39 / 3.70 ± 0.42 | 0 / 0 / 0 |
+| 0 (60 %), ±1 | 4 | 0.25 ± 0.11 / 0.55 ± 0.17 / 0.65 ± 0.18 | 0 / 0 / 0 |
+| −2 to +2 | 2 | 22.50 ± 0.93 / 33.15 ± 1.05 / 31.85 ± 1.04 | 0 / 0 / 0 |
+| −2 to +2 | 3 | 4.60 ± 0.47 / 6.25 ± 0.54 / 7.95 ± 0.60 | 0 / 0 / 0 |
+| −2 to +2 | 4 | 8.45 ± 0.62 / 11.00 ± 0.70 / 13.05 ± 0.75 | 7.10 ± 0.57 / 9.65 ± 0.66 / 11.05 ± 0.70 |
+
+The last cell after the fix on 10 000 studies (seed 1303): search only 6.33 ± 0.24, informed with (b)
+9.18 ± 0.29, **informed without (b) 10.59 ± 0.31** (rate + 2 SE 11.21 %). The search-only chooser holds
+in every lattice world; the informed one does not in this one, where the t chance of four whole-step
+gains that nearly tie (2, 1, 1, 1) passes 99 % and the informed chooser looks at both measures of every
+checked pick. The reference's "Who the 10 % is for" says so: for measures whose gains can tie the 10 %
+is claimed for the search-only chooser alone. A fast test of `tests/test_picks_null.py` asserts the
+exact column.
+
+Also in this round: a pick's "gains at least x %" is the bound at its comparison's own level (I1: 1.3 %
+where the 95 % bound said 2.0 %, for per-case gains of 2, 3.5, 3 and 2.5 % at 99 %); the keep sentence
+of a may-lose measure names whose chance it is (I2); a pick that would pass alone says the level it
+needs (M4); the reference says what a copied study and a changed held-back case file do to the count
+(I3, M2). The one-measure check, goals in order, bake-offs and kinds of case are unchanged, and
+`tests/golden/verdicts.json` is byte-identical.

@@ -83,7 +83,7 @@ from typing import Any
 
 from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, PICKS_ALLOWED, RULE_WORDS, USE_CHANCE,
                                WORSE_CHANCE, chance_pct, decide, decision_of, failed_more, failed_words, identical_runs,
-                               is_posterior, pick_rule_words, read_on_row, t_cdf)
+                               is_posterior, level_pct, pick_rule_words, read_on_row, t_cdf)
 from evolvekit.stats import Posterior, pct_from_log
 
 __all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "converged_of", "how_it_ran", "time_note", "no_difference_line",
@@ -302,8 +302,8 @@ def _failed_of(result: dict[str, Any]) -> int | None:
 def pick_line(result: dict[str, Any], what: str) -> str:
     """The line of a pick's check, from its comparison's result (`_analyse_measures`): "Use: <sentence>.",
     "Keep: <sentence>.", "Worse: <sentence>." by `decision_of`; `no_difference_line` when every run gave the
-    starting point's result; and a pick whose chances would pass as the study's only check, but not as one
-    of the points it may check, says so."""
+    starting point's result; and a pick whose chances would pass as the study's only check, but not at the
+    level its comparison was declared with, says so with that level."""
     if result.get("identical"):
         return no_difference_line(what)
     said = str((result.get("measures") or {}).get("verdict") or "")
@@ -313,8 +313,8 @@ def pick_line(result: dict[str, Any], what: str) -> str:
         more = _failed_of(result)
         if more is not None:  # it would not pass as the only check either: its failed runs say why
             return f"Keep: {said}; {failed_words(more)}."
-        allowed = _NUMBER_WORDS.get(int(held.get("k") or PICKS_ALLOWED), str(held.get("k")))
-        return f"Keep: as the only check it would pass, but this study allows {allowed}: {said}."
+        level = held.get("level") or (result.get("measures") or {}).get("level")
+        return f"Keep: as the only check it would pass, but a pick needs {level_pct(float(level))}: {said}."
     word = {"use": "Use", "worse": "Worse"}.get(decision, "Keep")
     return f"{word}: {said}."
 

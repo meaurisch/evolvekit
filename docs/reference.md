@@ -2187,9 +2187,15 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   (the row it belongs to, counted from 1), `level`, `worse_at` (5 % over the number of judged
   measures), `decision`, `confirmed` and the sentence `verdict`. A row's
   `mean_difference`, `ci95`, `range90`, `worst` and `gain_chance` are those of the
-  measure's own gains. Its `chance` is the same posterior read above 0 when the
+  measure's own gains, and `bound` is the value its mean gain is above with the
+  comparison's own level as chance (in percent when it is compared in percent). Its
+  `chance` is the same posterior read above 0 when the
   measure must gain, and above minus the allowance when it may lose; a reported
-  measure has none. `unit` says whether it is compared in `percent` or, where some
+  measure has none. `tied` is true when every held-back case with a result moved
+  by the same amount: such gains have no spread to read, and their chance is not
+  the posterior's (which would be certainty) but the sign-flip bound of n cases,
+  1 − 2^−n when they are beyond the line, 2^−n when they are short of it, 0.5 on
+  it; their `bound` is the shared value itself. `unit` says whether it is compared in `percent` or, where some
   value is 0 or below, as an `absolute` difference; `allowed_in_unit` is the
   allowance as it is compared: a relative one on an absolute difference, and an
   absolute one on a percentage, are read against the mean of the starting point's
@@ -2198,10 +2204,10 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   ([the level of a pick](#the-level-of-a-pick)), *worse*
   when one is at most `worse_at`, *keep* otherwise, and always when a judged measure
   has no chance (fewer than two held-back cases have a result). In the sentence of a
-  *use*, "gains at least 2.1 %" is the 95 % bound of that measure's own gain; the
-  chance beside it is the smallest of the judged measures' own chances, each of
-  any gain, or of no larger loss than allowed: each passes with at least this
-  chance. A point that failed
+  *use*, "gains at least 2.1 %" is that measure's `bound`, at the comparison's own
+  level; the chance beside it is the smallest of the judged measures' own chances,
+  each of any gain, or of no larger loss than allowed: each passes with at least
+  this chance. A point that failed
   more runs than the starting point, as a run or on one judged measure (`failed`),
   is never *use*. `holm` is `{k: 3, what: "picks", own, passed, level}`: `own` is
   what the chances would say as the study's only check, at 95 %. The file is
@@ -3192,7 +3198,12 @@ entry counts for a study when one of its `cases` (`{"name", "digest"}`) has the
 content of one of the study's held-back cases (by name where a content cannot be
 read), also after its run was deleted, and no entry is ever removed. The count is
 of this folder on this machine: a copy of a study (duplicate, export, another
-computer) has its own file and its own three. A `picks.json` that cannot be read
+computer) has its own file and its own three, and re-checks the same held-back
+cases with them: a person who acts on either study's *use* reads a false one about
+17 % of the time instead of under 10 % ([who the 10 % is
+for](#the-level-of-a-pick)). The count is by a held-back case's content: changing
+the content of a held-back case file, even by re-saving it differently, starts a
+new count for it. A `picks.json` that cannot be read
 (torn, edited) refuses every pick, and nothing is written.
 
 A pick needs at least two held-back cases of different content. It is refused
@@ -3321,9 +3332,16 @@ the comparison then reads fewer cases at that level. The rates below were measur
 with every held-back case giving a result: where some give none, each comparison
 still holds its own level, but a chooser has a little more room, and the false
 *use* of such studies may lie a point or two above them. In the sentence of a
-*use*, x in "gains at least x %" is the 95 % bound of that measure's own gain, and
-the chance beside it is the smallest of the judged measures' own chances (each of
-a gain, or of no larger loss than allowed): each passes with at least this chance.
+*use*, x in "gains at least x %" is the bound of that measure's own gain at the
+pick's own level (the value its gain is above with that chance, rounded to the
+nearest tenth), and the chance beside it is the smallest of the judged measures'
+own chances (each of a gain, or of no larger loss than allowed): each passes with
+at least this chance. When every held-back case moved by exactly the same amount
+on a measure (a count, a program that repeats each case), its chance is no
+certainty: n such cases show at most 1 − 2^−n (93.75 % on four, 99.2 % on seven),
+so a *use* on them needs seven held-back cases at 99 % and eight at 99.4 %, and
+the sentence says "the most 4 held-back cases can show when each moved by the
+same amount".
 A relative allowance on a measure compared as a difference, and an absolute one on
 a measure compared in percent, are read against the mean of the starting point's
 held-back runs: the line moves a little with those runs, and it is not corrected.
@@ -3373,7 +3391,19 @@ that share content are refused (above): read as different cases they gave 22 to
 30 %. Picks of one study made in other runs of it read the starting point's
 held-back runs afresh (each run keeps its own); that was measured too, at both
 levels and for both choosers, and holds (worst 8.79 % ± 0.28 at 99 %, 8.49 % ±
-0.28 at 99.4 %).
+0.28 at 99.4 %). Measures whose per-case gains can tie (a count, a program that
+repeats each case exactly) were measured exactly in worlds of whole steps per case
+(−1, 0 or +1; −2 to +2; two to four held-back cases, every run of a case the same):
+read by the sign-flip bound above, three search-only picks say a false *use* in at
+most 6.57 % of such studies (29.77 % when a spread of 0 was read as certainty), but
+the informed chooser reached 10.59 % ± 0.31 on steps of −2 to +2 on four held-back
+cases, so for such measures the 10 % is claimed for the search-only chooser alone.
+A duplicated or exported study, or one copied to another computer, re-checks the
+same held-back cases with three picks of its own (above): a person who acts on
+either study's *use* reads a false one about 17 % of the time with the informed
+chooser and about 8 % with the search-only one (1 − (1 − r)², from the single
+study's measured 8.87 % and 3.95 %), so the 10 % holds per set of held-back cases
+only while no copy of the study checks them again.
 
 **What three picks cost.** A first pick of two measures, one truly gaining 3 %, the
 other allowed any loss, runs noisier than cases, 3 runs per case and 6 at its

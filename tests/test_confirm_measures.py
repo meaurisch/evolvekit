@@ -16,7 +16,7 @@ from evolvekit.config import Config, load_config
 from evolvekit.confirm import (
     BASELINE, BEFORE_HOLM, OBJECTIVE_ALONE, USE_CHANCE, Comparison, _analyse, comparison_of, complete_runs, confirm,
     decision_of, declare, level_pct, read_again, read_on_row, render_markdown, runs_can_help, verdict_summary)
-from evolvekit.stats import margin_log, pct_from_log, posterior_mean_t
+from evolvekit.stats import margin_log, pct_from_log, posterior_mean_t, t_quantile
 
 LEVEL = 1 - 0.05 / 3
 """A level for these tests, whatever the picks' own is."""
@@ -153,6 +153,7 @@ def test_a_measure_at_0_is_compared_as_a_difference_and_its_allowance_read_in_it
     must = judged([measure("late")], given)["measures"][0]
     assert must["chance"] == pytest.approx(post.p_above(0.0), abs=1e-12) == must["gain_chance"]
     assert must["mean_difference"] == pytest.approx(post.mu) and must["worst"] == pytest.approx(post.quantile_low(0.05))
+    assert must["bound"] == pytest.approx(post.mu - t_quantile(LEVEL, 3) * post.scale), "in its own units, at the level"
     all_zero = judged([measure("late", "may_lose", "5 %")], {"late": [(0.0, 0.0)] * 4})["measures"][0]
     assert all_zero["baseline_mean"] == 0.0 and all_zero["chance"] == 0.5, "5 % of 0 is 0: not divided by"
 
@@ -162,13 +163,105 @@ def test_a_row_says_the_gains_themselves_and_only_its_chance_is_shifted():
     summary = verdict_summary(LOSSES, direction="minimize")
     assert set(row) == {
         "kpi", "says", "direction", "unit", "role", "allowed", "allowed_in_unit", "baseline_mean", "mean_difference",
-        "ci95", "range90", "worst", "n", "wins", "losses", "gain_chance", "chance", "per_case", "failed"}
+        "ci95", "range90", "worst", "bound", "n", "wins", "losses", "gain_chance", "chance", "tied", "per_case", "failed"}
     assert row["mean_difference"] == pytest.approx(summary["mean"]) and row["worst"] == pytest.approx(summary["worst"])
     assert row["ci95"] == pytest.approx(summary["ci95"]) and row["range90"] == pytest.approx(summary["range90"])
     assert row["gain_chance"] == pytest.approx(summary["chance"])
     assert (row["n"], row["wins"], row["losses"]) == (4, 0, 3) and row["allowed"] == {"value": 0.03, "relative": True}
     assert [c["gain"] for c in row["per_case"]] == pytest.approx(LOSSES) and row["baseline_mean"] == 100.0
     assert row["failed"] == {"candidate_failed_pairs": 0, "baseline_failed_pairs": 0}
+    post = posterior_mean_t(LOSSES)
+    assert row["bound"] == pytest.approx(pct_from_log(post.mu - t_quantile(LEVEL, 3) * post.scale, "minimize"))
+    assert row["tied"] is False
+
+
+# -- gains that tie (statistician 1, C1) -----------------------------------------
+#
+# All n per-case gains equal, d, and a line c (0 to gain, minus the allowance to lose no more). Under the null
+# the gains are symmetric around c and independent, so each sign of d_i - c is + or - with chance 1/2 whatever
+# their sizes: of the 2^n sign patterns only all + reaches a mean this far above c. The chance beyond c is
+# then 1 - 2^-n (the p-value of "use" is 2^-n), and with all short of it 2^-n, the p-value of "worse";
+# on the line, 0.5. Spread 0 says nothing more: the t posterior's "certain" is the prior's edge.
+
+
+@pytest.mark.parametrize("n", [2, 3, 4, 7, 8])
+def test_gains_that_tie_get_the_sign_flip_bound_never_certainty(n):
+    beyond = of_gains([measure("rate")], {"rate": [0.01] * n})["measures"][0]
+    assert beyond["tied"] is True and beyond["chance"] == 1.0 - 0.5 ** n == beyond["gain_chance"]
+    short = of_gains([measure("cost")], {"cost": [-0.01] * n})["measures"][0]
+    assert short["tied"] is True and short["chance"] == 0.5 ** n
+    on = of_gains([measure("rate")], {"rate": [0.0] * n})["measures"][0]
+    assert on["chance"] == 0.5
+    assert beyond["bound"] == pytest.approx(pct_from_log(0.01, "maximize")), "the shared value: nothing claims more"
+
+
+@pytest.mark.parametrize("n, level, decision", [(4, 0.99, "keep"), (6, 0.99, "keep"), (7, 0.99, "use"),
+                                                (7, 0.994, "keep"), (8, 0.994, "use")])
+def test_how_many_held_back_cases_that_tie_a_use_needs(n, level, decision):
+    assert of_gains([measure("rate")], {"rate": [0.01] * n}, level=level)["decision"] == decision
+
+
+def test_gains_that_tie_short_of_the_line_say_worse_from_five_cases():
+    assert of_gains([measure("rate")], {"rate": [-0.01] * 4})["decision"] == "keep", "1/16 is above 5 %"
+    assert of_gains([measure("rate")], {"rate": [-0.01] * 5})["decision"] == "worse", "1/32"
+
+
+@pytest.mark.parametrize("allowed", ["3 %", 3.0])
+def test_a_measure_that_may_lose_ties_against_minus_its_allowance(allowed):
+    """In percent, a relative allowance and an absolute one on a start of 100 on every case are both 3 %."""
+    def cost(mine: float) -> dict:
+        return judged([measure("cost", "may_lose", allowed)], {"cost": [(100.0, mine)] * 4})["measures"][0]
+
+    assert cost(102.0)["chance"] == 1 - 1 / 16, "a loss of 2 % on every case: beyond minus 3 %"
+    assert cost(104.0)["chance"] == 1 / 16, "a loss of 4 % on every case: short of it"
+    assert cost(103.0)["chance"] == 0.5, "exactly 3 %: on the line"
+    assert cost(99.0)["chance"] == 1 - 1 / 16, "a gain ties too"
+
+
+def test_a_measure_compared_as_a_difference_ties_in_its_own_units():
+    """One more late delivery on every case, from a start of 0, 2, 4 and 6 (mean 3): compared as a difference."""
+    given = {"late": [(0.0, 1.0), (2.0, 3.0), (4.0, 5.0), (6.0, 7.0)]}
+
+    def late(*args) -> dict:
+        return judged([measure("late", *args)], given)["measures"][0]
+
+    assert late()["unit"] == "absolute" and late()["chance"] == 1 / 16
+    assert late("may_lose", 2.0)["chance"] == 1 - 1 / 16 and late("may_lose", 1.0)["chance"] == 0.5
+    assert late("may_lose", "50 %")["chance"] == 1 - 1 / 16, "50 % of a mean of 3 is 1.5"
+    assert late("may_lose", "20 %")["chance"] == 1 / 16, "0.6"
+
+
+def test_ties_hold_across_the_runs_of_each_case():
+    """A deterministic program repeats each case's result on every run: more runs leave the n cases tied."""
+    got = judged([measure("rate")], {"rate": [(100.0, 103.0)] * 4}, seeds=(0, 1, 2))
+    assert got["measures"][0]["chance"] == 1 - 1 / 16 and got["measures"][0]["tied"] is True
+
+
+def test_gains_that_only_nearly_tie_keep_the_t_chance():
+    got = of_gains([measure("rate")], {"rate": [0.01, 0.01, 0.01, 0.0101]})["measures"][0]
+    assert got["tied"] is False and got["chance"] > 0.9999
+
+
+def test_the_sentence_of_gains_that_tie_says_what_the_cases_can_show():
+    keep = of_gains([measure("rate")], {"rate": [math.log(1.02)] * 4}, level=0.99)
+    assert keep["verdict"] == ("a gain on deliveries per hour is not shown (chance 94 %, the most 4 held-back cases can "
+                               "show when each moved by the same amount)")
+    use = of_gains([measure("rate")], {"rate": [math.log(1.02)] * 7}, level=0.99)
+    assert use["verdict"] == ("deliveries per hour gains at least 2.0 % (chance 99 %, the most 7 held-back cases can "
+                              "show when each moved by the same amount)")
+    worse = judged([measure("cost", "may_lose", "3 %")], {"cost": [(100.0, 104.0)] * 5})
+    assert worse["decision"] == "worse"
+    assert worse["verdict"] == ("loses more than the 3 % you allowed on cost (chance that it loses no more: 3 %, the "
+                                "least 5 held-back cases can show when each moved by the same amount)")
+    other = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")],
+                     {"rate": [math.log(1.02)] * 4, "cost": GAINS}, level=0.99)
+    assert other["read_on"] == 1 and other["verdict"].endswith("can show when each moved by the same amount)")
+    spread = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")],
+                      {"rate": gains_with(0.9), "cost": [0.0] * 4}, level=0.99)
+    assert spread["read_on"] == 1 and spread["verdict"] == "a gain on deliveries per hour is not shown (chance 90 %)"
+    gone = of_gains([measure("rate", "may_lose", "100 %")], {"rate": [0.01] * 4})
+    assert gone["decision"] == "use" and gone["chance"] == 1.0, "nothing left to lose: no bound of the cases"
+    assert gone["verdict"] == "deliveries per hour loses no more than the 100 % you allowed (chance over 99 %)"
 
 
 # -- properties ----------------------------------------------------------------
@@ -243,7 +336,7 @@ def test_the_order_of_the_measures_changes_only_a_tie():
     given = {kpi: [(100.0, 103.0 if kpi == "rate" else 100 * 100 / 103)] * 4 for kpi in tie}
     for measures in ([measure("rate"), measure("late")], [measure("late"), measure("rate")]):
         got = judged(measures, given)
-        assert got["measures"][0]["chance"] == got["measures"][1]["chance"] == 1.0 and got["read_on"] == 1
+        assert got["measures"][0]["chance"] == got["measures"][1]["chance"] == 1 - 1 / 16 and got["read_on"] == 1
 
 
 def test_a_reported_measure_changes_nothing_but_the_rows():
@@ -329,7 +422,8 @@ def test_a_pick_whose_every_run_gave_the_starting_points_result_is_keep():
     result = comparison.per_candidate["c"]
     assert result["identical"] is True and result["decision"] == "keep"
     assert result["holm"] == {"k": 3, "what": "picks", "own": "keep", "passed": True, "level": LEVEL}
-    allowed = compared([measure("cost", "may_lose", "3 %")], {"cost": [(7.0, 7.0)] * 4}).per_candidate["c"]
+    # Eight cases that tie at no loss: 1 - 1/256 of losing no more than 3 %, above the level (C1).
+    allowed = compared([measure("cost", "may_lose", "3 %")], {"cost": [(7.0, 7.0)] * 8}).per_candidate["c"]
     assert allowed["measures"]["decision"] == "use" and allowed["holm"]["own"] == "use"
     assert decision_of(allowed) == allowed["decision"] == "keep", "identical comes first"
     assert "**Keep: every run gave exactly the starting point's result.**" in render_markdown(comparison)
@@ -410,12 +504,13 @@ def test_whether_more_runs_can_help_is_asked_of_the_measure_the_answer_is_read_o
 # -- what it says --------------------------------------------------------------
 
 
-def _at_least(worst_pct: float, direction: str, spread: float = 0.002) -> list[float]:
-    """Four gains whose 5 % quantile is that percentage."""
+def _at_least(worst_pct: float, direction: str, spread: float = 0.002, level: float = LEVEL) -> list[float]:
+    """Four gains whose bound at `level` -- the 1 - level quantile of the posterior of their mean, Student's t
+    with 3 df around their mean, scale sd / 2 -- is that percentage: the mean is the bound plus t_3(level) scales."""
     shape = [-spread, -spread / 2, spread / 2, spread]
     goal = -math.log(1 - worst_pct / 100) if direction == "minimize" else math.log(1 + worst_pct / 100)
     assert pct_from_log(goal, direction) == pytest.approx(worst_pct)
-    return [goal - posterior_mean_t(shape).quantile_low(0.05) + x for x in shape]
+    return [goal + t_quantile(level, 3) * statistics.stdev(shape) / 2 + x for x in shape]
 
 
 def test_the_sentence_of_a_use():
@@ -434,20 +529,35 @@ def test_the_sentence_of_a_use():
 
 
 @pytest.mark.parametrize("worst, words", [
-    (0.04, "gains (by its 95 % bound less than 0.1 %)"), (0.06, "gains at least 0.1 %"),
+    (0.04, "gains (by its 98.33 % bound less than 0.1 %)"), (0.06, "gains at least 0.1 %"),
     (0.14, "gains at least 0.1 %"), (12.0, "gains at least 12.0 %")])
 def test_a_bound_never_reads_at_least_0(worst, words):
     got = of_gains([measure("rate")], {"rate": _at_least(worst, "maximize", 1e-5)})
     assert got["verdict"] == f"deliveries per hour {words} (chance over 99 %)"
 
 
+def test_the_bound_beside_a_pick_s_chance_is_at_its_own_level():
+    """Statistician 1, I1. Per-case gains of 2, 3.5, 3 and 2.5 % on a measure to raise: log gains with mean
+    0.027114 and sd 0.0062824, so scale 0.0031412 on 3 df. At 99 % the bound is the mean less t_3(0.99) =
+    4.5407 scales, 0.012851, a gain of 1.29 %; the 95 % bound (t_3(0.95) = 2.3534) would be 0.019721, 1.99 %.
+    The chance of a gain is far above both levels."""
+    d = [math.log(1 + p / 100) for p in (2.0, 3.5, 3.0, 2.5)]
+    post = posterior_mean_t(d)
+    assert post.mu == pytest.approx(0.027114, abs=1e-6) and post.scale == pytest.approx(0.0031412, abs=1e-7)
+    assert pct_from_log(post.mu - 4.5407 * post.scale, "maximize") == pytest.approx(1.2934, abs=1e-3)
+    at_99 = of_gains([measure("rate")], {"rate": d}, level=0.99)
+    assert at_99["measures"][0]["bound"] == pytest.approx(1.2934, abs=1e-3)
+    assert at_99["verdict"] == "deliveries per hour gains at least 1.3 % (chance over 99 %)"
+    assert at_99["measures"][0]["worst"] == pytest.approx(1.9917, abs=1e-3), "the 90 % range's low end stays"
+    at_95 = of_gains([measure("rate")], {"rate": d}, level=0.95)
+    assert at_95["verdict"] == "deliveries per hour gains at least 2.0 % (chance over 99 %)"
+
+
 @pytest.mark.parametrize("worst, unit, words", [(0.4, "h", "0.4 h"), (0.4321, "h", "0.43 h"), (1234.0, "min", "1200 min"),
                                                 (0.00321, "", "0.0032")])
 def test_a_bound_in_the_measures_own_units_has_two_significant_digits(worst, unit, words):
-    shape = [-0.01, -0.005, 0.005, 0.01]
-    d = [worst - posterior_mean_t(shape).quantile_low(0.05) + x for x in shape]
-    if worst < 0.01:
-        d = [worst] * 4
+    shape = [x * (1.0 if worst >= 0.01 else 1e-4) for x in (-0.01, -0.005, 0.005, 0.01)]
+    d = [worst + t_quantile(LEVEL, 3) * statistics.stdev(shape) / 2 + x for x in shape]
     given = {"late": [(0.0, -d[0])] + [(50.0, 50.0 - x) for x in d[1:]]}
     got = judged([measure("late", unit=unit)], given)
     assert got["measures"][0]["unit"] == "absolute"
@@ -457,7 +567,8 @@ def test_a_bound_in_the_measures_own_units_has_two_significant_digits(worst, uni
 def test_the_sentence_of_a_keep_names_the_measure_it_is_read_on():
     got = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")],
                    {"rate": GAINS, "cost": gains_with(0.91, at=-M)})
-    assert got["decision"] == "keep" and got["verdict"] == "a loss of more than 3 % on cost is not ruled out (chance 91 %)"
+    assert got["decision"] == "keep"
+    assert got["verdict"] == "a loss of more than 3 % on cost is not ruled out (chance that it loses no more: 91 %)"
     got = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")], {"rate": gains_with(0.91), "cost": GAINS})
     assert got["verdict"] == "a gain on deliveries per hour is not shown (chance 91 %)"
     near = of_gains([measure("rate")], {"rate": gains_with(0.98331)})
@@ -557,9 +668,11 @@ def test_a_level_is_never_a_number_of_the_page_s_own():
 
 
 def test_no_spread_is_no_division():
+    """And no certainty either (C1): eight cases that tie read 1 - 1/256 on both measures."""
     got = judged([measure("rate"), measure("cost", "may_lose", "3 %")],
-                 {"rate": [(100.0, 103.0)] * 4, "cost": [(100.0, 100.0)] * 4})
-    assert got["decision"] == "use" and got["chance"] == 1.0 and "(chance over 99 %)" in got["verdict"]
+                 {"rate": [(100.0, 103.0)] * 8, "cost": [(100.0, 100.0)] * 8})
+    assert got["decision"] == "use" and got["chance"] == 1 - 1 / 256
+    assert "(chance over 99 %, the most 8 held-back cases can show" in got["verdict"]
     assert statistics.stdev([c["gain"] for c in got["measures"][0]["per_case"]]) == 0.0
 
 
@@ -991,13 +1104,13 @@ def test_a_loss_of_exactly_what_is_allowed_is_a_tie():
             given = {kpi: [(s, s * (1 + sign * pct / 100)) for s in starts]}
             row = judged([measure(kpi, "may_lose", f"{pct} %")], given)["measures"][0]
             assert row["chance"] == 0.5, (kpi, pct)
-            for other, chance in ((pct + 0.01, 1.0), (pct - 0.01, 0.0)):
+            for other, chance in ((pct + 0.01, 1 - 1 / 32), (pct - 0.01, 1 / 32)):  # five cases that tie (C1)
                 beside = judged([measure(kpi, "may_lose", f"{other} %")], given)["measures"][0]
                 assert beside["chance"] == pytest.approx(chance, abs=1e-12), (kpi, pct, other)
     level = judged([measure("late", "may_lose", 0.3)], {"late": [(0.0, 0.3), (0.1, 0.4), (1e5, 1e5 + 0.3), (7.0, 7.3)]})
     assert level["measures"][0]["chance"] == 0.5, "a plain difference"
     small = judged([measure("late", "may_lose", 1e-14)], {"late": [(0.0, 2e-14), (0.0, 2e-14)]})["measures"][0]
-    assert small["chance"] == 0.0, "small numbers are numbers"
+    assert small["chance"] == 1 / 4, "small numbers are numbers: two cases that tie short of the line"
     spread = [(100.0, 103.0), (100.0, 103.0), (100.0, 103.0 + 1e-6)]
     near = judged([measure("cost", "may_lose", "3 %")], {"cost": spread})["measures"][0]
     assert near["chance"] == pytest.approx(posterior_mean_t([-math.log(m / s) for s, m in spread]).p_above(-M), abs=1e-3)

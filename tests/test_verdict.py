@@ -1471,8 +1471,10 @@ def test_a_pick_its_chances_would_pass_alone_but_not_as_one_of_three_says_so():
 
     words, result = _pick_words([measure("rate")], {"rate": gains_with(0.97)})
     assert result["holm"]["own"] == "use" and result["holm"]["passed"] is False and words["decision"] == "keep"
-    assert words["line"] == ("Keep: as the only check it would pass, but this study allows three: "
-                             f"{result['measures']['verdict']}.")
+    assert words["line"] == ("Keep: as the only check it would pass, but a pick needs 98.33 %: "
+                             f"{result['measures']['verdict']}."), "the level its comparison was declared with"
+    words, result = _pick_words([measure("rate")], {"rate": gains_with(0.97)}, level=0.994)
+    assert words["line"].startswith("Keep: as the only check it would pass, but a pick needs 99.4 %: ")
 
 
 def test_a_use_that_failed_more_runs_is_keep_in_its_own_sentence():
