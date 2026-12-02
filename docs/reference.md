@@ -2960,7 +2960,14 @@ stops `wait` and `watch`, never the run.
   Combinations table (`n`), the run's re-ranked documents (`others`), whether a
   point can be picked now and why not (`can_pick`, `why_not`; never from a
   re-ranked one) and `served` (`run`, `goal`, `written`, `searching`); without
-  one it answers in one sentence why ([app.md](app.md#for-developers)). It is written whenever a search ends, also one that
+  one it answers in one sentence why ([app.md](app.md#for-developers)). The
+  study page's Trade-off tab offers *Pick this point* where `can_pick` is true
+  (a point with full-case data, no limit broken, a gain of every measure, not the
+  starting point), and says `why_not` above its table otherwise; its panel shows
+  the plan of `GET …/pick` and sends the roles a person changed to `POST …/pick`.
+  In the Combinations table (`GET …/combinations`) each combination with a
+  finished pick of the run has `checked`, the decision of its latest pick (by its
+  `n`). It is written whenever a search ends, also one that
   was stopped, resumed or given more time, but not when it was aborted, its
   starting point has no full-case results or nothing but the starting point ran;
   a search that goes on first removes the one of its earlier end. A document that

@@ -71,7 +71,7 @@
     if (side.item.base) return html`<span>${marker(side)}today</span>`;
     // No glyph beside its marker: they are shapes of the same kind.
     var row = side.item.row, decided = kit.checked(row), best = !!row.best && S.isLive(), number = S.rowOf(side.item.id) ? EK.link(side.name, { href: S.linkTo({ view: "combinations", n: side.item.n }), cls: "in-line", attrs: { "data-act": "row", "data-arg": side.item.id, "aria-label": "Open combination " + side.name } }) : side.name;
-    return html`<span>${marker(side)}${number} ${decided || best ? EK.stateMark(row.state, { checked: decided, best: best }) : html`<span class="pill">${EK.stateWord(row.state)}</span>`}</span>`;
+    return html`<span>${marker(side)}${number} ${decided || best ? EK.stateMark(row.state, { checked: decided, pick: S.pickNameOf(side.item.id, decided), best: best }) : html`<span class="pill">${EK.stateWord(row.state)}</span>`}</span>`;
   }
   function headSlot(d) {
     var two = sides(d), gone = two.filter(function (s) { return d.gone[s.key] && !s.item.base; }), said = differWords(d);

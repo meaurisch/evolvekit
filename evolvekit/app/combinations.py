@@ -64,7 +64,9 @@ study's own order. `finished_s` is when its last run finished, in the seconds
 the run had been running. `by` is `"search"` for a value drawn without a model,
 `"ai"` for one a model wrote. `best` marks the row `verdict.best_so_far` names,
 and `checked` the one the final check checked, with the verdict document's
-decision; on every other row, and until the verdict decides, it is `None`.
+decision; on every other row, and until the verdict decides, it is `None`. Of a
+run that trades measures, `checked` is on every combination with a finished pick
+of the run, the decision of its latest (`_picked`).
 
 `core` is the document without `checked`, so the verdict document can read it;
 it is cached on the stamps of the run's files. `document` adds `checked`.
@@ -691,9 +693,35 @@ def document(root: Path, run: str, group: str | None = None) -> dict[str, Any]:
             name, folder = picked
             job = jobs.phase(folder)
     built = core(root, folder, job)
-    candidate, decision = _checked(root, run, name, job)
+    marks = _picked(root, run_dir, run) if name is None else None
+    if marks is None:
+        candidate, decision = _checked(root, run, name, job)
+        marks = {candidate: decision} if candidate is not None else {}
     return {**built, "run": run,
-            "rows": [{**{k: v for k, v in r.items() if k not in (ERROR, CUT)}, "checked": decision if r["id"] == candidate else None} for r in built["rows"]]}
+            "rows": [{**{k: v for k, v in r.items() if k not in (ERROR, CUT)}, "checked": marks.get(r["id"])} for r in built["rows"]]}
+
+
+def _picked(root: Path, run_dir: Path, run: str) -> dict[str, str] | None:
+    """Of a run that trades measures, each combination with a finished pick of the run in the study's `picks.json`
+    (`picks.finished`, whatever held-back cases it was checked on: the row is about this run) and the decision of its
+    latest by the ledger's `n`; none while none is finished. None for a run that trades no measures, and where there is
+    no ledger or it cannot be read: the final check's (`_checked`) then."""
+    from evolvekit.harness import picks
+
+    if not (Path(root) / picks.PICKS).is_file():  # no pick was ever declared: the study's own file is not read
+        return None
+    try:
+        if not run_study_of(root, run_dir).trades:
+            return None
+        found = picks.finished(root, run)
+    except (OSError, ValueError, HarnessError):  # picks.LedgerUnreadable among them
+        return None
+    marks: dict[str, str] = {}
+    for entry in sorted(found, key=lambda e: e["n"]):
+        marks.pop(entry["id"], None)
+        if entry.get("decision") in DECIDED:
+            marks[entry["id"]] = entry["decision"]
+    return marks
 
 
 def _checked(root: Path, run: str, group: str | None, job: dict[str, Any]) -> tuple[str | None, str | None]:

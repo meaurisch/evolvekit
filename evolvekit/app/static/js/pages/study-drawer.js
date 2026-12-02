@@ -65,7 +65,7 @@
     var measured = row.state === "out" ? figure(row) : "", origin = item.base ? [] : [cameFrom(row), row.by === "ai" ? "Proposed by AI" : ""].filter(Boolean);
     return html`${d.gone ? EK.notice("info", "It is no longer in this run. This is what it last said.") : ""}
       <h3 class="one-state">${item.base ? "" : html`<i class="state-g is-${row.state}" aria-hidden="true"></i>`}<span>${EK.figures(headline(item))}</span></h3>
-      ${decided || best ? html`<p>${EK.stateMark(row.state, { checked: decided, best: best })}</p>` : ""}
+      ${decided || best ? html`<p>${EK.stateMark(row.state, { checked: decided, pick: S.pickNameOf(item.id, decided), best: best })}</p>` : ""}
       ${row.why ? html`<p class="type-small">${row.why}</p>` : ""}
       ${measured ? html`<p class="type-small ink-2">${EK.capital(measured)} on the cases it ran${unchecked(row)}</p>` : ""}
       ${origin.length ? html`<p class="type-small ink-2">${EK.join(origin, " · ")}</p>` : ""}

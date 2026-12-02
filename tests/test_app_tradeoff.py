@@ -125,6 +125,39 @@ def test_a_pick_recorded_since_is_named_while_the_file_stays_as_it_was(root):
     assert path.read_bytes() == file
 
 
+def checked_picks(root: Path) -> list[str]:
+    """Three points of the run that the table has a row for, with picks of them in the ledger, out of their order: the
+    first picked twice (keep, then worse), the second once (use), the third still checked; a pick of another run's."""
+    start = on_disk(root)["start"]["id"]
+    rows = {row["id"] for row in combinations.document(root, "r1")["rows"]}
+    ids = [p["id"] for p in on_disk(root)["points"] if p["id"] != start and p["id"] in rows][:3]
+    assert len(ids) == 3
+    found = [an_entry(3, id=ids[0], decision="worse"), an_entry(1, id=ids[0], decision="keep"),
+             an_entry(2, id=ids[1], decision="use"), an_entry(4, id=ids[2], decision=None, state="checking"),
+             an_entry(5, id=ids[2], run="r0", decision="use", comparison="runs/r0/confirm/pick-5/comparison.json")]
+    for entry in found:
+        path = root / entry["comparison"]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}", encoding="utf-8")
+    write_ledger(root, *found)
+    return ids
+
+
+def test_each_checked_pick_of_the_run_says_its_answer_on_its_own_row(root):
+    ids = checked_picks(root)
+    checked = {row["id"]: row["checked"] for row in combinations.document(root, "r1")["rows"]}
+    assert (checked.pop(ids[0]), checked.pop(ids[1])) == ("worse", "use"), "the latest finished pick by its number"
+    assert set(checked.values()) == {None}, "one still checked, and another run's pick, say nothing here"
+    searching(root, "check")  # a pick's check goes on: the finished ones keep their answers
+    assert {row["id"]: row["checked"] for row in combinations.document(root, "r1")["rows"]}[ids[1]] == "use"
+
+
+def test_a_ledger_that_cannot_be_read_marks_no_pick_on_the_table(root):
+    checked_picks(root)
+    (root / "picks.json").write_text("{", encoding="utf-8")
+    assert {row["checked"] for row in combinations.document(root, "r1")["rows"]} == {None}
+
+
 def test_an_unreadable_ledger_serves_no_picks_and_says_why(root):
     (root / "picks.json").write_text("{", encoding="utf-8")
     document = served(root)

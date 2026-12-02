@@ -11,7 +11,7 @@ import json
 import re
 from typing import Any
 
-from test_app_page import _study
+from test_app_page import STATIC, _study
 
 SENTENCE = "Each point is a combination no other beats on every measure. Moving along it trades one measure for another."
 START = "g0-c0"
@@ -72,8 +72,9 @@ DRAW = """
     S.st.tradeoff = doc;
     if (o && o.ui) S.st.tradeoffUi = o.ui;
     if (o && o.kpis) S.st.h.kpis = o.kpis;
-    var view = String(S.viewHtml("tradeoff"));
-    return {view: view, points: (S.plotPoints.filter(function (g) { return g.el === "tradeoff"; })[0] || {points: []}).points};
+    var view = String(S.viewHtml("tradeoff")), group = S.plotPoints.filter(function (g) { return g.el === "tradeoff"; })[0] || {points: []}, acts = {};
+    group.points.forEach(function (p) { acts[p.id] = String(group.actions ? group.actions(p) : ""); });
+    return {view: view, points: group.points, acts: acts};
   }
 """
 
@@ -130,7 +131,7 @@ def test_two_measures_draw_the_sentence_the_curve_the_suggested_points_and_the_t
     assert 'data-act="tradeoff-sort"' in _between(table, "<thead", "</thead>")
 
     apart = _between(view, "Without full-case data")
-    assert "6" in _words(apart) and "tradeoff-sort" not in apart and "Pick this point" not in view
+    assert "6" in _words(apart) and "tradeoff-sort" not in apart and "Pick this point" not in apart
     assert "a: 9" in _words(apart) and "b: q" in _words(apart), "what differs from the starting point"
     assert "tradeoff-axes" not in view, "two measures: no switch"
     _clean(view, "two")
@@ -377,3 +378,203 @@ def test_on_a_phone_the_points_are_cards_and_nothing_scrolls_sideways():
     assert out["off"]["view"].count('<li class="tc-card') == 5 + 1
     for name, o in out.items():
         _clean(o["view"], name)
+
+
+# -- picking a point ------------------------------------------------------------------------------------------------
+
+
+def _plan(id: str = "g1-c1", **pick: Any) -> dict[str, Any]:
+    """A made-up plan document of a pick, as `GET …/pick?run=&id=` answers it (`jobs.pick_plan`)."""
+    roles = {"total": {"role": "must_gain", "value": None, "relative": True},
+             "picked": {"role": "may_lose", "value": 0.03, "relative": True}}
+    return {"id": id, "settings": {"a": 2, "b": "x"}, "goal": "tradeoff.json",
+            "cases": [{"name": "cases/h1.json", "digest": "1" * 64}, {"name": "cases/h2.json", "digest": "2" * 64}],
+            "measures": [{"kpi": "total", "says": "total cost", "unit": "eur", "direction": "lower"},
+                         {"kpi": "picked", "says": "items picked", "unit": "", "direction": "higher"}],
+            "roles": roles, "prefilled": copy.deepcopy(roles),
+            "words": ["total cost must gain", "items picked may lose up to 3 %"],
+            "gain_pct": {"total": 4.0, "picked": -2.0}, "noise_pct": {"total": 1.2, "picked": 1.2},
+            "notes": ["a made-up note the plan says as it is"], "reread_of": None,
+            "pick": {"n": 7, "ordinal": 2, "allowed": 3, "finishes": False, **pick}}
+
+
+def _offered(markup: str) -> list[str]:
+    return re.findall(r'data-act="tradeoff-pick" data-arg="([^"]+)"', markup)
+
+
+def test_a_point_is_offered_to_pick_only_where_the_server_allows_and_never_the_start():
+    pickable = _two()
+    pickable["points"][3]["broke"] = "gives up more than 8 % of total cost"  # g2-c3, on the curve, broke a limit
+    pickable["points"][2]["gain_pct"]["picked"] = None  # g1-c2: a measure without a gain
+    used = _two()
+    used["picks"] = {"allowed": 3, "left": 0, "used": [
+        {"n": n, "ordinal": n, "run": "r1", "id": i, "decision": "keep", "line": None, "roles": {}, "comparison": None}
+        for n, i in ((1, "g1-c1"), (2, "g1-c2"), (3, "g2-c3"))]}
+    used["can_pick"], used["why_not"] = False, "the three picks of this study are used, a made-up sentence of the server"
+    torn = _two()
+    torn["picks"], torn["can_pick"], torn["why_not"] = None, False, "tours/picks.json cannot be read, so no point can be checked"
+    out = _render({"pickable": pickable, "off": copy.deepcopy(pickable), "used": used, "torn": torn}, off={"ui": {"off": True}})
+    view = out["pickable"]["view"]
+    assert _offered(view) == ["g1-c1"], "full-case data, no limit broken, a gain of every measure"
+    assert "Pick this point" in _words(_between(view, "<tbody", "</tbody>"))
+    assert _offered(out["off"]["view"]) == ["g1-c1", "g2-c4"], "off the curve too; never the starting point"
+    assert _offered(out["pickable"]["acts"]["g1-c1"]) == ["g1-c1"] and "Details" in _words(out["pickable"]["acts"]["g1-c1"])
+    assert _offered(out["pickable"]["acts"][START]) == [] and _offered(out["pickable"]["acts"]["g2-c3"]) == []
+    assert _offered(_between(view, "Without full-case data")) == []
+    for name, doc in (("used", used), ("torn", torn)):
+        markup = out[name]["view"]
+        assert _offered(markup) == [] and all(_offered(a) == [] for a in out[name]["acts"].values()), name
+        assert _words(markup).count(doc["why_not"]) == 1, name
+        assert markup.index(doc["why_not"]) < markup.index('class="tc-table"'), "above the table"
+    for name, o in out.items():
+        _clean(o["view"], name)
+    phone = _render({"phone": _two()}, phone=True)["phone"]["view"]
+    assert _offered(phone) == ["g1-c1", "g1-c2", "g2-c3"], "a card each"
+
+
+PANEL = """
+  var answers = {get: [], post: []}, asked = [], sent = [], toasts = [], reread = 0, rerendered = 0, out = {};
+  function answer(list) {
+    var a = list.shift();
+    return a && a.error ? Promise.reject(new EK.ApiError(a.status, a.error)) : Promise.resolve(a);
+  }
+  EK.get = function (p) { asked.push(p); return answer(answers.get); };
+  EK.post = function (p, body) { sent.push([p, body]); return answer(answers.post); };
+  EK.toast = function (kind, text) { toasts.push([kind, text]); };
+  EK.rerender = function () { rerendered += 1; };
+  S.loadTradeoff = function () { reread += 1; return Promise.resolve(); };
+  function el(arg, value) { return {getAttribute: function (k) { return k === "data-arg" ? arg : null; }, value: value}; }
+  function tab() { return String(S.viewHtml("tradeoff")); }
+  function done() {
+    process.stdout.write(JSON.stringify({out: out, asked: asked, sent: sent, toasts: toasts, reread: reread, rerendered: rerendered}));
+  }
+"""
+
+
+def _panel(script: str, **given: Any) -> dict[str, Any]:
+    return _study(DRAW, PANEL, f"var doc = {json.dumps(_two())}, given = {json.dumps(given)};", """
+      answers.get = given.get || []; answers.post = given.post || [];
+      tradeoffStudy(["total", "picked"]);
+      S.st.tradeoff = doc;
+      var A = S.tradeoffActs();
+    """, script)
+
+
+def test_the_panel_says_the_plan_as_the_server_words_it_and_sends_exactly_the_edited_roles():
+    plan = _plan()
+    got = _panel("""
+      A["tradeoff-pick"](el("g1-c1")).then(function () {
+        out.panel = tab();
+        A["tradeoff-lose"](el("picked", "5 %"));
+        return A["tradeoff-check"]();
+      }).then(function () {
+        out.after = tab();
+        return A["tradeoff-pick"](el("g1-c1"));
+      }).then(function () {
+        A["tradeoff-role"](el("total", "report"));
+        A["tradeoff-role"](el("picked", "must_gain"));
+        out.switched = tab();
+        return A["tradeoff-check"]();
+      }).then(function () {
+        return A["tradeoff-pick"](el("g1-c1"));
+      }).then(function () {
+        A["tradeoff-role"](el("picked", "must_gain"));
+        A["tradeoff-role"](el("picked", "may_lose"));
+        return A["tradeoff-check"]();
+      }).then(function () {
+        return A["tradeoff-pick"](el("g1-c1"));
+      }).then(function () {
+        A["tradeoff-pick-close"]();
+        out.closed = tab();
+        done();
+      });""", get=[plan] * 4, post=[{"run": "r1", "pick": 7}] * 3)
+    assert got["asked"] == ["/api/studies/t/pick?run=r1&id=g1-c1"] * 4, "the plan of the point, of the run on screen"
+    panel = got["out"]["panel"]
+    words = _words(_between(panel, 'data-slot="tradeoff-pick"'))
+    assert "Pick 2 of 3: combination 2" in words, "its place among the picks as the server counts it"
+    assert "a made-up note the plan says as it is" in words
+    assert "Check this pick on the held-back cases" in words
+    assert re.search(r'<option value="must_gain" selected>must gain</option>', _between(panel, 'data-change="tradeoff-role" data-arg="total"', "</select>"))
+    lose = _between(panel, 'data-change="tradeoff-role" data-arg="picked"', "</select>")
+    assert re.search(r'<option value="may_lose" selected>may lose up to</option>', lose) and "only shown" in lose
+    assert re.search(r'data-input="tradeoff-lose" data-arg="picked"[^>]*value="3 %"', panel), "as a person types it"
+    assert 'data-input="tradeoff-lose" data-arg="total"' not in panel
+    assert "+4.0 %" in words and "−2.0 %" in words, "what the search showed of each measure"
+    assert got["sent"][0] == ["/api/studies/t/pick", {"run": "r1", "id": "g1-c1", "gain": [], "may_lose": {"picked": "5 %"}, "report": []}]
+    assert got["sent"][1][1] == {"run": "r1", "id": "g1-c1", "gain": ["picked"], "may_lose": {}, "report": ["total"]}
+    assert got["sent"][2][1] == {"run": "r1", "id": "g1-c1", "gain": [], "may_lose": {}, "report": []}, \
+        "a role put back as it was planned is no change"
+    assert 'data-input="tradeoff-lose" data-arg="picked"' not in got["out"]["switched"]
+    assert got["toasts"][0] == ["done", "The check of pick 2 of 3 started"] and got["rerendered"] == 3
+    assert 'data-slot="tradeoff-pick"' not in got["out"]["after"] and 'data-slot="tradeoff-pick"' not in got["out"]["closed"]
+    for name, markup in got["out"].items():
+        _clean(markup, name)
+
+
+def test_a_refused_pick_says_the_server_s_sentence_as_it_is_and_the_tab_is_read_again():
+    held = "pick 1 (g1-c2) of run r1 is not finished: finish its check first"
+    point = "that point broke a limit of the study"
+    got = _panel("""
+      A["tradeoff-pick"](el("g1-c1")).then(function () {
+        return A["tradeoff-check"]();
+      }).then(function () {
+        out.posted = tab();
+        return A["tradeoff-pick"](el("g1-c2"));
+      }).then(function () {
+        out.planned = tab();
+        done();
+      });""", get=[_plan(), {"error": point, "status": 409}], post=[{"error": held, "status": 409}])
+    for name, sentence in (("posted", held), ("planned", point)):
+        assert sentence in _words(_between(got["out"][name], 'data-slot="tradeoff-pick"')), name
+        _clean(got["out"][name], name)
+    assert got["reread"] == 2, "a fresh trade-off after each refusal"
+    assert got["toasts"] == [] and got["rerendered"] == 0
+
+
+def test_a_pick_that_finishes_one_keeps_its_roles_and_sends_none():
+    got = _panel("""
+      A["tradeoff-pick"](el("g1-c1")).then(function () {
+        out.panel = tab();
+        return A["tradeoff-check"]();
+      }).then(done);""", get=[_plan(finishes=True, ordinal=1, n=1)], post=[{"run": "r1", "pick": 1}])
+    panel = _between(got["out"]["panel"], 'data-slot="tradeoff-pick"')
+    assert "Pick 1 of 3" in _words(panel) and "it goes on with the roles it started with" in _words(panel)
+    selects = re.findall(r"<select[^>]*>", panel)
+    assert selects and all("disabled" in s for s in selects)
+    assert got["sent"][0][1] == {"run": "r1", "id": "g1-c1"}
+
+
+def test_a_checked_pick_s_row_in_combinations_is_named_by_its_pick():
+    doc = _two()
+    doc["picks"]["used"] = [
+        {"n": 4, "ordinal": 2, "run": "r1", "id": "g1-c2", "decision": "use", "line": None, "roles": {}, "comparison": None},
+        {"n": 2, "ordinal": 1, "run": "r1", "id": "g1-c2", "decision": "keep", "line": None, "roles": {}, "comparison": None},
+        {"n": 5, "ordinal": 3, "run": "r0", "id": "g2-c3", "decision": "worse", "line": None, "roles": {}, "comparison": None}]
+    out = _study(f"var doc = {json.dumps(doc)};", """
+      study();
+      S.st.tradeoff = doc;
+      var row = {id: "g1-c2", n: 3, state: "full", checked: "use", round: 1, measures: {}, settings: {}, differs: []};
+      var o = {cols: [{key: "state", label: "State", group: "fixed", frozen: true}], rows: [row], sort: {key: "n", dir: "asc"},
+               picks: [], href: function () { return "#"; }, pickOf: S.pickNameOf};
+      var said = {name: S.pickNameOf("g1-c2", "use"), other: S.pickNameOf("g1-c2", "worse"), run: S.pickNameOf("g2-c3", "worse"),
+        table: String(EK.comboTable(o).markup), card: EK.comboCard(row, o).cells[0], plain: String(EK.stateMark("full", {checked: "keep"}))};
+      S.st.tradeoff = null;
+      said.none = S.pickNameOf("g1-c2", "use");
+      process.stdout.write(JSON.stringify(said));""")
+    assert out["name"] == "pick 2" and out["other"] == "" and out["run"] == "" and out["none"] == ""
+    assert "Pick 2: use it" in _words(out["table"]) and "Pick 2: use it" in _words(out["card"])
+    assert _words(out["plain"]) == "Final check: keep", "a run that trades no measures as before"
+    assert "pickOf: S.pickNameOf" in (STATIC / "js" / "pages" / "study-table.js").read_text(encoding="utf-8")
+
+
+def test_see_the_trade_off_opens_the_tab_of_a_study_of_measures_too():
+    out = _study("""
+      study();
+      S.st.doc.study.goal = {measures: [{kpi: "total"}, {kpi: "picked"}]};
+      S.st.status = Object.assign(S.st.status, {phase: "done", final: {candidate: "g1-c1", decision: "keep"}});
+      S.st.results = {final: {decision: "keep", candidate: "g1-c1"}, held_back: {}, by_case: {held: []}, changed: [],
+        measures: [{label: "Total cost", unit: "eur", direction: "lower", goal: true, start: 10, best: 9, change_pct: 4, outcome: "better"},
+                   {label: "Items picked", unit: "", direction: "higher", start: 5, best: 4, change_pct: -2, outcome: "worse"}]};
+      process.stdout.write(JSON.stringify(String(S.overview())));""")
+    measures = _between(out, 'data-slot="measures"')
+    assert "See the trade-off" in _words(measures) and 'data-act="view"' in measures and 'data-arg="tradeoff"' in measures

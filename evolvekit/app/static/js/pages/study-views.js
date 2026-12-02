@@ -82,7 +82,7 @@
     if (!c) return ["", ""];
     // Once the final check decided, the one it checked carries its word, and no other card a judgement.
     row = row || c;
-    var pct = EK.changeOf(c), word = S.unread() ? "" : EK.checkedWord(row.checked), change = c.diff_stat ? diffWords(c.diff_stat) : "";
+    var pct = EK.changeOf(c), word = S.unread() ? "" : EK.checkedWord(row.checked, S.pickNameOf(p.id, row.checked)), change = c.diff_stat ? diffWords(c.diff_stat) : "";
     var head = "Combination " + c.n + " · round " + row.round + (word ? " · " + word : "");
     if (c.running) return [head, EK.stateWord("running"), change];
     if (c.excluded) return [head + " · left out", c.excluded, pct == null ? "" : searchChange(pct)];
@@ -250,7 +250,7 @@
         else if ((ev.key === "Enter" || ev.key === " ") && cursor >= 0) {
           ev.preventDefault();
           show(cursor, true);
-          var first = EK.$("#hover-card button[data-act='pick'], #hover-card button[data-act='unpick'], #hover-card button[data-act='details']");
+          var first = EK.$("#hover-card button[data-act='tradeoff-pick'], #hover-card button[data-act='pick'], #hover-card button[data-act='unpick'], #hover-card button[data-act='details']");
           if (first) first.focus({ preventScroll: true });
         }
       });

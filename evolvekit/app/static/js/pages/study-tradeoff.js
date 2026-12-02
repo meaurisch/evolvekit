@@ -3,7 +3,10 @@
    `{error, status}`, whose sentence is all the tab says): the curve's sentence and the document's notes, one chart
    (`EK.tradeoffChart`), the table of the points on the curve, those off it on request, and the points without
    full-case data apart. It computes no gain, curve, suggestion or decision: it scales the served numbers, sorts the
-   rows and says the served percentages. Picking a point is not here. */
+   rows and says the served percentages. A point is picked from its row, its card or its dot ("Pick this point", only
+   where the server's `can_pick` is true): a panel under the table says the pick's plan (GET …/pick, its words as the
+   server says them), takes a role per measure, and launches the check (POST …/pick); a refusal is said in the server's
+   sentence. */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -54,6 +57,29 @@
     });
     return out;
   }
+  /** How a combination's row names its checked pick (`checked`, the decision the combinations document gives it): "pick
+      2", the place the server gives the latest finished pick of this run of it (`picks.used`, by `n`), when that pick's
+      decision is the row's; "" otherwise, and on a study that trades no measures. */
+  function pickNameOf(id, checked) {
+    var d = S.st && S.st.tradeoff, best = null;
+    if (!d || d.error || !checked) return "";
+    var run = (d.served || {}).run || S.st.run;
+    (((d.picks || {}).used) || []).forEach(function (u) {
+      if (u && u.id === id && u.run === run && u.decision && (!best || u.n > best.n)) best = u;
+    });
+    return best && best.decision === checked ? "pick " + (best.ordinal || best.n) : "";
+  }
+  /** Whether a point is offered to pick: the server says a point of this run can be picked now (`can_pick`), and this one
+      has full-case data, broke no limit, has a gain of every measure and is not the starting point. Off the curve too:
+      the server takes it. */
+  function pickable(d, p) {
+    return d.can_pick === true && !!p && p.full_data === true && !p.broke && p.id !== startOf(d) &&
+      measures(d).every(function (m) { return gainOf(p, m.kpi) != null; });
+  }
+  function pickButton(d, p) {
+    return pickable(d, p) ? EK.button("Pick this point", { kind: "secondary", size: "s", act: "tradeoff-pick", arg: p.id,
+      label: "Pick this point, combination " + nameOf(d, p) }) : "";
+  }
   function suggestedOf(d) {
     var out = {};
     (d.suggested || []).forEach(function (s) { if (s && s.why) (out[s.id] = out[s.id] || []).push(s.why); });
@@ -83,7 +109,7 @@
     var d = S.st.tradeoff;
     if (!d) return S.slot("view", html`${goalChoice(null)}${empty(READING)}`);
     if (d.error) return S.slot("view", html`${goalChoice(null)}${empty(d.error)}`);
-    return html`${S.slot("tradeoff-head", head(d))}${S.slot("tradeoff-chart", chart(d))}${S.slot("tradeoff-table", table(d))}`;
+    return html`${S.slot("tradeoff-head", head(d))}${S.slot("tradeoff-chart", chart(d))}${S.slot("tradeoff-table", table(d))}${S.slot("tradeoff-pick", pickPanel(d))}`;
   }
   function empty(sentence) { return html`<div class="plot-empty"><p class="type-body">${sentence}</p></div>`; }
   /** The goal the curve is drawn under: the study's own, or a re-rank of the run (`others`); none without re-ranks. */
@@ -133,8 +159,9 @@
   }
   /** On a card that stays: its combination in full, where the table has it. */
   function dotActs(dot) {
-    var p = pointOf(S.st.tradeoff || {}, dot.id) || {};
-    return p.n != null ? html`<span class="actions">${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: dot.id })}</span>` : "";
+    var d = S.st.tradeoff || {}, p = pointOf(d, dot.id) || {}, pick = pickButton(d, p);
+    var details = p.n != null ? EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: dot.id }) : "";
+    return pick || details ? html`<span class="actions">${pick}${details}</span>` : "";
   }
 
   // ------------------------------------------------------------------ the table
@@ -163,7 +190,9 @@
     var rows = sorted(on, s).concat(ui().off ? sorted(off, s) : []), suggested = suggestedOf(d), picked = picksOf(d);
     var toggle = off.length ? EK.button(ui().off ? "Hide the points off the curve" : "Show the points off the curve (" + off.length + ")", { kind: "secondary", size: "s", act: "tradeoff-off",
       attrs: { "aria-expanded": ui().off ? "true" : "false" } }) : "";
-    var intro = html`<p class="type-small ink-2">Each measure in % against the starting point, + when better, as the search found it (not checked).</p>`;
+    // Why no point can be picked, once, above the table (of a re-ranked document it stands above the chart).
+    var why = d.can_pick !== true && d.why_not && !(d.served || {}).goal ? html`<p class="type-small ink-2 tc-why">${d.why_not}</p>` : "";
+    var intro = html`${why}<p class="type-small ink-2">Each measure in % against the starting point, + when better, as the search found it (not checked).</p>`;
     function arrow(m) { return s.kpi === m.kpi ? (s.best ? " ↓" : " ↑") : ""; }
     if (phone) {
       var sorts = html`<div class="actions tc-sort" role="group" aria-label="Sort by">${keys.map(function (m) {
@@ -172,10 +201,10 @@
       })}</div>`;
       var cards = rows.map(function (p) {
         var top = [html`<b>${numberCell(d, p)}</b>`, p.round != null ? "round " + p.round : "", (picked[p.id] || []).join(" · ")].filter(function (x) { return String(x); });
-        var note = noteOf(d, p, suggested);
+        var note = noteOf(d, p, suggested), pick = pickButton(d, p);
         return html`<li${EK.attrs({ class: "tc-card" + (p.on_curve ? "" : " is-off") })}><p class="tc-card-top">${EK.join(top, " · ")}</p>
           <ul class="tc-gains">${keys.map(function (m) { return html`<li>${EK.capital(saysOf(m))} <span class="num">${EK.gainWords(gainOf(p, m.kpi))}</span></li>`; })}</ul>
-          <p class="type-small ink-2">${differs(d, p)}</p>${note ? html`<p class="type-small">${note}</p>` : ""}</li>`;
+          <p class="type-small ink-2">${differs(d, p)}</p>${note ? html`<p class="type-small">${note}</p>` : ""}${pick ? html`<div class="actions">${pick}</div>` : ""}</li>`;
       });
       return html`${intro}${sorts}<ul class="tc-cards">${cards.length ? cards : html`<li class="type-small">No point is on the curve.</li>`}</ul>
         ${toggle ? html`<div class="actions">${toggle}</div>` : ""}${apart(d, all, true)}`;
@@ -187,12 +216,17 @@
     var body = rows.map(function (p) {
       return html`<tr${EK.attrs({ class: p.on_curve ? null : "is-off" })}><th scope="row">${numberCell(d, p)}</th><td>${p.round != null ? p.round : "–"}</td>
         <td class="tc-settings">${differs(d, p)}</td>${keys.map(function (m) { return html`<td class="num">${EK.gainWords(gainOf(p, m.kpi))}</td>`; })}
-        <td>${noteOf(d, p, suggested) || "–"}</td><td>${(picked[p.id] || []).join(" · ") || "–"}</td></tr>`;
+        <td>${noteOf(d, p, suggested) || "–"}</td><td>${pickedCell(d, p, picked)}</td></tr>`;
     });
     return html`${intro}
       <div class="tc-scroll"><table class="tc-table"><thead><tr><th scope="col">No.</th><th scope="col">Round</th><th scope="col">Differs from the starting point</th>${heads}<th scope="col">Note</th><th scope="col">Picked</th></tr></thead>
       <tbody>${body.length ? body : html`<tr><td colspan="${keys.length + 5}">No point is on the curve.</td></tr>`}</tbody></table></div>
       ${toggle ? html`<div class="actions">${toggle}</div>` : ""}${apart(d, all, false)}`;
+  }
+  /** A row's Picked cell: this run's picks of it, in the server's words, and "Pick this point" where it can be picked. */
+  function pickedCell(d, p, picked) {
+    var said = (picked[p.id] || []).join(" · "), pick = pickButton(d, p);
+    return pick ? html`${said ? html`<span class="tc-picked">${said}</span>` : ""}${pick}` : said || "–";
   }
   /** The points without full-case data, apart: their cases or time limit were others, so they are not compared; on a
       phone a card each. */
@@ -210,6 +244,121 @@
       ${rest.length > shown.length ? html`<p>${EK.link("Show all " + rest.length, { act: "tradeoff-partial" })}</p>` : ""}`;
   }
 
+  // ------------------------------------------------------------------ picking a point
+  /** The roles a person gives a measure, as the plan's `roles` name them. */
+  var ROLES = [["must_gain", "must gain"], ["may_lose", "may lose up to"], ["report", "only shown"]];
+  /** The pick being asked for on the tab: `{id, run, plan, roles: {kpi: {role, text}}, error}`; null when none is. */
+  function asking() { return S.st.tradeoffPick || null; }
+  /** What a role of the plan may lose, as a person types it: "3 %" of the starting point's value, else a number in the
+      measure's own units; "" for any other role. */
+  function loseText(role) {
+    if (!role || role.role !== "may_lose" || typeof role.value !== "number" || !isFinite(role.value)) return "";
+    return role.relative ? +(100 * role.value).toPrecision(10) + " %" : String(+role.value.toPrecision(10));
+  }
+  /** The roles as the person changed them from the plan's, as `POST …/pick` takes them: a role as it was planned is no
+      change, and is left to the server. */
+  function edits(plan, roles) {
+    var out = { gain: [], may_lose: {}, report: [] };
+    (plan.measures || []).forEach(function (m) {
+      var planned = (plan.roles || {})[m.kpi] || {}, now = roles[m.kpi] || {};
+      if (now.role === planned.role && (now.role !== "may_lose" || now.text === loseText(planned))) return;
+      if (now.role === "must_gain") out.gain.push(m.kpi);
+      else if (now.role === "may_lose") out.may_lose[m.kpi] = now.text;
+      else if (now.role === "report") out.report.push(m.kpi);
+    });
+    return out;
+  }
+  /** A refusal in the server's sentence, as it is; what never reached it in a sentence of the page's. */
+  function sentenceOf(err) {
+    return err instanceof EK.ApiError && err.message ? String(err.message) : "The app could not be reached just now; try again.";
+  }
+  /** The panel under the table: the pick's place among the study's picks and the point, the plan's notes as the server
+      words them, a role per measure (the plan's, to change), and the check. While the plan is read, one sentence; a
+      refusal, its sentence. */
+  function pickPanel(d) {
+    var at = asking();
+    if (!at || at.run !== ((d.served || {}).run || S.st.run)) return "";
+    var p = pointOf(d, at.id) || { id: at.id }, name = "combination " + nameOf(d, p), plan = at.plan;
+    var error = at.error ? EK.notice("error", at.error) : "";
+    var close = EK.button(plan ? "Cancel" : "Close", { kind: "secondary", act: "tradeoff-pick-close" });
+    if (!plan) {
+      return html`<section class="tc-pick" aria-labelledby="tc-pick-head"><h3 class="type-heading" id="tc-pick-head" tabindex="-1">Pick ${name}</h3>
+        ${error || html`<p class="type-small ink-2">Reading what a pick of ${name} would check.</p>`}<div class="actions">${close}</div></section>`;
+    }
+    var said = plan.pick || {}, fixed = !!said.finishes;
+    var place = said.ordinal != null && said.allowed != null ? "Pick " + said.ordinal + " of " + said.allowed + ": " + name : "Pick " + name;
+    var lines = (plan.measures || []).map(function (m) {
+      var r = at.roles[m.kpi] || {}, says = m.says || m.kpi;
+      var choose = html`<select class="input"${EK.attrs({ id: "tc-role-" + m.kpi, "data-change": "tradeoff-role", "data-arg": m.kpi, disabled: fixed,
+        "aria-label": "What the check asks of " + says })}>${ROLES.map(function (o) {
+        return html`<option${EK.attrs({ value: o[0], selected: r.role === o[0] })}>${o[1]}</option>`;
+      })}</select>`;
+      var lose = r.role === "may_lose" ? html`<input type="text" class="input tc-lose"${EK.attrs({ id: "tc-lose-" + m.kpi, "data-input": "tradeoff-lose", "data-arg": m.kpi,
+        value: r.text || "", placeholder: "3 %", disabled: fixed, autocomplete: "off", "aria-label": "How much " + says + " may lose" })}>${
+        m.unit && m.unit !== "%" ? html`<span class="type-small ink-2">% or ${m.unit}</span>` : ""}` : "";
+      return html`<li class="tc-role"><span class="tc-role-name">${EK.capital(says)} <span class="type-small ink-2"><span class="num">${EK.gainWords(gainOf(plan, m.kpi))}</span> in the search</span></span>
+        <span class="tc-role-ask">${choose}${lose}</span></li>`;
+    });
+    var notes = (plan.notes || []).filter(Boolean).concat(plan.reread_of != null && !fixed ? ["its answer is read from the runs of pick " + plan.reread_of + "; nothing new is run"] : []);
+    var check = d.can_pick === true || fixed ? EK.button("Check this pick on the held-back cases", { act: "tradeoff-check" }) : "";
+    return html`<section class="tc-pick" aria-labelledby="tc-pick-head"><h3 class="type-heading" id="tc-pick-head" tabindex="-1">${place}</h3>
+      ${fixed ? html`<p class="type-small">Its check was not finished: it goes on with the roles it started with.</p>` : ""}
+      <ul class="tc-roles">${lines}</ul>
+      ${fixed ? "" : html`<p class="type-small ink-2">A measure may lose a share of the starting point’s value (“3 %”) or an amount in its own units (“0.5”).</p>`}
+      ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
+      ${error}<div class="actions">${check}${close}</div></section>`;
+  }
+  /** Ask the server what a pick of the point would check (`GET …/pick`), in the panel; a refusal is said in its sentence,
+      and the trade-off is read again, which is what changed. */
+  function openPick(id) {
+    var st = S.st, d = st.tradeoff || {}, run = (d.served || {}).run || st.run;
+    var at = st.tradeoffPick = { id: id, run: run, plan: null, roles: null, error: null };
+    again();
+    toPanel();
+    return EK.get(EK.studyPath(st.slug, "/pick?run=" + EK.q(run) + "&id=" + EK.q(id))).then(function (plan) {
+      if (S.st !== st || st.tradeoffPick !== at) return;
+      at.plan = plan || {};
+      at.roles = {};
+      (at.plan.measures || []).forEach(function (m) {
+        var r = (at.plan.roles || {})[m.kpi] || {};
+        at.roles[m.kpi] = { role: r.role || "", text: loseText(r) };
+      });
+      again();
+    }, function (err) {
+      if (S.st !== st || st.tradeoffPick !== at) return;
+      at.error = sentenceOf(err);
+      again();
+      return S.loadTradeoff();
+    });
+  }
+  /** Launch the check of the pick (`POST …/pick`: the roles changed from the plan's, none for a pick that finishes one),
+      then the page goes on as after a final check is launched; a refusal stays in the panel, the trade-off read again. */
+  function sendPick() {
+    var st = S.st, at = asking();
+    if (!at || !at.plan || at.sending) return;
+    var said = at.plan.pick || {}, body = { run: at.run, id: at.id };
+    if (!said.finishes) Object.assign(body, edits(at.plan, at.roles || {}));
+    at.sending = true;
+    return EK.post(EK.studyPath(st.slug, "/pick"), body).then(function () {
+      at.sending = false;
+      if (S.st !== st) return;
+      st.tradeoffPick = null;
+      EK.toast("done", said.ordinal != null && said.allowed != null ? "The check of pick " + said.ordinal + " of " + said.allowed + " started" : "The check of the pick started");
+      EK.rerender();
+    }, function (err) {
+      at.sending = false;
+      if (S.st !== st || st.tradeoffPick !== at) return;
+      at.error = sentenceOf(err);
+      again();
+      return S.loadTradeoff();
+    });
+  }
+  /** The panel's heading takes the focus, so that what was opened is read. */
+  function toPanel() {
+    var head = document.getElementById("tc-pick-head");
+    if (head) { head.focus({ preventScroll: true }); head.scrollIntoView({ block: "nearest" }); }
+  }
+
   // ------------------------------------------------------------------ what is pressed
   function again() { S.st.lastPlot = ""; S.drawView(); }
   function tradeoffActs() {
@@ -225,9 +374,22 @@
       },
       "tradeoff-off": function () { ui().off = !ui().off; again(); },
       "tradeoff-partial": function () { ui().partial = true; again(); },
-      "tradeoff-row": function (el) { var id = el.getAttribute("data-arg"); S.showView("combinations", null, el); S.comboDrawer(id); }
+      "tradeoff-row": function (el) { var id = el.getAttribute("data-arg"); S.showView("combinations", null, el); S.comboDrawer(id); },
+      "tradeoff-pick": function (el) { return openPick(el.getAttribute("data-arg")); },
+      "tradeoff-role": function (el) {
+        var at = asking(), kpi = el.getAttribute("data-arg");
+        if (!at || !at.roles || !at.roles[kpi]) return;
+        at.roles[kpi].role = el.value;  // what it may lose stays, should it be asked again
+        again();
+      },
+      "tradeoff-lose": function (el) {  // as it is typed: no redraw, which would take the focus away
+        var at = asking(), kpi = el.getAttribute("data-arg");
+        if (at && at.roles && at.roles[kpi]) at.roles[kpi].text = el.value;
+      },
+      "tradeoff-check": function () { return sendPick(); },
+      "tradeoff-pick-close": function () { S.st.tradeoffPick = null; again(); }
     };
   }
 
-  Object.assign(S, { tradeoffHtml: tradeoffHtml, tradeoffActs: tradeoffActs });
+  Object.assign(S, { tradeoffHtml: tradeoffHtml, tradeoffActs: tradeoffActs, pickNameOf: pickNameOf });
 })();
