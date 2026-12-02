@@ -1,0 +1,24 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-11-29T12:00:00Z"},"title":"evolvekit study page v2","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1280,"h":1140,"title":"1 Running: Overview, light","expand":"fill"},
+"running-dark.dc.html":{"x":1360,"y":0,"w":1280,"h":1140,"title":"2 Running: Overview, dark","expand":"fill"},
+"running-phone-dark.dc.html":{"x":2720,"y":0,"w":390,"h":1800,"title":"3 Running: Overview, phone 390, dark"},
+"quiet-states.dc.html":{"x":3190,"y":0,"w":1280,"h":1300,"title":"4 Quiet states of the strip","expand":"fill"},
+"finished-use-light.dc.html":{"x":0,"y":2200,"w":1280,"h":1850,"title":"5 Finished, use it: Overview, light","expand":"fill"},
+"finished-use-phone-light.dc.html":{"x":1360,"y":2200,"w":390,"h":2500,"title":"6 Finished, use it: Overview, phone 390, light"},
+"finished-keep-dark.dc.html":{"x":1830,"y":2200,"w":1280,"h":1200,"title":"7 Finished, keep: strip and top of Overview, dark","expand":"fill"},
+"combos-6-light.dc.html":{"x":0,"y":5100,"w":1280,"h":1120,"title":"8 Combinations: the table, 6 settings, light","expand":"fill"},
+"combos-20x500-dark.dc.html":{"x":1360,"y":5100,"w":1280,"h":1180,"title":"9 Combinations: 20 settings x 500, dark","expand":"fill"},
+"combos-phone-light.dc.html":{"x":2720,"y":5100,"w":390,"h":1300,"title":"10 Combinations on a phone 390, light"},
+"one-and-two.dc.html":{"x":3190,"y":5100,"w":1280,"h":1000,"title":"11 One combination (drawer) and two side by side","expand":"fill"},
+"run-tab.dc.html":{"x":0,"y":6800,"w":1280,"h":1150,"title":"12 The run tab","expand":"fill"},
+"reserved.dc.html":{"x":1360,"y":6800,"w":1280,"h":860,"title":"13 Reserved places: Trade-off and AI","expand":"fill"}
+},
+"order":["Main.dc.html","running-dark.dc.html","running-phone-dark.dc.html","quiet-states.dc.html","finished-use-light.dc.html","finished-use-phone-light.dc.html","finished-keep-dark.dc.html","combos-6-light.dc.html","combos-20x500-dark.dc.html","combos-phone-light.dc.html","one-and-two.dc.html","run-tab.dc.html","reserved.dc.html"],
+"notes":{
+"t1":{"x":0,"y":-300,"text":"While it runs","kind":"title1","maxW":4470},
+"t2":{"x":0,"y":1900,"text":"Finished: the answer first","kind":"title1","maxW":3110},
+"t3":{"x":0,"y":4800,"text":"Combinations: one real table","kind":"title1","maxW":4470},
+"t4":{"x":0,"y":6500,"text":"The run, and the reserved places","kind":"title1","maxW":2640}
+},
+"designSystems":[]}

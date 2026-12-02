@@ -217,6 +217,7 @@ class Plan:
             "generations": self.generations, "rounds": self.rounds, "combinations": self.combinations,
             "screening": self.screening, "screen_cases": self.screen_cases,
             "screen_time_limit_s": self.screen_time_limit_s, "run_s": self.run_s,
+            "round_s": self.round_s,
             "final_check_s": self.final_check_s, "search_s": self.search_s, "max_hours": self.max_hours,
             "check_seeds": self.check_seeds, "hours": self.hours, "test_cases": self.test_cases,
             "blocked": self.blocked, "blocked_reason": BLOCKED_REASON if self.blocked else "",

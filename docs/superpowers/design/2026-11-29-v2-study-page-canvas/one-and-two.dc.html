@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One combination and two side by side</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#A84400}a:hover{color:#1A1218}
+.ek{--page:#FDFBFC;--panel:#F5EEF2;--raised:#FFFFFF;--ink1:#1A1218;--ink2:#5E525A;--ink3:#73666E;--rule:#E2D7DD;--edge:#8C7F87;--accent:#FF8A3D;--aink:#A84400;--aline:#C65300;--band:#FFE8D9;--good:#1D6B40;--good-t:#E1F1E6;--warn:#7A5400;--warn-t:#FDF0CF;--crit:#B02A2A;--crit-t:#FBE6DF;--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:100%;min-height:100%;background:var(--panel);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek h3,.ek p{margin:0}
+.ek button{font-family:inherit}
+.main{max-width:1280px;margin:0 auto;padding:28px 32px 48px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.mono{font-family:var(--mono);font-weight:500}
+.lnk{color:var(--aink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 15px/20px var(--sans);min-height:44px;padding:0 18px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);white-space:nowrap}
+.btn.p{background:var(--ink1);color:#FFFFFF}
+.x{width:40px;height:40px;border-radius:99px;border:1.5px solid var(--edge);background:transparent;display:grid;place-items:center;color:var(--ink1)}
+.drawer{background:var(--raised);border-radius:12px;box-shadow:0 0 0 1.5px #1A1218,0 8px 24px rgba(26,18,24,.16);padding:22px 24px;display:flex;flex-direction:column;gap:18px}
+.dh{display:flex;align-items:flex-start;gap:12px}
+.ttl{font:400 26px/32px var(--serif);margin:4px 0 6px}
+.h3{font:400 19px/24px var(--serif)}
+.sec{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--rule);padding-top:16px}
+.g{display:inline-block;width:10px;height:10px;border-radius:99px;flex:none}
+.g.failed{background:var(--crit);border-radius:2px;transform:rotate(45deg);width:9px;height:9px}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}
+.cells i{height:26px;border-radius:3px}
+.cells .lo{background:var(--good)}
+.cells .hi{background:var(--crit)}
+.cells .to{background:repeating-linear-gradient(135deg,var(--warn) 0 3px,var(--warn-t) 3px 7px)}
+.lg{display:flex;gap:16px;flex-wrap:wrap;font:400 13px/18px var(--sans);color:var(--ink2)}
+.lg span{display:inline-flex;align-items:center;gap:6px}
+.lg i{width:12px;height:12px;border-radius:2px}
+.chg{display:grid;grid-template-columns:170px minmax(0,1fr) 120px;gap:14px;align-items:center;padding:8px 0;border-top:1px solid var(--rule)}
+.chg:first-of-type{border-top:0}
+.rt{position:relative;height:26px}
+.rt .ax{position:absolute;left:0;right:0;top:12px;height:2px;background:var(--rule)}
+.rt .ar{position:absolute;top:11px;height:4px;background:var(--ink2);border-radius:2px}
+.rt .td{position:absolute;top:6px;width:14px;height:14px;border-radius:99px;border:2px solid var(--ink2);background:var(--raised);transform:translateX(-50%)}
+.rt .me{position:absolute;top:5px;width:16px;height:16px;border-radius:99px;background:var(--ink1);transform:translateX(-50%)}
+.rt .a{position:absolute;top:4px;width:18px;height:18px;border-radius:99px;background:var(--accent);border:2.5px solid var(--ink1);transform:translateX(-50%)}
+.rt .b{position:absolute;top:5px;width:16px;height:16px;border-radius:99px;background:var(--raised);border:3px solid var(--ink1);transform:translateX(-50%)}
+.vals{font:500 14px/20px var(--mono);text-align:right;white-space:nowrap}
+.vals s{text-decoration:none;color:var(--ink3)}
+.opt{display:flex;gap:6px}
+.opt span{font:600 13px/18px var(--sans);padding:3px 9px;border-radius:99px;border:1.5px dashed transparent;color:var(--ink3)}
+.opt .t{border-color:var(--ink2);color:var(--ink2)}
+.opt .n{background:var(--ink1);color:#FFFFFF}
+.opt .na{background:var(--accent);color:#1A1218;border:1.5px solid var(--ink1)}
+.opt .nb{border:2px solid var(--ink1);color:var(--ink1)}
+.pill{display:inline-flex;align-items:center;gap:6px;font:700 12px/18px var(--sans);padding:1px 9px;border-radius:99px;white-space:nowrap}
+.who{display:grid;grid-template-columns:repeat(3,auto);gap:16px;justify-content:start;align-items:center}
+.who span{display:inline-flex;align-items:center;gap:8px;font:600 14px/20px var(--sans)}
+.mk{display:inline-block;flex:none}
+.mrow{display:grid;grid-template-columns:120px minmax(0,1fr) 150px;gap:14px;align-items:center;padding:8px 0}
+.dp{position:relative;height:30px}
+.dp .ax{position:absolute;left:0;right:0;top:14px;height:2px;background:var(--rule)}
+.dp .lk{position:absolute;top:14px;height:2px;background:var(--ink1)}
+.dp .t0{position:absolute;top:6px;height:18px;width:2px;background:var(--ink2);transform:translateX(-1px)}
+.dp .a{position:absolute;top:6px;width:18px;height:18px;border-radius:99px;background:var(--accent);border:2.5px solid var(--ink1);transform:translateX(-50%)}
+.dp .b{position:absolute;top:7px;width:16px;height:16px;border-radius:99px;background:var(--raised);border:3px solid var(--ink1);transform:translateX(-50%)}
+.mv{font:500 13px/18px var(--mono);text-align:right;white-space:nowrap}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+</style>
+</helmet>
+<div class="ek">
+<main class="main">
+
+<section class="drawer" aria-label="Combination 131">
+<div class="dh">
+<div style="flex:1">
+<div class="kick">Combination 131 · round 11</div>
+<h2 class="ttl"><span class="g failed" style="margin-right:10px;vertical-align:4px"></span>Failed: 2 of 12 runs ran out of time</h2>
+<p class="sm">The limit is 5 min a run. It ran out on Wed-11 and Fri-13.</p>
+<p class="sm">No result, so it could not become the best. Came from <a class="lnk" href="#">combination 87</a>.</p>
+</div>
+<button class="x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+
+<div class="sec">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">Case by case</h3><span class="xs">12 study cases</span></div>
+<div class="cells" role="img" aria-label="12 cases: 7 lower tour length, 3 higher, 2 ran out of time."><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="hi"></i><i class="hi"></i><i class="hi"></i><i class="to"></i><i class="to"></i></div>
+<div class="lg"><span><i style="background:var(--good)"></i>7 lower</span><span><i style="background:var(--crit)"></i>3 higher</span><span><i style="background:repeating-linear-gradient(135deg,var(--warn) 0 3px,var(--warn-t) 3px 7px)"></i>2 out of time</span><span class="sp" style="flex:1"></span><a class="lnk" href="#">Show the 12 cases</a></div>
+<a class="lnk sm" href="#">What the failed runs printed</a>
+</div>
+
+<div class="sec">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">What it changed</h3><span class="xs">○ today ● this one · in the range tried</span></div>
+<div class="chg"><span class="sm" style="color:var(--ink1)">Candidate moves per stop</span><div class="rt"><span class="ax"></span><span class="ar" style="left:21.43%;width:67.86%"></span><span class="td" style="left:21.43%"></span><span class="me" style="left:89.29%"></span></div><span class="vals"><s>8</s> → <b>27</b></span></div>
+<div class="chg"><span class="sm" style="color:var(--ink1)">Stalled moves before a restart</span><div class="rt"><span class="ax"></span><span class="ar" style="left:19.19%;width:26.51%"></span><span class="td" style="left:19.19%"></span><span class="me" style="left:45.7%"></span></div><span class="vals"><s>2,000</s> → <b>4,624</b></span></div>
+<div class="chg"><span class="sm" style="color:var(--ink1)">Chance to accept a worse move</span><div class="rt"><span class="ax"></span><span class="ar" style="left:0%;width:64%"></span><span class="td" style="left:1%"></span><span class="me" style="left:64%"></span></div><span class="vals"><s>0.000</s> → <b>0.032</b></span></div>
+<div class="chg"><span class="sm" style="color:var(--ink1)">Starting tour</span><div class="opt"><span class="t">random</span><span class="n">nearest</span><span>sweep</span></div><span class="vals"><s>random</s> → <b>nearest</b></span></div>
+<span class="xs">As today: cooling rate 0.950, neighbourhood size 20</span>
+</div>
+
+<div class="acts"><button class="btn">Compare with another</button><button class="btn">Save its settings file</button></div>
+</section>
+
+<section class="drawer" aria-label="Two combinations side by side">
+<div class="dh">
+<div style="flex:1">
+<div class="kick">Side by side</div>
+<h2 class="ttl">87 and 14</h2>
+<p class="sm">They differ in 3 of the 6 settings. <a class="lnk" href="#">Compare with today instead</a></p>
+</div>
+<button class="x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<div class="who">
+<span><i class="mk" style="width:16px;height:16px;border-radius:99px;background:var(--accent);border:2.5px solid var(--ink1)"></i>87 <span class="pill" style="background:var(--accent);color:#1A1218">Final check: use it</span></span>
+<span><i class="mk" style="width:15px;height:15px;border-radius:99px;border:3px solid var(--ink1)"></i>14 <span class="pill" style="background:var(--good-t);color:var(--good)">Full look</span></span>
+<span><i class="mk" style="width:2px;height:16px;background:var(--ink2)"></i>today</span>
+</div>
+
+<div class="sec">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">Measures</h3><span class="xs">cases it learned from</span></div>
+<div class="mrow"><span class="sm" style="color:var(--ink1)">Tour length</span><div class="dp" role="img" aria-label="87: 3.8 % lower; 14: 2.6 % lower; today 412.6 km."><span class="ax"></span><span class="lk" style="left:65%;width:30%"></span><span class="t0" style="left:0%"></span><span class="b" style="left:65%"></span><span class="a" style="left:95%"></span></div><span class="mv"><b style="color:var(--good)">3.8</b> · 2.6 % lower</span></div>
+<div class="mrow"><span class="sm" style="color:var(--ink1)">Longest leg (km)</span><div class="dp" role="img" aria-label="87: 39.9; 14: 37.6; today 38.2."><span class="ax"></span><span class="lk" style="left:17.1%;width:65.8%"></span><span class="t0" style="left:34.3%"></span><span class="b" style="left:17.1%"></span><span class="a" style="left:82.9%"></span></div><span class="mv"><b>39.9</b> · 37.6 · <span style="color:var(--ink3)">38.2</span></span></div>
+<div class="mrow"><span class="sm" style="color:var(--ink1)">Late stops</span><div class="dp" role="img" aria-label="87: 2.4, same as today; 14: 3.1."><span class="ax"></span><span class="lk" style="left:26.7%;width:46.6%"></span><span class="t0" style="left:26.7%"></span><span class="a" style="left:26.7%"></span><span class="b" style="left:73.3%"></span></div><span class="mv"><b>2.4</b> · 3.1 · <span style="color:var(--ink3)">2.4</span></span></div>
+</div>
+
+<div class="sec">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">Settings that differ</h3><span class="xs">87 · 14 · today</span></div>
+<div class="chg"><span class="sm" style="color:var(--ink1)">Candidate moves per stop</span><div class="rt"><span class="ax"></span><span class="ar" style="left:14.29%;width:17.86%;background:var(--aline)"></span><span class="td" style="left:21.43%"></span><span class="b" style="left:32.14%"></span><span class="a" style="left:14.29%"></span></div><span class="vals"><b>6</b> · <b>11</b> · <s>8</s></span></div>
+<div class="chg"><span class="sm" style="color:var(--ink1)">Chance to accept a worse move</span><div class="rt"><span class="ax"></span><span class="ar" style="left:0%;width:64%;background:var(--aline)"></span><span class="b" style="left:1%"></span><span class="a" style="left:64%"></span></div><span class="vals"><b>0.032</b> · 0.000 · <s>0.000</s></span></div>
+<div class="chg"><span class="sm" style="color:var(--ink1)">Starting tour</span><div class="opt"><span class="nb">random</span><span class="na">nearest</span><span>sweep</span></div><span class="vals"><b>nearest</b> · random · <s>random</s></span></div>
+<p class="sm">3 settings are the same in both. <a class="lnk" href="#">Show them</a> · <a class="lnk" href="#">Case by case, both</a></p>
+</div>
+</section>
+
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

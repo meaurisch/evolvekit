@@ -24,7 +24,7 @@ import pytest
 from evolvekit.cli import main
 from evolvekit.config import load_config
 from evolvekit.search.driver import Driver
-from evolvekit.status import SCHEMA, build_status, render_text
+from evolvekit.status import SCHEMA, build_status, life_note, render_text, round_spread_s
 from tests.conftest import EXAMPLE_CONFIG
 
 NOW = datetime(2026, 9, 19, 12, 0, 0, tzinfo=timezone.utc)
@@ -221,6 +221,124 @@ def test_a_directory_from_before_the_event_log_is_unknown_not_wrong(tmp_path):
     assert document["progress"]["baseline"]["id"] == "g000-c0001"
 
 
+# -- quiet, silent, gone ---------------------------------------------------
+
+
+def _live_run(tmp_path, *, last_finished: float | None = None, duration: float = 10.0, **beat):
+    """A live run whose last run finished `last_finished` seconds ago."""
+    run = RunDir(tmp_path)
+    run.started(500)
+    if last_finished is not None:
+        run.evaluation("g001-c0001", last_finished, 5.0, duration=duration)
+    run.lock()
+    run.heartbeat(2, **{"phase": "evaluating", "generation": 1, **beat})
+    return run
+
+
+def test_a_run_whose_runs_finish_on_time_is_ok(tmp_path):
+    _live_run(tmp_path, last_finished=5)
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["state"] == "running" and health["note"] == "ok"
+    assert health["quiet_s"] == pytest.approx(5.0) and health["typical_run_s"] == pytest.approx(10.0)
+
+
+def test_nothing_finished_for_twice_a_typical_run_is_quiet(tmp_path):
+    _live_run(tmp_path, last_finished=19)
+    assert build_status(tmp_path, now=NOW)["health"]["note"] == "ok"
+    (tmp_path / "events.jsonl").unlink()
+    _live_run(tmp_path, last_finished=21)
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["note"] == "quiet" and health["quiet_s"] == pytest.approx(21.0)
+
+
+def test_without_a_typical_run_length_nothing_is_quiet(tmp_path):
+    _live_run(tmp_path)
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["typical_run_s"] is None and health["note"] == "ok"
+    assert health["quiet_s"] == pytest.approx(500.0), "since the session's first event"
+
+
+def test_an_old_heartbeat_of_a_live_process_is_silent(tmp_path):
+    run = _live_run(tmp_path, last_finished=5)
+    run.heartbeat(1800, phase="evaluating")
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["state"] == "stalled" and health["note"] == "silent"
+    assert health["over_limit_s"] is None and health["over_limit_of_s"] is None
+
+
+def test_a_run_a_minute_past_its_limit_is_silent(tmp_path):
+    run = _live_run(tmp_path)
+    run.event("eval_started", 661, candidate_id="g001-c0002", stage="full", seed=0,
+              private=False, timeout_s=600)
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["note"] == "silent" and health["over_limit_s"] == pytest.approx(61.0)
+    assert health["over_limit_of_s"] == 600, "the limit of that run"
+
+
+def test_the_limit_said_is_of_the_run_past_its_own_by_the_most(tmp_path):
+    run = _live_run(tmp_path)
+    for cid, running, limit in (("g001-c0002", 700, 600), ("g001-c0003", 150, 30), ("g001-c0004", 900, None)):
+        run.event("eval_started", running, candidate_id=cid, stage="full", seed=0, private=False,
+                  **({"timeout_s": limit} if limit else {}))
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["over_limit_s"] == pytest.approx(120.0) and health["over_limit_of_s"] == 30
+
+
+def test_a_process_that_is_gone_is_gone(tmp_path):
+    run = RunDir(tmp_path, pid=_dead_pid())
+    run.started(500)
+    run.lock()
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["state"] == "crashed" and health["note"] == "gone"
+    assert health["quiet_s"] is None, "a run that is not live has no quiet time"
+
+
+def test_a_run_a_person_interrupted_is_not_gone(tmp_path):
+    run = RunDir(tmp_path)
+    run.started(100)
+    run.event("run_interrupted", 10)
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["state"] == "interrupted" and health["note"] == "gone"
+    assert life_note(health) == "gone"
+    assert life_note(health, stopped_by_person=True) == "ok"
+
+
+def test_a_finished_run_is_ok(tmp_path):
+    run = RunDir(tmp_path)
+    run.started(100)
+    run.event("run_finished", 10, stop_reason="stop.patience reached")
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["note"] == "ok" and health["longest"] is None and health["over_limit_s"] is None
+
+
+def test_a_run_writing_its_changes_is_not_quiet(tmp_path):
+    _live_run(tmp_path, last_finished=100, phase="breeding")
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["quiet_s"] == pytest.approx(100.0) and health["note"] == "ok"
+
+
+def test_the_longest_run_in_flight_is_said_with_its_limit(tmp_path):
+    run = _live_run(tmp_path)
+    run.event("eval_started", 100, candidate_id="g001-c0002", stage="full", seed=0,
+              private=False, timeout_s=600)
+    run.event("eval_started", 20, candidate_id="g001-c0003", stage="full", seed=0,
+              private=False, timeout_s=30)
+    health = build_status(tmp_path, now=NOW)["health"]
+    assert health["longest"] == {"running_s": pytest.approx(20.0), "timeout_s": 30}
+    assert health["over_limit_s"] is None
+
+
+def test_the_total_of_runs_is_the_finished_and_the_failed(tmp_path):
+    run = _live_run(tmp_path)
+    run.event("eval_finished", 50, candidate_id="g001-c0002", stage="full", seed=0,
+              private=False, ok=False, attempt=1, duration_s=3.0)
+    run.evaluation("g001-c0002", 40, 5.0)
+    run.event("eval_finished", 30, candidate_id="g001-c0004", stage="full", seed=0,
+              private=False, ok=False, abandoned=True, duration_s=3.0)
+    evaluations = build_status(tmp_path, now=NOW)["health"]["evaluations"]
+    assert (evaluations["done"], evaluations["failed"], evaluations["total"]) == (1, 1, 2)
+
+
 # -- how long will it take? ------------------------------------------------
 
 
@@ -235,6 +353,7 @@ def test_the_eta_extrapolates_the_median_generation_and_says_so(tmp_path):
     eta = build_status(tmp_path, now=NOW)["health"]["eta"]
     assert eta["seconds"] == pytest.approx(60.0)  # 3 to go x median(10, 30)
     assert "3 generation(s) to go" in eta["basis"] and "stop rule" in eta["basis"]
+    assert eta["spread_s"] == pytest.approx(1.28 * 200 ** 0.5 * 3 ** 0.5), "two that took 10 and 30 s, three to go"
 
 
 def test_a_time_budget_that_ends_the_run_first_shortens_the_eta(tmp_path):
@@ -249,6 +368,7 @@ def test_a_time_budget_that_ends_the_run_first_shortens_the_eta(tmp_path):
     eta = build_status(tmp_path, now=NOW)["health"]["eta"]
     assert eta["seconds"] == pytest.approx(20.0, abs=2.0), "120 s of budget, 100 used: before the 60 s the generations need"
     assert "time budget" in eta["basis"]
+    assert eta["spread_s"] == 20.0, "it ends within a round of its time"
 
 
 def test_no_eta_is_invented_before_a_generation_has_finished(tmp_path):
@@ -257,7 +377,13 @@ def test_no_eta_is_invented_before_a_generation_has_finished(tmp_path):
     run.lock()
     run.heartbeat(1, phase="evaluating", generation=1)
     eta = build_status(tmp_path, now=NOW)["health"]["eta"]
-    assert eta["seconds"] is None and "nothing to extrapolate" in eta["basis"]
+    assert eta["seconds"] is None and "nothing to extrapolate" in eta["basis"] and eta["spread_s"] is None
+
+
+def test_the_spread_of_rounds_needs_two_and_is_never_nothing():
+    assert round_spread_s([], 3) is None and round_spread_s([600.0], 3) is None
+    assert round_spread_s([600.0, 600.0], 4) == pytest.approx(1.28 * 0.05 * 600 * 2), "rounds of one length may still vary"
+    assert round_spread_s([600.0, 700.0], 0) == 0.0
 
 
 def test_every_stopping_criterion_reports_how_far_along_it_is(tmp_path):

@@ -61,7 +61,10 @@
     return { head: "No answer", sub: s.line || "" };
   };
 
-  /** The caption under a range: the chance and the range's ends, or why there is no range. The range is
+  /** Why the chance of a keep that failed more runs than the starting point (`failed_more`) is not its answer. */
+  EK.failedMoreWords = function (n) { return "The chance does not decide: it failed " + EK.plural(n, "run") + " the starting point finished"; };
+
+  /** The caption of a range: the chance and the range's ends, or why there is no range. The range is
       the 90 % range (`range90`), named so, its low end the sentence's "at least" / "at worst" to the digit
       (decision 15); a use states its chance in figures even when almost certain. A comparison written
       before A1 (`posterior: false`, only `ci95`) keeps its own range and words for the chance. A keep that
@@ -71,7 +74,7 @@
     if (!r) return "One case: a number, no range";
     var range = EK.rangeWords(r[1], r[2], r[3], r[4]), legacy = s.posterior === false, rule = legacy ? 0.9 : 0.95;
     if (s.decision === "use" && !legacy && s.chance != null && s.chance >= 0.995) return "Almost certain: a chance over 99 % · " + range;
-    if (s.decision === "keep" && s.failed_more) return "The chance does not decide: it failed " + s.failed_more + " run" + (s.failed_more === 1 ? "" : "s") + " the starting point finished · " + range;
+    if (s.decision === "keep" && s.failed_more) return EK.failedMoreWords(s.failed_more) + " · " + range;
     if (s.decision === "keep" && s.chance != null && s.chance < rule) return (legacy ? "Chance under 90 % · " : "Chance under 95 % · ") + range;
     return s.chance != null ? EK.capital(EK.chanceWords(s.chance, s.posterior)) + " · " + range : range;
   };
