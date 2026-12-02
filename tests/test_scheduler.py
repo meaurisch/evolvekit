@@ -1331,4 +1331,4 @@ def test_a_launched_check_of_a_pick_counts_as_a_check(tmp_path, argv, counts):
     run_dir = tmp_path / "r1"
     run_dir.mkdir()
     (run_dir / jobs.LAUNCH).write_text(json.dumps({"pid": 7, "argv": ["study", "r1", *argv]}), encoding="utf-8")
-    assert scheduler._in_check(run_dir, "starting") is counts
+    assert jobs.in_check(run_dir, "starting") is counts  # the scheduler's, as master moved it

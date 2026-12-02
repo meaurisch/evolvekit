@@ -124,7 +124,9 @@ def test_the_document_is_the_standing_pick_s(two_picks):
     assert document["chance_words"] == read["chance_words"] and document["mean_pct"] == read["mean_pct"]
     assert [row["name"] for row in document["by_case"]] == ["cases/s2.json", "cases/s3.json", "cases/s4.json"] or [
         row["name"] for row in document["by_case"]] == ["s2", "s3", "s4"]
-    assert document["held_back"] == {"cases": 3, "runs_per_case": 3}
+    held = document["held_back"]  # master's counts of the rows (stage 3a): of the measure the answer is read on
+    assert {key: held[key] for key in ("cases", "runs_per_case")} == {"cases": 3, "runs_per_case": 3}
+    assert sum(held[key] for key in ("better", "worse", "same", "failed")) == 3
     assert document["changed"], "the settings of pick 1 against the starting point's"
     assert "why_keep" not in document
     strict(document)
