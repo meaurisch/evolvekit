@@ -40,6 +40,11 @@ Vectors are pooled the same way, per vector key and per element
 (`<kpi>_per_instance`, `<obj>_pct_of_baseline`, an evaluator's own list), each
 in its own units. The whole estimate is kept in `work/noise.json`.
 
+**The round's score** (`score.measures`, `_balance_estimate`): under the
+balance of the round a score is no weighted sum, so its noise is that of the
+score of every kept run (or of the calibration's runs, moved to the points of
+the curve), and is read anew with every balance.
+
 **The seed run again** (once per run and command stage, `Cascade._check_noise`;
 `preflight` at the final stage): when a stage's command has a `{seed}`, the
 seed is run once more on
@@ -60,11 +65,14 @@ from pathlib import Path
 from statistics import fmean, variance
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
-from evolvekit.evaluate.signature import round_significant
+from evolvekit.evaluate.signature import kept_names, round_significant
+from evolvekit.evaluate.tradeoff import SUM_SHARE, balance_score, unit_of
 from evolvekit.ledger import _atomic_write
 
 if TYPE_CHECKING:  # annotations only: this module stays a leaf
     from evolvekit.config import ScoreConfig, StageConfig
+    from evolvekit.evaluate.balance import Balance, BalanceBook
+    from evolvekit.evaluate.tradeoff import Measure, Start
     from evolvekit.evaluate.types import StageOutcome
 
 __all__ = [
@@ -75,6 +83,7 @@ __all__ = [
     "about_pct",
     "check_seeds",
     "check_stage",
+    "gain_per_unit",
     "measurable",
     "record_check",
     "run_duration",
@@ -88,6 +97,10 @@ SCHEMA = 2
 """2: per-seed `runs` per candidate (the two-way paired estimate). A file of
 another schema is no noise (no run was ever written with schema 1 outside the
 A2 branch)."""
+
+TOP = 8
+"""How many candidates the noise of the round's score is read from, the best by
+it (`Noise._balance_estimate`)."""
 
 
 @dataclass(frozen=True)
@@ -157,6 +170,56 @@ def _combined(ss: float, df: int, mean: float | None) -> _Paired:
 def _df_or_inf(df: float) -> float:
     """A df as the rules read it: `math.inf` when nothing was estimated."""
     return float(df) if df > 0 else math.inf
+
+
+def gain_per_unit(m: "Measure", start: "Start", base: float) -> float:
+    """The size of a gain (`tradeoff.gain_from`) per unit of the measure's
+    value, to first order at a stage where the starting point has `base`
+    (Decision 35): 1 in the absolute unit; in the log unit 1 over the stage's
+    own value, or over the final stage's (`start`, above 0) where that is at
+    or below 0 and has no logarithm."""
+    if unit_of(m, start) == "absolute":
+        return 1.0
+    return 1.0 / (base if base > 0 else start.values[m.kpi])
+
+
+def _gain_shift(m: "Measure", start: "Start", base: float, by: float) -> float:
+    """The gain of the starting point's value at a stage moved `by`: `s *
+    log1p(by / base)` in the log unit, its first order where there is no
+    logarithm, and `s * by` in the absolute unit."""
+    shift = by * gain_per_unit(m, start, base)
+    if unit_of(m, start) == "log" and base > 0 and shift > -1.0:
+        shift = math.log1p(shift)
+    return shift if m.direction == "higher" else -shift
+
+
+def _first_order(
+    gain: Mapping[str, float], balance: "Balance", measures: Sequence["Measure"], sigma: Mapping[str, float]
+) -> float:
+    """The variance of `tradeoff.balance_score` at `gain` to first order, with
+    independent noise of sd `sigma` per measure in gains:
+
+        sum_k (dS/dg_k)^2 sigma_k^2,  dS/dg_k = ([k is worst off] c_k + 0.05) / (hi_k - lo_k)
+        c_k = 1 / w_k for f_k >= 0, else w_k
+
+    Where several measures are worst off alike (the starting point before
+    there is a curve: 0 on each) the score has no gradient, and the largest of
+    the branches stands, whatever the measures' order. The true variance there
+    is below it (of two branches `a` and `b` of independent noise it is
+    `(a + b) * (1/2 - 1/2pi)`, at most 0.68 of the larger, but not always
+    below the smaller)."""
+    parts, steps, shares = [], [], []
+    for m in measures:
+        low, high = balance.ranges[m.kpi]
+        f, weight, unit = (gain[m.kpi] - low) / (high - low), balance.weights[m.kpi], sigma[m.kpi] / (high - low)
+        parts.append(f / weight if f >= 0 else f * weight)
+        steps.append((1.0 / weight if f >= 0 else weight) * unit)
+        shares.append(SUM_SHARE * unit)
+    worst = min(parts)
+    return max(
+        math.fsum((share + (steps[n] if n == k else 0.0)) ** 2 for n, share in enumerate(shares))
+        for k, part in enumerate(parts) if part == worst
+    )
 
 
 def _empty_stage() -> dict[str, Any]:
@@ -334,6 +397,9 @@ class Noise:
     def __init__(self, path: Path | None = None) -> None:
         self.path = Path(path) if path is not None else None
         self._stages: dict[str, dict[str, Any]] = {}
+        self.book: "BalanceBook | None" = None
+        """The balances of a run that trades measures (`score.measures`): what
+        its score is in this round. The cascade sets it; None in any other run."""
         self._paired_cache: dict[tuple, _Paired] = {}
         """The two-way estimates read since the last change: each is a pass
         over every candidate's runs, and the twin rule reads one per number."""
@@ -594,6 +660,17 @@ class Noise:
         value = self._kpi_pool(key, kpi).across()
         return math.sqrt(value) if value is not None else 0.0
 
+    def calibration(self, key: str, kpi: str) -> tuple[float, int, list[float]] | None:
+        """What the seed's extra runs alone say of `kpi`, whatever the stage's
+        repeatability: the sd of one run of the stage-level value, its degrees
+        of freedom, and the runs' values; `None` when they were not made."""
+        entry = self._stages.get(key, {}).get("kpis", {}).get(kpi, {})
+        across = entry.get("across", {}).get(CALIBRATION_ID)
+        if across is None or across["runs"] < 2:
+            return None
+        values = entry["runs"].get(CALIBRATION_ID, {}).get("values", [])
+        return math.sqrt(across["var"]), across["runs"] - 1, list(values)
+
     def vector_sd(self, key: str, vector_key: str, index: int) -> float | None:
         """`sd` for one element of a vector KPI, in that vector's units;
         `None` when nothing is known about that element."""
@@ -696,25 +773,45 @@ class Noise:
         """The degrees of freedom behind `vector_cv`."""
         return _df_or_inf(sum(df for _, df in self._vector_ratios(key, vector_key, across=across)))
 
-    def _score_runs(self, key: str, weights: Mapping[str, float]) -> list[tuple[list[int], list[float]]]:
-        """Per candidate that kept runs of every weighted KPI on the same
-        seeds: `(seeds, Σ w_k · x_k per run)`, the score's own per-run values.
-        The calibration's runs count only while no candidate has such values,
-        and never on a repeatable stage (as for every accessor)."""
-        entries = [self._stages.get(key, {}).get("kpis", {}).get(kpi) for kpi in weights]
+    def _joint_runs(self, key: str, kpis: Iterable[str]) -> dict[str, tuple[list[int], list[tuple[float, ...]]]]:
+        """Per candidate that kept runs of every one of `kpis` on the same
+        seeds: `(seeds, the KPIs' values per run)`; the calibration's runs
+        too, under its own id."""
+        entries = [self._stages.get(key, {}).get("kpis", {}).get(kpi) for kpi in kpis]
         if any(entry is None for entry in entries):
-            return []
-        tables: dict[str, tuple[list[int], list[float]]] = {}
+            return {}
+        tables: dict[str, tuple[list[int], list[tuple[float, ...]]]] = {}
         for cid, first in entries[0]["runs"].items():  # type: ignore[index]
             rows = [entry["runs"].get(cid) for entry in entries]  # type: ignore[index]
             if any(row is None or row["seeds"] != first["seeds"] for row in rows):
                 continue
-            values = [sum(w * row["values"][j] for w, row in zip(weights.values(), rows))
-                      for j in range(len(first["seeds"]))]
-            tables[cid] = (list(first["seeds"]), values)
-        if CALIBRATION_ID in tables and (len(tables) > 1 or self.repeatable(key)):
-            del tables[CALIBRATION_ID]
-        return list(tables.values())
+            tables[cid] = (list(first["seeds"]), list(zip(*(row["values"] for row in rows))))
+        return tables
+
+    def _score_runs(self, key: str, weights: Mapping[str, float]) -> list[tuple[list[int], list[float]]]:
+        """Per candidate with joint runs of every weighted KPI (`_joint_runs`):
+        `(seeds, Σ w_k · x_k per run)`, the score's own per-run values. The
+        calibration's runs count only while no candidate has such values, and
+        never on a repeatable stage (as for every accessor)."""
+        joint = self._joint_runs(key, weights)
+        if CALIBRATION_ID in joint and (len(joint) > 1 or self.repeatable(key)):
+            del joint[CALIBRATION_ID]
+        return [
+            (seeds, [sum(w * x for w, x in zip(weights.values(), xs)) for xs in runs])
+            for seeds, runs in joint.values()
+        ]
+
+    def _runs_variance(self, key: str, tables: list[tuple[list[int], list[float]]]) -> tuple[float | None, int]:
+        """One run's variance and its df from candidates' per-run values: two-way
+        on a repeatable stage, else across seeds per candidate."""
+        if self.repeatable(key):
+            ss, df, _, _ = _two_way(tables)
+            return (ss / df if df > 0 else None), df
+        replicated = [values for _, values in tables if len(values) >= 2]
+        return (
+            fmean(variance(v) for v in replicated) if replicated else None,
+            sum(len(v) - 1 for v in replicated),
+        )
 
     def _score_estimate(self, key: str, score: "ScoreConfig") -> tuple[float, float]:
         """One run's score variance and its df (Decision 18b). One KPI: its
@@ -723,7 +820,10 @@ class Noise:
         repeatable stage -- so the covariance of the measures is in, and the
         df is exact; a calibration's three runs are such values too (2 df).
         Without any (a file from before them): `Σ w_k² sd_k²`, on the
-        smallest of the measures' df."""
+        smallest of the measures' df. With `score.measures`: the round's
+        score (`_balance_estimate`)."""
+        if score.measures:
+            return self._balance_estimate(key)
         weights = dict(score.weights or {score.objective: 1.0})
         if len(weights) == 1:
             (kpi, w), = weights.items()
@@ -731,15 +831,7 @@ class Noise:
         cached = self._paired_cache.get(("score", key, tuple(sorted(weights.items())), bool(self.repeatable(key))))
         if cached is not None:
             return cached.var or 0.0, _df_or_inf(cached.df)
-        tables = self._score_runs(key, weights)
-        var: float | None
-        if self.repeatable(key):
-            ss, df, _, _ = _two_way(tables)
-            var = ss / df if df > 0 else None
-        else:
-            replicated = [values for _, values in tables if len(values) >= 2]
-            var = fmean(variance(v) for v in replicated) if replicated else None
-            df = sum(len(v) - 1 for v in replicated)
+        var, df = self._runs_variance(key, self._score_runs(key, weights))
         if var is None:
             var = sum(w * w * self.sd(key, kpi) ** 2 for kpi, w in weights.items())
             dfs = [self.df(key, kpi) for kpi in weights if self.sd(key, kpi) > 0]
@@ -748,11 +840,125 @@ class Noise:
         self._paired_cache[("score", key, tuple(sorted(weights.items())), bool(self.repeatable(key)))] = found
         return var, _df_or_inf(df)
 
+    def _balance_estimate(self, key: str) -> tuple[float, float]:
+        """One run's variance of the round's score at stage `key`, and its df:
+        `S(x)`, the score of a run's values under the current balance. 0 (df
+        infinite) without a balance or the starting point's values there.
+
+        From the first of these there is:
+
+        * **kept runs**: `S(x_cj)` of every run of the `TOP` candidates with
+          the highest `S` of their mean values (all of them when there are
+          fewer; ties by id), then as a weighted sum's per-run values
+          (`_runs_variance`), covariance and kinks included: at 8 candidates
+          of n runs `8 (n - 1)` df, two-way `7 (n - 1)`. A candidate with a
+          run that has no gain (a value at or below 0 of a positive measure)
+          is left out, and one with exactly the runs of another, in every
+          measure (a twin), is the same row: the two-way residual of rows with
+          the same draws is 0. The score's slope changes by `1 / w^2` at the low end
+          of a range, so the noise of the combinations below it is not that of
+          the top, where the score is read. Normal runs vary about their mean
+          independently of it, and the two-way residual of the rows' means, so
+          choosing by `S` of the means costs no bias; choosing by the mean of
+          `S` would choose the quiet ones (the kink lowers the others').
+        * **the calibration**: the seed's runs may be of one instance, so what
+          they say is how far each lies from their mean. These deviations, as
+          gains over the stage's starting value (`_gain_shift`), are put at
+          every point of `book.points` (where promotion and the elite rule
+          read the score); the mean of the points' variances. `n - 1` (2) df:
+          one set of draws, however many points.
+        * **the measures' own noise** to first order (`_first_order`), the
+          mean over the points, on the smallest of the df that have noise.
+
+        **What holds, and how far.** A stage's score is `S` of the mean over
+        its runs, and `score_sd` reads its sd as that of `S` of one run over
+        `√seeds`: the same to first order in the noise, and exactly where `S`
+        is linear over it or at a kink itself (`S` is homogeneous around it).
+        A run reaches a kink from farther off than the mean of several does,
+        and that near one differs. The kinks: where two measures are worst off
+        alike, and at the low end of a range, where a slope goes from `1 / w`
+        to `w`. Measured
+        (`test_how_often_an_equal_combination_is_left_out_of_the_band_...`: 30
+        candidates of 3 runs, with and without losers among them, balances from
+        0.95 and 0.05 to equal, noise per run 2 % on gains of 30 % or 4 %,
+        independent or not): 0.73 to 1.14 times the top 8's true sd (their
+        root mean square) with two measures, 0.62 to 1.04 with three. Lowest
+        where a run's noise is half of all there is to gain and the measures'
+        noise goes against each other, and with two measures where nearly all
+        weight is on one whose gains are large against its noise while the
+        other's are not. The df counts draws; where one or two steep
+        candidates are most of the variance (0.95 on one measure, wide gains)
+        it is less in effect, and the estimate scatters by up to 0.6.
+
+        On a repeatable stage what the seeds share does not cancel between
+        two candidates on different branches of the score: the two-way
+        residual is their difference's noise on average over the pairs, and
+        0.5 to 4 times a single pair's own.
+
+        The calibration's variance is the points' true one (0.91 to 1.13, SE
+        0.06). The first order alone gives 1.1 to 15 times the true sd (the
+        ends of the curve lie on the low end of a range): the last resort."""
+        book = self.book
+        balance = None if book is None else book.current
+        start = None if book is None else book.start
+        if book is None or balance is None or start is None or key not in book.starts:
+            return 0.0, math.inf
+        kpis, bases, points = [m.kpi for m in book.measures], book.starts[key], book.points(key)
+        cache = (
+            "balance", balance.round, key, bool(self.repeatable(key)),
+            *(tuple(each[kpi] for kpi in kpis)
+              for each in (balance.weights, balance.ranges, start.values, bases, *points)),
+        )
+        cached = self._paired_cache.get(cache)
+        if cached is not None:
+            return cached.var or 0.0, _df_or_inf(cached.df)
+
+        def scored(gain: Mapping[str, float]) -> float:
+            return balance_score(gain, balance.ranges, balance.weights, book.measures)
+
+        joint = self._joint_runs(key, kpis)
+        calibration = joint.pop(CALIBRATION_ID, None)
+        if self.repeatable(key):
+            calibration = None
+        ranked = []
+        for cid, (seeds, runs) in joint.items():
+            means = [fmean(column) for column in zip(*runs)]
+            gains = [book.gains(key, dict(zip(kpis, xs))) for xs in (means, *runs)]
+            if len(runs) >= 2 and all(gain is not None for gain in gains):
+                of_means, *values = (scored(gain) for gain in gains)  # type: ignore[arg-type]
+                ranked.append((-of_means, cid, (tuple(seeds), tuple(runs)), (seeds, values)))
+        ranked.sort(key=lambda each: each[:2])  # ties by id: a resumed run reads the file in another order
+        distinct: dict[tuple, tuple[list[int], list[float]]] = {}
+        for _, _, drawn, table in ranked:
+            distinct.setdefault(drawn, table)
+        var, df = self._runs_variance(key, list(distinct.values())[:TOP])
+        if var is None and calibration is not None and len(calibration[1]) >= 2:
+            runs = calibration[1]
+            means = [fmean(column) for column in zip(*runs)]
+            shifts = [
+                {m.kpi: _gain_shift(m, start, bases[m.kpi], x - mean) for m, x, mean in zip(book.measures, xs, means)}
+                for xs in runs
+            ]
+            var = fmean(
+                variance([scored({kpi: point[kpi] + shift[kpi] for kpi in kpis}) for shift in shifts])
+                for point in points
+            )
+            df = len(runs) - 1
+        if var is None:
+            sigma = {m.kpi: self.sd(key, m.kpi) * gain_per_unit(m, start, bases[m.kpi]) for m in book.measures}
+            var = fmean(_first_order(point, balance, book.measures, sigma) for point in points)
+            dfs = [self.df(key, kpi) for kpi in kpis if sigma[kpi] > 0]
+            df = min(dfs) if dfs else 0  # type: ignore[assignment]
+        self._paired_cache[cache] = _Paired(var, df, None)
+        return var, _df_or_inf(df)
+
     def score_sd(self, key: str, score: "ScoreConfig", seeds: int) -> float:
         """One candidate's stage score, a mean over `seeds` runs: the sd of
         one run's weighted sum (`_score_estimate`) over `√seeds`, over
         `score.weights` only: the penalty terms are taken to carry no noise.
-        Levels compare goal by goal and have no such sum: 0."""
+        Levels compare goal by goal and have no such sum: 0. With
+        `score.measures` it is the round's score, at first order in the noise
+        (`_balance_estimate`)."""
         if score.levels:
             return 0.0
         var, _ = self._score_estimate(key, score)
@@ -1001,13 +1207,15 @@ def record_check(
     objective: str,
     digits: int,
     ignore: Iterable[str] = (),
+    kept: Iterable[str] = (),
 ) -> Check | None:
     """Compare the seed's first run on seed 0 (`first`, its outcome at
     `stage`) with the repeat (`extra`, the outcome of `check_seeds(stage)` on
     `check_stage(stage, first)`), and record what that says in `noise`.
 
     Repeatable iff every KPI the repeat reported (but `ignore`d ones, which
-    are not about behaviour: a run time) equals the first run's after
+    are not about behaviour: a run time, and `kept` ones, which nothing
+    compares; their noise is calibrated with the others') equals the first run's after
     `round_significant(·, digits)`; set on `key` and `key/private` (the same
     command). At `seeds: 1` the three runs -- first, repeat, seed 1 --
     calibrate `key` (`Noise.calibrate`). `None`, and nothing recorded, when
@@ -1017,7 +1225,8 @@ def record_check(
         return None
     j0, e0 = first.seed_list.index(0), extra.seed_list.index(0)
     index = _median_index(stage, first)
-    skip = set(ignore)
+    dropped = kept_names(kept)
+    skip = set(ignore) | dropped
     names = list(first.instance_names)
     m = len(names) if index is not None else 1
 
@@ -1050,6 +1259,8 @@ def record_check(
         # An evaluator's own lists on a stage without instances are part of
         # what it does, as in the behaviour signature.
         for name, rows in extra.seed_vectors.items():
+            if name in dropped:
+                continue
             base_rows = first.seed_vectors.get(name)
             if not base_rows or len(base_rows) <= j0 or len(rows) <= e0 or len(rows[e0]) != len(base_rows[j0]):
                 continue

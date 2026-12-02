@@ -10,12 +10,12 @@ import yaml
 
 from evolvekit.config import build_config
 from evolvekit.harness import HarnessError
-from evolvekit.harness.compile import OPERATORS, OPERATORS_WITH_AI, compile_study, write_run
+from evolvekit.harness.compile import OPERATORS, OPERATORS_WITH_AI, compile_study, runner_input, write_run
 from evolvekit.harness.manifest import load_harness
 from evolvekit.harness.plan import Plan, make_plan
 from evolvekit.harness.study import Study
-from harness_toy import MANIFEST, write_toy_harness
-from test_study import APPLICATION, EXAMPLE, _study_folder, _with
+from harness_toy import MANIFEST, TEMPLATES, write_toy_harness
+from test_study import APPLICATION, EXAMPLE, TRADED, _study_folder, _with
 
 
 @pytest.fixture(scope="module")
@@ -191,3 +191,101 @@ def test_without_recommended_settings_the_first_two_declared_become_the_axes(tmp
     document = _with(vary__settings={"crash": {"fixed": False}}, constraints=[])
     config, _ = _compile(tmp_path, harness, document)
     assert [d["param"] for d in config["search"]["archive"]["descriptors"]] == ["a_values", "b_boost"]
+
+
+# -- every measure the harness declares is kept ----------------------------------
+
+
+def _on_total():
+    return _with(kpis={"total": {"from": "harness"}}, goal={"levels": [{"kpi": "total", "direction": "lower"}]},
+                 guardrails=[], constraints=[])
+
+
+def test_every_other_measure_of_the_harness_is_kept(tmp_path, harness):
+    config, study_run = _compile(tmp_path, harness, _on_total())
+    assert study_run["kpis"] == {"total": {"direction": "lower", "sql": "SELECT total FROM summary"}}
+    assert study_run["kept_kpis"] == {
+        "picked_count": {"direction": "higher", "measure": True},
+        "value_moved": {"direction": "lower", "sql": harness.kpis["value_moved"].sql},
+    }
+    assert list(study_run["kept_kpis"]) == ["picked_count", "value_moved"], "in the harness's order"
+    assert config["evaluate"]["kept_kpis"] == ["picked_count", "value_moved"]
+    assert config["evaluate"]["score"] == {"objective": "total", "direction": "minimize"}
+    assert "gates" not in config["evaluate"] and "signature_ignore" not in config["evaluate"]
+    run_dir = tmp_path / "runs" / "r1"
+    run_dir.mkdir(parents=True)
+    loaded = build_config(config, base_dir=run_dir).evaluate
+    assert loaded.kept_kpis == ("picked_count", "value_moved") and loaded.required_kpis == ("total",)
+    assert loaded.signature_ignore == ("runtime_s", "complexity", "static_problems")
+
+
+def test_a_measure_the_study_has_is_not_kept_beside_it(tmp_path, harness):
+    config, study_run = _compile(tmp_path, harness)  # total and picked_count are the study's own
+    assert list(study_run["kept_kpis"]) == config["evaluate"]["kept_kpis"] == ["value_moved"]
+    assert set(study_run["kpis"]) == set(EXAMPLE["kpis"])
+
+
+def test_a_harness_with_one_measure_keeps_nothing(tmp_path):
+    manifest = json.loads(json.dumps(MANIFEST))
+    manifest["kpis"] = {"total": manifest["kpis"]["total"]}
+    single = load_harness(write_toy_harness(tmp_path / "h" / "toy", manifest=manifest,
+                                            templates={"tune": TEMPLATES["tune"]}))
+    config, study_run = _compile(tmp_path, single, _on_total())
+    assert "kept_kpis" not in study_run and "kept_kpis" not in config["evaluate"]
+
+
+def test_the_preview_and_the_groups_ask_for_their_own_measures_alone(harness):
+    study = Study.parse(_on_total())
+    assert "kept_kpis" in runner_input(study, harness, {})
+    assert "kept_kpis" not in runner_input(study, harness, {}, kpis={}, guardrails=False)
+
+
+def test_a_reserved_name_is_not_kept(tmp_path):
+    manifest = json.loads(json.dumps(MANIFEST))
+    for name in ("solve_s", "guardrail_violation", "runtime_s", "complexity", "static_problems",
+                 "total_raw", "x_per_instance", "y_pct_of_baseline"):
+        manifest["kpis"][name] = {"label": name, "direction": "lower", "sql": "SELECT 1"}
+    odd = load_harness(write_toy_harness(tmp_path / "h" / "toy", manifest=manifest))
+    config, study_run = _compile(tmp_path, odd, _on_total())
+    assert list(study_run["kept_kpis"]) == config["evaluate"]["kept_kpis"] == ["picked_count", "value_moved"]
+
+
+# -- a trade-off --------------------------------------------------------------
+
+
+def test_a_trade_off_compiles_to_the_engine_s_measures(tmp_path, harness):
+    document = _with(goal=TRADED, kpis={"picked_count": {"from": "harness"}, "total": {"from": "harness"}})
+    config, study_run = _compile(tmp_path, harness, document)
+    evaluate = config["evaluate"]
+    assert evaluate["score"] == {"measures": [
+        {"kpi": "picked_count", "direction": "maximize", "positive": False, "says": "Items picked"},
+        {"kpi": "total", "direction": "minimize", "positive": True, "says": "Total",
+         "at_worst": {"value": 0.1, "relative": True}},
+    ]}
+    assert evaluate["stages"][-1]["normalize"] == "none"
+    assert evaluate["kept_kpis"] == ["value_moved"] == list(study_run["kept_kpis"]), "the goal's measures are not kept"
+    assert evaluate["gates"] == [{"kpi": "guardrail_violation", "max": 0}]
+    built = build_config(config, base_dir=tmp_path).evaluate
+    assert [m.kpi for m in built.score.measures] == ["picked_count", "total"]
+    assert built.required_kpis == ("picked_count", "total", "guardrail_violation")
+
+
+def test_a_traded_limit_in_the_measure_s_own_units_and_a_measure_of_the_study(tmp_path, harness):
+    goal = {"measures": [{"kpi": "total", "direction": "lower", "at_worst": 25}, {"kpi": "heavy", "direction": "lower"},
+                         {"kpi": "a_value", "direction": "higher"}]}
+    config, _ = _compile(tmp_path, harness, _with(goal=goal))
+    assert config["evaluate"]["score"]["measures"] == [
+        {"kpi": "total", "direction": "minimize", "positive": True, "says": "Total",
+         "at_worst": {"value": 25.0, "relative": False}},
+        {"kpi": "heavy", "direction": "minimize", "positive": False, "says": "Weight of the heavy items"},
+        {"kpi": "a_value", "direction": "maximize", "positive": False, "says": "Value of kind a"},
+    ]
+    assert "Goal: a trade-off between lowest Total, lowest Weight of the heavy items and highest Value of kind a. " in (
+        config["problem"]["description"])
+
+
+def test_the_description_says_the_trade_off(tmp_path, harness):
+    config, _ = _compile(tmp_path, harness, _with(goal=TRADED))
+    assert ("Goal: a trade-off between highest Items picked and lowest Total. The balance between them changes every "
+            "round; a gain on one that costs nothing on the others always counts.") in config["problem"]["description"]
+    assert "in order of importance" not in config["problem"]["description"]

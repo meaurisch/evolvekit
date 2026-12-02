@@ -20,14 +20,16 @@ PER_GROUP_COMPARE = "a run tuned per kind of case is compared group by group on 
 
 def compare(home: Any, a: str, b: str, document_of: jobs.DocumentOf | None = None) -> dict[str, Any]:
     """`{"a": side, "b": side, "same_goal": bool}`; `same_goal` says whether
-    the two runs chase the same measure in the same direction, so their
-    numbers can be read against each other."""
+    the two runs chase the same measure in the same direction -- of a trade-off
+    the same measures, each the same way, in any order -- so their numbers can
+    be read against each other."""
     if document_of is None:
         from evolvekit.status import build_status
 
         document_of = build_status
     first, second = _side(home, a, document_of), _side(home, b, document_of)
-    same = first.pop("_goal_kpi") == second.pop("_goal_kpi") and first["goal"]["direction"] == second["goal"]["direction"]
+    same = first.pop("_goal_kpi") == second.pop("_goal_kpi") and (
+        bool(first["goal"].get("tradeoff")) or first["goal"]["direction"] == second["goal"]["direction"])
     return {"a": first, "b": second, "same_goal": same}
 
 
@@ -39,16 +41,17 @@ def _side(home: Any, ref: str, document_of: jobs.DocumentOf) -> dict[str, Any]:
     run = run or jobs.latest_run(root)
     if not run:
         raise AppError(f"the study {slug!r} has not been run yet: there is nothing to compare", 404)
-    if jobs.is_per_group(jobs._run_dir(root, run)):  # noqa: SLF001 - an unknown run is a 404 here
+    if jobs.is_per_group(jobs.run_folder(root, run)):  # an unknown run is a 404 here
         # One group's results under the run's name would claim what only the run's own verdict may.
         raise AppError(PER_GROUP_COMPARE, 409)
     data = jobs.results(root, run, document_of)
     goal, final, context = data["goal"], data["final"], data["context"]
-    what = jobs._kind_of(jobs.run_study_of(root, jobs._run_dir(root, run)))  # noqa: SLF001 - settings, data, both or code
+    study = jobs.run_study_of(root, jobs.run_folder(root, run))
+    what = jobs._kind_of(study)  # noqa: SLF001 - settings, data, both or code
     return {
         "slug": slug, "name": data["study"], "run": run, "harness": data["harness"], "what": what,
-        "goal": {"says": goal["says"], "direction": goal["direction"]},
-        "_goal_kpi": goal.get("kpi", ""),
+        "goal": {key: goal[key] for key in ("says", "direction", "tradeoff") if key in goal},
+        "_goal_kpi": sorted((m.kpi, m.direction) for m in study.measures) or goal.get("kpi", ""),
         "headline": data["headline"],
         "final": {key: final.get(key) for key in ("state", "decision", "line", "advice", "chance", "ci95", "range90", "mean", "n", "worst_pct",
                                                     "posterior")},

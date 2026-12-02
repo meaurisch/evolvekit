@@ -152,6 +152,12 @@ gets the full budget.
 
 - `evaluate.score`: a weighted sum over KPIs; **every score is a finite
   float** — gate violations are penalty terms, not `None`s.
+- Two or three KPIs that pull against each other, and no idea yet how much of
+  one to give for the other? `evaluate.score.measures` instead of an
+  `objective` searches along the whole trade-off and ends with its curve
+  ([A trade-off](reference.md#a-trade-off-evaluatescoremeasures)). It takes no
+  weights, penalties, hold-out or race, and no one combination is its answer.
+  `examples/trade-off/` is a worked one, as a harness and a study.
 - `search.archive.descriptors`: one or two axes describing *what a candidate
   does*, not how well it scores (`complexity` comes free; a declared
   parameter is an axis with `param:`). A quality-monotone

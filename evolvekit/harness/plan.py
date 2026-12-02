@@ -49,6 +49,11 @@ ceil(rounds / 3)) rounds in a row, and in a run that takes big steps
 step, this rule ends one only when the steps have stopped. Its price: a
 search gaining a quarter of the noise sd a round is called settled in most
 studies (`docs/reference.md` gives the measured rates).
+
+A study that trades measures has no one best. Its round is flat when it added
+no combination to the trade-off beyond the noise (`RoundRecord.curve_changed`,
+from `BalanceBook.close_round`), and W is at least one more than its measures
+(`min_rounds`): a full turn of the first balances.
 """
 
 from __future__ import annotations
@@ -89,11 +94,12 @@ distinguishable" is the likely outcome even for a real gain; "Hold back more
 instances than that for a claim"."""
 
 
-def plan_notes(test_cases: int) -> list[str]:
+def plan_notes(test_cases: int, *, traded: bool = False) -> list[str]:
     """What a study should hear before it runs, besides the plan: with fewer
     than THIN_CHECK_CASES held-back cases (but some), that a "use" is unlikely.
-    A note, not a warning: the study may run as it is."""
-    if not 0 < test_cases < THIN_CHECK_CASES:
+    A note, not a warning: the study may run as it is. One that trades measures
+    (`traded`) hears none of it: no point of a trade-off is checked yet."""
+    if traded or not 0 < test_cases < THIN_CHECK_CASES:
         return []
     return [f"With {test_cases} held-back case{'s' if test_cases != 1 else ''} a 'use' is unlikely: the worst case "
             "stays wide. Hold back more cases for a firmer answer."]
@@ -152,11 +158,13 @@ class Plan:
     """One round as the rounds so far measured it (`replan`): their median evaluation plus the AI's seconds."""
     measured_ai_child_s: float | None = None
     """The AI's seconds per child as the rounds so far measured them (`replan`)."""
+    traded: bool = False
+    """The study trades measures: the final check's time is kept for checking a point, and none is checked yet."""
 
     @property
     def notes(self) -> list[str]:
         """`plan_notes` for this plan's held-back cases."""
-        return plan_notes(self.test_cases)
+        return plan_notes(self.test_cases, traded=self.traded)
 
     @property
     def max_hours(self) -> float:
@@ -179,7 +187,8 @@ class Plan:
     def summary(self, now: datetime | None = None, *, when: str | None = None) -> str:
         """The plan in words, for the study's Limits step. A study with AI says
         the time it assumes for each AI change, and a study with too few
-        held-back cases for a firm answer ends with that note (`notes`).
+        held-back cases for a firm answer ends with that note (`notes`); one that
+        trades measures says what its check's time is kept for (`traded`).
         `when` replaces "done around 17:34": a study with a schedule says when
         it starts and ends on its windows (`scheduler.plan_window`)."""
         if self.blocked:
@@ -191,6 +200,12 @@ class Plan:
             f"with {self.check_seeds} run{'s' if self.check_seeds != 1 else ''} each (≈ {_minutes(self.final_check_s)})"
             if self.test_cases else "no final check (no case is held back)"
         )
+        if self.traded:
+            check = (
+                f"{_minutes(self.final_check_s)} kept for checking a point on {self.test_cases} held-back "
+                f"case{'s' if self.test_cases != 1 else ''} (no point is checked yet)"
+                if self.test_cases else "no point can be checked (no case is held back)"
+            )
         assumes = f" (assumes about {self.ai_change_s:g} s for each AI change)" if self.ai_change_s else ""
         return " ".join([
             f"about {self.rounds} round{'s' if self.rounds != 1 else ''}, about {self.combinations} combinations "
@@ -242,6 +257,10 @@ class RoundRecord:
     """The round's children were written by an earlier session (`pending.json`): no writing time measured."""
     big_steps: int = 0
     """The round's children planned as big steps (`big_steps`; 0 before A4)."""
+    curve_changed: bool | None = None
+    """Whether the round added to the trade-off (`evaluate.score.measures`); None for any other run."""
+    flat_generations: int | None = None
+    """The stop policy's own flat count after the round (`flat_generations`): read after a lost round only."""
 
 
 @dataclass(frozen=True)
@@ -273,7 +292,8 @@ def round_records(events: Iterable[Mapping[str, Any]]) -> list[RoundRecord]:
         legacy = "round_best" not in event
         fitness = _number(event.get("best_fitness"))
         best = fitness if legacy else _number(event.get("round_best"))
-        ceiling = event.get("breadth_at_ceiling")
+        ceiling, changed = event.get("breadth_at_ceiling"), event.get("curve_changed")
+        stagnant = event.get("flat_generations")
         records.append(RoundRecord(
             generation=generation, duration_s=_number(event.get("duration_s")) or 0.0,
             breed_s=_number(event.get("breed_s")) or 0.0, children=int(_number(event.get("children")) or 0),
@@ -281,6 +301,8 @@ def round_records(events: Iterable[Mapping[str, Any]]) -> list[RoundRecord]:
             noise_sd=_number(event.get("noise_sd")) or 0.0, tpe_ratio=_number(event.get("tpe_ratio")),
             breadth_at_ceiling=ceiling if isinstance(ceiling, bool) else None, legacy=legacy,
             adopted=event.get("adopted") is True, big_steps=int(_number(event.get("big_steps")) or 0),
+            curve_changed=changed if isinstance(changed, bool) else None,
+            flat_generations=stagnant if isinstance(stagnant, int) and not isinstance(stagnant, bool) else None,
         ))
     return records
 
@@ -383,12 +405,14 @@ def make_plan(
     pin_cpus: tuple[int, ...] | list[int] | None = None,
     overrides: Mapping[str, Any] | None = None,
     operators: Mapping[str, float] | None = None,
+    traded: bool = False,
 ) -> Plan:
     """The plan for a study (see the module docstring). `overhead_s` is what a
     run takes beyond its time limit (loading the case, starting the
     interpreter), from the preview; `measured_s` is the preview's whole run,
     for an application that does not stop itself; `operators` the search's
-    operator shares, whose AI time each round pays (`ai_seconds`)."""
+    operator shares, whose AI time each round pays (`ai_seconds`); `traded`
+    changes the plan's words only (`Plan.traded`)."""
     n, m, r = max(1, training), max(0, test), max(1, runs_per_case)
     overrides = dict(overrides or {})
     if workers is None:
@@ -426,7 +450,7 @@ def make_plan(
     blocked, ways_out, way_fixes = "", (), ()
     if chosen is None:
         chosen = (min(CHILDREN), 3, _layout(shape, min(CHILDREN), 3, screening))
-        ways = _ways(shape, screening)
+        ways = _ways(shape, screening, "to check a point on" if traded else "for the final check")
         ways_out = tuple(text for text, _ in ways)
         way_fixes = tuple(fix for _, fix in ways if fix is not None)
         blocked = BLOCKED_REASON + " " + " ".join(ways_out)
@@ -462,15 +486,15 @@ def make_plan(
         search_s=max(0.0, layout["search"]), seed_round_s=layout["seed"], round_s=layout["round"],
         check_seeds=check_seeds, hours=shape.hours, test_cases=m, blocked=blocked, ways_out=ways_out,
         way_fixes=way_fixes,
-        adjusted=tuple(adjusted), ai_change_s=ai_seconds(operators)[1], ai_child_s=shape.ai_s,
+        adjusted=tuple(adjusted), ai_change_s=ai_seconds(operators)[1], ai_child_s=shape.ai_s, traded=traded,
     )
     return plan
 
 
-def _ways(shape: _Shape, screening: bool) -> list[tuple[str, dict[str, Any] | None]]:
+def _ways(shape: _Shape, screening: bool, why_held: str) -> list[tuple[str, dict[str, Any] | None]]:
     """Three concrete ways to at least 3 rounds, each changing one thing: its
     sentence (`Plan.ways_out`) and the fix a button makes of it
-    (`Plan.way_fixes`), or None."""
+    (`Plan.way_fixes`), or None. `why_held`: what cases are held back for."""
     ways: list[tuple[str, dict[str, Any] | None]] = []
     for n in range(shape.n - 1, 0, -1):
         trial = replace(shape, n=n, workers=max(1, min(shape.workers, n * shape.r)))
@@ -482,7 +506,7 @@ def _ways(shape: _Shape, screening: bool) -> list[tuple[str, dict[str, Any] | No
         # long. Fewer held-back cases shorten it.
         for m in range(shape.m - 1, -1, -1):
             if _layout(replace(shape, m=m), min(CHILDREN), 3, screening)["rounds"] >= MIN_ROUNDS:
-                ways.append((f"Hold back at most {m} case{'s' if m != 1 else ''} for the final check.", None))
+                ways.append((f"Hold back at most {m} case{'s' if m != 1 else ''} {why_held}.", None))
                 break
     if shape.accepts_time_limit:
         limit = shape.time_limit_s
@@ -502,40 +526,64 @@ def _ways(shape: _Shape, screening: bool) -> list[tuple[str, dict[str, Any] | No
 
 
 CONVERGE_MIN_ROUNDS = 3
-"""The fewest flat rounds in a row that can call a search settled (`converged`)."""
+"""The fewest flat rounds in a row that can call a search settled (`converged`); a study of several
+measures asks for more (`execute._min_rounds`)."""
 
 
 @dataclass(frozen=True)
 class Convergence:
     converged: bool
     flat_rounds: int
-    """The rounds in a row, up to the last, whose best gained no more than the noise over the bar."""
+    """The rounds in a row, up to the last, whose best gained no more than the noise over the bar (or, in a
+    study that trades measures, that added nothing to the trade-off)."""
     window: int
-    """The flat rounds it takes: max(CONVERGE_MIN_ROUNDS, ceil(planned rounds / 3))."""
+    """The flat rounds it takes: max(`min_rounds`, ceil(planned rounds / 3))."""
     reason: str
     """The stop reason when `converged` (engine words: the log and `search.stop_reason`), else empty."""
 
 
-def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_steps: int = 0) -> Convergence:
+def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_steps: int = 0,
+              min_rounds: int = CONVERGE_MIN_ROUNDS, traded: bool = False) -> Convergence:
     """Whether the search has settled (the module docstring). The bar is the
     starting point's best; a round whose best beats the bar by more than
     `max(1e-6, 1e-9 * |bar|, noise_sd)` moves it there and starts the count
     again, any other round adds one; a re-evaluation (`rebased`) moves the
-    bar, never the count (`StopPolicy.rebase`). Settled: `window` flat rounds,
-    with at least `min_big_steps` big steps tried among them (0 for a run that
-    takes none) and no round from before A4 among the last `window`: no
-    progress is inferred from missing data. TPE's scores and the breadth are
-    not read (decision 4)."""
+    bar, never the count (`StopPolicy.rebase`). In a study that trades
+    measures (`traded`, or a round that says `curve_changed`) there is no bar:
+    a round that says it added nothing to the trade-off adds one, any other
+    starts the count again. There a round that does not follow the one before
+    it (a run killed before the round's event has no record of it) may come
+    after one that grew the curve: its count is the stop policy's own
+    (`flat_generations`, which has the lost round from the book), never more
+    than if every lost round were flat, and without one it is not flat.
+    Settled: `window` flat rounds (at least `min_rounds`), with at least
+    `min_big_steps` big steps tried among them (0 for a run that takes none)
+    and no round from before A4 among the last `window`: no progress is
+    inferred from missing data. TPE's scores and the breadth are not read
+    (decision 4)."""
     records = list(records)
-    window = max(CONVERGE_MIN_ROUNDS, math.ceil(planned_rounds / 3))
+    window = max(min_rounds, math.ceil(planned_rounds / 3))
     start = next((r for r in records if r.generation == 0), None)
     bar = start.best if start is not None else None
     flat = big_steps = 0
     rounds = [r for r in records if r.generation >= 1]
+    traded = traded or any(r.curve_changed is not None for r in rounds)
+    before = 0
     for r in rounds:
-        margin = max(1e-6, 1e-9 * abs(bar) if bar is not None else 0.0, r.noise_sd)
-        if r.best is not None and (bar is None or r.best > bar + margin):
-            bar, flat, big_steps = r.best, 0, 0
+        lost, before = r.generation - before - 1, r.generation
+        if traded and lost and r.curve_changed is False:
+            most = flat + lost + 1
+            flat = min(max(0, r.flat_generations or 0), most)
+            big_steps = (big_steps if flat == most else 0) + (r.big_steps if flat else 0)
+            continue
+        if traded:
+            moved = r.curve_changed is not False
+        else:
+            margin = max(1e-6, 1e-9 * abs(bar) if bar is not None else 0.0, r.noise_sd)
+            moved = r.best is not None and (bar is None or r.best > bar + margin)
+            bar = r.best if moved else bar
+        if moved:
+            flat = big_steps = 0
         else:
             flat += 1
             big_steps += r.big_steps
@@ -543,5 +591,6 @@ def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_st
             bar = r.rebased
     settled = (flat >= window and big_steps >= min_big_steps
                and not any(r.legacy for r in rounds[-window:]))
-    reason = f"converged: no round gained beyond the noise for {flat} rounds" if settled else ""
+    what = "added to the trade-off" if traded else "gained beyond the noise"
+    reason = f"converged: no round {what} for {flat} rounds" if settled else ""
     return Convergence(converged=settled, flat_rounds=flat, window=window, reason=reason)

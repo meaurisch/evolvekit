@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 from evolvekit.budget import BudgetGuard
 from evolvekit.candidate import SEED_OPERATOR, Candidate
 from evolvekit.config import DEFAULT_SIGNATURE_DIGITS, Config, PromoteRule, StageConfig
+from evolvekit.evaluate.balance import BALANCE_FILE, BalanceBook, measures_of
 from evolvekit.evaluate.cache import EvalCache
 from evolvekit.evaluate.fanout import Job, Race, per_instance_key, race_looks, run_instance_stage
 from evolvekit.evaluate.levels import Anchor, level_score, make_anchor
@@ -32,6 +33,7 @@ from evolvekit.evaluate.noise import (
     about_pct,
     check_seeds,
     check_stage,
+    gain_per_unit,
     measurable,
     record_check,
     run_duration,
@@ -54,6 +56,15 @@ from evolvekit.evaluate.stages import (
     run_command_stage,
     run_static_stage,
     run_tree_static_stage,
+)
+from evolvekit.evaluate.tradeoff import (
+    MeasureNoise,
+    gain_from,
+    gives_up,
+    gives_up_sentence,
+    margin_of,
+    unread_limit,
+    unread_limit_sentence,
 )
 from evolvekit.evaluate.types import EvalResult, StageOutcome
 from evolvekit.leaderboard import veto_reason
@@ -281,6 +292,18 @@ class Cascade:
         """The run's noise estimate (`evaluate/noise.py`): every command-stage
         outcome adds to it, and it is saved after every generation. A run from
         before the file starts with none."""
+        self.book: BalanceBook | None = None
+        """With `evaluate.score.measures`: the balances of the run
+        (`evaluate/balance.py`), under whose current one a candidate is scored.
+        On disk, because a resumed run does not evaluate its seed again."""
+        score = config.evaluate.score
+        if score.measures:
+            self.book = BalanceBook.load(
+                self.work_dir / BALANCE_FILE, measures_of(score), config.search.seed, config.final_stage.id
+            )
+        self.noise.book = self.book
+        self._limits_unread: set[str] = set()
+        """Stages of which it was said that an `at_worst` could not be read there."""
         self.seed_private: float | None = None
         """The seed's private score: what `evaluate.holdout_veto` compares every
         hold-out with. Set whenever a seed is evaluated (the last one wins: an
@@ -364,6 +387,7 @@ class Cascade:
                     if outcomes is not None
                     else self._run_stage(stage, by_id[cid], paths[cid])
                 )
+                self._judge_measures(by_id[cid], outcome, stage)
                 # Raced out is not failed: nothing went wrong, the candidate
                 # was stopped because it was behind. Neither is abandoned: the
                 # run was stopped.
@@ -385,7 +409,7 @@ class Cascade:
                 if self._note_behaviour(results[cid], outcome, stage, cid, generation=by_id[cid].generation):
                     continue
                 # So does one that broke a gate: not a failure, not a contender.
-                if self._gate(results[cid], outcome, stage):
+                if self._gate(results[cid], outcome, stage, by_id[cid]):
                     continue
                 survivors.append(cid)
 
@@ -519,6 +543,91 @@ class Cascade:
             )
         return level_score(levels, anchor, values)
 
+    # -- a trade-off -----------------------------------------------------
+
+    def _judge_measures(self, candidate: Candidate, outcome: StageOutcome, stage: StageConfig) -> None:
+        """With `evaluate.score.measures`, what a finished command stage says
+        of the traded measures, before anything counts or scores it: the seed's
+        values are the stage's starting values (the last seed's stand), and any
+        other candidate whose values have no gain over them, or a score no
+        number holds, fails here. The
+        seed never does: its own value decides how a measure is read."""
+        book = self.book
+        if book is None or stage.kind != "command" or not outcome.ok or outcome.abandoned or outcome.raced_out:
+            return
+        if candidate.operator == SEED_OPERATOR:
+            book.set_start(stage.id, outcome.kpis)
+            return
+        start, bases = book.start, book.starts.get(stage.id)
+        if start is None or bases is None:
+            # Before round 1 every score is 0, and nothing is compared.
+            if book.current is not None:
+                outcome.ok = False
+                outcome.failure = (
+                    "the starting point has no values of the goal's measures on the stage's cases, so nothing can "
+                    "be compared with it"
+                )
+            return
+        values = {m.kpi: float(outcome.kpis[m.kpi]) for m in book.measures}
+        gains = {m.kpi: gain_from(m, start, bases[m.kpi], values[m.kpi]) for m in book.measures}
+        lost = next((m for m in book.measures if gains[m.kpi] is None), None)
+        if lost is None:
+            try:
+                book.score(stage.id, values)
+                return
+            except ValueError:  # no number holds the score: the measure farthest from the start, in the round's ranges
+                ranges = book.current.ranges  # type: ignore[union-attr]  # without a balance the score is 0
+                lost = max(
+                    book.measures,
+                    key=lambda m: abs(gains[m.kpi] / (ranges[m.kpi][1] - ranges[m.kpi][0])),  # type: ignore[operator]
+                )
+        outcome.ok = False
+        if lost.positive and values[lost.kpi] <= 0:
+            outcome.failure = (
+                f"{lost.kpi} is {values[lost.kpi]:.10g} on the stage's cases, and the measure is declared positive"
+            )
+        else:
+            outcome.failure = (
+                f"{lost.kpi} is {values[lost.kpi]:.10g} on the stage's cases, which cannot be compared with the "
+                f"starting point's {bases[lost.kpi]:.10g}"
+            )
+
+    def _measured_score(self, result: EvalResult, outcome: StageOutcome, stage: StageConfig) -> float:
+        """Keep the traded measures' values of a command stage, and score them
+        under the round's balance: 0 before round 1, and for a seed whose full
+        values are not known yet (any other candidate failed before this)."""
+        assert self.book is not None
+        values = {m.kpi: float(outcome.kpis[m.kpi]) for m in self.book.measures}
+        result.stage_measures[stage.id] = values
+        return 0.0 if self.book.start is None else self.book.score(stage.id, values)
+
+    def _given_up(self, outcome: StageOutcome, stage: StageConfig) -> str | None:
+        """The first traded measure a candidate loses too much on at `stage`
+        (`at_worst`, against the seed's own value there, by more than the noise
+        margin there), as `"gives up more than 10 % on cost"`, or `None`. A
+        share of a starting value of 0 says nothing, and the run log says so
+        once per stage."""
+        book = self.book
+        bases = None if book is None else book.starts.get(stage.id)
+        if book is None or book.start is None or bases is None or all(m.at_worst is None for m in book.measures):
+            return None
+        unread = [m.says or m.kpi for m in book.measures if unread_limit(m, bases[m.kpi])]
+        if unread and stage.id not in self._limits_unread:
+            self._limits_unread.add(stage.id)
+            self._say(f"stage {stage.id}: {unread_limit_sentence(' and '.join(unread))}")
+        gains = book.gains(stage.id, outcome.kpis)
+        if gains is None:
+            return None
+        margins = {m.kpi: 0.0 for m in book.measures}
+        for m in book.measures:
+            if m.at_worst is None:
+                continue
+            # One run's noise here, in gains over the stage's own start (Decision 35).
+            sigma = self.noise.sd(stage.id, m.kpi) * gain_per_unit(m, book.start, bases[m.kpi])
+            margins[m.kpi] = margin_of(MeasureNoise(sigma, self.noise.df(stage.id, m.kpi)), stage.seeds)
+        lost = gives_up(book.measures, book.start, bases, gains, margins)
+        return None if lost is None else gives_up_sentence(lost)
+
     # -- gates -----------------------------------------------------------
 
     def _broken_gate(self, kpis: dict[str, float]) -> str | None:
@@ -529,12 +638,19 @@ class Cascade:
                 return broken
         return None
 
-    def _gate(self, result: EvalResult, outcome: StageOutcome, stage: StageConfig, *, private: bool = False) -> bool:
-        """Judge a command stage's aggregated KPIs against `evaluate.gates`.
-        True when the candidate broke one: it stops here, with the reason."""
+    def _gate(
+        self, result: EvalResult, outcome: StageOutcome, stage: StageConfig, candidate: Candidate, *,
+        private: bool = False,
+    ) -> bool:
+        """Judge a command stage's aggregated KPIs against `evaluate.gates`,
+        and then the traded measures against what may be given up (never the
+        seed's). True when the candidate broke one: it stops here, with the
+        reason."""
         if stage.kind != "command":
             return False
         broken = self._broken_gate(outcome.kpis)
+        if broken is None and not private and candidate.operator != SEED_OPERATOR:
+            broken = self._given_up(outcome, stage)
         if broken is None:
             return False
         result.gated = f"{broken} on the hold-out" if private else broken
@@ -997,7 +1113,8 @@ class Cascade:
                 self.noise, stage.id, stage, first, extra,
                 objective=self.config.evaluate.score.objective,
                 digits=self.config.evaluate.signature_digits,
-                ignore=self.config.evaluate.signature_ignore,
+                ignore=self.config.evaluate.ignored_kpis,
+                kept=self.config.evaluate.kept_kpis,
             )
         if check is None:
             why = extra.failure or ("it was stopped" if extra.abandoned else "its measures could not be compared")
@@ -1099,7 +1216,10 @@ class Cascade:
         is a twin of the best candidate of an earlier round (`generation`:
         never one of its own round, whose order of evaluation is arbitrary,
         Decision 15) it is within the noise of on every compared number,
-        among those that scored at least as well. On a repeatable stage, one
+        among those that scored at least as well. With
+        `evaluate.score.measures` the noise of any traded measure will do, and
+        a twin is at least as good on every one of them: a score is of one
+        round's balance, and is not read. On a repeatable stage, one
         whose repeatability is not measured yet, and with no noise, the
         9-digit hash. Either way the
         candidate's hash and numbers are kept, so the seed is a target in both.
@@ -1115,16 +1235,22 @@ class Cascade:
         # The noise rule only where the stage is known not to repeat
         # (Decision 17d): an unmeasured stage may be deterministic per seed,
         # where the across-seed spread is the seed's, not noise.
-        noisy = repeatable is False and self.noise.sd(stage.id, objective) > 0
+        goals = {m.kpi: m.direction for m in self.book.measures} if self.book is not None else {}
+        noisy = repeatable is False and any(self.noise.sd(stage.id, kpi) > 0 for kpi in goals or (objective,))
         skip = mode == "auto" and stage.stochastic and repeatable is not True and not noisy
+        keep = max(DEFAULT_SIGNATURE_DIGITS, evaluate.signature_digits)
         signature = behaviour_signature(
             outcome.kpis,
             outcome.vector_kpis,
-            ignore=evaluate.signature_ignore,
+            ignore=evaluate.ignored_kpis,
             digits=evaluate.signature_digits,
+            kept=evaluate.kept_kpis,
+            goals=goals,
+            goal_digits=keep,
         )
         seen = compared_numbers(
-            outcome, ignore=evaluate.signature_ignore, per_instance=stage.fans_out, objective=objective
+            outcome, ignore=evaluate.ignored_kpis, per_instance=stage.fans_out, objective=objective,
+            kept=evaluate.kept_kpis,
         )
         digits = evaluate.signature_digits
         score = float(result.stage_scores.get(stage.id, result.score))
@@ -1132,12 +1258,13 @@ class Cascade:
         # numbers it compares exactly. Kept at nine digits at least, whatever
         # `signature_digits` says, so that what a later child is compared with
         # -- live or after a resume -- is the number, not a coarse rounding of it.
-        behaviour = Behaviour(seen.kpis, seen.vectors, score)
-        keep = max(DEFAULT_SIGNATURE_DIGITS, digits)
+        measures = {kpi: float(outcome.kpis[kpi]) for kpi in goals}
+        behaviour = Behaviour(seen.kpis, seen.vectors, score, measures)
         kept = Behaviour(
             {k: round_significant(v, keep) for k, v in seen.kpis.items()},
             {k: [round_significant(x, keep) for x in v] for k, v in seen.vectors.items()},
             score,
+            measures,
         )
         if not signature and not (behaviour.kpis or behaviour.vectors):
             return False
@@ -1177,7 +1304,8 @@ class Cascade:
             # number is the same as measured (`keep` digits: an exact duplicate
             # is a twin in any order, and `signature_digits` rounds nothing here).
             verdict = self.signatures.check_values(
-                stage.id, behaviour, margins, digits, exclude=candidate_id, before=generation, exact_digits=keep
+                stage.id, behaviour, margins, digits, exclude=candidate_id, before=generation, exact_digits=keep,
+                goals=goals,
             )
         else:
             verdict = self.signatures.check(stage.id, signature)
@@ -1230,12 +1358,21 @@ class Cascade:
             result.params = dict(outcome.params)
         result.kpis.update(outcome.kpis)
         result.kpi_cv.update(outcome.kpi_cv)
+        if stage.kind == "command":
+            # A kept measure some run of this stage could not compute is absent:
+            # an earlier stage's value is of other cases, and nothing scores it.
+            for name in self.config.evaluate.kept_kpis:
+                if name not in outcome.kpis:
+                    result.kpis.pop(name, None)
+                    result.kpi_cv.pop(name, None)
         if outcome.text_feedback:
             result.feedback[stage.id] = outcome.text_feedback
         if stage.kind in ("builtin-static", "builtin-build"):
             # No objective KPI here; a static pass or a build carries no score of its own.
             return
-        if self.config.evaluate.score.levels:
+        if self.book is not None:
+            score, penalty_total, terms = self._measured_score(result, outcome, stage), 0.0, {}
+        elif self.config.evaluate.score.levels:
             score, penalty_total, terms = self._level_score(stage.id, result.kpis, outcome.vector_kpis), 0.0, {}
         else:
             score, penalty_total, terms = compute_score(
@@ -1346,7 +1483,7 @@ class Cascade:
                 private_score,
                 self.config.evaluate.holdout_penalty,
             )
-            self._gate(result, outcome, stage, private=True)
+            self._gate(result, outcome, stage, by_id[cid], private=True)
         self._stage_finished(stage, began, len(survivors), failed, private=True)
 
 

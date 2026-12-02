@@ -20,6 +20,8 @@
     return shownOver() && !S.isBakeoff() && ["use", "keep", "worse", "single"].indexOf(d) >= 0 ? d : null;
   }
   function results() { return S.resultsNow(); }
+  /** A study that trades measures: no point of it is checked, so no one combination is its result. */
+  function trades() { return !!(S.goalOf() || {}).tradeoff; }
   function goalDirection() { return (S.goalOf() || {}).direction; }
   /** The final check's figure, when it is the goal's own: null without one, and when it is another level's. */
   function checkedMean() {
@@ -144,6 +146,7 @@
     var today = (r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : "";  // the strip's advice names it too
     var keep = use ? "" : html`<div class="chg-keep"><p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}.</p>
       ${S.openNote("keep", "What to hand over", notRun ? "The search did not run, so there is nothing it found to show."
+        : trades() ? "No point of the trade-off has been checked, so there is none to hand over."
         : (code ? "Keep today’s code" : "Hand over today’s settings") + today + "." + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
         : " Below them is what the search found: not proven on held-back cases, so not recommended."))}</div>`;
     var all = combo && !code ? EK.link("All settings of combination " + combo.n, { act: "details", arg: combo.id }) : "";
@@ -158,6 +161,7 @@
     if (S.isCode()) return { markup: codeChange(ch) };
     // A search that did not run found nothing and kept nothing as best (persona p5, J1).
     var notRun = !!S.finalOf().not_run;
+    if (!ch.length && trades()) return { markup: "" };  // no one combination whose changes could be listed
     if (!ch.length) return { markup: html`<p class="type-body ink-2">${notRun ? "Nothing: the search did not run." : r.is_seed ? "Nothing: the starting point stayed the best." : "No changes."}</p>` };
     var tuned = (S.st.tries || {}).parameters || [];
     return { tracks: true, markup: html`<div class="chgs">${ch.map(function (c) {
@@ -219,7 +223,8 @@
     S.strip().acts.filter(function (a) { return a.act === "save-settings"; }).forEach(function (a) { out.push(EK.button(a.text, Object.assign({}, a, { kind: "secondary" }))); });
     S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
-    if ((s.phase === "done" || s.phase === "stopped") && !s.group) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
+    // Nor has a trade-off, of which no point has been chosen.
+    if ((s.phase === "done" || s.phase === "stopped") && !s.group && !trades()) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
     // Once on the screen: a run that stopped or failed has it in its strip (study-strip.js), a finished one here.
     if (S.isCode() && s.phase === "done") out.push(EK.button("Compare branches", { kind: "secondary", act: "branches" }));
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.

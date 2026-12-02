@@ -33,9 +33,11 @@
   function todays() { return EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, ""); }
 
   // ------------------------------------------------------------------ the state, and why
-  /** Its one figure in the goal's direction word; where no percent can be said, the goal's value. */
+  /** Its one figure in the goal's direction word -- of a study that trades measures its first measure's, which it
+      names; where no percent can be said, the goal's value. */
   function figure(row) {
-    if (row.change_pct != null) return EK.change(row.change_pct, direction());
+    var g = S.goalOf() || {};
+    if (row.change_pct != null) return EK.change(row.change_pct, direction()) + (g.tradeoff && g.first ? " " + g.first : "");
     var goal = S.table.goalOf(S.st.combos || {}), value = goal && (row.measures || {})[goal.name];
     return value == null ? "" : EK.value(value) + (goal.unit ? " " + goal.unit : "");
   }

@@ -19,7 +19,8 @@ of an earlier check that had its answer or that more search followed
 (`last_check`). A run whose process died, or that was resumed and has not
 written an event yet, is counted up to its last event.
 
-**`eta`** is the run's one end time (`end_of`), the final check counted, and how sure it is. `time.left_s`,
+**`eta`** is the run's one end time (`end_of`), the final check counted, and how sure it is (a study that trades
+measures plans no check after its search: `_Now.plans_check`). `time.left_s`,
 `time.left` and `time.finish_at` of the status route and of Home's card are that same end. `_Now._ahead` simulates
 the search from here: the round in progress, at least as long as its stage still needs, then rounds as long as the
 median of the finished ones (`m`; before the first, the plan's), none of which the search's own time rule would not
@@ -285,6 +286,12 @@ class _Now:
         self.note = self._note()
 
     @cached_property
+    def plans_check(self) -> bool:
+        """Whether a final check is planned after the search: of a study with held-back cases. A study that trades
+        measures ends after its search: no point of it is checked."""
+        return bool(self.study.test) and not getattr(self.study, "measures", None)
+
+    @cached_property
     def table(self) -> dict[str, Any] | None:
         return _try(lambda: combinations.core(self.root, self.run_dir, self.job))
 
@@ -545,6 +552,8 @@ class _Now:
             return None
         length = _num(self.plan.get("final_check_s"))
         if not self.checked:
+            if not self.plans_check:  # a trade-off: no check follows its search
+                return None
             end = None if length is None else search_end + length + self._added_s(search_end + length) / 2
             return {"check": True, "start_s": search_end, "end_s": end, "state": "planned", "runs_done": None,
                     "runs_planned": None}
@@ -630,7 +639,7 @@ class _Now:
             spread = added / 2 + CHECK_OFF * (read - self.now_s)
         else:
             ahead = self._ahead
-            check_s = (_num(self.plan.get("final_check_s")) or 0.0) if self.study.test else 0.0
+            check_s = (_num(self.plan.get("final_check_s")) or 0.0) if self.plans_check else 0.0
             search_s = ahead.over
             if ahead.cut:
                 ends = self._at(search_s)

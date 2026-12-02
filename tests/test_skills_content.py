@@ -20,7 +20,8 @@ REFERENCE = SKILLS / "shared" / "evolvekit.md"
 STUDY = SKILLS / "evolvekit-study" / "SKILL.md"
 HARNESS = SKILLS / "evolvekit-harness" / "SKILL.md"
 
-SECTIONS = ["Words", "Where things live", "Commands", "The verdict document", "Rules"]
+SECTIONS = ["Words", "Where things live", "Commands", "The verdict document", "The trade-off document",
+            "Rules"]
 NEVER_SAID = re.compile(r"\b(kpis?|seeds?|generations?|instances?|configs?|baselines?)\b", re.I)
 PLACEHOLDERS = {"SLUG": "gate-study", "NAME": "Gate", "ID": "demo-tour", "T": "tune", "PATH": "solver.py",
                 "DIR": "harness", "FILE": "cases/a.json", "N": "2", "H": "2", "S": "600"}

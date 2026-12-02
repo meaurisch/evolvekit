@@ -11,7 +11,7 @@ Both skills, `evolvekit-study` and `evolvekit-harness`, read this file: the word
 | held-back case | a case kept out of the search and used only in the final check | test instance |
 | starting point | today's settings and data (in a code study, today's code: the starting commit), what the result is compared with | baseline |
 | measure | a number the application reports about a solution, with a direction (lower or higher is better) | KPI |
-| goal | the measures in order of importance, and which way each should go | |
+| goal | the measures in order of importance (`goal.levels`), or two or three that pull against each other (`goal.measures`, a trade-off), and which way each should go | |
 | rule | a limit a solution must keep, or the fixed rule the final check decides by | |
 | combination | one set of values to try for the settings and data that may change; in a code study, one change to the open files | candidate |
 | round | one pass of the search over a group of combinations | generation |
@@ -63,6 +63,7 @@ Every command starts with `evolvekit`; `python -m evolvekit` is the same when `e
 | `evolvekit study wait SLUG [--timeout S] [--json]` | wait until the run has ended; on a scheduled study, until the campaign has its answer | 0 done, 1 stopped or failed (a campaign: paused, or ended without a finished run), 4 timeout |
 | `evolvekit study verdict SLUG [--run ID] [--json]` | the final check's answer: the verdict and what to do about it | |
 | `evolvekit study report SLUG [--run ID] [--markdown \| --json]` | the report of a run: the verdict document, or `--markdown` for people | |
+| `evolvekit study rerank SLUG --goal FILE [--run ID] [--json]` | rank a finished run's combinations again under the goal in a YAML file (`goal` with `measures` and an optional `balance`, or with `levels`; `guardrails` when the limits change); runs nothing; writes `runs/<id>/tradeoff.<name>.json`, `--json` prints it | 0 written; 2 a goal file or run that cannot be read, a run that has not ended, a bake-off, a campaign, a run per kind of case, a code study |
 | `evolvekit study export SLUG --diff [--run ID] [--json]` | a code study: the best combination's change as `runs/<id>/best.patch`; prints its path | 0 written; 2 no `--diff`, a settings study, a run that has not ended, or the starting point stayed the best or the search did not run |
 | `evolvekit study pr SLUG [--run ID] [--base BRANCH] [--draft] [--yes] [--json]` | a code study: prints the verdict's line (after a final check on fewer than 3 held-back cases, a `note:` line under it, which `pr.md` carries too) and what it will do -- the branch `evolvekit/<slug>-<run>` with the best's change, the push, the PR with `gh` (the report as its body) -- and does it only with `--yes`; ask the engineer first. The commit is the engineer's own (their git identity and hooks); `--base` is the branch the PR goes into (default: the repository's default) | 0 printed or done; 1 the branch exists, a hook of the repository refused the commit, or the push or `gh` failed (with `--json`, `{"ok": false, "error", "state"}`); 2 a settings study, a run that has not ended, the starting point stayed the best or the search did not run, or the change does not apply on `HEAD` |
 | `evolvekit study open SLUG [--no-browser]` | print the study's address in the app (starting the app if none runs) and open it | |
@@ -97,20 +98,21 @@ Exit codes: 0 success; 1 a problem the message names; 2 a configuration or valid
 | `levels` | with several goals: one entry per goal (with its own `chance`), `deciding: true` on the one that decided, `read_on: true` on the one the answer is read on |
 | `numbers_from` | with several goals: `level`, `kpi`, `unit`, `deciding`: which level the figures above are |
 | `limited_by` | `"cases"` when only more held-back cases could firm the answer up: the check added no runs, and more runs will not help; hold back more cases |
-| `converged` | only when the search ended early because it settled (no round gained beyond the noise for several rounds in a row): `rounds`, `planned`, `saved_s` (the search seconds it left), `spent` (whether the final check spent them on more runs per held-back case), `line` (where that time went); a fact about the search, never about the result |
+| `converged` | only when the search ended early because it settled (no round gained beyond the noise for several rounds in a row; in a study that trades measures, no round added to the trade-off beyond it): `rounds`, `planned`, `saved_s` (the search seconds it left), `spent` (whether the final check spent them on more runs per held-back case), `line` (where that time went); a fact about the search, never about the result |
 | `against_defaults` | only on a warm-started study whose final check answered: the same held-back runs (the new settings on use, else the starting point) against those of the latest study that started from the harness defaults, on the same case content and the same runs, read once by the same rule: `measured`, `decision`, `chance`, `range90_pct`, `mean_pct`, `line`, `side`, `note`, `from` (`study`, `name`, `run`, `cases`, `seeds`); or `measured: false` with `why` and the line "Against the harness defaults: not measured (…)". Information about the same runs, never another answer: quote the verdict's `line`, not this one, for what to do; it says use for no true difference in about 6 % (15 % after a main use), and it is not measured when the defaults study chose this study's starting point on the same held-back cases (such a line would say use in about 92 %), or when the root of its warm-start chain started from the defaults and held back any of the same cases (a later defaults study carries the case effects it chose on: up to about 77 %) |
 | `learned_from` | `cases`, `pct`: the training cases and their gain, labelled as such |
-| `rule` | the fixed rule in words |
+| `rule` | the fixed rule in words; not on a study that trades measures (`tradeoff`), of which nothing is judged |
 | `by_case` | one row per held-back case, with `name`, `start`, `best`, `change_pct`, `outcome`; on the rows of a kind of case whose answer the run still holds back `best` and `change_pct` are `null` and there is no `outcome` |
 | `changed` | the settings and data changes of the best combination: from, to, and `low`, `high`, `choices`, the range the study declared (none on a code change) |
 | `unchanged` | the labels of the tuned settings that stayed as they were |
-| `found` | when the search found its best: `round`, `of`, `rounds_since`, `line`; a fact about the search, never about the result |
-| `near` | how many other combinations came about as close (within `within_pct` of the best, on either side), on the cases the search learned from: `count`, `within_pct` (how much one run varies), `floor_pct` (the lower end), `line`; absent when that was not measured |
+| `found` | when the search found its best: `round`, `of`, `rounds_since`, `line`; a fact about the search, never about the result; absent on a study that trades measures (no point of it is the search's best) |
+| `near` | how many other combinations came about as close (within `within_pct` of the best, on either side), on the cases the search learned from: `count`, `within_pct` (how much one run varies), `floor_pct` (the lower end), `line`; absent when that was not measured, and on a study that trades measures |
 | `measures` | every measure on the held-back cases, the goal first: `name`, `label`, `unit`, `direction`, `goal`, `start`, `best`, `change_pct` (positive when better by `direction`: the study's for a goal, else the measure's own; on the goal it is `mean_pct`), `outcome` (as `change_pct` says); the run's answer is `decision`, not these |
 | `check` | `elapsed_s`, `runs_per_case`, `reads` (how often the answer was read), `line`: how much the final check ran |
-| `why_not_search` | only on a `keep` whose search showed a larger gain than the held-back cases: the sentence that says the held-back figure is the answer, not the search's |
+| `why_not_search` | only on a `keep` whose search showed a larger gain than the held-back cases: the sentence that says the held-back figure is the answer, not the search's; never on a study that trades measures |
 | `candidates` | only on a `study bakeoff` run: one entry per branch in the order given (`ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance`, or `same: true` and no figures when every run of the branch gave exactly today's result; `by_case`, the branch's held-back rows as in `by_case` above); the run's own `line` names the chosen branch as one of N, or says none is shown to beat the starting point, or -- when no run of any branch differed -- says so; a branch at the starting commit says it is today's code |
 | `files` | the exports that exist in `runs/<id>/downloads/` |
+| `tradeoff` | only on a study that trades measures: its trade-off document, `runs/<id>/tradeoff.json`, also of a run that was stopped (`null` while there is none); once the run is done `decision` is `skipped`, `line` "No point of the trade-off has been checked.", `measure` the first of its measures, and there are no exports: say that, and name no point of it as the one to take |
 | `started_at`, `finished_at`, `elapsed_s` | when and how long |
 | `rounds`, `combinations` | how much the search tried |
 | `planned` | `rounds`, `combinations`: what the plan said the search would try (not on a bake-off) |
@@ -129,11 +131,31 @@ The `decision` values:
 | `single` | only one held-back case, too few to decide |
 | `pending` | no final check yet |
 | `stopped` | the final check was stopped |
-| `skipped` | the final check was skipped (such as no held-back cases, or a search that did not run: `not_run`); see `reason` |
+| `skipped` | the final check was skipped (such as no held-back cases, a search that did not run: `not_run`, or a study that trades measures: `tradeoff`); see `reason` |
 
 `line` and `advice` are the only sentences an agent repeats. `how_it_ran`, when there is one, claims nothing:
 pass it on when the plan's rounds did not all run. `why_keep` claims no gain either: it says why there is none, and
 goes right after `line` when there is one. `spent`'s `line` claims nothing either: it may be quoted beside them.
+
+## The trade-off document
+
+A study that trades measures says so in its `study.yaml`, with two or three entries under `goal.measures` in place of `goal.levels`: each `kpi` (an entry of `kpis`), `direction` (`lower` or `higher`, no default) and, for a limit, `at_worst` (`"10 %"` of the starting point's value or a number in the measure's units: the most a combination may lose on it). Write it only when the engineer names measures that pull against each other and wants the whole trade-off; it ends with a curve, no final check and no exports. It goes with no code study, no schedule and no run per kind of case.
+
+A study that trades measures writes it as `runs/<id>/tradeoff.json` when its search ends, also when it was stopped, with notes that say no point was checked, how the search ended and how many combinations broke a limit; `study rerank --json` prints it for any goal. It is no verdict: no point of it was checked on the held-back cases.
+
+| Key | Holds |
+|---|---|
+| `schema`, `study` | 1, and the study's slug |
+| `goal` | `measures` (`kpi`, `says`, `direction`, `unit`, `compared`: `log` or `absolute`, `at_worst`), with `levels` or `balance` when the goal has them |
+| `start` | `id`, `values` of the starting point |
+| `points` | one per combination that was run: `id`, `settings`, `round`, `values`, `gain_pct` (against the starting point, positive in the goal's direction), `noise_pct`, `full_data`, `on_curve`, `beaten_by`, `broke` (the limit it breaks, in words), `rank` |
+| `suggested` | points of the curve worth a look: `id`, `why` |
+| `picks` | `allowed`, `used` |
+| `notes` | what a reader must know, in sentences; quote them as they are |
+
+A re-rank reorders what the search found under its own goal; a combination that only reached the quick look cannot be on the curve.
+
+The status document of a study that trades measures has the curve while it runs, `progress.tradeoff`: `available` (`false` with a `why` for any other study), `measures`, `curve` (how many combinations), `ids`, `best` (per measure `id`, `gain` in its `unit`, `gain_pct`) and `series` (per round `generation`, `curve`, `changed`, `best_gain_pct`). Its scores are all under one fixed balance, for the order of a list only: they say nothing of which combination to take, and `improvement.pct` is `null`. While `errors` says that the scores are not shown for now, ask again. In `study status --json` of such a study `goal` has `tradeoff: true` (`says` names all the measures, `first` the first, and `direction` is the first one's alone: never say it with the others), `best.pct` is `null` and `best.line` says what is on the trade-off so far; `study rerank` and these files are all there is to do with it: there is no final check to ask for. Its `run_started` event has the `measures` with their words; its other events carry no score.
 
 ## Rules
 

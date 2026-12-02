@@ -21,8 +21,10 @@ from evolvekit.harness.plan import plan_notes
 from evolvekit.config import ConfigError, load_config
 from evolvekit.economics import DEFAULT_WINDOW, format_series, series
 from evolvekit.env import LoadedEnv, load_env_files
+from evolvekit.evaluate.balance import shown, trades
 from evolvekit.events import utc_now
 from evolvekit.leaderboard import (
+    RANKED,
     fitness_of,
     novelty_counts,
     rank,
@@ -32,6 +34,7 @@ from evolvekit.leaderboard import (
     render_markdown,
     run_holdout_penalty,
     view_rows,
+    viewed_archive,
     unfinished_count,
     vetoed_count,
 )
@@ -527,6 +530,13 @@ def build_parser() -> argparse.ArgumentParser:
     form = s_report.add_mutually_exclusive_group()
     form.add_argument("--markdown", action="store_true", help="the report as Markdown")
     form.add_argument("--json", action="store_true", help="the verdict document (the default)")
+    s_rerank = study.add_parser("rerank", help="rank a finished run's combinations again under another goal; runs nothing")
+    s_rerank.add_argument("slug", help="the study's name in the library home")
+    s_rerank.add_argument("--goal", required=True, metavar="FILE",
+                          help="a YAML file with the goal (measures or levels) and, when they change, the limits")
+    s_rerank.add_argument("--run", help="a run's id (default: the latest)")
+    s_rerank.add_argument("--home", help=home_help)
+    s_rerank.add_argument("--json", action="store_true", help="print the trade-off document and nothing else")
     s_export = study.add_parser("export", help="a code study's result as a file: --diff writes the best combination's patch")
     s_export.add_argument("slug", help="the study's name in the library home")
     s_export.add_argument("--diff", action="store_true", help="the best combination's change, as runs/<id>/best.patch")
@@ -638,9 +648,12 @@ def cmd_run(args: argparse.Namespace) -> int:
             server.stop()
 
     print()
+    rows, held = shown(driver.ledger.runs(), driver.ledger.run_dir)
+    if held:
+        print(held + "\n")
     print(
         render_markdown(
-            driver.ledger.runs(),
+            rows,
             limit=10,
             usage=driver.ledger.usage(),
             window=config.stop.economics_window,
@@ -653,9 +666,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     print()
     print(f"stop reason : {summary.stop_reason}")
     print(f"seed score  : {_fmt(summary.seed_score)}")
-    print(f"best score  : {_fmt(summary.best.score if summary.best else None)}")
-    print(f"best rank   : {_fmt(summary.best.fitness if summary.best else None)}")
-    print(f"improvement : {_fmt(summary.improvement)}")
+    if config.evaluate.score.measures:  # nothing is the best of a trade-off, or has improved by so much
+        first = summary.best
+        print(f"first       : {first.id if first else 'n/a'}  {_fmt(first.score if first else None)}  (at equal weights)")
+    else:
+        print(f"best score  : {_fmt(summary.best.score if summary.best else None)}")
+        print(f"best rank   : {_fmt(summary.best.fitness if summary.best else None)}")
+        print(f"improvement : {_fmt(summary.improvement)}")
     print(f"archive     : {summary.occupancy}")
     print(f"rejected    : {summary.rejection_breakdown}")
     print(f"near-dupes  : {summary.near_breakdown}")
@@ -903,7 +920,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         return 1 if state == "missing" else 0
 
     ledger = Ledger(args.run_dir)
-    rows = read_rows(ledger.run_dir)
+    rows = read_rows(ledger.run_dir, strict=False)
     if not rows:
         return 0
     reevaluations = read_reevaluations(ledger.run_dir)
@@ -939,8 +956,10 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(
         f"archive      : {archive.get('occupancy', 'no archive.json snapshot yet')}"
     )
+    if best and trades(rows):
+        print(f"ranked       : {RANKED}")
     print(
-        f"best         : {best['id']} rank={fitness_of(best):.6g} "
+        f"{'first' if trades(rows) else 'best '}        : {best['id']} rank={fitness_of(best):.6g} "
         f"score={float(best['score']):.6g} cell={best.get('cell')}"
         if best
         else "best         : none"
@@ -949,7 +968,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"tokens       : {int(totals['input_tokens'])} in / {int(totals['output_tokens'])} out")
     print(f"spend        : ${totals['usd']:.4f}")
     window = archive.get("economics_window", DEFAULT_WINDOW)
-    points = series(view_rows(ledger.runs(), []), ledger.usage(), window=window,
+    points = series(view_rows(shown(ledger.runs(), ledger.run_dir)[0], []), ledger.usage(), window=window,
                     reevaluations=reevaluations, holdout_penalty=penalty)
     if points:
         print()
@@ -959,11 +978,13 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 def cmd_leaderboard(args: argparse.Namespace) -> int:
     ledger = Ledger(args.run_dir)
-    rows = ledger.runs()
+    rows, held = shown(ledger.runs(), ledger.run_dir)
+    if held:
+        print(held + "\n")
     reevaluations = read_reevaluations(ledger.run_dir)
     penalty = run_holdout_penalty(ledger.run_dir) if reevaluations else 0.0
     usage = ledger.usage()
-    archive = ledger.read_archive()
+    archive = viewed_archive(ledger.read_archive(), rows)
     print(render_markdown(rows, limit=args.limit, usage=usage, reevaluations=reevaluations,
                           holdout_penalty=penalty))
     if archive.get("occupancy"):
@@ -1005,8 +1026,10 @@ def cmd_confirm(args: argparse.Namespace) -> int:
 def cmd_export(args: argparse.Namespace) -> int:
     if not Path(args.run_dir).is_dir():
         raise ValueError(f"there is no run directory at {args.run_dir}")
-    rows = read_rows(Path(args.run_dir))
+    rows = read_rows(Path(args.run_dir), strict=False)
     if args.candidate == "best":
+        if trades(rows):
+            raise ValueError("the run trades measures and no combination has been chosen yet; name one with --candidate")
         ranked = rank(rows, 1)
         if not ranked:
             raise ValueError("the run has no fully evaluated candidate yet")
@@ -1174,7 +1197,7 @@ def _study_library_command(command: str, args: argparse.Namespace) -> int:
         print("ready: no problems")
         study = home.load(slug)[1]
         print(_plan_line(study))
-        for note in plan_notes(len(study.test)):  # a note, not a problem: the study runs as it is
+        for note in plan_notes(len(study.test), traded=bool(study.measures)):  # a note, not a problem: the study runs as it is
             print(f"note: {note}")
         _say_next(args, f"study start {slug}")
         return 0
@@ -1355,6 +1378,8 @@ def _say_verdict(document: dict) -> None:
         print(f"  {name}: {own.get('line', '')}")
     if document.get("advice"):
         print(document["advice"])
+    if document.get("tradeoff"):
+        print(f"the trade-off: {document['tradeoff']}")  # a study that trades measures ends with its curve
     if (document.get("against_defaults") or {}).get("line"):
         print(document["against_defaults"]["line"])  # a warm-started study: the same runs against the harness defaults
     if document.get("how_it_ran"):
@@ -1421,6 +1446,25 @@ def _verdict_command(command: str, args: argparse.Namespace) -> int:
         print(render_report(document, jobs.results(root, document["run"], build_status), root=root), end="")
     else:
         print(json.dumps(document))
+    return 0
+
+
+def _rerank_command(args: argparse.Namespace) -> int:
+    """`study rerank`: the trade-off document of a run under the goal of a file."""
+    from evolvekit.harness import rerank
+
+    root = _home(args).study_root(args.slug)
+    try:
+        run = _run_of(root, args.run)
+    except AppError as exc:
+        raise HarnessError(str(exc)) from None
+    path, document = rerank.rerank(root, run, Path(args.goal))
+    if args.json:
+        print(json.dumps(document))
+        return 0
+    for line in rerank.words(document):
+        print(line)
+    print(f"written to {path}")
     return 0
 
 
@@ -1492,7 +1536,7 @@ def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.
         if (scheduler.read_campaign(root) or {}).get("state") == "armed":
             return _wait_campaign(home, slug, root, study, timeout, as_json, args)
     run = _run_of(root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+    run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     deadline = None if timeout is None else time.monotonic() + timeout
     said = None
     try:
@@ -1549,7 +1593,7 @@ def _watch(home, slug: str, every: float, as_json: bool) -> int:
 
     root, study, _ = home.load(slug)
     run = _run_of(root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+    run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     said = None
     try:
         while True:
@@ -1696,7 +1740,7 @@ def _wait_campaign(home, slug: str, root: Path, study, timeout: float | None, as
         print(f"stopped waiting; the campaign of {slug} goes on", file=sys.stderr)
         return 130
     run = scheduler.campaign_run(root)  # the campaign's own: a new campaign's, not the last one's
-    job = jobs.phase(jobs._run_dir(root, run)) if run else {}  # noqa: SLF001 - the one check of a run's name
+    job = jobs.phase(jobs.run_folder(root, run)) if run else {}  # the one check of a run's name
     state = job.get("phase")
     campaign = scheduler.campaign_state(root, study, now=scheduler.clock_of(home).now())
     if campaign is None:  # the schedule was taken out while it waited: the tick paused the campaign
@@ -1781,7 +1825,7 @@ def _study_run_command(command: str, args: argparse.Namespace) -> int:
             document["campaign"] = campaign
         print(json.dumps(document))
     else:
-        card = (jobs.run_line(root, study, jobs._run_dir(root, args.run), build_status) if args.run  # noqa: SLF001
+        card = (jobs.run_line(root, study, jobs.run_folder(root, args.run), build_status) if args.run
                 else jobs.state_line(root, study, build_status))
         print(card["line"])
         if campaign is not None and card.get("kind") != "campaign":
@@ -1891,6 +1935,8 @@ def cmd_study(args: argparse.Namespace) -> int:
         return _study_run_command(command, args)
     if command in ("verdict", "report"):
         return _verdict_command(command, args)
+    if command == "rerank":
+        return _rerank_command(args)
     if command in ("export", "pr"):
         return _change_command(command, args)
     if command == "open":
@@ -1953,6 +1999,8 @@ def cmd_study(args: argparse.Namespace) -> int:
               f"{folder / 'runs' / job['run_id'] / final['comparison']}")
     elif final.get("skipped"):
         print(f"final check: {final['skipped']}")
+    if study.measures and execute.tradeoff_of(folder / "runs" / job["run_id"], job):
+        print(f"the trade-off: {folder / 'runs' / job['run_id'] / execute.TRADEOFF}")
     return 0 if job["phase"] in ("done", "stopped") else 1
 
 

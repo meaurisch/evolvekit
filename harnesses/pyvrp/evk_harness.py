@@ -30,7 +30,9 @@ evolvekit runs a harness with one of four subcommands:
 constraints, solves, turns the solution into tables, computes every KPI of the
 study with SQL over those tables (or the runner's `measure`), the weighted
 sums and the guardrail violation, and prints one JSON object as the last line
-of stdout. Exit codes: 0 a result was produced; 2 invalid values, or a
+of stdout. The study's `kept_kpis` (the harness's other measures) are computed
+after all that, within KEPT_LIMIT_S, and never fail the run: one that cannot be
+computed is left out. Exit codes: 0 a result was produced; 2 invalid values, or a
 constraint broken on this case, decided before any solving; 3 the case cannot
 be read; 1 anything else. An error is one plain sentence as the last line of
 stderr; the traceback, when there is one, comes before it.
@@ -43,13 +45,18 @@ import ast
 import copy
 import csv
 import inspect
+import io
 import json
 import math
 import os
 import sqlite3
 import sys
+import threading
 import time
 import traceback
+
+STARTED = time.monotonic() - time.process_time()
+"""About when this process started: the CPU time it had used when the SDK was imported, before that."""
 
 SDK_VERSION = 1
 
@@ -60,6 +67,12 @@ EXIT_CASE = 3
 
 QUERY_LIMIT_S = 2.0
 """How long one SQL query may run before it is stopped."""
+
+KEPT_LIMIT_S = 2.0
+"""How long one run's kept measures may take, all of them together."""
+
+KEPT_RESERVE_S = 0.5
+"""What kept measures leave of the run's time, for the start and the end of the process."""
 
 APP = sys.executable
 """The application: `--app` for a program harness, this interpreter otherwise."""
@@ -637,6 +650,197 @@ def _kpis(study, db, clock, measured):
     return values, notes
 
 
+SWITCH_S = 1e-6
+"""How soon the interpreter is asked for while a hook that may be left behind runs."""
+
+
+class _NowhereBytes(io.RawIOBase):
+    def writable(self):
+        return True
+
+    def write(self, data):
+        return len(data)
+
+
+class _Nowhere(io.TextIOBase):
+    """Where the output of a hook that may be left behind goes: nowhere, in
+    Python. Not the null device opened as a file: a thread that prints to a file
+    lets go of the interpreter for a moment at every 8 KB, and one that does so
+    again and again can keep the main thread from getting it back (on Linux, for
+    as long as it prints): each letting go wakes the main thread too late, and
+    starts its wait over before it would ask for the interpreter. A file's lock
+    is one more thing the hook could hold."""
+
+    name = os.devnull
+    mode = "w"
+    encoding = "utf-8"
+    errors = "replace"
+    line_buffering = False
+
+    def __init__(self, descriptor):
+        self._descriptor = descriptor
+        self.buffer = _NowhereBytes()
+
+    def fileno(self):
+        return self._descriptor
+
+    def writable(self):
+        return True
+
+    def write(self, text):
+        return len(text)
+
+    def reconfigure(self, **options):
+        pass
+
+
+class _Aside:
+    """The runner's `measure`, when only kept measures need it: called in a
+    thread of its own and waited for at most `limit_s`.
+
+    While it runs, standard output -- `sys.stdout`, the descriptor under it and
+    descriptor 1 -- goes nowhere, and it stays so when the hook is left behind,
+    still running or with a thread of its own still running. The run's result
+    is written with `emit`, straight to a duplicate of the descriptor under
+    `sys.stdout`, which a runner may have moved away from 1, so nothing the
+    hook does or still does can hide it or take its place. A stream without a
+    descriptor (a runner's own class) gets it through its own `write`: where
+    that ends is the runner's to know, so descriptor 1 is put back for it, also
+    when the hook is left behind.
+
+    The main thread has to get the interpreter back from a hook that spins:
+    it asks for it at the shortest interval (`SWITCH_S`) from the moment the
+    hook starts."""
+
+    def __init__(self, hook, case, solution, tables, limit_s):
+        self.measured = {}
+        self.left_behind = False
+        running = set(threading.enumerate())
+        stream = sys.stdout
+        stream.flush()
+        try:
+            sys.stderr.flush()  # what was said so far: the process may end at once after the hook
+        except Exception:  # noqa: BLE001 - there is none, or it is closed
+            pass
+        try:
+            under = stream.fileno()
+        except Exception:  # noqa: BLE001 - a stream of the runner's own
+            under = None
+        held = {}
+        try:
+            held[1] = os.dup(1)  # before anything else opens: the lowest free descriptor is taken
+        except OSError:  # the runner closed it
+            if under == 1:
+                raise
+        nowhere = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(nowhere, 1)  # a closed one stays so: nothing else may become 1
+        try:
+            if under not in (None, 1):
+                try:
+                    held[under] = os.dup(under)
+                except Exception:  # noqa: BLE001 - no descriptor after all: -1, or one long closed
+                    under = None
+                else:
+                    os.dup2(nowhere, under)
+            self._stream = stream
+            self._fd = held.get(under)
+            _ASIDE.append(self)
+            sys.stdout = _Nowhere(nowhere)
+            self._call(hook, (case, solution, tables), limit_s, stream, under, held, running)
+        except BaseException:
+            if 1 in held:
+                os.dup2(held[1], 1)
+            raise
+
+    def _call(self, hook, given, limit_s, stream, under, held, running):
+        def call():
+            try:
+                self.measured = hook(*given) or {}
+            except (Exception, SystemExit):  # noqa: BLE001 - a kept measure never fails the run
+                pass
+
+        thread = threading.Thread(target=call, daemon=True)
+        interval = sys.getswitchinterval()
+        try:
+            sys.setswitchinterval(SWITCH_S)
+            thread.start()
+            thread.join(limit_s)
+        finally:
+            self.left_behind = any(other not in running for other in threading.enumerate())
+            if not self.left_behind:
+                sys.setswitchinterval(interval)
+            if under is None or not self.left_behind:
+                try:
+                    if not self.left_behind:  # a hook left behind may hold the stream's lock
+                        stream.flush()  # what the hook wrote to the stream it found goes nowhere too
+                    for target, real in held.items():
+                        os.dup2(real, target, inheritable=target <= 2)
+                    if not self.left_behind:
+                        sys.stdout = stream
+                except (OSError, ValueError):  # the hook closed it
+                    self.left_behind = True
+
+    def emit(self, line):
+        if self._fd is None:
+            self._stream.write("\n" + line + "\n")
+            self._stream.flush()
+            try:
+                sys.__stdout__.flush()  # a tee's own flush may do nothing, and the process may end at once
+            except Exception:  # noqa: BLE001 - the runner closed it, or has none
+                pass
+            return
+        data = ("\n" + line + "\n").encode("utf-8")
+        while data:
+            data = data[os.write(self._fd, data):]
+
+
+_ASIDE = []
+"""The `_Aside` of this run, once it has one."""
+
+
+def _stopped_after(study, args):
+    """The seconds after which evolvekit stops this run, or None when the run was
+    told none. A runner that is given `--time-limit` is stopped 30 s after 1.5
+    times that; without it the application does not stop itself, and is stopped
+    at the study's limit."""
+    if args.time_limit is not None:
+        return 1.5 * float(args.time_limit) + 30.0
+    return float(study.get("time_limit_s") or 0) or None
+
+
+def _kept_kpis(study, db, clock, measured_once, stopped_after=None):
+    """The values of the study's `kept_kpis`: recorded, and read by nothing here.
+
+    Each is computed on its own, and one that cannot be computed is left out,
+    silently. They share one budget, KEPT_LIMIT_S or what is left of a run that
+    is stopped `stopped_after` seconds from its start: the SQL first, then
+    `measured_once(seconds left)`, what the `measure` hook reported."""
+    kept = study.get("kept_kpis") or {}
+    deadline = time.monotonic() + KEPT_LIMIT_S
+    if stopped_after is not None:
+        deadline = min(deadline, STARTED + stopped_after - KEPT_RESERVE_S)
+    clock["at"] = deadline - QUERY_LIMIT_S  # one clock over them all: query_value() below never resets it
+    values, measured = {}, None
+    # The SQL first (False sorts before True), so that a hook that hangs costs the hook's measures alone.
+    for name, kpi in sorted(kept.items(), key=lambda item: bool(item[1].get("measure"))):
+        left = deadline - time.monotonic()
+        try:
+            if kpi.get("measure"):
+                if measured is None:
+                    measured = {}  # asked once, whatever comes of it
+                    measured = measured_once(left)
+                value = float(measured[name])
+            elif left > 0:
+                value, _ = query_value(db, kpi["sql"], kpi.get("params"))
+            else:
+                continue
+            if math.isfinite(value):
+                values[name] = value
+        except (Exception, SystemExit):  # noqa: BLE001 - a kept measure never fails the run
+            continue
+    return values
+
+
 def _feedback(values, study, notes, broken):
     shown = [
         "{} {:.6g}".format(name, values[name])
@@ -682,19 +886,33 @@ def run_solve(hooks, args):
         with open(args.tables_out + ".columns.json", "w", encoding="utf-8") as handle:
             json.dump({name: _columns_of(rows) for name, rows in tables.items()}, handle)
     measured = {}
-    if any(kpi.get("measure") for kpi in (study.get("kpis") or {}).values()):
+    needed = any(kpi.get("measure") for kpi in (study.get("kpis") or {}).values())
+    if needed:
         measured = _hook(hooks, "measure")(case, solution, tables) or {}
+
+    def measured_once(left_s):
+        if needed:
+            return measured
+        return _Aside(_hook(hooks, "measure"), case, solution, tables, left_s).measured if left_s > 0 else {}
+
     clock = guard(db)
     try:
         values_out, kpi_notes = _kpis(study, db, clock, measured)
+        guardrails = study.get("guardrails") or []
+        broken = broken_guardrails(guardrails, values_out)
+        values_out["guardrail_violation"] = guardrail_violation(guardrails, values_out)
+        values_out["solve_s"] = round(solve_s, 3)
+        if study.get("kept_kpis"):
+            for name, value in _kept_kpis(study, db, clock, measured_once, _stopped_after(study, args)).items():
+                values_out.setdefault(name, value)
     finally:
         db.close()
-    guardrails = study.get("guardrails") or []
-    broken = broken_guardrails(guardrails, values_out)
-    values_out["guardrail_violation"] = guardrail_violation(guardrails, values_out)
-    values_out["solve_s"] = round(solve_s, 3)
     feedback = _feedback(values_out, study, notes + kpi_notes, broken)
-    print(json.dumps({"kpis": values_out, "text_feedback": feedback}, allow_nan=False))
+    result = json.dumps({"kpis": values_out, "text_feedback": feedback}, allow_nan=False)
+    if _ASIDE:
+        _ASIDE[-1].emit(result)
+    else:
+        print(result)
     return EXIT_OK
 
 
@@ -820,6 +1038,15 @@ def main(hooks, argv=None):
         traceback.print_exc(file=sys.stderr)
         sys.stderr.write("error: {}: {}\n".format(type(exc).__name__, exc))
         code = EXIT_OTHER
+    if _ASIDE and _ASIDE[-1].left_behind:
+        # A measure() left behind still runs, and the interpreter's own shutdown could
+        # wait for it (a thread it started) or crash on it. The result is written: end here.
+        if code:  # an error sentence to bring out; a result needs nothing of stderr, whose lock the hook may hold
+            try:
+                sys.stderr.flush()
+            except Exception:  # noqa: BLE001 - the hook may have closed it
+                pass
+        os._exit(code)
     sys.stdout.flush()
     sys.stderr.flush()
     sys.exit(code)

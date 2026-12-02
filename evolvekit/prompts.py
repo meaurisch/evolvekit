@@ -196,16 +196,18 @@ OPERATOR_INSTRUCTIONS = {
 
 
 def big_step_reason(
-    *, scheduled: bool, every: int, stagnant: int, previous: LedgerEntry | None = None
+    *, scheduled: bool, every: int, stagnant: int, previous: LedgerEntry | None = None, traded: bool = False
 ) -> str:
     """Why this big step is being taken: the trigger that fired. The schedule
     wins when both hold, since the step would have come anyway. With an
     earlier big step in the run, its ledger line follows: what it tried and
-    what came of it."""
+    what came of it. `traded`: the run trades measures, so what stands still
+    is its trade-off."""
     if scheduled:
         reason = f"This big step is scheduled: one every {every} generation(s)."
     else:
-        reason = f"This big step is due because the search has not improved for {stagnant} generation(s)."
+        what = "the search has not improved" if not traded else "nothing was added to the trade-off"
+        reason = f"This big step is due because {what} for {stagnant} generation(s)."
     if previous is None:
         return reason
     line = previous.line()
@@ -314,24 +316,39 @@ def problem_sections(config: Config) -> str:
         )
         or "- none"
     )
+    scoring = (
+        f"Objective KPI: `{objective.objective}` ({direction}). Reported score is always "
+        "maximised, so a larger reported score is always better."
+    )
+    if objective.measures:
+        named = [f"`{m.kpi}` ({'higher' if m.direction == 'maximize' else 'lower'} is better)"
+                 for m in objective.measures]
+        scoring = (
+            f"Objective: a trade-off between {', '.join(named[:-1])} and {named[-1]}. The score is the round's "
+            "balance of them: the gain against the starting point on the measure that is worst off under the "
+            "round's weights. The weights change every round, so a larger score is better within a round, and "
+            "scores of two rounds do not compare. "
+            "A gain on one measure that costs nothing on the others always counts."
+        )
     return f"""\
 ## Problem
 {description}
 {tools}{constraints}{novelty}{parameters}
 ## Scoring
-Objective KPI: `{objective.objective}` ({direction}). Reported score is always \
-maximised, so a larger reported score is always better.
+{scoring}
 Penalties (violations lower the score, they never invalidate a candidate):
 {penalties}
 """
 
 
-def _score_breakdown(result: EvalResult | None, parent: Candidate) -> str:
+def _score_breakdown(result: EvalResult | None, parent: Candidate, *, kept: Sequence[str] = ()) -> str:
+    """`kept` (`evaluate.kept_kpis`) are the measures no model is shown."""
     score = result.score if result is not None else parent.score
     if score is None:
         return "No score yet -- this is the first candidate."
     lines = [f"score: {score:.6g} (higher is better)"]
     kpis = result.kpis if result is not None else parent.kpis
+    kpis = {k: v for k, v in kpis.items() if k not in kept}
     if kpis:
         lines.append(
             "kpis: "
@@ -420,6 +437,7 @@ def user_prompt(
     scratchpad: str | None = None,
     extra_instruction: str | None = None,
     ledger: Sequence[LedgerEntry] = (),
+    kept: Sequence[str] = (),
 ) -> str:
     """The bounded half. Size does not grow with the run.
 
@@ -450,7 +468,7 @@ def user_prompt(
 ```
 
 ## How it scored
-{_score_breakdown(result, parent)}
+{_score_breakdown(result, parent, kept=kept)}
 {_feedback_section(result, parent)}\
 {context}{_inspiration_section(inspirations)}{_scratchpad_section(scratchpad)}\
 {_ledger_section(ledger)}
@@ -490,6 +508,7 @@ def build_messages(
                 scratchpad=scratchpad,
                 extra_instruction=extra_instruction,
                 ledger=ledger,
+                kept=config.evaluate.kept_kpis,
             ),
         },
     ]

@@ -15,6 +15,7 @@ its harness and says, in sentences naming the key, what is missing or wrong
 
 from __future__ import annotations
 
+import math
 import re
 import time
 from dataclasses import asdict, dataclass, field
@@ -37,6 +38,7 @@ __all__ = [
     "Constraint",
     "DataChange",
     "GoalLevel",
+    "GoalMeasure",
     "Guardrail",
     "Limits",
     "SettingChoice",
@@ -56,6 +58,9 @@ STUDY_FORMAT = 1
 PER_GROUP_CODE = "per_group: tunes settings per kind of case; a code study changes one source for every case"
 PER_GROUP_SCHEDULE = "per_group: a campaign runs one search; leave out schedule, or per_group, for now"
 PER_GROUP_TUNE = "per_group: tune at least one setting"
+MOVED_BY_DATA = ("changes with the data changes this study tries, so a gain in it may only mean that the application "
+                 "saw different data; take a measure of the untouched request")
+"""Why a measure the study's own data changes move (`moved_by_data`) is no goal; `<measure> <this>`."""
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -114,6 +119,17 @@ def parse_within(text: Any) -> tuple[float, bool] | None:
     if not value > 0:
         raise ValueError(f"a tolerance must be above 0, got {text!r}")
     return value, relative
+
+
+def finite_within(text: Any) -> tuple[float, bool] | None:
+    """`parse_within`, refusing a number that is not finite as well."""
+    try:
+        found = parse_within(text)
+        if found is None or math.isfinite(found[0]):
+            return found
+    except OverflowError:  # a whole number no float holds
+        pass
+    raise ValueError(f"expected a finite number, got {text!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +316,17 @@ class GoalLevel:
 
 
 @dataclass
+class GoalMeasure:
+    """One measure of a trade-off (`goal.measures`)."""
+
+    kpi: str
+    direction: str
+    at_worst: Any = None
+    """The most a combination may lose on it against the starting point: `"10 %"`
+    or a number in the measure's units; `None` for no limit."""
+
+
+@dataclass
 class Guardrail:
     kpi: str
     max: float | None = None
@@ -406,6 +433,9 @@ class Study:
     constraints: list[Constraint] = field(default_factory=list)
     kpis: dict[str, StudyKpi] = field(default_factory=dict)
     goal: list[GoalLevel] = field(default_factory=list)
+    """`goal.levels`: one measure, or several in order of importance; empty for a trade-off."""
+    measures: list[GoalMeasure] = field(default_factory=list)
+    """`goal.measures`: the two or three measures of a trade-off; empty for a goal of levels."""
     guardrails: list[Guardrail] = field(default_factory=list)
     limits: Limits = field(default_factory=Limits)
     budget: Budget = field(default_factory=Budget)
@@ -441,7 +471,9 @@ class Study:
         vary = _mapping(data.get("vary"), "vary")
         _known(vary, {"settings", "data", "code"}, "vary")
         goal = _mapping(data.get("goal"), "goal")
-        _known(goal, {"levels"}, "goal")
+        _known(goal, {"levels", "measures"}, "goal")
+        if goal.get("levels") and goal.get("measures"):
+            raise HarnessError("goal.measures: cannot be written together with goal.levels; keep one of them")
         limits = _mapping(data.get("limits"), "limits")
         _known(limits, {"time_per_case_s", "retries", "runs_per_case"}, "limits")
         budget = _mapping(data.get("budget"), "budget")
@@ -455,6 +487,15 @@ class Study:
             _known(level, {"kpi", "direction", "equal_within"}, path)
             levels.append(GoalLevel(kpi=str(level.get("kpi") or ""), direction=str(level.get("direction") or "lower"),
                                     equal_within=level.get("equal_within")))
+        measures = []
+        if not isinstance(goal.get("measures") or [], list):
+            raise HarnessError(f"goal.measures: expected a list of two or three measures, got {goal['measures']!r}")
+        for index, raw_measure in enumerate(goal.get("measures") or []):
+            path = f"goal.measures[{index}]"
+            measure = _mapping(raw_measure, path)
+            _known(measure, {"kpi", "direction", "at_worst"}, path)
+            measures.append(GoalMeasure(kpi=str(measure.get("kpi") or ""), direction=str(measure.get("direction") or ""),
+                                        at_worst=measure.get("at_worst")))
         guardrails = []
         for index, raw_rail in enumerate(data.get("guardrails") or []):
             path = f"guardrails[{index}]"
@@ -487,6 +528,7 @@ class Study:
             constraints=[Constraint.parse(c, f"constraints[{i}]") for i, c in enumerate(data.get("constraints") or [])],
             kpis={_name(k, f"kpis.{k}"): StudyKpi.parse(v, f"kpis.{k}") for k, v in _mapping(data.get("kpis"), "kpis").items()},
             goal=levels,
+            measures=measures,
             guardrails=guardrails,
             limits=Limits(
                 time_per_case_s=_number(limits.get("time_per_case_s", 60), "limits.time_per_case_s"),
@@ -521,7 +563,11 @@ class Study:
             },
             "constraints": [c.to_yaml() for c in self.constraints],
             "kpis": {k: v.to_yaml() for k, v in self.kpis.items()},
-            "goal": {"levels": [
+            "goal": {"measures": [
+                {"kpi": measure.kpi, "direction": measure.direction,
+                 **({"at_worst": measure.at_worst} if measure.at_worst is not None else {})}
+                for measure in self.measures
+            ]} if self.measures else {"levels": [
                 {"kpi": level.kpi, "direction": level.direction,
                  **({"equal_within": level.equal_within} if level.equal_within is not None else {})}
                 for level in self.goal
@@ -627,6 +673,20 @@ def resolve_kpi(study: Study, harness: Harness, name: str) -> dict[str, Any]:
             "positive": False, "changes_with_levers": False, **({"rows_sql": kpi.rows_sql} if kpi.rows_sql else {})}
 
 
+def moved_by_data(study: Study, harness: Harness, name: str) -> bool:
+    """Whether a data change of the study moves what `name` is measured with:
+    the harness's own measure, or a part of a weighted sum of them."""
+    if not study.data:
+        return False
+    own = study.kpis.get(name)
+    for part in own.weighted if own is not None and own.kind == "weighted" else [name]:
+        given = study.kpis.get(part)
+        kpi = harness.kpis.get(part) if given is None or given.kind == "harness" else None
+        if kpi is not None and kpi.changes_with_levers:
+            return True
+    return False
+
+
 def _is_absolute(path: str) -> bool:
     return PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute()
 
@@ -681,6 +741,35 @@ def _code_problems(study: Study, harness: Harness, root: Path | None, for_search
     if for_search and not study.budget.ai_enabled:
         add("budget.ai: a code study searches with an AI model; turn AI search help on, or compare branches with "
             "study bakeoff")
+    return problems
+
+
+def _measure_problems(study: Study, harness: Harness) -> list[str]:
+    """What is wrong with the study's trade-off (`goal.measures`)."""
+    if not study.measures:
+        return []
+    problems: list[str] = []
+    add = problems.append
+    if len(study.measures) not in (2, 3):
+        add("goal.measures: a trade-off is between two or three measures; for one, use goal.levels")
+    for index, measure in enumerate(study.measures):
+        where = f"goal.measures[{index}]"
+        if measure.kpi not in study.kpis:
+            add(f"{where}.kpi: {measure.kpi!r} is not a measure of the study")
+        elif moved_by_data(study, harness, measure.kpi):
+            add(f"{where}.kpi: {resolve_kpi(study, harness, measure.kpi)['says']} {MOVED_BY_DATA}")
+        if measure.direction not in ("lower", "higher"):
+            add(f"{where}.direction: must be 'lower' or 'higher'")
+        try:
+            finite_within(measure.at_worst)
+        except ValueError as exc:
+            add(f"{where}.at_worst: {exc}")
+    if len({measure.kpi for measure in study.measures}) != len(study.measures):
+        add("goal.measures: each is a different measure")
+    for given, what in ((study.code is not None, "a code study"), (study.schedule is not None, "a schedule"),
+                        (study.per_group, "a run per kind of case")):
+        if given:
+            add(f"goal.measures: a trade-off goal and {what} do not go together yet")
     return problems
 
 
@@ -827,8 +916,9 @@ def study_problems(study: Study, harness: Harness, *, root: Path | None = None, 
     finally:
         db.close()
 
-    if not study.goal:
+    if not study.goal and not study.measures:
         add("goal: say what the search should improve")
+    problems += _measure_problems(study, harness)
     if len(study.goal) > MAX_LEVELS:
         add(f"goal.levels: at most {MAX_LEVELS} levels in order of importance")
     for index, level in enumerate(study.goal):

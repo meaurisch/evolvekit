@@ -64,7 +64,8 @@ and novelty verdict), `reevaluations.jsonl` (with
 [`search.reevaluate_best_every`](#stochastic-evaluators-seeds-n): one row per
 extra run of the best, pooled into its row by every reader), `usage.jsonl` (one row per LLM call, with tokens and
 USD), `archive.json` (the MAP-Elites grid: cells, elites, children counts and
-lineage), `scratchpad.md` (the running notes), `.lock` (the owning pid) and
+lineage; of [a run that trades measures](#a-run-that-trades-measures) also
+`balance_round`), `scratchpad.md` (the running notes), `.lock` (the owning pid) and
 `traces/<candidate-id>.json` (the exact messages sent and the response
 received; framework calls live under `traces/meta/`). Under `work/` are the
 spliced candidates (`candidates/<id>.py`) and, per evaluator run, the KPI file
@@ -87,8 +88,8 @@ live run is built from:
 
   | `type` | When | Carries |
   |---|---|---|
-  | `run_started` | once per session, after resume | what the run *is*: objective and direction, the stages with their timeouts and seeds, the caps and stop rules, `first_generation`, `generations_planned`, `resumed`, the config path. A run directory describes itself; no config file is needed to read it. |
-  | `generation_started` / `generation_finished` | around each generation, the seed's included | `children_planned` and `plateau` (whether the generation was planned on a plateau; a resumed run reads it back to space its big steps, and an event from before it was recorded falls back to replaying the stop policy); then `duration_s`, `children`, `rejected`, `best_id`, `best_fitness`, `spent_usd`, and the stop policy after the generation: `flat_generations` (generations without an improvement, what `status`'s `stop.patience` limit shows) and `stop_epsilon` (the epsilon in force); and what a study re-plans from: `round_best` (the best's fitness as the generation measured it, before a re-evaluation pooled it; `best_fitness` is after), `breed_s` (the wall seconds of writing the generation's children, 0 for the seed and for children adopted from `pending.json`), `adopted` (`true` when the generation's children were adopted from `pending.json`, written by an earlier session: `replan` leaves it out of the AI's seconds per child), `noise_sd` (the noise sd the stop policy judged it with), `tpe_ratio` (the largest log density ratio among the generation's TPE proposals, `null` without one; recorded, not read), `big_steps` (its children planned as big steps: what a settled search waits for under `stop.min_big_steps`) and `breadth_at_ceiling` (whether `adaptive_children` ended the generation at its `max`; `null` without it). An event from before these fields reads as a generation with no writing time and no noise, its best `best_fitness` |
+  | `run_started` | once per session, after resume | what the run *is*: objective and direction, the stages with their timeouts and seeds, the caps and stop rules, `first_generation`, `generations_planned`, `resumed`, the config path; of a run that trades measures, and of no other, `measures` (each `kpi`, `direction`, `positive`, `says`, `at_worst`; the identity a resumed run is checked against has them without `says`). A run directory describes itself; no config file is needed to read it. |
+  | `generation_started` / `generation_finished` | around each generation, the seed's included | `children_planned` and `plateau` (whether the generation was planned on a plateau; a resumed run reads it back to space its big steps, and an event from before it was recorded falls back to replaying the stop policy); then `duration_s`, `children`, `rejected`, `best_id`, `best_fitness`, `spent_usd`, and the stop policy after the generation: `flat_generations` (generations without an improvement, what `status`'s `stop.patience` limit shows) and `stop_epsilon` (the epsilon in force); and what a study re-plans from: `round_best` (the best's fitness as the generation measured it, before a re-evaluation pooled it; `best_fitness` is after), `breed_s` (the wall seconds of writing the generation's children, 0 for the seed and for children adopted from `pending.json`), `adopted` (`true` when the generation's children were adopted from `pending.json`, written by an earlier session: `replan` leaves it out of the AI's seconds per child), `noise_sd` (the noise sd the stop policy judged it with), `tpe_ratio` (the largest log density ratio among the generation's TPE proposals, `null` without one; recorded, not read), `big_steps` (its children planned as big steps: what a settled search waits for under `stop.min_big_steps`) and `breadth_at_ceiling` (whether `adaptive_children` ended the generation at its `max`; `null` without it). An event from before these fields reads as a generation with no writing time and no noise, its best `best_fitness`. In [a run that trades measures](#a-run-that-trades-measures) `best_id`, `best_fitness`, `round_best` and `stop_epsilon` are `null`, and it has `balance_round`, `curve_changed` and `curve` |
   | `candidate_bred` | one per child | `operator`, `parent_id`, `attempts`, `ok`, and the `novelty` verdict and `reason` when it was refused |
   | `eval_started` / `eval_finished` | around every evaluator run — one pair per seed, hold-out runs included | `candidate_id`, `stage`, `seed`, `private`, `timeout_s` — and on a [per-instance stage](#one-run-per-instance-instances-workers-retries) `instance` and `attempt`; then `ok`, `duration_s`, `kpis`, `argv`, `host_busy` (how busy the whole machine was meanwhile), `cached`, and the log paths relative to the run directory. A failure adds `failure`, `stderr_tail` and `stdout_tail`. |
   | `stage_started` / `stage_finished` | around each command stage of a generation, hold-out pass included | the `candidates` entering it, `runs_per_candidate` and `workers`, and on a [racing](#one-run-per-instance-instances-workers-retries) stage `race_looks` (the compared-instance counts it reads at); then `failed`, `raced_out` (stopped for being behind, not failed) and `duration_s`. What turns a two-hour stage into "14 of 60 runs, about 50 minutes left". |
@@ -96,7 +97,7 @@ live run is built from:
   | `noise_checked` | once per run and per command stage with `{seed}`, after the seed has passed that stage and been [run again](#stochastic-evaluators-seeds-n) | `stage`, `instance` (the one the seed ran again on; `null` without instances), `repeatable`, `runs` (the seed's runs compared there) and `cv` (the objective's relative noise the search now reads; 0 on a repeatable stage at `seeds: 1`) |
   | `screening_changed` | when a stage with [`promote.adapt`](#how-it-works) changes after a round (*A screen that checks itself*) | `stage`, `k` (how many it promotes a round from now on), `off` (passed over for the rest of the run), `rho` (the rank correlation read; `null` when the cap alone switched it off before one could be read) and `n` (the candidates it was read over) |
   | `log` | every line the run printed | `message` — stdout is block-buffered when redirected and gone with its terminal; this is not |
-  | `run_finished` / `run_interrupted` / `run_crashed` | how the session ended | `stop_reason` and the best candidate; or the exception. A session with none of the three did not get the chance to write one. |
+  | `run_finished` / `run_interrupted` / `run_crashed` | how the session ended | `stop_reason` and the best candidate (`null`s in a run that trades measures); or the exception. A session with none of the three did not get the chance to write one. |
 
 * **`heartbeat.json`** — rewritten every five seconds while the run is alive:
   `ts`, `pid`, `phase` (`starting`, `breeding`, `evaluating`, then `finished`,
@@ -122,7 +123,7 @@ interrupted or dead.
 | Section | Answers |
 |---|---|
 | `health` | `state`: `running`, `stalled` (alive, but the heartbeat went quiet or an evaluation is far past its timeout), `finished`, `interrupted`, `crashed` (a closing `run_crashed`, or a process that vanished without a word), `empty`, `missing`, `unknown` (a directory from before the event log). Then `detail` in a sentence, `stop_reason`, the generation of how many, evaluations `done` / `in_flight` / `failed` / `abandoned`, what is in flight and for how long against which timeout, the `stage` in progress (runs done of planned, candidates out, time left), `elapsed_s` across sessions, an `eta` of the search that names its own basis (`seconds`, `at`, and `spread_s`: by how many seconds the rounds still to come may make it wrong, either way, from how much the finished ones differed in length; `null` until two have finished; the length of one when the time budget ends the run), and how far along every stopping criterion is (`limits`). Also `evaluations.total` (finished plus failed runs; a retried run counts both, a run stopped with the study neither), `longest` (`running_s` and `timeout_s` of the run in flight with the largest share of its own limit, else the longest running; `null` when none is in flight), `over_limit_s` (seconds the worst run in flight is past its limit, `null` when none is; it can be above 0 while `note` is `ok`, for a run only a little past its limit), `over_limit_of_s` (the limit of that run, `null` with it), `quiet_s` (seconds since the live session last finished a run, or since its first event; `null` when the run is not live), `typical_run_s` (the open stage's typical run, else the last stage's that has one, else `null`) and `note`, one of four: `gone` (`crashed`, or `interrupted`, unless a person stopped it), `silent` (`stalled`: the heartbeat went quiet or a run is far past its limit), `quiet` (running, with a typical run length, and nothing finished for more than twice that), else `ok`; while the AI writes a round's changes with nothing in flight the note is `ok`, since nothing can finish. |
-| `progress` | The baseline (the seed), the best, and the improvement **in percent of the baseline, in the objective's own units** — with `n`, `sd` and `sem` from the individual evaluator runs, and a `verdict`: `clear`, `worse`, `within noise`, or `unknown`. The verdict is a paired comparison over the runs both candidates made, averaged within each case (instance) first, and judged on the 95 % interval over those per-case mean gains — `clear` when it lies above zero, `worse` below, `within noise` when it includes zero (the search's own reading, not `confirm`'s rule, which is a chance of a gain) — with `ci95`, `mean_gain` and `n`, the number of cases — on a stage that runs once per instance `mean_gain` and `ci95` are in percent of the baseline (from log ratios, the same unit as `confirm`) and the spread is under `log` (`mean_gain`, `sd_gain`, `ci95` on the log scale), so no log spread sits beside a percent mean; `unknown` with fewer than two cases (one instance run on many seeds is one case). It says in words that those are the cases and seeds the search selected on. With [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels), `levels` gives every level's baseline, best, change and verdict, and names the level that decides. `noise` is the run's [noise estimate](#stochastic-evaluators-seeds-n) at the final `stage` (`work/noise.json`): `repeatable` (`null` until measured), `source` (`replicates`, `calibration`, `paired` or `none`: where `sd` came from), and per measure `sd` (the noise of one run, one side of a comparison, that the search reads), `sd_across` (the across-seed estimate, always), `cv` (relative), with `runs_per_candidate` (the stage's `seeds`); `source: none` with empty maps when nothing was measured. |
+| `progress` | The baseline (the seed), the best, and the improvement **in percent of the baseline, in the objective's own units** — with `n`, `sd` and `sem` from the individual evaluator runs, and a `verdict`: `clear`, `worse`, `within noise`, or `unknown`. The verdict is a paired comparison over the runs both candidates made, averaged within each case (instance) first, and judged on the 95 % interval over those per-case mean gains — `clear` when it lies above zero, `worse` below, `within noise` when it includes zero (the search's own reading, not `confirm`'s rule, which is a chance of a gain) — with `ci95`, `mean_gain` and `n`, the number of cases — on a stage that runs once per instance `mean_gain` and `ci95` are in percent of the baseline (from log ratios, the same unit as `confirm`) and the spread is under `log` (`mean_gain`, `sd_gain`, `ci95` on the log scale), so no log spread sits beside a percent mean; `unknown` with fewer than two cases (one instance run on many seeds is one case). It says in words that those are the cases and seeds the search selected on. With [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels), `levels` gives every level's baseline, best, change and verdict, and names the level that decides. `noise` is the run's [noise estimate](#stochastic-evaluators-seeds-n) at the final `stage` (`work/noise.json`): `repeatable` (`null` until measured), `source` (`replicates`, `calibration`, `paired` or `none`: where `sd` came from), and per measure `sd` (the noise of one run, one side of a comparison, that the search reads), `sd_across` (the across-seed estimate, always), `cv` (relative), with `runs_per_candidate` (the stage's `seeds`); `source: none` with empty maps when nothing was measured. `tradeoff` is the curve of [a run that trades measures](#a-run-that-trades-measures), and what the other keys say there. |
 | `best` | The best candidate's code, its unified diff against the seed, its lineage, its KPIs, `replicates` (how many final-stage runs its values are the mean of: the stage's `seeds`, plus one per [re-evaluation](#stochastic-evaluators-seeds-n); 0 for a row written before it), and each declared parameter's value beside its default. |
 | `parameters` | For every name on the seed's `# PARAMS:` line: every value tried with its score, a ten-bin coverage of the declared range, and an importance — a pointer to where to look, labelled as such. The importance compares **siblings**, children of one parent in one round: each child's change of the value from its parent's (along the scale the search samples on; the change of slot for a bool or a two-way choice; a child that kept the parent's value counts as a change of 0) against the change of its ranking score from the parent's, with each sibling group's own mean taken out. `importance.value` is the absolute rank correlation of the two, `importance.sign` its direction; for a choice of more than two, the share of the score changes' rank variance within sibling groups that lies between the values taken (square root). `importance.n` counts the children compared: fully evaluated, with at least one sibling, and not drawn anew (`param_lhs`, `param_lhs_typed`, `param_tpe` and `param_cross` children are left out: their change from the parent would carry the parent's own level back in). Raw values cannot be read this way: children of one elite share its value and its quality from the other settings, so a parameter that does nothing went with the score in 40–63 % of lineage-shaped searches (60 % measured, 19 % for a bool). `importance.p` is its permutation p: the share of `importance.shuffles` (999) shuffles of the score changes **within each sibling group** (`random.Random(0)`) whose correlation is at least as strong, as (1 + count) / 1000; `null` under five children compared. Under the null in lineage-shaped searches (10 rounds of 8), p < 0.1 in about 10 % (11.1 % ± 1.0 for a number, 10.1 % ± 1.0 for a bool; 6.9–12.0 % across the statistician's shapes); every run uses the same fixed set of shuffles, so the rate is about 10 %, not at most 10 %. One edge reads higher: a bool in a space of two or three settings searched almost only by local steps can read p < 0.1 in up to about 20 %, because each child there moves one setting, so flipping the switch is compared with moving another setting. Its power is modest: a number whose range moves the score by ten noise sds reads p < 0.1 in 39 % ± 2 of such searches, because a local move covers a tenth of the range; a bool worth one noise sd in 55 % ± 2. |
 | `instances` | When the evaluator reports a per-instance list KPI: baseline against best per instance, wins, losses and ties. |
@@ -133,6 +134,90 @@ interrupted or dead.
 bump it. It is 2 since `progress.improvement` lost `t` and its `n` came to
 count cases rather than runs. The document never contains `NaN` or `Infinity`. A view that fails is
 listed under `errors` and leaves the other sections intact.
+
+#### A run that trades measures
+
+With `evaluate.score.measures` every round is scored under a balance of its
+own, so the scores of two rounds are numbers of two scales. A row of
+`runs.jsonl` keeps the score of the round it was evaluated in, with
+`balance_round`, that round, and `stage_measures`, its traded measures per
+stage; the events carry no score at all (`best_id`, `best_fitness`,
+`round_best`, `stop_epsilon`, and `run_finished`'s bests are `null`), and a
+round's event says `balance_round`, `curve_changed` (whether the round added
+to the trade-off beyond the noise) and `curve` (how many combinations are on
+it; `null` while the starting point has no full data).
+`work/balance.json` (`schema` 1) holds the `final` stage, the `measures` (`kpi`,
+`direction` as `lower` or `higher`, `positive`), `starts`, the starting point's values per stage,
+`rounds`, per round the `weights`, the `ranges` and the curve they were read
+from (`front`), whether the round added to the curve (`changed`) and the curve a
+later round must add to (`reference`), and the **`view`**: equal weights over
+the ranges of the curve as of the last closed round, with that curve (`front`);
+`null` until the starting point has finished the full cases.
+
+Everything outside the search reads every row under the view, the one scale
+all of them share: `status`, the dashboard, `leaderboard`, the economics
+table, `export`, a study's status, results, verdict and tries. It is the order
+of a list, not a recommendation. No reader compares a score as stored. A
+combination the view gives no score has none: a failed one (its stored number
+is of no scale), one whose measures have no gain at a stage, one that never
+ran. `archive.json` is written with the scores of the round in
+`balance_round`, where 0 is before round 1 or, when the run has ended, the
+view; what shows it shows the cells' scores under the view.
+
+In the status document of such a run, `progress.baseline` and `best` (the
+first at equal weights, which a list is headed with), `series[].best_fitness`
+and `improvement.score_abs` are scores under the view;
+`improvement.pct`, `objective_abs` and `series[].improvement_pct` are `null`
+and `improvement.verdict` is `none` (the goal is a trade-off); `instances` is
+`available: false` with that reason, since per case it would say the same of
+one combination on one measure; `objective` is the first measure and has
+`tradeoff: true`, a key no other run has (the dashboard then calls what stands
+first *First at equal weights*, offers no copy of it and shows no gain on the
+first measure alone); the two scores
+of a `screening` pair are both under the view; `generations[].improved` is
+the round's `curve_changed`. And
+
+```
+progress.tradeoff: {available, why,
+  measures: [{kpi, says, direction, unit, compared}],
+  curve, ids, best: {kpi: {id, gain, gain_pct}},
+  series: [{generation, curve, changed, best_gain_pct: {kpi: …}}]}
+```
+
+* `available` is `false`, with a `why` and nothing else, in any other run,
+  before the starting point has finished the full cases (or when the run ended
+  before it had), when the starting point breaks a limit of the study, and while
+  the balances are not on record or cannot be read;
+* `measures`: `compared` is `log` (as a percentage; `unit` is then `%`) or
+  `absolute` (as a difference; `unit` is empty, the measure's own), fixed per
+  measure by the starting point;
+* `curve` and `ids`: the combinations on the curve, the starting point among
+  them while it is. They are judged as the search and `tradeoff.json` judge
+  them: full data (a twin that ran the final stage counts), no limit and no
+  `at_worst` broken, beaten by no other beyond the noise (two sd, as estimated
+  now, for every round of `series` alike);
+* `best`: per measure the combination of the curve with the most gain on it
+  against the starting point, `gain` in `unit`, `gain_pct` in percent
+  (`null` at a starting value of 0), both positive when the goal's direction
+  is served. It is picked as the largest of many noisy values and so lies
+  high: 0.6 to 2.5 sd of one combination above the largest true value of those
+  it was picked from. And noise keeps many on the curve: of 30 (100) that all
+  equal the starting point, 15 (31) with two measures and 17 (38) with three,
+  of 30 (100) spread over a curve of radius 8 sd and down to half of it 11 (21)
+  and 16 (34); with a noise of 2 degrees of freedom up to 17 (43) and 18 (44)
+  (measured in review on 1000 made-up pools each, standard error below 0.02 sd
+  and 0.9 combinations, not re-run by a test);
+* `series`: per round the size of the curve, `changed` (`curve_changed`;
+  `null` while the round is not closed) and the best gains in percent, as of
+  then.
+
+When `work/balance.json` is held open by another program for more than half a
+second, what shows a run goes on without its scores and says so (`errors` has
+the sentence, and so has `progress.tradeoff.why`; the app builds the document
+again at the next look), and what acts on a score stops with a message. A
+search that cannot write the file goes on and writes it with the next round. A
+file that is lost or damaged leaves the scores unshown until the run is
+resumed, which rebuilds it from the run's own record and says so in the log.
 
 ### The live dashboard
 
@@ -243,8 +328,9 @@ stage and, when the stage's noise is known
 **noise band** of the k-th score: twice one candidate's score noise at that
 stage (`2 · score_sd`, a mean over the stage's `seeds`). The top k and the band
 together are capped at `2k`, by score (ties by id). A candidate exactly as
-good as the k-th falls below the band in about 8 % of rounds, whether the
-noise is well measured or rests on the seed's three runs: the band's normal
+good as the k-th falls below the band in about 8 % of rounds (another rate under
+[a balanced score](#a-trade-off-evaluatescoremeasures)), whether the noise is
+well measured or rests on the seed's three runs: the band's normal
 quantile becomes Student's t at the estimate's degrees of freedom (on a
 calibration's two, the band is 1.57 times as wide). With k = 2 of eight
 candidates and the noise well measured, one truly one noise sd better than the
@@ -388,7 +474,7 @@ or on any gain when its score is the mean of more runs than the elite's
 noise estimate — a repeatable evaluator, or `seeds: 1` without `{seed}` — that is
 a strict `>`, as it always was. A challenger exactly as good as the elite, both
 measured with noise sd σ, takes the cell in about 24 % of trials (50 % without
-the margin), whether σ is well measured or estimated from the seed's three
+the margin; another rate under [a balanced score](#a-trade-off-evaluatescoremeasures)), whether σ is well measured or estimated from the seed's three
 runs: the margin's normal quantile becomes Student's t at the estimate's
 degrees of freedom (1.22 σ̂ on a calibration's two). A re-bin of the auto axes applies the same rule, in id
 order; a resumed run rebuilds the grid with the noise as it is when it resumes.
@@ -785,6 +871,28 @@ region is not proposed again.
   anything is bred, and `preflight` reports it as a failure.
 - The gates are part of what a run directory is a run of: changing them on resume is refused.
 
+### Measures that are only recorded (`evaluate.kept_kpis`)
+
+```yaml
+evaluate:
+  kept_kpis: [vehicles, longest_route_s]
+```
+
+A measure named here is recorded on every run (`runs.jsonl`, the events, the final check's runs, the
+noise file) and read by nothing that decides: it is never scored, gated, compared or shown to a model.
+The behaviour signature, the noise rule's comparison and the repeatability check leave it out, its
+per-case values with it (`signature_ignore` is a separate list, and is not changed). Preflight leaves
+it out of its noise note. Every compiled study has the list: the measures its harness declares beside
+the study's own ([what a run writes](#harnesses-and-studies)).
+
+- A run that does not report it does not fail. It is then absent: a stage's value of a kept measure is
+  there only when every run of the stage reported it, and a value of an earlier stage (a screen) never
+  stays on a row of a later one.
+- The objective, a level, a weight, a penalty's or a gate's KPI cannot be named here, nor a KPI that
+  an axis of `search.archive.descriptors` names, nor
+  `guardrail_violation`, `solve_s`, `runtime_s`, `complexity`, `static_problems`, or a name that ends
+  in `_raw`, `_per_instance` or `_pct_of_baseline`: the config is refused with a sentence.
+
 ### Goals in order of importance: `evaluate.score.levels`
 
 "First the most deliveries per hour, two plans within 1 % counting as equal; then the least
@@ -837,6 +945,167 @@ The seed scores exactly 0, and its values are kept in `work/levels.json` (per st
 (`progress.levels`); the dashboard's Progress card shows a row per level instead of one
 percentage; [`confirm`](#after-the-run-is-the-improvement-real-confirm-and-export) compares level by
 level.
+
+### A trade-off: `evaluate.score.measures`
+
+"More deliveries per hour and a lower cost, and I do not know yet how much of one I would give for
+the other":
+
+```yaml
+evaluate:
+  score:
+    measures:                      # two or three
+      - {kpi: deliveries_per_hour, direction: maximize, positive: true, says: Deliveries per hour}
+      - {kpi: cost, direction: minimize, positive: true, says: Cost}
+      - {kpi: waiting_h, direction: minimize, says: Waiting, at_worst: {value: 0.2, relative: true}}
+```
+
+The search goes along the whole trade-off and the run ends with its **curve**: the candidates no
+other one beats, where beating means at least as good on every measure and ahead on one by more than
+the noise. A study writes this with [`goal.measures`](#a-study-from-the-command-line);
+[`examples/trade-off/`](../examples/trade-off/README.md) is a small one.
+
+| Key | Says |
+|---|---|
+| `kpi` | the measure; every command-stage run must report it, like an objective |
+| `direction` | `maximize` or `minimize`; there is no default |
+| `positive` | default `false`; `true`: its value is above 0 by its nature, and a gain on it is a ratio, `log(value / seed's)`, shown in percent. Otherwise, or when the seed's value on the full cases is 0 or below, a gain is a difference in the measure's units. One unit per measure for the whole run, decided by the seed |
+| `says` | the words for people (`status`, the log, the limit's sentence); default: the KPI's name. Changing them on resume is no change of problem |
+| `at_worst` | default: no limit. `{value, relative}`: the most a candidate may lose on this measure against the seed. With `relative` (default `false`) the `value` is a share of the seed's (0.2 is 20 %); otherwise it is in the measure's units. It must be above 0; a share of 1 or more on a `positive` measure to maximise limits nothing. Changing it on resume is a change of problem |
+
+**A round's score.** Every round has a balance, weights `w` of at least 0.05 that sum to 1, and
+scores every candidate of the run, also the earlier ones, from its recorded measures (the seed's
+score is 0 before round 1). With `g_k` the gain on measure k (positive when better) and `lo_k`,
+`hi_k` the lowest and highest gain over the curve and the seed:
+
+```
+f_k   = (g_k − lo_k) / (hi_k − lo_k)          hi_k − lo_k is at least 2 sd of one run, and 1 % (1 when the seed's value is 0)
+score = min_k(f_k / w_k  if f_k ≥ 0  else  f_k · w_k)  +  0.05 · Σ_k f_k
+```
+
+The measure that is worst off decides, which reaches a curve that bends inwards, and the small sum
+breaks ties towards candidates ahead on every measure. The weights and ranges are fixed for a round
+and written to `work/balance.json` before it breeds, so a resumed run scores as the one it resumes.
+In round 1 only the seed has data, so every range is the least one. The score pulls towards the ends
+of the curve and not past them: a candidate beyond one end has `f` below 0 on another measure. An
+arm grows by children that land past its end, and they are kept because nothing beats them. A poor
+candidate that only a lucky value on one measure keeps unbeaten is on the curve too and can stretch
+the range of another measure, which blunts the score there while it stays; a later version is to
+read the ranges without it.
+
+**The sequence of balances** is a function of `search.seed` alone and draws nothing from the run's
+random stream. Two measures: 0.95, 0.05 and 0.5 on the first in rounds 1 to 3, then a golden-ratio
+sequence over 0.05 to 0.95 (ten in a row leave no gap over 0.132). Three: 0.9 on each in turn (0.05
+on the others), then equal weights, then the corresponding sequence over the triangle. The log names
+each round's balance: `gen 4  balance: 79 % Deliveries per hour, 21 % Cost; 10 combinations on the
+curve`.
+
+**What reads the round's score**: promotion, the grid (built again every round), parents, the
+proposals of the tuning operators. Promotion sends the round's best to the full cases, and the next
+round has another balance, so full data spreads along the curve. The parents are the grid's elites
+and the members of the curve that are no elite; the curve is never thinned by a balance. The tuning
+operators start from the four best by the round's score, as ever. A candidate can be a behavioural
+twin of an earlier one only if it is nowhere ahead of it on a traded measure, and a traded measure is
+compared at nine digits at least even when `signature_ignore` names it. With noise a true gain can
+still be read as none: where nothing but the traded measures is compared, a candidate 1 sd (2 sd)
+ahead on one of two measures is called a twin of one of 20 earlier ones that equal the seed in 57 %
+(28 %), where a study of one measure has 78 % (44 %), and one 2 sd ahead on one and 2 sd behind on the
+other in 29 % (measured in review, standard error below 0.4 points, not re-run by a test). Every
+other number that is compared makes it rarer.
+
+**The noise of the round's score** is read from the per-run scores of the 8 candidates that score
+best (candidates with the same runs count once); with no replicates, from the seed's calibration
+runs put at the points of the curve (2 degrees of freedom); failing that, from the measures' own
+noise to first order. A repeatable stage reads none at one run per candidate. The promotion band and the elite margin
+([how it works](#how-it-works), [the archive](#the-archive)) are read from it, and the rates given
+there are those of a score that is one number. A balanced score has kinks, and its estimate mostly
+lies below the true sd, so they do not hold here. Measured on made-up pools through `Noise.score_sd`
+and the two margins by `test_how_often_an_equal_combination_is_left_out_of_the_band_or_takes_a_cell_under_a_balance`
+(`tests/test_noise_small_df.py`, slow): 30 candidates of 3 runs each, with 24 losers among them in a
+third of the cells, gains of 30 % or 4 % per measure, normal noise of 2 % per run, independent between
+the measures or correlated (−0.7; with three measures −0.4), balances from 0.95 and 0.05 (three: 0.9
+and 0.05 each) to equal, 54 cells of 60 pools (standard error of a cell up to 0.08 on the ratio, 0.8
+points on the band and 1.3 on the cell taken):
+
+| | estimated over true sd | an equal one of the 8 best is left out of the band | a cell is taken by an equal |
+|---|--:|--:|--:|
+| two measures | 0.73 to 1.14 | 5 to 13 % | 8 to 28 % |
+| three measures | 0.62 to 1.04 | 5 to 16 % | 12 to 30 % |
+
+The estimate is lowest where a run's noise is half of all there is to gain and the measures' noise
+goes against each other, and, with two, where nearly all weight is on a measure whose gains are
+large against its noise while the other's are not. Nothing corrects for it. From a calibration's 2
+degrees of freedom and one run per candidate, the same cells have (measured in review, 60 pools a
+cell, standard error up to 0.1, 1.6 points and 1.7 points, not re-run by a test) an estimate of 0.90
+to 1.53 of the true sd (root mean square over the pools), an equal one left out of the band in 2 to
+10 % and a cell taken in 8 to 26 % with two measures, and 0.88 to 1.26, 2 to 6 % and 10 to 23 % with
+three. The wider band also lets more poor ones through the screen.
+
+**`at_worst` is judged after every command stage** on that stage's own cases, against the seed's
+value there: a candidate that loses more than the limit, by more than the noise margin of that
+stage, is gated with `gives up more than 20 % on Waiting` and stops. The screen's cases judge it at
+the screen. With the seed's value at 0 a share of it says nothing: the limit is not applied there
+(one line in the log), and when that is its value on the full cases the trade-off document notes it
+too. The seed's value is measured as well, so a lucky seed gates many: a candidate whose true
+value is exactly at the limit is gated in 8 % with one limit at one stage, but in 28 % (39 %) with a
+limit on each of two (three) measures, all of them exactly there, at a screen and the full cases,
+and in one study of ten in 60 % (70 %) or more of its candidates. One truly 2 sd beyond a single
+limit is let through in half, and 3 sd in 24 %; with a calibration's 2 degrees of freedom in 62 and
+42 % (measured in review, a known noise but for the last two, standard error at most 0.5 points, not
+re-run by a test). The seed never breaks its own `at_worst`; a gate of `evaluate.gates` it can
+break, and a run whose seed does ends with `progress.tradeoff.why` saying *the starting point breaks
+a limit of the study*.
+
+**A failed candidate.** A candidate fails a stage when its value of a `positive` measure is 0 or below
+there while the seed's is above 0 both there and on the full cases (`cost is 0 on the stage's cases,
+and the measure is declared positive`). It also fails one where no gain or no finite score can be read
+from its values; the failure says which measure it was.
+
+**Settled** means that rounds stopped adding to the curve. A raw run: `stop.patience` such rounds in
+a row (`curve_changed` is false) end it. A study: `max(measures + 1, ⌈rounds / 3⌉)` of them (at least
+3), and [what that means and how often it is right](#a-study-from-the-command-line).
+
+**What it writes**: [a run that trades measures](#a-run-that-trades-measures) has the row keys, the
+events, `work/balance.json`, `archive.json` and the status document; a study ends with
+`runs/<id>/tradeoff.json`, without a final check and without exports.
+
+**What cannot go with it**, each refused with a sentence that names the key:
+
+- `evaluate.score.levels` and `evaluate.score.weights` (one order or one fixed balance), and an
+  `objective` or `direction` other than the first measure's;
+- `evaluate.penalties`: make the penalised KPI a measure, or a gate (`evaluate.gates`);
+- `race` and, on a stage with instances, a `normalize` other than `none` (the default here);
+  `private_inputs` and `private_instances`: each is about one objective or one score;
+- a traded measure in `kept_kpis`; a KPI named twice; one measure, or four;
+- `problem.tree`: a source tree is searched with one measure or with levels;
+- `search.reevaluate_best_every`, `stop.target`, `stop.epsilon` (also written as 0),
+  `stop.max_usd_since_improvement` and `stop.min_gain_per_usd`: each compares one score across rounds.
+
+A study writes none of these, and cannot have `goal.measures` together with `goal.levels`, a code
+study, a schedule, or a run per kind of case. `evolvekit confirm` refuses a run that trades measures
+(*this run's goal is a trade-off between several measures; its points cannot be confirmed yet*, exit
+1), and `evolvekit export` refuses to pick a best one (no combination has been chosen yet) but exports
+one you name with `--candidate`.
+`study rerank` reorders the finished run under any goal ([re-ranking](#re-ranking-a-finished-study)).
+
+**What the score is good for, on two made-up problems** (`benchmarks/tradeoff_toys.py`: two and
+three measures, a curve that bends inwards everywhere and is known, 160 runs; seeds and numbers in
+its docstring, a test re-runs part of it). Without noise the score reaches the bend, by
+which a mean bend gap of at least −0.03 with two measures and −0.035 with three is meant: how far the
+combination that comes closest to the middle of the curve is ahead of it (behind: below 0) on the
+measure where it is least so. Its gap is −0.0141 ± 0.0013 and −0.0226 ± 0.0016, and a weighted sum's
+in its place −0.0374 ± 0.0030 and −0.0420 ± 0.0025 (three measures over ten seeds). It does not find
+more of the trade-off: the weighted sum covers as much area or more, because two good ends cover most of it (two measures 84.3 ± 1.6 % against 75.9 ± 1.3 %;
+three, over ten seeds, 51.5 ± 5.1 % against 41.8 ± 3.2 %) and its arms are longer (two: 95.8 and
+94.7 % of the best against 86.8 and 85.8 %; three, over ten seeds: 92.7, 86.0 and 81.8 % against 86.2,
+74.3 and 64.8 %). With noise (0.03, the sd of one run's log cost, not repeatable), over 30
+seeds asked before any of them was run, the score's bend gap is ahead of the weighted sum's, paired by
+seed, by +0.0229 ± 0.0035 with two measures (28 of 30), and by +0.0065 ± 0.0032 with three (21 of 30):
+2.0 standard errors, weak evidence of a small difference (the first ten seeds, 0 to 9, had shown
+neither: +0.0091 ± 0.0095 and +0.0004 ± 0.0042). With three measures the score's gap there,
+−0.0340 ± 0.0023, cannot be told from its bound, and the weighted sum's arms are longer there too (by
+7.0 ± 1.4, 11.0 ± 3.8 and 11.9 ± 4.1 points). All of it is
+said of these two problems, and not of trade-offs in general.
 
 ### The problem description, in named sections
 
@@ -1301,9 +1570,10 @@ series all pick the spend up without knowing embeddings exist.
 **Behavioural**, after every *command* stage. The stage's KPIs are rounded to
 `evaluate.signature_digits` significant digits (default `9`), the KPIs named in
 `evaluate.signature_ignore` (default `[runtime_s, complexity, static_problems]`
-— anything timing- or size-related) are dropped, and what is left is hashed into
-a **behaviour signature**. If any candidate in the run, the seed included, has
-the same signature at the same stage, the child is a **behavioural duplicate**:
+— anything timing- or size-related) and those in `evaluate.kept_kpis` are
+dropped, and what is left is hashed into a **behaviour signature**. If any
+candidate in the run, the seed included, has the same signature at the same
+stage, the child is a **behavioural duplicate**:
 `rejected: true`, a `behaviour_twin_id`, and `reject_reason: "behavioural
 duplicate of <id> at stage <stage>"`. Its KPIs and its score stay in
 `runs.jsonl` for the record, but it is not promoted to the next stage, it never
@@ -1324,7 +1594,7 @@ seed run again) and that has a
 a twin of an earlier candidate when every measure the evaluator reports — per
 case on a stage with `instances` (the `<kpi>_per_instance` values, in the
 evaluator's own units; nothing derived, no percent of the seed), every scalar
-and list otherwise, minus `signature_ignore` — is within
+and list otherwise, minus `signature_ignore` and `kept_kpis` — is within
 `c · σ̂ · √(2/seeds)` of that candidate's, **and** that candidate scored at
 least as well at the stage. It is then a twin *of the best such* (ties: the
 first seen). A child within the noise of everything it resembles but ahead of
@@ -1521,6 +1791,15 @@ patience count alike. The run's best
 moves only on an improvement: a step inside epsilon leaves the bar where it was
 (no ratchet), so slow steady progress adds up: with an epsilon of 0.5, a best
 of 1.0, then 1.3 (flat), then 1.6 (an improvement over 1.0).
+
+In a run that trades measures (`evaluate.score.measures`) no score compares
+across generations, so a generation is flat when it added no combination to
+the trade-off beyond the noise (`curve_changed: false` on its event; *a
+trade-off study settles*, [below](#a-study-from-the-command-line), says when).
+The plateau, `adaptive_children`, the spacing of the big steps,
+`stop.min_big_steps` and `stop.patience` read that one count; `stop.epsilon`,
+`stop.target` and the economics rules are refused. The patience stop says
+`stop.patience reached: no combination added to the trade-off for 5 generation(s)`.
 
 ```yaml
 stop:
@@ -2199,6 +2478,10 @@ Three harnesses come with evolvekit:
 | [`demo-tour`](../harnesses/demo-tour/README.md) | `examples/cli-solver/solver.py` | Tune solver settings · Stop weights → a shorter real tour · Shorter tours by changing the solver ([a code study](#code-studies)) |
 | [`prompt-tune`](../harnesses/prompt-tune/README.md) | `examples/prompt-pipeline/pipeline.py` | Higher scores by changing the prompt (a code study whose "code" is a prompt file) |
 
+A fourth, [`examples/trade-off/`](../examples/trade-off/README.md), is an example and no built-in
+(`--harness examples/trade-off`): a made-up program whose measures pull against each other, for a
+study that ends with a curve.
+
 A harness shows every case, and every solution, as **tables** — for PyVRP
 `tasks`, `vehicle_types`, `routes`, `visits` and a few more — and everything a
 study says is written against them: a KPI is SQL that returns one number, a
@@ -2416,6 +2699,7 @@ Every command:
 | `study wait SLUG [--timeout S] [--json]` | returns when the run has ended: exit 0 with the verdict when it is done, 1 when it stopped or failed, 4 on timeout; starts a queued run. On a scheduled study, when the campaign has its answer: 0 with the verdict, 1 when it paused or ended without a finished run |
 | `study verdict SLUG [--run ID] [--json]` | the verdict and what to do about it; `--json` the verdict document |
 | `study report SLUG [--run ID] [--markdown \| --json]` | the report: Markdown for people, else the verdict document |
+| `study rerank SLUG --goal FILE [--run ID] [--json]` | a finished run's combinations ranked again under the goal in `FILE`, without a run ([below](#re-ranking-a-finished-study)): the curve, its notes and where the document is; `--json` the trade-off document. Exit 2 when the goal file or the run cannot be read, or the run cannot be ranked again |
 | `study export SLUG --diff [--run ID] [--json]` | a code study: the best combination's change as `runs/<id>/best.patch`, and its path; exit 2 for a settings study, or when the starting point stayed the best or the search did not run |
 | `study pr SLUG [--run ID] [--base BRANCH] [--draft] [--yes] [--json]` | a code study: prints what it will do; with `--yes` makes the branch, pushes it and opens the PR. Exit 0 printed or done, 1 failed while doing it, 2 refused |
 | `study open SLUG [--no-browser]` | prints the study's address in the app, starting the app (`app --service`) when none runs, and opens it |
@@ -2462,7 +2746,15 @@ stops `wait` and `watch`, never the run.
   more on about 91 % of the time
   ([`promote.adapt`](#how-it-works), *A screen that checks itself*).
 - **The run** is an ordinary run directory, `runs/<id>/`, with
-  `study-run.json` (what the harness's runner reads), a copy of `study.yaml`
+  `study-run.json` (what the harness's runner reads: the study's own measures
+  under `kpis`, and every other measure the harness declares under
+  `kept_kpis`, which the runner reports on every run too; they are computed
+  after the study's own, within 2 seconds together (less when the run is
+  closer than that to the limit it is stopped at; the runner knows the limit
+  from `--time-limit`, else from `time_limit_s`, so a stage `timeout` set by
+  hand below either is not seen), and one that cannot be computed is left out and fails nothing; a name
+  [`evaluate.kept_kpis`](#measures-that-are-only-recorded-evaluatekept_kpis)
+  refuses is not among them), a copy of `study.yaml`
   as it was when the run started (its results and any later final check
   read that copy, so editing the study afterwards changes nothing about the
   run) and `job.json`, which says where the job is: `search`, `check`,
@@ -2500,7 +2792,120 @@ stops `wait` and `watch`, never the run.
   `generation_finished` event, the round's largest log density ratio) are
   recorded for engineers and not read: TPE first proposes in round 2, and the
   scores barely tell a settled search from an improving one.
-  `job.json`'s `search` then has `converged: true`, `flat_rounds`, `window`
+
+  **A trade-off study settles when its curve stops growing.** The rounds of a
+  study that trades measures (`evaluate.score.measures`) have no one best, so
+  no bar: a round is flat when its event says `curve_changed: false`, i.e.
+  when no new combination on the full cases grew the trade-off. One grows it
+  when no single combination of the trade-off reaches it, on every measure,
+  within the noise: 1.75 sd of one combination's mean, with the sd as
+  estimated. That margin is not widened for an estimate of few degrees of
+  freedom, as the curve's and a limit's are: a wide margin there says less of a
+  combination, and here it would end more searches that still gain. The
+  trade-off it is held against is the one as of the last round that grew it, so
+  slow progress adds up. Any other round, also one that does not say, starts
+  the count again. The search
+  ends after `max(measures + 1, ⌈rounds / 3⌉)` flat rounds in a row (at least
+  3 for two measures and 4 for three: the first balances ask for each end and
+  for the middle, and fewer flat rounds could mean only that one end was not
+  asked for), under the same conditions on big steps and hand-set rounds, with the
+  stop reason *converged: no round added to the trade-off for k rounds*. A run
+  killed between a round's rows and its event has no record of that round. The
+  next round's event says how many rounds in a row added nothing
+  (`flat_generations`, where the lost one is counted as `work/balance.json` has
+  it), and the count goes on from there; a round after a gap that does not say
+  it is not flat. So a lost round makes a study settle at most one round later
+  (more only where it held a big step that is waited for), and never earlier.
+
+  Measured through this rule on made-up studies (2000 studies a cell, standard
+  error at most 1.1 percentage points; the first flat cell 8000;
+  `test_how_often_a_trade_off_study_is_called_settled` re-measures a part):
+  how many are called settled within their planned rounds. The model: the
+  noise of one combination is normal, independent between measures, 1 sd on
+  each, and known; a round adds 8 combinations with full data (in brackets 2,
+  as when a screen promotes two), all with that round's true values: r − 1
+  times the gain in round r, or in the last two rows a point drawn evenly on
+  a quarter circle (three measures: an eighth of a sphere) around the starting
+  point, anew for every combination.
+
+  | | two measures, 6 rounds | two, 12 rounds | three, 6 rounds | three, 12 rounds |
+  |---|--:|--:|--:|--:|
+  | flat: every combination equals the starting point | 97 (96.6) % | 100 (100) % | 76.5 (67.7) % | 100 (99.95) % |
+  | a gain of 1 sd a round on every measure | 0.4 (6.7) % | 0 (0.4) % | 0 (0) % | 0 (0.05) % |
+  | a gain of 0.5 sd a round on every measure | 33.8 (50.4) % | 16.1 (39.9) % | 0.4 (4.2) % | 1.5 (9.6) % |
+  | a gain of 0.25 sd a round on every measure | 78.7 (84.0) % | 91.1 (92.8) % | 21.7 (29.5) % | 62.6 (69.6) % |
+  | a gain of 1 sd a round on one measure only | 12.1 (30.6) % | 1.2 (11.1) % | 0.5 (3.3) % | 0.8 (6.1) % |
+  | a gain of 2 sd a round on one measure only | 0 (0.7) % | 0 (0.05) % | 0 (0) % | 0 (0) % |
+  | random points of an outward curve of radius 3 sd | 91.9 (82.3) % | 99.95 (99.6) % | 52.3 (38.1) % | 99.5 (98.2) % |
+  | random points of an outward curve of radius 10 sd | 71.1 (47.4) % | 98.9 (94.4) % | 2.3 (1.2) % | 75.5 (44.9) % |
+
+  The same with the noise estimated: one estimate per measure with 2 degrees
+  of freedom, drawn once per study, independent between measures, and kept (8
+  combinations a round, in brackets 2; 2000 studies a cell, standard error at
+  most 1.1 points; the cell of 4.9 % 21 500, 0.15). **That is the ordinary study of a
+  program whose results vary from run to run**: `limits.runs_per_case` is 1
+  unless it is set, so nothing is measured twice but the starting point, whose
+  three runs (2 degrees of freedom) stay the estimate for the whole search;
+  with a screen that promotes two, its column is the one in brackets. With
+  `limits.runs_per_case: 2` or more every combination on the full cases adds to
+  the estimate, and the study moves towards the table above. Other models of
+  the estimate give other numbers:
+
+  | | two measures, 6 rounds | two, 12 rounds | three, 6 rounds | three, 12 rounds |
+  |---|--:|--:|--:|--:|
+  | flat: every combination equals the starting point | 87.4 (86.7) % | 98.6 (98.7) % | 50.4 (50.2) % | 94.3 (94.6) % |
+  | a gain of 1 sd a round on every measure | 1.5 (6.3) % | 0 (1.0) % | 0 (0) % | 0 (0.3) % |
+  | a gain of 0.5 sd a round on every measure | 25.3 (39.2) % | 17.2 (29.6) % | 0.9 (3.7) % | 3.4 (8.1) % |
+  | a gain of 0.25 sd a round on every measure | 56.6 (66.9) % | 65.8 (73.8) % | 12.7 (20.2) % | 30.5 (44.6) % |
+  | a gain of 1 sd a round on one measure only | 11.7 (26.0) % | 4.9 (12.6) % | 1.1 (4.5) % | 2.9 (7.9) % |
+  | a gain of 2 sd a round on one measure only | 0.2 (1.5) % | 0 (0.05) % | 0 (0) % | 0 (0) % |
+  | random points of an outward curve of radius 3 sd | 77.0 (69.4) % | 97.1 (95.1) % | 32.7 (27.1) % | 86.5 (84.7) % |
+  | random points of an outward curve of radius 10 sd | 54.8 (36.5) % | 87.5 (78.3) % | 3.5 (1.3) % | 46.8 (31.3) % |
+
+  What it costs: a slow gain is called settled in most studies of two
+  measures, and a gain of 1 sd a round on one measure alone, over 6 rounds, in
+  12 % at 8 combinations a round, 31 % at 2, and 12 % and 26 % with the noise
+  estimated that poorly. Three measures over 6 rounds settle in 76 % when
+  every combination equals the starting point (8 a round; 50 % with the noise
+  estimated that poorly); the others run their planned rounds. In the first
+  six rows all of a round's combinations have the same true value. A search's
+  may not, and it may be called settled too early more often: of 110 made-up
+  searches (seeds 500-549 and 700-759 of the two-measure problem of
+  `benchmarks/tradeoff_toys.py`, noise 0.1, 8 a round, 6 rounds) 49 % ± 5 would
+  have stopped before the last round, for 6 points less of the area (measured in
+  review, not re-run by a test). **A deterministic study on a smooth curve
+  rarely settles**: without noise every combination that is not reached grows
+  the curve, however little, so it runs its planned rounds. It does settle when
+  its combinations repeat one another (settings of few choices) or lie on a
+  plateau: an equal one adds nothing. Made-up studies of two measures without
+  noise, their combinations random points inside a quarter circle (a
+  half-normal depth of 20 %): called settled in 0.05 % over 6 rounds and 0.1 %
+  over 12 at 8 a round, in 1.1 % and 4.1 % at 2 a round. Spread evenly over
+  the whole quarter disc, 0.5 % and 1.6 % (5.9 % and 16 % at 2).
+
+  **A trade-off study ends with its curve.** It has no one answer, so it ends
+  without a final check and without exports: the run is `done` with *no point of
+  the trade-off has been checked* (the verdict document's `decision` is
+  `skipped`), `job.json`'s `search.best_id` is `null`, and `runs/<id>/` has
+  `tradeoff.json`, the trade-off document under the study's own goal
+  ([app.md](app.md#for-developers)). It is the one `study rerank` writes for the
+  same goal, with three more notes: that no point has been checked on the
+  held-back cases, how many rounds the search ran and how it ended, and how many
+  combinations broke a limit. It is written whenever a search ends, also one that
+  was stopped, resumed or given more time, but not when it was aborted, its
+  starting point has no full-case results or nothing but the starting point ran;
+  a search that goes on first removes the one of its earlier end. A document that
+  cannot be written or removed is a line in the log; `study rerank` can make it
+  later. The verdict document's `tradeoff` names it (`null` while there is none),
+  and has no `rule`: no point is judged by it. Before the run the plan says that
+  the final check's time is kept for checking a point and that none is checked
+  yet. The app's documents have `goal.tradeoff: true`, and `goal.first` is the
+  words of the first measure, the only one `goal.direction` goes with
+  ([app.md](app.md#for-developers)). The starting point's
+  settings stay the ones to keep: choosing a point and checking it comes with a
+  later version. The time a settled search saved is not spent.
+
+  When a search has settled, `job.json`'s `search` has `converged: true`, `flat_rounds`, `window`
   and `used_s` (the active seconds when it ended). **The time saved is the
   final check's allowance for its one extension**: the check's time left
   counts from the run's start, so the hours the search did not use pay for
@@ -2542,6 +2947,7 @@ What `study.yaml` can say:
 | `constraints` | `{says, expr}` over the tuned values (`truck_per_km >= van_per_km`), which the search never breaks; `{says, sql}` over the changed request, checked on every case before solving |
 | `kpis` | `{from: harness}`, `{template, params}`, `{sql, direction}`, or `{weighted: {kpi: weight}}` |
 | `goal.levels` | one KPI; or up to four in order of importance, each but the last with `equal_within` (`"1 %"` or a number), as in [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels); or one weighted KPI |
+| `goal.measures` | instead of `levels`: two or three measures of the study, each `{kpi, direction, at_worst}`: the study searches along [the trade-off between them](#a-trade-off-evaluatescoremeasures) and ends with its curve. `direction` is `lower` or `higher` and has to be given; `at_worst` (`"10 %"` of the starting point's value, or a number in the measure's units) is the most a combination may lose on it. Each names an entry of `kpis`; whether it is `positive` comes from the harness, so one written in SQL, a template or a weighted sum is compared as a difference. Not together with `goal.levels`, a code study, a schedule or a run per kind of case; a measure the data changes distort is refused |
 | `guardrails` | `{kpi, max}` or `{kpi, min}`: a candidate that breaks one is out of the running, as a [gate](#gates-conditions-every-candidate-has-to-meet-evaluategates) |
 | `inputs` | the extra files a harness asks for, such as PyVRP's `solver_settings` to start from |
 | `schedule` | `{windows: [{days, from, to}], until, keep_awake}`: the hours the study may run in, local wall-clock time; `budget.hours` is then the whole campaign's search time; `keep_awake: false`: a scheduled session lets the computer sleep ([campaigns](#studies-over-time)) |
@@ -2553,6 +2959,84 @@ saw. The harness marks those KPIs (`changes_with_levers`: PyVRP's
 `solver_cost`), and a study that varies data must judge success by a KPI of
 the untouched request instead (`real_cost`, `deliveries_per_hour`).
 `harness check` warns when a study template gets this wrong.
+
+### Re-ranking a finished study
+
+```
+python -m evolvekit study rerank depot-a --goal cost-and-vehicles.yaml
+```
+
+Every run of a study records every measure its harness declares, so a finished
+run can be ranked under another goal without running anything. The goal file:
+
+```yaml
+goal:
+  measures:                                  # 1 to 3
+    - {kpi: cost, direction: lower, at_worst: "2 %"}
+    - {kpi: vehicles, direction: lower}
+  balance: {cost: 2, vehicles: 1}            # optional: how much each counts
+guardrails:                                  # optional
+  - {kpi: late_stops, max: 0}
+```
+
+| Key | Says |
+|---|---|
+| `goal.measures` | one to three measures, each `{kpi, direction, at_worst}`. `direction` (`lower` or `higher`) is the goal's own, whatever the harness says. `at_worst` (`"2 %"` of the starting point's value, or a number in the measure's units) is how much may be given up: a combination that gives up more, by more than the noise, breaks a limit |
+| `goal.balance` | a weight above 0 per measure of `goal.measures`, each at least 5 % of their sum: the combinations are then ranked by the measure that is worst off under these weights, each read over the range the curve spans. Without it, two or three measures give a curve and no order |
+| `goal.levels` | instead of `measures`: one to four measures in order of importance, `{kpi, direction, equal_within}` as in `study.yaml` (`direction` is required here); the first three are the measures of the curve |
+| `guardrails` | the limits in force, as in `study.yaml`, in place of the study's (`[]`: none); without the key, the study's, as the search judged them |
+
+Every `kpi` is a measure of the study or of its harness. A measure the harness
+marks `changes_with_levers`, or a weighted sum with such a part, cannot be a
+goal of a study with data changes. A study says the same
+`goal.measures` to [search along a trade-off](#a-trade-off-evaluatescoremeasures), but of two or three
+of its own `kpis`, where a re-rank takes one to three, also the harness's other measures; `balance` is a
+key of this file alone.
+Unknown keys are refused by name.
+
+- **Where the numbers come from.** The run's rows with their re-evaluations
+  (`runs.jsonl`, `reevaluations.jsonl`), the starting point as its row was
+  written. Full data means: the final stage was finished, and nothing failed,
+  was raced out or is missing. A combination that was stopped because it gave
+  an earlier one's results has full data when it finished the final stage. One
+  that was never run (a repeat, or refused before it ran) is not in the
+  document. A measure the search compared case by case, each case counting the
+  same, is compared so here; a goal with levels reads each measure in its own
+  units.
+- **The curve** holds the combinations no other one beats: at least as good on
+  every measure and ahead on one by more than the noise. The noise is the
+  run's own estimate per measure at the final stage (`work/noise.json`); a run
+  without one is read from the spread its rows record. With one run per case,
+  where the same combination gave the same numbers again, the study's own
+  measures have none; the harness's others were not part of that check, and have
+  none when the starting point's extra runs say they repeat too, else what
+  those runs spread. A measure nothing was estimated of counts as having none:
+  its `noise_pct` is `null`, and a note says so when it is in the goal. A
+  combination run again counts the runs of the measure that has the fewest.
+- **Changed limits** are judged on every run of every case the run's events
+  have: a combination that breaks one says `Late stops = 3 on depot-7 (limit:
+  at most 0)`, and one whose runs lack the measure says `Late stops was not
+  recorded`. Later runs of the best (`reevaluations.jsonl`) have no events, so
+  they are not judged again. Under the study's own limits (no `guardrails` in
+  the goal file) a combination the search kept out stays out; one it kept out
+  for what it loses on a traded measure says `gives up more than 8 % on Cost`.
+  When a measure of the goal does not count broken
+  rules (its `guard` in the harness) and no limit in force is on the measure
+  that does, a note names the limit to add.
+- **The document** is `runs/<id>/tradeoff.<name>.json`, `<name>` the goal
+  file's name without its ending, reduced to letters, digits, `_` and `-`
+  (`goal` when nothing is left); the same name writes it again, and two names
+  that reduce to the same one (`a b.yaml`, `ab.yaml`) write the same file. Its keys are in
+  [app.md](app.md#for-developers) (*The trade-off document*). No other file is
+  written.
+- **What it cannot do.** It reorders what the search found under its own goal.
+  Combinations that only reached the quick look have no full-case results, so
+  they cannot be on the curve. A combination picked from it needs a final check
+  of its own, which counts as one of the study's three picks, because the
+  held-back cases are the same.
+- **Refused**, in one sentence (exit 2): a run that has not ended, a bake-off,
+  a campaign's run, a run per kind of case, a code study, a run whose starting
+  point has no full-case results, and a goal file that cannot be read.
 
 ### Code studies
 
@@ -2918,7 +3402,8 @@ every time): it says which settings are worth tuning, not which value wins.
 Beside it, *The searches leaned to* gives each setting's median of the
 studies' search-best values (for a choice, the value most of them had; none on
 a tie), marked *(search, not checked)*: something to try, never a winner. Only studies that tune
-settings count; code studies, bake-offs and per-kind studies are listed with
+settings count; code studies, bake-offs, per-kind studies and studies that
+trade measures (of which no one combination is the result) are listed with
 their verdicts. A setting the application no longer has, or whose type,
 range, scale or choices changed since, is left out of that study's figures
 with a note.
@@ -3621,6 +4106,8 @@ stochastic, Azure-backed evaluators.
   skeleton whose evolve block is PyVRP's own `SolveParams` under a hard 900 s
   cap, and a 120 s proxy → 900 s × 2 seeds full → 900 s private hold-out
   cascade, with the defaults' baseline recorded for comparison.
+  `examples/trade-off/` is a harness with a made-up program, for a study that
+  ends with a curve ([a trade-off](#a-trade-off-evaluatescoremeasures)).
 
 Known gaps, all deliberate:
 

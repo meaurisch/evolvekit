@@ -1180,7 +1180,7 @@ def continue_campaign(home: Any, root: Path, run: str, hours: float | None = Non
     if isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 < float(hours) <= jobs.MAX_CONTINUE_HOURS:
         raise AppError(f"hours: a number of hours, more than 0 and at most {jobs.MAX_CONTINUE_HOURS:g}", 400)
     hours = float(hours)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+    run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     with tick_lock(home):
         dirs = jobs._run_dirs(root)  # noqa: SLF001 - the runs, oldest first, as jobs lists them
         if jobs.running(root) or _live_run(root) is not None:
@@ -1301,7 +1301,7 @@ def stop_by_person(home: Any, root: Path, run: str | None) -> dict[str, Any]:
     with tick_lock(home):
         pause(root, reason=BY_YOU)
         if run:
-            state = jobs.phase(jobs._run_dir(root, run)).get("phase")  # noqa: SLF001 - the one check of a run's name
+            state = jobs.phase(jobs.run_folder(root, run)).get("phase")  # the one check of a run's name
             if state in jobs.ACTIVE or state == "queued":
                 return {"paused": True, **jobs.stop(root, run)}
     return {"paused": True, "stopping": False}
