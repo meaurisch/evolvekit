@@ -939,3 +939,34 @@ def test_the_plan_of_a_pick_to_finish_is_the_plan_it_was_declared_with(toy):
     assert {k: v for k, v in again.items() if k not in ("pick", "prefilled", "notes")} == {
         k: v for k, v in expected.items() if k not in ("prefilled", "notes")}
     assert again["prefilled"] == again["roles"] and again["notes"] == [], "its roles are no longer changed"
+
+
+# -- fix round 2 ---------------------------------------------------------------------------------------------------
+
+
+def test_the_final_check_of_a_pick_is_launched_under_the_study_s_claim(toy, monkeypatch):
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    declared(toy, points(toy)[0])
+    (toy / jobs.PICK_CLAIM).write_text("{}", encoding="utf-8")  # another session is launching a pick
+    with pytest.raises(jobs.AppError) as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert (said.value.status, str(said.value)) == (409, jobs.LAUNCHING.format(study=TOY))
+    (toy / jobs.PICK_CLAIM).unlink()
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: 4242)
+    assert jobs.resume_final_check(home_of(toy), toy, "r1") == {"run": "r1"} and not (toy / jobs.PICK_CLAIM).exists()
+
+
+def test_a_launch_that_cannot_be_put_back_leaves_the_refusal_said(toy, monkeypatch, capsys):
+    point, other = points(toy)[:2]
+    declared(toy, other)
+
+    def held(_run_dir):
+        raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+
+    monkeypatch.setattr(jobs, "put_back_launch", held)
+    before = ledger_and_job(toy)
+    assert job_process.main([str(toy), "r1", "--pick", point, "--gain=total"]) == 1
+    err = capsys.readouterr().err
+    assert err.splitlines()[0] == f"error: pick 1 ({other}) is not finished: finish its check first"
+    assert "Traceback" not in err and "r1/launch.json could not be put back" in err
+    assert ledger_and_job(toy) == before

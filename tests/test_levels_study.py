@@ -377,8 +377,11 @@ def test_the_search_picks_the_bend(bend_root):
     entry, = picks.entries(bend_root)
     assert (entry["by"], entry["id"], job["final"]["pick"], job["phase"]) == ("bend", bend, 1, "done")
     assert world.runs, "its check ran on the held-back cases"
-    again = execute.final_check(bend_root, "r1", **QUIET)
-    assert len(picks.entries(bend_root)) == 1 and again["final"]["pick"] == 1, "a run with a pick picks nothing more"
+    before = (bend_root / "runs" / "r1" / "job.json").read_bytes()
+    with pytest.raises(picks.PickRefused, match="every pick of run r1 is finished, so no check of it is waiting"):
+        execute.final_check(bend_root, "r1", **QUIET)
+    assert len(picks.entries(bend_root)) == 1, "a run with a pick picks nothing more"
+    assert (bend_root / "runs" / "r1" / "job.json").read_bytes() == before
 
 
 def test_a_traded_study_s_keep_is_listed_and_adds_nothing(bend_root):

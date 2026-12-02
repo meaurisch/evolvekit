@@ -1358,7 +1358,8 @@ def test_study_pick_waits_for_its_answer(toy, world, monkeypatch, capsys):  # no
     started, verdict = (json.loads(line) for line in lines)
     assert (started["run"], started["pick"], started["started"]) == ("r1", 1, True)
     assert started["plan"]["pick"]["ordinal"] == 1
-    assert verdict == json.loads(json.dumps(build_verdict(toy, "r1"))) and verdict["decision"] == "use"
+    own = next(u for u in build_verdict(toy, "r1")["picks"]["used"] if u["n"] == 1)
+    assert verdict == json.loads(json.dumps({**own, "standing": 1, "standing_line": None})) and verdict["decision"] == "use"
 
 
 def test_study_pick_wait_times_out_with_4(toy, monkeypatch, capsys):
@@ -1560,3 +1561,28 @@ def test_a_pick_the_study_does_not_allow_exits_2_and_writes_nothing(toy, monkeyp
     assert _pick(toy, point, *ASKED, "--json") == 2
     assert json.loads(capsys.readouterr().out) == {"ok": False, "error": said}
     assert snapshot(toy) == before
+
+
+# -- fix round 2 ---------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_wait_says_the_pick_it_started_and_the_run_s_answer_beside_it(toy, world, monkeypatch, capsys, as_json):  # noqa: F811
+    from evolvekit.app.verdict import build_verdict
+    from test_picks_run import KEEP
+
+    one, two = points(toy)[:2]
+    _launched_here(monkeypatch)
+    set_to(world, USE)
+    assert _pick(toy, one, *ASKED) == 0
+    set_to(world, KEEP)
+    capsys.readouterr()
+    assert _pick(toy, two, *ASKED, "--wait", *(["--json"] if as_json else [])) == 0
+    out = capsys.readouterr().out.splitlines()
+    document = build_verdict(toy, "r1")
+    own = next(u for u in document["picks"]["used"] if u["n"] == 2)
+    assert (document["pick"], document["decision"], own["decision"]) == (1, "use", "keep") and own["line"].startswith("Keep: ")
+    if as_json:
+        assert json.loads(out[-1]) == json.loads(json.dumps({**own, "standing": 1, "standing_line": document["line"]}))
+    else:
+        assert out[-3:] == [own["line"], f"The run's answer stays pick 1's: {document['line']}", document["advice"]]

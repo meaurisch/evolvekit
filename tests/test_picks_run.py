@@ -4,7 +4,6 @@ the tests are made in this process (`World`), through everything else that a run
 
 from __future__ import annotations
 
-import contextlib
 import json
 import math
 import os
@@ -281,9 +280,10 @@ def test_the_standing_pick_is_the_run_s_answer(root, world):
     assert (final["pick"], final["candidate"], final["decision"], final["confirmed"]) == (1, one, "use", True)
     assert [(e["n"], e["decision"]) for e in final["picks"]] == [(1, "use"), (2, "keep")]
     assert "unfinished" not in final
-    again = final_check(root, "r1", **QUIET)
-    assert again["phase"] == "done" and again["final"] == final, "nothing is left to check, and nothing runs"
-    before = files(root)
+    before, curve = files(root), (root / "runs" / "r1" / "tradeoff.json").read_bytes()
+    assert refused(lambda: final_check(root, "r1", **QUIET)) == "every pick of run r1 is finished, so no check of it is waiting", "nothing is left to check, and nothing runs"
+    assert files(root) == before and (root / "runs" / "r1" / "tradeoff.json").read_bytes() == curve
+    assert read_job(root / "runs" / "r1")["final"] == final
     assert refused(lambda: final_check(root, "r1", seeds=6, **QUIET)) == "a pick's runs per case are fixed by the study"
     assert files(root) == before
 
@@ -650,8 +650,9 @@ def test_whenever_the_process_dies_the_same_pick_is_finished(root, world, monkey
     assert the_answer(root) == uninterrupted["answer"]
     died_in = 1 if "runs" in point else 0  # the run it died in had not finished
     assert len(world.runs) == len(uninterrupted["runs"]) + died_in and sorted(set(world.runs)) == uninterrupted["runs"]
-    again = final_check(root, "r1", **QUIET)
-    assert again["final"] == job["final"] and stored(root)["looks"] == 2, "never a third read"
+    before = files(root)
+    assert refused(lambda: final_check(root, "r1", **QUIET)) == "every pick of run r1 is finished, so no check of it is waiting"
+    assert files(root) == before and stored(root)["looks"] == 2, "never a third read"
 
 
 @pytest.mark.parametrize("point", ["4 the first read is written", "6a between the files of the first read"])
@@ -1055,7 +1056,7 @@ def test_what_job_json_says_is_read_again_under_the_lock(root, world, monkeypatc
 
     monkeypatch.setattr(picks, "study_lock", lock)
     monkeypatch.setattr("evolvekit.search.driver.Driver.run", kill)
-    with pytest.raises(Killed) if call != "final check" else contextlib.nullcontext():
+    with pytest.raises(Killed) if call != "final check" else pytest.raises(PickRefused, match="every pick of run r1"):
         {"final check": lambda: final_check(root, "r1", **QUIET), "resume": lambda: resume_study(root, "r1", **QUIET),
          "continue": lambda: continue_study(root, "r1", hours=0.001, **QUIET)}[call]()
     assert read_job(root / "runs" / "r1")["said_meanwhile"] is True

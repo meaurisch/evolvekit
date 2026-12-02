@@ -1323,3 +1323,12 @@ def test_the_runs_route_carries_the_campaign(tmp_path):
         assert "history_line" in body["campaign"]
     finally:
         server.stop()
+
+
+@pytest.mark.parametrize("argv, counts", [(["--check"], True), (["--pick", "g001-c0002", "--finish", "1"], True),
+                                          (["--pick", "g001-c0002", "--gain=total"], True), (["--resume"], False)])
+def test_a_launched_check_of_a_pick_counts_as_a_check(tmp_path, argv, counts):
+    run_dir = tmp_path / "r1"
+    run_dir.mkdir()
+    (run_dir / jobs.LAUNCH).write_text(json.dumps({"pid": 7, "argv": ["study", "r1", *argv]}), encoding="utf-8")
+    assert scheduler._in_check(run_dir, "starting") is counts

@@ -103,7 +103,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr, flush=True)
         from evolvekit.app.jobs import put_back_launch  # here: a run that goes well has no use for it
 
-        put_back_launch(run_dir)  # nor is a launch that did nothing a session of it
+        try:
+            put_back_launch(run_dir)  # nor is a launch that did nothing a session of it
+        except OSError as more:  # held by a reader on Windows: the launch stays recorded, the refusal is said
+            print(f"{run_dir.name}/launch.json could not be put back: {more}", file=sys.stderr, flush=True)
         return 1
     except Exception as exc:  # noqa: BLE001 - job.json must say how it ended, whatever ended it
         from evolvekit.app.jobs import going  # here: a run that goes well has no use for it

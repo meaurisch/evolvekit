@@ -879,6 +879,12 @@ def final_check(root: str | Path, run_id: str, *, seeds: int | None = None,
             if picks.unfinished(root, run=run_id) is not None:
                 return _check_pick(root, run_id, None, log=log)
             state = read_job(run_dir) or state  # a check may have ended since
+            own = {entry["n"] for entry in picks.entries(root) if entry["run"] == run_id}
+            said = {p.get("n") for p in (state.get("final") or {}).get("picks") or [] if isinstance(p, dict)}
+            if own and state.get("phase") == "done" and own <= said:
+                # Every pick of the run is finished, and job.json says so: nothing is left to check. Without a
+                # pick of its own it is its search's own pick; one that died before job.json said so is said now.
+                raise picks.PickRefused(ALL_FINISHED.format(run=run_id))
         stored = state.get("plan") or {}
         checks = int(seeds or stored.get("check_seeds") or DEFAULT_CHECK_SEEDS)
         if not 1 <= checks <= len(CHECK_SEEDS):
@@ -1448,6 +1454,8 @@ def tradeoff_of(run_dir: Path, job: dict[str, Any]) -> str | None:
 
 NOT_CHOSEN = "no combination has been chosen yet"
 """Why nothing is exported of a run that trades measures before a point of it was checked."""
+ALL_FINISHED = "every pick of run {run} is finished, so no check of it is waiting"
+"""Why the final check of a run that trades measures, all of whose picks are finished, runs nothing."""
 FIXED_SEEDS = "a pick's runs per case are fixed by the study"
 """Why the final check of a run that trades measures takes no runs per case of its own."""
 

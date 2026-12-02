@@ -1612,7 +1612,18 @@ def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.
         if state == "done":
             raise
         document = {"study": slug, "run": run, "phase": state, "error": job.get("error")}
-    if as_json:
+    own = _own_pick(document, pick[0]) if pick is not None and state == "done" else None
+    if own is not None:  # the pick `study pick` started, then the run's answer when that is another pick's
+        stays = document.get("pick") not in (None, own["n"])
+        if as_json:
+            print(json.dumps({**own, "standing": document.get("pick"), "standing_line": document["line"] if stays else None}))
+        else:
+            print(own["line"])
+            if stays:
+                print(f"The run's answer stays pick {document['pick']}'s: {document['line']}")
+            if document.get("advice"):
+                print(document["advice"])
+    elif as_json:
         print(json.dumps(document))
     elif state == "done":
         _say_verdict(document)
@@ -1984,6 +1995,13 @@ def _pick_missed(root: Path, run_dir: Path, n: int, point: str) -> str | None:
         said = []
     why = said[-1] if said else f"see runs/{run_dir.name}/job.log"
     return f"pick {n} ({point}) was not checked: {why}"
+
+
+def _own_pick(document: dict, n: int) -> dict | None:
+    """Pick `n` as the verdict document lists it (`picks.used`), once its check is finished and has its line;
+    None otherwise (the verdict is then said as `study wait` says it)."""
+    used = (document.get("picks") or {}).get("used") or []
+    return next((u for u in used if u.get("n") == n and u.get("line")), None)
 
 
 def _pick_words(plan: dict, run: str) -> list[str]:

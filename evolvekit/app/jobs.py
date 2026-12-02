@@ -24,6 +24,7 @@ import sqlite3
 import threading
 import uuid
 import zipfile
+import contextlib
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -953,11 +954,15 @@ def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None
         # An answer read twice (the check, then its extension or a recheck): a third read is outside
         # the false-"use" rate the rule was measured at (decision 13b).
         raise AppError(READ_TWICE, 409)
-    with _launch_guard:
-        _one_at_a_time(home)
-        # A check only runs the application: nothing in it has a use for a key.
-        _launch(home, root, run_dir, ["--check"] + (["--seeds", str(int(seeds))] if seeds is not None else []),
-                with_keys=False)
+    # The check of a pick is launched under the study's claim, as `pick` launches one: never two at once.
+    with _pick_claim(root) if run_study_of(root, run_dir).trades else contextlib.nullcontext():
+        if running(root):
+            raise AppError("the study is running", 409)
+        with _launch_guard:
+            _one_at_a_time(home)
+            # A check only runs the application: nothing in it has a use for a key.
+            _launch(home, root, run_dir, ["--check"] + (["--seeds", str(int(seeds))] if seeds is not None else []),
+                    with_keys=False)
     return {"run": run}
 
 
