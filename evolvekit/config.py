@@ -8,6 +8,7 @@ exists to avoid.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import shlex
@@ -24,6 +25,7 @@ __all__ = [
     "ConfigError",
     "DEFAULT_SIGNATURE_DIGITS",
     "DEFAULT_SIGNATURE_IGNORE",
+    "reserved_kpi",
     "Config",
     "ProblemConfig",
     "TreeConfig",
@@ -180,6 +182,15 @@ DEFAULT_SIGNATURE_IGNORE: tuple[str, ...] = (
 How long a candidate took and how big its block is are not part of what it
 *did* -- and a re-expression of the parent usually differs in exactly those
 two numbers and in nothing else."""
+
+RESERVED_KPIS = ("guardrail_violation", "solve_s", *DEFAULT_SIGNATURE_IGNORE)
+RESERVED_KPI_SUFFIXES = ("_raw", "_per_instance", "_pct_of_baseline")
+
+
+def reserved_kpi(name: str) -> bool:
+    """Whether `name` is one the engine or a harness's runner gives a meaning of
+    its own, so that no kept measure (`evaluate.kept_kpis`) can have it."""
+    return name in RESERVED_KPIS or name.endswith(RESERVED_KPI_SUFFIXES)
 
 
 # --------------------------------------------------------------------------
@@ -900,24 +911,130 @@ def _parse_levels(raw: Any) -> tuple[LevelConfig, ...]:
 
 
 @dataclass(frozen=True)
+class MeasureConfig:
+    """One measure of a trade-off (`evaluate.score.measures`).
+
+    `positive`: its value is above 0 by its nature, so a gain on it is read as
+    a ratio. `says`: the words for people, empty for the KPI's own name.
+    `unit`: its own unit, words for people too (a gain in the measure's own
+    units is said in it), empty for none.
+    `at_worst`: `(value, relative)`, the most a candidate may lose on it
+    against the seed -- a fraction of the seed's value when relative, else in
+    the KPI's own units."""
+
+    kpi: str
+    direction: str
+    positive: bool = False
+    says: str = ""
+    at_worst: tuple[float, bool] | None = None
+    unit: str = ""
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "kpi": self.kpi, "direction": self.direction, "positive": self.positive, "says": self.says, "unit": self.unit,
+            "at_worst": None if self.at_worst is None else {"value": self.at_worst[0], "relative": self.at_worst[1]},
+        }
+
+
+def _parse_at_worst(raw: Any, path: str) -> tuple[float, bool] | None:
+    if raw is None:
+        return None
+    data = _as_mapping(raw, path)
+    _reject_unknown(data, {"value", "relative"}, path)
+    try:
+        value = _as_positive(_require(data, "value", path), f"{path}.value")
+    except OverflowError:  # a whole number no float holds
+        value = math.inf
+    if not math.isfinite(value):
+        raise ConfigError(f"{path}.value: expected a finite number, got {data['value']}")
+    return value, _as_flag(data.get("relative", False), f"{path}.relative")
+
+
+def _parse_measures(raw: Any) -> tuple[MeasureConfig, ...]:
+    if raw is None:
+        return ()
+    path = "evaluate.score.measures"
+    items = _as_list(raw, path)
+    if not 2 <= len(items) <= 3:
+        raise ConfigError(
+            f"{path}: a trade-off is between two or three measures, got {len(items)}. For one measure, "
+            "set evaluate.score.objective and direction instead"
+        )
+    measures = []
+    for index, item in enumerate(items):
+        where = f"{path}[{index}]"
+        data = _as_mapping(item, where)
+        _reject_unknown(data, {"kpi", "direction", "positive", "says", "unit", "at_worst"}, where)
+        direction = _as_str(_require(data, "direction", where), f"{where}.direction")
+        if direction not in DIRECTIONS:
+            raise ConfigError(f"{where}.direction: must be 'maximize' or 'minimize', got {direction!r}")
+        says = data.get("says", "")
+        if not isinstance(says, str):
+            raise ConfigError(f"{where}.says: expected words, got {says!r}")
+        unit = data.get("unit", "")
+        if not isinstance(unit, str):
+            raise ConfigError(f"{where}.unit: expected words, got {unit!r}")
+        measures.append(
+            MeasureConfig(
+                kpi=_as_str(_require(data, "kpi", where), f"{where}.kpi"),
+                direction=direction,
+                positive=_as_flag(data.get("positive", False), f"{where}.positive"),
+                says=says.strip(),
+                at_worst=_parse_at_worst(data.get("at_worst"), f"{where}.at_worst"),
+                unit=unit.strip(),
+            )
+        )
+    names = [measure.kpi for measure in measures]
+    twice = sorted({name for name in names if names.count(name) > 1})
+    if twice:
+        raise ConfigError(f"{path}: names {twice[0]!r} more than once; each is a different KPI")
+    return tuple(measures)
+
+
+@dataclass(frozen=True)
 class ScoreConfig:
     """Objective KPI, direction and per-KPI weights. Higher score is better.
 
     Or, with `levels`, goals in order of importance (`evaluate/levels.py`):
     `objective` and `direction` are then level 1's, and are what reports
-    lead with."""
+    lead with. Or, with `measures`, a trade-off between two or three of them
+    (`evaluate/tradeoff.py`): `objective` and `direction` are the first's."""
 
     objective: str
     direction: str = "maximize"
     weights: dict[str, float] = field(default_factory=dict)
     levels: tuple[LevelConfig, ...] = ()
+    measures: tuple[MeasureConfig, ...] = ()
 
     @staticmethod
     def parse(raw: Any) -> "ScoreConfig":
         data = _as_mapping(raw, "evaluate.score")
         _reject_unknown(
-            data, {"objective", "direction", "weights", "levels"}, "evaluate.score"
+            data, {"objective", "direction", "weights", "levels", "measures"}, "evaluate.score"
         )
+        measures = _parse_measures(data.get("measures"))
+        if measures:
+            lead = measures[0]
+            for key, mine in (("objective", lead.kpi), ("direction", lead.direction)):
+                given = data.get(key, mine)
+                if given != mine:
+                    raise ConfigError(
+                        f"evaluate.score.{key}: with `measures` the {key} is the first measure's "
+                        f"({mine!r}), got {given!r}; remove it, or make it match"
+                    )
+            if data.get("levels") is not None:
+                raise ConfigError(
+                    "evaluate.score.levels: cannot be combined with `measures` -- levels put the KPIs in order, and "
+                    "a trade-off keeps them side by side; keep one of the two"
+                )
+            if data.get("weights"):
+                raise ConfigError(
+                    "evaluate.score.weights: cannot be combined with `measures` -- the balance between them changes "
+                    "every round. For one fixed balance, use weights alone"
+                )
+            return ScoreConfig(
+                objective=lead.kpi, direction=lead.direction, weights={lead.kpi: 1.0}, measures=measures
+            )
         levels = _parse_levels(data.get("levels"))
         if levels:
             first = levels[0]
@@ -1026,6 +1143,62 @@ def _check_levels(score: ScoreConfig, stages: tuple[StageConfig, ...], data: dic
             )
 
 
+def _check_measures(score: ScoreConfig, stages: tuple[StageConfig, ...], data: dict[str, Any]) -> None:
+    """What `evaluate.score.measures` cannot be combined with, said per key."""
+    if not score.measures:
+        return
+    if data.get("penalties"):
+        raise ConfigError(
+            "evaluate.penalties: cannot be combined with evaluate.score.measures -- a penalty has no place in "
+            "a balance of gains. Make the penalised KPI a measure of its own, or a gate (evaluate.gates)"
+        )
+    for index, stage in enumerate(stages):
+        where = f"evaluate.stages[{index}]"
+        if stage.race is not None:
+            raise ConfigError(
+                f"{where}.race: cannot be combined with evaluate.score.measures: a race compares one "
+                "objective, and a trade-off has several"
+            )
+        if stage.fans_out and stage.normalize != "none":
+            raise ConfigError(
+                f"{where}.normalize: must be `none` with evaluate.score.measures (the default there): every "
+                "measure is a plain mean over instances, and `baseline` would restate the first alone as a "
+                "percentage"
+            )
+        for key, given in (("private_inputs", stage.private_inputs), ("private_instances", stage.private_instances)):
+            if given:
+                raise ConfigError(
+                    f"{where}.{key}: cannot be combined with evaluate.score.measures: a hold-out is judged by "
+                    "one score, and a trade-off's balance changes every round"
+                )
+
+
+def _check_one_score_keys(config: "Config") -> None:
+    """The keys outside `evaluate` that `evaluate.score.measures` cannot be
+    combined with: each compares one score across rounds, and a trade-off's is
+    another one every round."""
+    if not config.evaluate.score.measures:
+        return
+    if config.problem.tree is not None:
+        raise ConfigError(
+            "problem.tree: cannot be combined with evaluate.score.measures -- a source tree is searched with "
+            "one measure or with levels"
+        )
+    stop = config.stop
+    for key, given in (
+        ("search.reevaluate_best_every", config.search.reevaluate_best_every > 0),
+        ("stop.target", stop.target is not None),
+        ("stop.epsilon", stop.epsilon is not None),
+        ("stop.max_usd_since_improvement", stop.max_usd_since_improvement is not None),
+        ("stop.min_gain_per_usd", stop.min_gain_per_usd is not None),
+    ):
+        if given:
+            raise ConfigError(
+                f"{key}: cannot be combined with evaluate.score.measures -- it compares one score across rounds, "
+                "and the balance between the measures changes every round"
+            )
+
+
 @dataclass(frozen=True)
 class GateConfig:
     """`evaluate.gates`: a KPI condition every candidate has to meet to compete.
@@ -1101,15 +1274,27 @@ class EvaluateConfig:
     signature_ignore: tuple[str, ...] = DEFAULT_SIGNATURE_IGNORE
     """The behaviour signature: which KPIs it is built from and how precisely.
     See `evolvekit/evaluate/signature.py`."""
+    kept_kpis: tuple[str, ...] = ()
+    """Measures recorded on every run; never scored, gated, compared or shown
+    to a model. A run that lacks one does not fail."""
     cache: bool = True
     """Keep every successful evaluator run under `work/cache/` and look an
     identical one up instead of running it again (`evaluate/cache.py`). Off for
     an evaluator whose answer to the same question is meant to change."""
 
     @property
+    def ignored_kpis(self) -> tuple[str, ...]:
+        """`signature_ignore` as it is applied (the behaviour signature, the
+        twin rule, the seed run again): less the measures of a trade-off, in
+        both spellings, which are never ignored -- a difference in a measure
+        that is searched for is a difference in behaviour."""
+        goals = {name for m in self.score.measures for name in (m.kpi, f"{m.kpi}_per_instance")}
+        return tuple(name for name in self.signature_ignore if name not in goals)
+
+    @property
     def required_kpis(self) -> tuple[str, ...]:
         """KPIs every command-stage run must report: the objective, every
-        level's and every gate's. A run that leaves one out has not been
+        level's, every traded measure's and every gate's. A run that leaves one out has not been
         judged, so it fails -- a gate on a KPI nobody reports would otherwise
         pass everything, silently."""
         return tuple(
@@ -1117,6 +1302,7 @@ class EvaluateConfig:
                 [
                     self.score.objective,
                     *(level.kpi for level in self.score.levels),
+                    *(measure.kpi for measure in self.score.measures),
                     *(gate.kpi for gate in self.gates),
                 ]
             )
@@ -1138,6 +1324,7 @@ class EvaluateConfig:
                 "holdout_veto",
                 "signature_digits",
                 "signature_ignore",
+                "kept_kpis",
                 "cache",
                 "gates",
             },
@@ -1168,13 +1355,14 @@ class EvaluateConfig:
         score = ScoreConfig.parse(_require(data, "score", "evaluate"))
         # Levels compare plain means over instances: `normalize: baseline`
         # rewrites only the objective, and would put level 1 on a different
-        # scale from the others.
-        default_normalize = "none" if score.levels else "baseline"
+        # scale from the others. The measures of a trade-off likewise.
+        default_normalize = "none" if score.levels or score.measures else "baseline"
         stages = tuple(
             StageConfig.parse(s, i, default_normalize=default_normalize) for i, s in enumerate(stages_raw)
         )
         if score.levels:
             _check_levels(score, stages, data)
+        _check_measures(score, stages, data)
         ids = [s.id for s in stages]
         duplicates = sorted({i for i in ids if ids.count(i) > 1})
         if duplicates:
@@ -1216,19 +1404,44 @@ class EvaluateConfig:
                     f"evaluate.stages[{i}].promote.adapt: the next stage ({stages[i + 1].id}) is not a "
                     "command stage, so it gives no score to check this stage's ranking against"
                 )
+        penalties = tuple(
+            PenaltyConfig.parse(p, i)
+            for i, p in enumerate(
+                _as_list(data.get("penalties"), "evaluate.penalties")
+            )
+        )
+        gates = tuple(
+            GateConfig.parse(g, i)
+            for i, g in enumerate(_as_list(data.get("gates"), "evaluate.gates"))
+        )
+        kept_kpis = tuple(
+            _as_str(v, f"evaluate.kept_kpis[{i}]")
+            for i, v in enumerate(_as_list(data.get("kept_kpis"), "evaluate.kept_kpis"))
+        )
+        read = {
+            score.objective,
+            *score.weights,
+            *(level.kpi for level in score.levels),
+            *(measure.kpi for measure in score.measures),
+            *(penalty.kpi for penalty in penalties),
+            *(gate.kpi for gate in gates),
+        }
+        for i, name in enumerate(kept_kpis):
+            if name in read:
+                raise ConfigError(
+                    f"evaluate.kept_kpis[{i}]: {name!r} is scored or gated; a kept measure is only "
+                    "recorded, so leave it out of the list"
+                )
+            if reserved_kpi(name):
+                raise ConfigError(
+                    f"evaluate.kept_kpis[{i}]: {name!r} is a name evolvekit gives a meaning of its own; "
+                    "leave it out of the list"
+                )
         return EvaluateConfig(
             stages=stages,
             score=score,
-            penalties=tuple(
-                PenaltyConfig.parse(p, i)
-                for i, p in enumerate(
-                    _as_list(data.get("penalties"), "evaluate.penalties")
-                )
-            ),
-            gates=tuple(
-                GateConfig.parse(g, i)
-                for i, g in enumerate(_as_list(data.get("gates"), "evaluate.gates"))
-            ),
+            penalties=penalties,
+            gates=gates,
             failure_score=_as_float(
                 data.get("failure_score", -1000.0), "evaluate.failure_score"
             ),
@@ -1241,6 +1454,7 @@ class EvaluateConfig:
                 minimum=1,
             ),
             signature_ignore=signature_ignore,
+            kept_kpis=tuple(dict.fromkeys(kept_kpis)),
         )
 
 
@@ -1735,7 +1949,7 @@ PARAMETER_AXES = 2
 
 
 def _default_parameter_axes(config: "Config") -> "Config":
-    """`search.archive.descriptors` against `problem.parameters`.
+    """`search.archive.descriptors` against `problem.parameters` and `evaluate.kept_kpis`.
 
     Given: every `param` axis must name a declared parameter. Not given, with a
     declared space: the first two parameters (one when there is one), 4 fixed
@@ -1748,6 +1962,11 @@ def _default_parameter_axes(config: "Config") -> "Config":
     if archive.descriptors_given:
         for index, axis in enumerate(archive.descriptors):
             if axis.param is None:
+                if axis.kpi in config.evaluate.kept_kpis:
+                    raise ConfigError(
+                        f"search.archive.descriptors[{index}].kpi: {axis.kpi!r} is in evaluate.kept_kpis; "
+                        "a kept measure is only recorded, so it cannot shape the search"
+                    )
                 continue
             path = f"search.archive.descriptors[{index}].param"
             if space is None:
@@ -1946,6 +2165,7 @@ def build_config(raw: Any, *, base_dir: Path, source: Path | None = None) -> Con
         base_dir=base_dir,
         source=source,
     )
+    _check_one_score_keys(config)
     config = _tree_rules(config)
     config = _default_parameter_axes(config)
     _check_embedding_route(config)

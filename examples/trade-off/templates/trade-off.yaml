@@ -1,0 +1,15 @@
+title: More deliveries per hour against a lower cost
+summary: Search along the whole trade-off between deliveries per hour and cost, and see what each step of one costs in the other.
+vary:
+  settings: recommended
+kpis:
+  deliveries_per_hour: {from: harness}
+  cost: {from: harness}
+  waiting_h: {from: harness}
+goal:
+  measures:
+    - {kpi: deliveries_per_hour, direction: higher}
+    - {kpi: cost, direction: lower}
+# Who picks the point of the curve to check on the held-back cases: you (wait, the default),
+# or the search itself, at the bend of its curve when it ends (bend).
+# pick: bend

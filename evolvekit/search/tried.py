@@ -19,6 +19,7 @@ from collections.abc import Mapping, Sequence
 
 from evolvekit.candidate import Candidate
 from evolvekit.deltas import change_summary, failure_line
+from evolvekit.evaluate.tradeoff import GIVES_UP
 from evolvekit.prompts import LEDGER_LINES, LedgerEntry
 
 __all__ = ["counter", "outcome_words", "entry_for", "parent_ledger", "score_text"]
@@ -125,7 +126,8 @@ def outcome_words(
             return f"same behaviour as {child.behaviour_twin_id}"
         return f"same behaviour as {child.behaviour_twin_id}, within the noise"
     if child.gated:
-        return f"broke the gate {_quoted(_first_line(child.gated))}"
+        gated = _first_line(child.gated)
+        return gated if gated.startswith(GIVES_UP) else f"broke the gate {_quoted(gated)}"
     if child.raced_out:
         match = _RACED.search(child.raced_out)
         return f"raced out after {match.group(1)} instances" if match else "raced out"

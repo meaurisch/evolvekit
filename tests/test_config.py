@@ -7,7 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from evolvekit.config import ConfigError, build_config, load_config
+from evolvekit.config import ConfigError, MeasureConfig, build_config, load_config
+from evolvekit.confirm import confirm
+from evolvekit.prompts import problem_sections
+from evolvekit.search.driver import Driver
+from tree_helpers import make_repo
 
 
 def build(raw, tmp_path: Path):
@@ -543,3 +547,258 @@ def test_a_config_without_parameters_keeps_the_complexity_axis(minimal_raw, tmp_
 def test_a_kpi_axis_and_a_parameter_axis_may_not_share_a_name(tmp_path):
     with pytest.raises(ConfigError, match=r"duplicate kpi\(s\) or parameter\(s\) \[.x.\]"):
         build(_tuning_raw(tmp_path, [{"kpi": "x"}, {"param": "x"}]), tmp_path)
+
+
+# -- kept measures ---------------------------------------------------------
+
+
+def test_kept_kpis_are_parsed_and_leave_the_signature_s_own_list_alone(minimal_raw, tmp_path):
+    raw = copy.deepcopy(minimal_raw)
+    assert build(raw, tmp_path).evaluate.kept_kpis == ()
+    raw["evaluate"]["kept_kpis"] = ["speed", "weight", "speed"]
+    evaluate = build(raw, tmp_path).evaluate
+    assert evaluate.kept_kpis == ("speed", "weight")
+    assert evaluate.signature_ignore == ("runtime_s", "complexity", "static_problems")
+    assert evaluate.required_kpis == ("value",), "a run without a kept measure does not fail"
+    raw["evaluate"]["signature_ignore"] = ["seconds"]
+    assert build(raw, tmp_path).evaluate.signature_ignore == ("seconds",)
+
+
+@pytest.mark.parametrize("section", [
+    {"score": {"objective": "speed"}},
+    {"score": {"objective": "value", "weights": {"value": 1.0, "speed": 0.5}}},
+    {"score": {"levels": [{"kpi": "value", "direction": "minimize", "tolerance": 0.1},
+                          {"kpi": "speed", "direction": "maximize"}]}},
+    {"penalties": [{"kpi": "speed", "weight": 1.0}]},
+    {"gates": [{"kpi": "speed", "max": 0}]},
+])
+def test_a_measure_the_search_reads_cannot_be_a_kept_one(minimal_raw, tmp_path, section):
+    raw = copy.deepcopy(minimal_raw)
+    raw["evaluate"].update(section)
+    build(raw, tmp_path)
+    raw["evaluate"]["kept_kpis"] = ["weight", "speed"]
+    with pytest.raises(ConfigError, match=r"evaluate\.kept_kpis\[1\]: 'speed' is scored or gated"):
+        build(raw, tmp_path)
+
+
+@pytest.mark.parametrize("name", ["solve_s", "guardrail_violation", "runtime_s", "value_raw", "value_per_instance",
+                                  "value_pct_of_baseline"])
+def test_a_name_the_engine_uses_cannot_be_a_kept_one(minimal_raw, tmp_path, name):
+    raw = copy.deepcopy(minimal_raw)
+    raw["evaluate"]["kept_kpis"] = [name]
+    with pytest.raises(ConfigError, match=r"evaluate\.kept_kpis\[0\]"):
+        build(raw, tmp_path)
+
+
+def test_an_archive_axis_cannot_be_a_kept_measure(minimal_raw, tmp_path):
+    raw = copy.deepcopy(minimal_raw)
+    raw["search"] = {"archive": {"descriptors": [{"kpi": "complexity"}, {"kpi": "speed"}]}}
+    build(raw, tmp_path)
+    raw["evaluate"]["kept_kpis"] = ["speed"]
+    with pytest.raises(ConfigError, match=r"search\.archive\.descriptors\[1\]\.kpi: 'speed' is in evaluate\.kept_kpis"):
+        build(raw, tmp_path)
+
+
+# -- evaluate.score.measures: a trade-off between two or three measures ------
+
+COST = {"kpi": "cost", "direction": "minimize", "positive": True, "says": "Real cost"}
+LATE = {"kpi": "late", "direction": "maximize", "at_worst": {"value": 0.1, "relative": True}}
+
+
+def _traded(*measures, score=None, stage=None, evaluate=None, **sections):
+    """A settings search on one command stage, scored by `measures`."""
+    return {
+        "problem": {"parameters": {"x": {"type": "float", "low": 0.0, "high": 1.0, "default": 0.5}}},
+        "evaluate": {
+            "stages": [{"id": "static", "kind": "builtin-static"},
+                       {"id": "full", "kind": "command", "kpis_from": "stdout",
+                        "command": "solver {instance} {seed} {params}", "instances": ["a", "b"], **(stage or {})}],
+            "score": {"measures": list(measures) or [COST, LATE], **(score or {})},
+            **(evaluate or {}),
+        },
+        "search": {"operators": {"param_lhs": 1.0}, **sections.pop("search", {})},
+        **sections,
+    }
+
+
+def test_the_measures_of_a_trade_off_are_read(tmp_path):
+    config = build(_traded(), tmp_path)
+    score = config.evaluate.score
+    assert score.measures == (
+        MeasureConfig("cost", "minimize", positive=True, says="Real cost"),
+        MeasureConfig("late", "maximize", at_worst=(0.1, True)),
+    )
+    assert (score.objective, score.direction, score.weights, score.levels) == ("cost", "minimize", {"cost": 1.0}, ())
+    assert config.evaluate.required_kpis == ("cost", "late")
+    assert config.evaluate.stages[1].normalize == "none", "the default with measures"
+    assert [m.describe() for m in score.measures] == [
+        {"kpi": "cost", "direction": "minimize", "positive": True, "says": "Real cost", "unit": "", "at_worst": None},
+        {"kpi": "late", "direction": "maximize", "positive": False, "says": "", "unit": "",
+         "at_worst": {"value": 0.1, "relative": True}},
+    ]
+    matching = build(_traded(score={"objective": "cost", "direction": "minimize"}), tmp_path)
+    assert matching.evaluate.score == score
+    absolute = build(_traded(COST, {**LATE, "at_worst": {"value": 3}}), tmp_path)
+    assert absolute.evaluate.score.measures[1].at_worst == (3.0, False)
+    three = build(_traded(COST, LATE, {"kpi": "solve_s", "direction": "minimize"}), tmp_path)
+    assert three.evaluate.required_kpis == ("cost", "late", "solve_s")
+
+
+def test_a_measure_s_unit_is_words_only(tmp_path):
+    """Task 4 of plan v2-1d: `unit` is the measure's own unit, for people (`progress.tradeoff.measures[].unit` of a
+    measure compared in its own units); default empty; it is in the run's description, not in its identity."""
+    config = build(_traded(COST, {**LATE, "unit": " stops "}), tmp_path)
+    late = config.evaluate.score.measures[1]
+    assert late.unit == "stops" and late.describe()["unit"] == "stops"
+    assert config.evaluate.score.measures[0].unit == ""
+    told = _driver(_traded(COST, {**LATE, "unit": "stops"}), tmp_path / "a")
+    assert told._problem_identity() == _driver(_traded(COST, LATE), tmp_path / "b")._problem_identity(), (
+        "a run goes on when only the unit's words changed")
+    assert told._describe_run(first_generation=1, planned=2)["measures"][1]["unit"] == "stops"
+    with pytest.raises(ConfigError, match=r"evaluate\.score\.measures\[1\]\.unit: expected words"):
+        build(_traded(COST, {**LATE, "unit": 3}), tmp_path)
+
+
+def test_a_config_without_measures_has_none(minimal_raw, tmp_path):
+    config = build(minimal_raw, tmp_path)
+    assert config.evaluate.score.measures == () and config.evaluate.required_kpis == ("value",)
+
+
+@pytest.mark.parametrize(
+    "raw, message",
+    [
+        (_traded(COST), r"evaluate\.score\.measures: a trade-off is between two or three measures, got 1"),
+        (_traded(COST, LATE, {**LATE, "kpi": "c"}, {**LATE, "kpi": "d"}),
+         r"evaluate\.score\.measures: a trade-off is between two or three measures, got 4"),
+        (_traded(COST, {**LATE, "kpi": "cost"}), r"evaluate\.score\.measures: names 'cost' more than once"),
+        (_traded(COST, {"kpi": "late"}), r"evaluate\.score\.measures\[1\]\.direction: required"),
+        (_traded(COST, {"direction": "minimize"}), r"evaluate\.score\.measures\[1\]\.kpi: required"),
+        (_traded(COST, {**LATE, "direction": "higher"}),
+         r"evaluate\.score\.measures\[1\]\.direction: must be 'maximize' or 'minimize', got 'higher'"),
+        (_traded(COST, {**LATE, "tolerance": 1}), r"evaluate\.score\.measures\[1\]: unknown key"),
+        (_traded(COST, {**LATE, "positive": "yes"}), r"evaluate\.score\.measures\[1\]\.positive: "),
+        (_traded(COST, {**LATE, "says": 3}), r"evaluate\.score\.measures\[1\]\.says: "),
+        (_traded(COST, {**LATE, "at_worst": 0.1}), r"evaluate\.score\.measures\[1\]\.at_worst: expected a mapping"),
+        (_traded(COST, {**LATE, "at_worst": {}}), r"evaluate\.score\.measures\[1\]\.at_worst\.value: required"),
+        (_traded(COST, {**LATE, "at_worst": {"value": 0}}),
+         r"evaluate\.score\.measures\[1\]\.at_worst\.value: must be > 0"),
+        (_traded(COST, {**LATE, "at_worst": {"value": float("nan")}}),
+         r"evaluate\.score\.measures\[1\]\.at_worst\.value: expected a finite number"),
+        (_traded(COST, {**LATE, "at_worst": {"value": 10 ** 400}}),
+         r"evaluate\.score\.measures\[1\]\.at_worst\.value: expected a finite number"),
+        (_traded(COST, {**LATE, "at_worst": {"value": 1, "per": 1}}),
+         r"evaluate\.score\.measures\[1\]\.at_worst: unknown key"),
+        (_traded(score={"objective": "late"}), r"evaluate\.score\.objective: with `measures` .*'cost'\), got 'late'"),
+        (_traded(score={"direction": "maximize"}),
+         r"evaluate\.score\.direction: with `measures` .*'minimize'\), got 'maximize'"),
+        (_traded(score={"weights": {"cost": 1}}), r"evaluate\.score\.weights: cannot be combined with `measures`"),
+        (_traded(score={"levels": [{"kpi": "cost", "direction": "minimize", "tolerance": 1},
+                                   {"kpi": "late", "direction": "maximize"}]}),
+         r"evaluate\.score\.levels: cannot be combined with `measures`"),
+        (_traded(evaluate={"penalties": [{"kpi": "late"}]}),
+         r"evaluate\.penalties: cannot be combined with evaluate\.score\.measures"),
+        (_traded(stage={"race": {"after": 1, "margin_pct": 5}}),
+         r"evaluate\.stages\[1\]\.race: cannot be combined with evaluate\.score\.measures"),
+        (_traded(stage={"normalize": "baseline"}),
+         r"evaluate\.stages\[1\]\.normalize: must be `none` with evaluate\.score\.measures"),
+        (_traded(stage={"private_instances": ["c"]}),
+         r"evaluate\.stages\[1\]\.private_instances: cannot be combined with evaluate\.score\.measures"),
+        (_traded(stage={"private_inputs": ["c"]}),
+         r"evaluate\.stages\[1\]\.private_inputs: cannot be combined with evaluate\.score\.measures"),
+        (_traded(search={"reevaluate_best_every": 2}),
+         r"search\.reevaluate_best_every: cannot be combined with evaluate\.score\.measures"),
+        (_traded(stop={"target": 5}), r"stop\.target: cannot be combined with evaluate\.score\.measures"),
+        (_traded(stop={"epsilon": 0}), r"stop\.epsilon: cannot be combined with evaluate\.score\.measures"),
+        (_traded(stop={"max_usd_since_improvement": 1}),
+         r"stop\.max_usd_since_improvement: cannot be combined with evaluate\.score\.measures"),
+        (_traded(stop={"min_gain_per_usd": {"threshold": 0.1, "window": 3}}),
+         r"stop\.min_gain_per_usd: cannot be combined with evaluate\.score\.measures"),
+        (_traded(evaluate={"kept_kpis": ["late"]}), r"evaluate\.kept_kpis\[0\]: 'late' is scored or gated"),
+    ],
+)
+def test_measures_that_cannot_work_are_a_config_error(tmp_path, raw, message):
+    with pytest.raises(ConfigError, match=message):
+        build(raw, tmp_path)
+
+
+def test_every_stage_is_checked_against_the_measures(tmp_path):
+    raw = _traded()
+    raw["evaluate"]["stages"].insert(1, {**raw["evaluate"]["stages"][1], "id": "screen", "normalize": "baseline"})
+    with pytest.raises(ConfigError, match=r"evaluate\.stages\[1\]\.normalize"):
+        build(raw, tmp_path)
+
+
+def test_a_source_tree_and_measures_do_not_go_together(tmp_path):
+    raw = _traded()
+    raw["problem"] = {"tree": {"repo": str(make_repo(tmp_path)), "base": "HEAD", "open": ["app dir/solver.py"]}}
+    raw["evaluate"]["stages"][1]["command"] = "solver {candidate} {instance} {seed}"
+    raw["search"] = {"operators": {"diff": 1.0}, "big_step_every": 0}
+    raw["models"] = {role: {"provider": "fake", "model": "m", "options": {"responses": ["x"]}}
+                     for role in ("small", "strong")}
+    with pytest.raises(ConfigError, match=r"problem\.tree: cannot be combined with evaluate\.score\.measures"):
+        build(raw, tmp_path)
+    raw["evaluate"]["score"] = {"objective": "cost", "direction": "minimize"}
+    assert build(raw, tmp_path).problem.tree is not None, "the same without measures is a config"
+
+
+def test_the_prompt_says_the_trade_off(tmp_path):
+    said = problem_sections(build(_traded(), tmp_path))
+    assert "Objective: a trade-off between `cost` (lower is better) and `late` (higher is better). " in said
+    assert "so a larger score is better within a round" in said
+    assert "The score is the round's balance of them" in said and "Objective KPI" not in said
+    three = problem_sections(build(_traded(COST, LATE, {"kpi": "solve_s", "direction": "minimize"}), tmp_path))
+    assert "`cost` (lower is better), `late` (higher is better) and `solve_s` (lower is better). " in three
+    alone = problem_sections(build({**_traded(), "evaluate": {**_traded()["evaluate"], "score": {
+        "objective": "cost", "direction": "minimize"}}}, tmp_path))
+    assert ("Objective KPI: `cost` (lower is better). Reported score is always maximised, so a larger reported score "
+            "is always better.\n") in alone, "as before"
+
+
+def _driver(raw, tmp_path, **kwargs):
+    return Driver(build(raw, tmp_path), run_dir=tmp_path / "run", log=lambda line: None, **kwargs)
+
+
+def test_the_measures_are_part_of_what_a_run_is_only_when_there_are_any(tmp_path):
+    driver = _driver(_traded(), tmp_path)
+    described = [m.describe() for m in driver.config.evaluate.score.measures]
+    assert driver._problem_identity()["measures"] == [
+        {"kpi": "cost", "direction": "minimize", "positive": True, "at_worst": None},
+        {"kpi": "late", "direction": "maximize", "positive": False, "at_worst": {"value": 0.1, "relative": True}},
+    ], "the words are no part of what a run is"
+    assert driver._describe_run(first_generation=1, planned=2)["measures"] == described
+    raw = _traded()
+    raw["evaluate"]["score"] = {"objective": "cost", "direction": "minimize"}
+    plain = _driver(raw, tmp_path)
+    assert "measures" not in plain._problem_identity()
+    assert "measures" not in plain._describe_run(first_generation=1, planned=2)
+
+
+@pytest.mark.parametrize("change", ["limit", "objective alone", "another run had none"])
+def test_a_run_does_not_go_on_under_other_measures(tmp_path, change):
+    before, now = _traded(), _traded()
+    if change == "limit":
+        now["evaluate"]["score"]["measures"] = [COST, {**LATE, "at_worst": {"value": 0.2, "relative": True}}]
+    else:
+        (now if change == "objective alone" else before)["evaluate"]["score"] = {
+            "objective": "cost", "direction": "minimize"}
+    started = _driver(before, tmp_path)
+    started.ledger.record_run({"id": "g000-c0001", "generation": 0, "block": "", "operator": "human-seed"})
+    started.events.emit("run_started", **started._describe_run(first_generation=0, planned=1))
+    _driver(before, tmp_path)._check_same_problem()
+    _driver(now, tmp_path, allow_changed_problem=True)._check_same_problem()
+    with pytest.raises(ValueError, match=r"the measures changed \(evaluate\.score\.measures\), so earlier combinations "
+                                         r"were scored by other rules"):
+        _driver(now, tmp_path)._check_same_problem()
+
+
+def test_a_run_goes_on_when_only_the_words_of_a_measure_changed(tmp_path):
+    started = _driver(_traded(), tmp_path)
+    started.ledger.record_run({"id": "g000-c0001", "generation": 0, "block": "", "operator": "human-seed"})
+    started.events.emit("run_started", **started._describe_run(first_generation=0, planned=1))
+    _driver(_traded({**COST, "says": "What it costs"}, LATE), tmp_path)._check_same_problem()
+
+
+def test_a_trade_off_s_points_cannot_be_confirmed_yet(tmp_path):
+    said = r"this run's goal is a trade-off between several measures; its points cannot be confirmed yet"
+    with pytest.raises(ValueError, match=said):
+        confirm(build(_traded(), tmp_path), tmp_path / "run", seeds=[1001])

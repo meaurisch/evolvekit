@@ -4,7 +4,8 @@ The Tries view plots each combination by when it finished and by how much
 better than the starting point it did; the Cases view shows each study case
 with a dot per try; the Settings view shows each tuned setting's values
 against the result. All three come from one digest of the run's own files
-(`events.jsonl`, `runs.jsonl`, and the final check's `confirm/final/`),
+(`events.jsonl`, `runs.jsonl`, and the final check's `confirm/final/`, or
+the folder of the pick being checked, `confirm/pick-<n>/`),
 built the same way for any harness:
 
 * a try's result on a case is its goal measure against the starting point's
@@ -15,7 +16,9 @@ built the same way for any harness:
   case), a *quick look* otherwise;
 * the best-so-far line counts eligible finished full looks only, so a gated
   try, a lucky quick look, or a full look half done never sets it; the status strip's
-  one figure is `verdict.best_so_far`, not this line;
+  one figure is `verdict.best_so_far`, not this line. A run that trades measures
+  has none: `best` is empty and no try is flagged, and a try's number is the one
+  on the first measure. Nothing here reads a stored score;
 * the final check's numbers, as far as it got, come from its own event log
   with `confirm.verdict_summary` over the cases' log gains, the one summary
   the verdict decides by;
@@ -61,6 +64,7 @@ from typing import Any
 import yaml
 
 from evolvekit.candidate import SEED_OPERATOR
+from evolvekit.evaluate.tradeoff import GIVES_UP
 from evolvekit.events import TERMINAL_EVENTS
 from evolvekit.harness.plan import RoundRecord, round_records
 from evolvekit.leaderboard import competes, rank, read_reevaluations, replay_veto, run_holdout_penalty, view_rows
@@ -89,11 +93,28 @@ def tree_run(run_dir: Path) -> bool:
     return isinstance(problem, dict) and problem.get("tree") is not None
 
 
-def _stamp(run_dir: Path, names: tuple[str, ...] = (*READ_FILES, "confirm/final/events.jsonl", "job.json", CONFIG)
-           ) -> tuple[Any, ...]:
-    out = []
-    for name in names:
-        path = run_dir / name
+def _label(run_dir: Path) -> str:
+    """The folder under `confirm/` of the run's check (`job.json`'s `check.label`): `final`, or a pick's own."""
+    try:
+        check = json.loads((run_dir / "job.json").read_text(encoding="utf-8")).get("check") or {}
+    except (OSError, ValueError, AttributeError):
+        return "final"
+    label = check.get("label") if isinstance(check, dict) else None
+    return label if isinstance(label, str) and label and "/" not in label and "\\" not in label and ".." not in label else "final"
+
+
+def _stamp(run_dir: Path, names: tuple[str, ...] | None = None) -> tuple[Any, ...]:
+    """The size and time of the files `names` of the run's folder; by default of every file the digest
+    reads: its check's events by the label `job.json` names (the label too), and the study's `picks.json`,
+    two folders up."""
+    out: list[Any] = []
+    if names is not None:
+        paths = [run_dir / name for name in names]
+    else:
+        out.append(_label(run_dir))
+        paths = [*(run_dir / name for name in (*READ_FILES, f"confirm/{out[0]}/events.jsonl", "job.json", CONFIG)),
+                 run_dir.parent.parent / "picks.json"]
+    for path in paths:
         try:
             st = path.stat()
             out.append((st.st_size, st.st_mtime_ns))
@@ -137,6 +158,11 @@ def _gain(start: float, value: float, minimize: bool) -> float | None:
     direction = "minimize" if minimize else "maximize"
     gain = log_gain(float(start), float(value), direction)
     return None if gain is None else pct_from_log(gain, direction)
+
+
+def _broke(gated: str) -> str:
+    """Why a gated try does not count: the limit it broke, or the sentence of what it gives up."""
+    return gated[:1].upper() + gated[1:] if gated.startswith(GIVES_UP) else f"Broke a guardrail: {gated}"
 
 
 def digest(run_dir: Path) -> dict[str, Any]:
@@ -525,7 +551,7 @@ def _build(run_dir: Path) -> dict[str, Any]:
         failed = bool(row.get("rejected")) or not gains
         excluded = None
         if row and not competes(row) and (full or row.get("gated") or row.get("veto") or row.get("rejected")):
-            excluded = (f"Broke a guardrail: {row['gated']}" if row.get("gated") else
+            excluded = (_broke(str(row["gated"])) if row.get("gated") else
                         row.get("veto") or row.get("reject_reason") or "Not eligible for the best so far")
         number = cid.rsplit("-c", 1)[-1]
         combos.append({
@@ -545,12 +571,13 @@ def _build(run_dir: Path) -> dict[str, Any]:
 
     best, top = [], 0.0
     base_combo = next((c for c in combos if c["base"]), None)
-    if base_combo:
+    traded = bool(started[-1].get("measures"))
+    if base_combo and not traded:
         best.append({"h": base_combo["end_h"], "pct": 0.0, "id": base})
     for c in combos:
         # Only a full look that finished every case (its row is in runs.jsonl): a look half done is the
         # mean of the cases it has, which falls as the others come in, and the line must never fall.
-        if c["base"] or c["excluded"] or not c["full"] or c["id"] not in rows or c["pct"] is None or c["pct"] <= top:
+        if traded or c["base"] or c["excluded"] or not c["full"] or c["id"] not in rows or c["pct"] is None or c["pct"] <= top:
             continue
         top = c["pct"]
         best.append({"h": c["end_h"], "pct": c["pct"], "id": c["id"]})
@@ -576,7 +603,7 @@ def _build(run_dir: Path) -> dict[str, Any]:
     return {
         "available": True, "objective": objective, "minimize": minimize, "base": base,
         "full_stage": full_stage, "quick_cases": len(stage_cases.get(stage_order[0], ())) if stage_order else 0,
-        "cases": cases, "combinations": combos, "best": best, "best_line": _best_line(reading, goal),
+        "cases": cases, "combinations": combos, "best": best, "best_line": [] if traded else _best_line(reading, goal),
         "rounds": [{"round": r, "start_h": round(starts[r], 4), "start_s": starts_s[r]} for r in rounds],
         "running": sorted(running.values(), key=lambda r: r["since_h"]), "restarts": reading.restarts_h,
         "restarts_s": reading.restarts_s,
@@ -600,10 +627,14 @@ def _now_h(t0: datetime, events: list[dict[str, Any]]) -> float:
 def _check(run_dir: Path, objective: str, minimize: bool) -> dict[str, Any] | None:
     """The final check as far as it got: pairs done, per-case gains, and the
     summary -- the verdict's own (`confirm.verdict_summary`) over the cases'
-    log gains, so the numbers are the quantity the verdict reads."""
+    log gains, so the numbers are the quantity the verdict reads. Read from
+    the check `job.json` names (`check.label`, default `final`); of a pick's
+    check no summary: it is judged on several measures, and a chance of the
+    objective alone is none of its answer."""
     from evolvekit.confirm import verdict_summary
 
-    events = _lines(run_dir / "confirm" / "final" / "events.jsonl")
+    label = _label(run_dir)
+    events = _lines(run_dir / "confirm" / label / "events.jsonl")
     if not events:
         return None
     planned = next((e.get("runs_per_candidate") for e in events if e.get("runs_per_candidate")), None)
@@ -624,7 +655,7 @@ def _check(run_dir: Path, objective: str, minimize: bool) -> dict[str, Any] | No
             if gain is not None:
                 per.setdefault(case, []).append(gain)
     gains = {case: fmean(v) for case, v in per.items()}
-    summary = verdict_summary(list(gains.values()), direction=direction) if gains else {}
+    summary = verdict_summary(list(gains.values()), direction=direction) if gains and label == "final" else {}
     return {"pairs": sum(len(v) for v in per.values()), "runs_per_case": planned, "cases": len(gains),
             "per_case": {k: round(pct_from_log(v, direction), 4) for k, v in gains.items()},
             "mean": summary.get("mean"), "ci95": summary.get("ci95"), "range90": summary.get("range90"),

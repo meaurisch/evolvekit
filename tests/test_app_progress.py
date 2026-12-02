@@ -282,6 +282,53 @@ def test_a_segment_for_the_check_needs_a_case_held_back(scene):
     assert not [s for s in live(scene)["timeline"] if "check" in s]
 
 
+def trading(scene: Scene, pick: str) -> None:
+    """The scene's run trades two measures; `pick` says who picks its first point."""
+    from evolvekit.harness.study import GoalMeasure
+
+    study = load_study(scene.root)
+    save_study(replace(study, measures=[GoalMeasure("tour_length", "lower"), GoalMeasure("longest_leg", "lower")],
+                       pick=pick), scene.run_dir)
+
+
+@pytest.mark.parametrize("pick", ["", "wait"])
+def test_a_trade_off_that_waits_for_a_pick_plans_no_final_check_while_it_searches(scene, pick):
+    """A study that trades measures ends after its search: its check is of a point someone picks later. Its timeline
+    plans no check, its end is the search's, and nothing says a final check is counted."""
+    trading(scene, pick)
+    status = live(scene)
+    line = status["timeline"]
+    assert not [s for s in line if s.get("check")]
+    assert status["eta"]["at_s"] == line[-1]["end_s"] == 2640, "the end of the search: no check, no runs it may add"
+    assert "final check" not in status["eta"]["basis_words"]
+
+
+@pytest.mark.parametrize("pick", ["bend", "levels"])
+def test_a_trade_off_whose_search_picks_its_first_point_plans_that_check_as_its_final_check(scene, monkeypatch, pick):
+    """`pick: bend` and `pick: levels` check the search's own first pick in its job (`execute._first_pick`): that check is
+    planned as a one-measure study's final check is; not of a run that has a pick already, which picks nothing itself."""
+    trading(scene, pick)
+    status = live(scene)
+    assert status["timeline"][-1]["check"] is True and status["timeline"][-1]["state"] == "planned"
+    assert status["eta"]["at_s"] == 2640 + 300 + 600 / 2 and "final check" in status["eta"]["basis_words"]
+    monkeypatch.setattr(progress, "picks_of_study", lambda root: [{"run": RUN, "n": 1}])  # the study's ledger
+    status = scene.status(27.5)
+    assert not [s for s in status["timeline"] if s.get("check")] and status["eta"]["at_s"] == 2640
+
+
+@pytest.mark.parametrize("pick, planned", [("bend", True), ("levels", True), ("wait", False), ("", False)])
+def test_a_starting_trade_off_s_timeline_plans_the_check_its_strip_says(scene, pick, planned):
+    """Task 4 of plan v2-1d: the Study strip's starting line ("Then the search, 4 rounds, and the final check") reads the
+    timeline's planned check. A starting run whose search picks its first point itself has it before it wrote anything;
+    one that waits for a pick has none."""
+    trading(scene, pick)
+    for name in ("events.jsonl", "runs.jsonl"):
+        (scene.run_dir / name).unlink()
+    scene.job(phase="starting")
+    checks = [s for s in scene.status(1)["timeline"] if s.get("check")]
+    assert [s["state"] for s in checks] == (["planned"] if planned else [])
+
+
 def test_a_resumed_runs_timeline_is_in_active_seconds(scene):
     """Continued a day later: no second between the sessions counts."""
     scene.round_2()

@@ -37,6 +37,8 @@ __all__ = [
     "rank",
     "render_markdown",
     "render_html",
+    "RANKED",
+    "viewed_archive",
     "fitness_of",
     "lineage_of",
     "novelty_counts",
@@ -52,6 +54,9 @@ __all__ = [
 ]
 
 HOLDOUT_FLAG = "!"
+
+RANKED = "ranked at equal weights; the trade-off is in `progress.tradeoff`"
+"""What a list by score is in a run that trades measures (`evaluate.score.measures`)."""
 
 REEVALUATIONS = "reevaluations.jsonl"
 """One row per re-evaluation of the best (`search.reevaluate_best_every`),
@@ -170,16 +175,23 @@ def run_holdout_penalty(run_dir: str | Path) -> float:
 
 
 def read_rows(
-    run_dir: str | Path, *, holdout_penalty: float | None = None, veto: bool = True
+    run_dir: str | Path, *, holdout_penalty: float | None = None, veto: bool = True, strict: bool = True
 ) -> list[dict[str, Any]]:
     """The run's rows as every view ranks them: `runs.jsonl`, pooled with its
     re-evaluations (`pool_rows`, the ranking score recomputed with
     `holdout_penalty`, the run's own when not given), then the hold-out veto
     replayed (`replay_veto`; `veto=False` leaves it out, for readers that
     count rows). Without `reevaluations.jsonl` this is `replay_veto` of
-    `runs.jsonl`, as every view read it before."""
+    `runs.jsonl`, as every view read it before.
+
+    Of a run that trades measures, every score is under its one view balance
+    (`balance.under_view`): an `OSError` while that cannot be read, or, not
+    `strict` (a reader that only shows the run), no scores."""
+    from evolvekit.evaluate.balance import shown, under_view  # here: `evaluate` imports this module
+
     directory = Path(run_dir)
     raw = list(read_jsonl(directory / "runs.jsonl"))
+    raw = under_view(raw, directory) if strict else shown(raw, directory)[0]
     extra = read_reevaluations(directory)
     penalty = 0.0
     if extra:
@@ -248,6 +260,26 @@ def _replayed_veto(row: Mapping[str, Any], reference: float | None) -> str | Non
 
 
 _FROM_ROWS = object()
+
+
+def viewed_archive(archive: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """`archive.json` with its cells' scores as the `rows` have them: of a run
+    that trades measures it has those of the round it was written in
+    (`balance_round`). Any other run's is as it is."""
+    if "balance_round" not in archive:
+        return dict(archive)
+    by_id = {str(row.get("id")): row for row in rows}
+    cells = []
+    for cell in archive.get("cells") or []:
+        row = by_id.get(str(cell.get("elite"))) or {}
+        cells.append({**cell, "fitness": fitness_of(row), "score": row.get("score")})
+    return {**archive, "cells": cells}
+
+
+def _traded(rows: Sequence[Mapping[str, Any]]) -> bool:
+    from evolvekit.evaluate.balance import trades  # here: `evaluate` imports this module
+
+    return trades(rows)
 
 
 def replay_veto(rows: Sequence[dict[str, Any]], *, reference: Any = _FROM_ROWS) -> list[dict[str, Any]]:
@@ -448,6 +480,7 @@ def render_markdown(
     rows = view_rows(rows, reevaluations, holdout_penalty=holdout_penalty) if reevaluations else written
     top = rank(rows, limit)
     kept_out = _kept_out_lines(rows)
+    heading = [RANKED, ""] if _traded(rows) else []
     if not top:
         return "\n".join(["No scored candidates yet.", *kept_out])
     reference = seed_private(rows)
@@ -455,7 +488,7 @@ def render_markdown(
         "| # | id | gen | rank | score | cell | operator | model | lineage | gap | USD |\n"
         "|--:|---|--:|--:|--:|---|---|---|---|--:|--:|"
     )
-    lines = [header]
+    lines = [*heading, header]
     any_flag = False
     for i, row in enumerate(top, start=1):
         flag = _flagged(row, reference)
@@ -563,7 +596,7 @@ _HTML_TEMPLATE = """<!doctype html>
   <div class="stat"><b>{generations}</b><span>generations</span></div>
   <div class="stat"><b>${usd}</b><span>spent</span></div>
 </div>
-<div class="wrap">
+{ranked}<div class="wrap">
 <table>
 <thead><tr><th>#</th><th>id</th><th class="num">gen</th><th class="num">rank</th>
 <th></th><th class="num">score</th><th>cell</th><th>operator</th><th>model</th>
@@ -837,6 +870,7 @@ def render_html(
         best="-" if best is None else f"{best:.6g}",
         cells=len((archive or {}).get("cells") or []),
         generations=generations,
+        ranked=f'<p class="lin">{html.escape(RANKED)}</p>\n' if _traded(rows) else "",
         usd=f"{sum(float(r.get('usd', 0.0)) for r in rows):.4f}",
         body="\n".join(body_lines)
         or '<tr><td colspan="14">No scored candidates yet.</td></tr>',

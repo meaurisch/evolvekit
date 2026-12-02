@@ -32,6 +32,7 @@
       if (r[2] === "no run" || !S.st.doc.runs || !S.st.doc.runs.length) { location.replace(((S.st.doc.study.step || 1) >= 4 ? "#/setup/" : "#/start/") + EK.q(slug)); return; }
       S.st.view = viewOf(query.view);
       settleTable(S.st);
+      if (tradeoffWanted(S.st, S.st.status)) loadTradeoff();  // the study's goal was not known when the run was asked for
       return Promise.resolve().then(function () {
         if (!EK.isCurrent(gen)) return;
         EK.hoverEscape = escape;
@@ -136,11 +137,16 @@
   /** The results' `final`: what the final check found; empty before there is one, and while it is not read. */
   function finalOf() { return resultsNow().final || {}; }
   /** The tabs, in their order: Combinations but on a bake-off, which has no search; a code study has Code (what each
-      combination changed) in place of Settings; Trade-off only with two or more goals, AI only when the study uses AI help
-      (`spent`). */
+      combination changed) in place of Settings; Trade-off only when the study's goal trades measures (`tradesMeasures`), AI
+      only when the study uses AI help (`spent`). */
   function viewKeys() {
-    var goals = ((S.st.doc.study.goal || {}).levels || []).length;
-    return ["overview"].concat(isBakeoff() ? [] : ["combinations"], [isCode() ? "code" : "settings", "cases", "run"], goals >= 2 ? ["tradeoff"] : [], S.st.status.spent ? ["ai"] : []);
+    return ["overview"].concat(isBakeoff() ? [] : ["combinations"], [isCode() ? "code" : "settings", "cases", "run"], tradesMeasures() ? ["tradeoff"] : [], S.st.status.spent ? ["ai"] : []);
+  }
+  /** Whether the study's goal trades measures, so that it has the Trade-off tab: two or three `measures`, or two or more
+      goals in order (`levels`), whose run says on the tab whether it was searched as a trade-off. */
+  function tradesMeasures() {
+    var goal = S.st.doc.study.goal || {}, measures = (goal.measures || []).length;
+    return (goal.levels || []).length >= 2 || (measures >= 2 && measures <= 3);
   }
   /** The tab an address asks for (`?view=`): Settings and Code are one place, and any other unknown one (the old `tries`) is Overview. */
   function viewOf(asked) {
@@ -254,10 +260,12 @@
       return Promise.all([s].concat(same ? together : others()));
     }).then(function (r) {
       var ended = before && goes(before.phase) && !goes(r[0].phase);
-      return Promise.all([r[0], r[1], first || !(st.owed || wantsResults(before, r[0])) ? r[2] : results(), ended ? rows() : r[3]]);
+      return Promise.all([r[0], r[1], first || !(st.owed || wantsResults(before, r[0])) ? r[2] : results(), ended ? rows() : r[3],
+        S.tradeoffOwed ? S.tradeoffOwed(st, r[0], o) : null]);
     }).then(function (r) {
       if (asked < st.landed) return;
       st.landed = asked;
+      if (r[4]) S.landTradeoff(st, r[4]);
       st.groupLanded = group;  // the kind that was asked for: what came may be another's, where the server knows none of that name
       if (r[2]) {
         st.owed = !!r[2].owed;
@@ -281,6 +289,48 @@
     });
   }
   function groupOf(s) { return ((s || {}).group || {}).name || ""; }
+  /** What the trade-off on the page was read at: the run, the goal it is drawn under, and of the status the phase, the
+      end and the final check (a pick's check among them), which move when its file or its picks do. */
+  function tradeoffKey(st, status) {
+    return JSON.stringify([status.run || st.run, st.tradeoffGoal || "", status.phase, (status.time || {}).ended || null, status.final || null]);
+  }
+  /** Whether the trade-off is asked for with the status that came: the tab is there (the study is known), and the
+      run, its phase, its end or its final check moved since it was read; not on every poll. */
+  function tradeoffWanted(st, status) {
+    return !!(st.doc && status) && tradesMeasures() && tradeoffKey(st, status) !== st.tradeoffKey;
+  }
+  /** What `load` asks for of the trade-off with the status that came: its read (`readTradeoff`) when it is wanted, else null. */
+  function tradeoffOwed(st, status, o) { return tradeoffWanted(st, status) ? readTradeoff(st, status, o) : null; }
+  /** The trade-off document of the run (`?goal=` the one chosen on the tab): `{doc, key, goal}`; a 404 or a 409 is an
+      answer, `{error, status}`, its sentence what the tab says; another failure is `{failed}`, and asked for again. */
+  function readTradeoff(st, status, o) {
+    var goal = st.tradeoffGoal || "", key = tradeoffKey(st, status);
+    var q = "?run=" + EK.q(status.run || st.run) + (goal ? "&goal=" + EK.q(goal) : "");
+    return EK.get(EK.studyPath(st.slug, "/tradeoff" + q), o).then(function (d) { return { doc: d, key: key, goal: goal }; }, function (err) {
+      if (err && (err.status === 404 || err.status === 409)) return { doc: { error: err.message, status: err.status }, key: key, goal: goal };
+      return { failed: { error: "The trade-off of this run could not be read just now.", status: (err && err.status) || 0 }, goal: goal };
+    });
+  }
+  /** Put what was read on the page, unless another goal was chosen since; what failed shows only where nothing was read. */
+  function landTradeoff(st, found) {
+    if (found.goal !== (st.tradeoffGoal || "")) return;
+    if (found.failed) { if (!st.tradeoff) st.tradeoff = found.failed; return; }
+    st.tradeoff = found.doc;
+    st.tradeoffKey = found.key;
+    if (!found.doc.error) st.tradeoffOthers = found.doc.others || [];  // the tab offers them also where a re-rank cannot be read
+  }
+  /** Read the trade-off now (the page's first, or another goal), and draw the tab with it. */
+  function loadTradeoff() {
+    var st = S.st;
+    if (!st.status) return Promise.resolve();
+    st.tradeoffKey = null;
+    return readTradeoff(st, st.status).then(function (found) {
+      if (S.st !== st || !EK.isCurrent(st.gen)) return;
+      landTradeoff(st, found);
+      st.lastPlot = "";
+      whenFree(drawView);
+    });
+  }
   /** The combinations' document: `{doc}` (none on a bake-off, and where the answer is a 409), or `{owed}`. */
   function readRows(path, q, status, o) {
     if (status && (status.bakeoff_refs || []).length) return Promise.resolve({ doc: null });
@@ -360,14 +410,16 @@
     });
   }
   /** "goal: lower tour length"; with two or more "goals: lower tour length, then lower longest leg". A measure's name inside
-      the sentence: "Longest leg" is "longest leg", "CO2 share" stays (the first is the server's, `goal.says`). */
+      the sentence: "Longest leg" is "longest leg", "CO2 share" stays (the first is the server's, `goal.says`; of a trade-off
+      `goal.first`, as `says` has every measure's words). A trade-off has no one direction: "goal: a trade-off of
+      deliveries per hour and cost". */
   function goalLine() {
     var goal = goalOf(), goals = goalsOf();
     function words(higher, says) { return (higher ? "higher " : "lower ") + says; }
     if (!goal || !(goal.says || goal.label)) return "";
-    if (!goals.length) return "goal: " + words(goal.direction === "higher", goal.says || goal.label);
+    if (!goals.length) return "goal: " + (goal.tradeoff ? "a trade-off of " + (goal.says || goal.label) : words(goal.direction === "higher", goal.says || goal.label));
     return "goals: " + goals.map(function (g, i) {
-      return words(g.higher, i ? g.label.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, function (w) { return w.toLowerCase(); }) : goal.says || goal.label);
+      return words(g.higher, i ? g.label.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, function (w) { return w.toLowerCase(); }) : (goal.tradeoff && goal.first) || goal.says || goal.label);
     }).join(", then ");
   }
   function hasExport(name) { return ((S.st.results && S.st.results.downloads) || []).some(function (d) { return d.name === name; }); }
@@ -493,7 +545,7 @@
       beside them: a live region is spoken when its words change, not when it is new. */
   function draw(main) {
     if (!S.st.mounted) {
-      EK.mount(main, html`<p class="sr-only" id="strip-said" role="status">${S.said()}</p><p class="sr-only" id="table-said" role="status"></p><div id="study-page"></div>`, Object.assign(acts(main), S.combinationActs()));
+      EK.mount(main, html`<p class="sr-only" id="strip-said" role="status">${S.said()}</p><p class="sr-only" id="table-said" role="status"></p><div id="study-page"></div>`, Object.assign(acts(main), S.combinationActs(), S.tradeoffActs()));
       S.st.mounted = true;
     }
     EK.mount(document.getElementById("study-page"), html`<div class="page"><div class="page-inner"><div id="study-head">${header()}</div><div id="study-notices">${notices()}</div>
@@ -960,8 +1012,8 @@
     watchRuns(true);
   }
 
-  Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
-    load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
+  Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf, tradesMeasures: tradesMeasures,
+    load: load, loadTradeoff: loadTradeoff, tradeoffOwed: tradeoffOwed, landTradeoff: landTradeoff, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
     heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, goalsOf: goalsOf, hasExport: hasExport, reportHref: reportHref, header: header, earlierHtml: earlierHtml, tabsHtml: tabsHtml,
     slot: slot, drawView: drawView, drawWaiting: drawWaiting, whenFree: whenFree, beat: beat, watchRuns: watchRuns, showKind: showKind, address: address, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };

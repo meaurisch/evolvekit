@@ -65,17 +65,24 @@
     }
     return html`<pre class="diff mono" tabindex="0"><span class="diff-body">${rows}</span></pre>`;
   }
+  /** A study that trades measures: its figures are those of its first measure, which they name. */
+  function trades() { return !!(S.goalOf() || {}).tradeoff; }
+  /** A combination's figure from the search; of a trade-off the first measure's, which it names. */
+  function searchFigure(v) {
+    var g = S.goalOf() || {};
+    return EK.change(v, g.direction) + (g.tradeoff ? " " + g.first : "");
+  }
   /** A search figure in the goal's own direction word ("4.8 % lower"), never "better": only the final check says that. */
   function searchChange(v) {
     if (v == null || !isFinite(v)) return "did not finish";
-    return EK.change(v, (S.goalOf() || {}).direction) + " (not checked)";
+    return searchFigure(v) + " (not checked)";
   }
   function cardLines(p) {
     var row = S.rowOf(p.id), c = laid(combo(p.id), row);
     if (!c) return ["", ""];
     // Once the final check decided, the one it checked carries its word, and no other card a judgement.
     row = row || c;
-    var pct = EK.changeOf(c), word = S.unread() ? "" : EK.checkedWord(row.checked), change = c.diff_stat ? diffWords(c.diff_stat) : "";
+    var pct = EK.changeOf(c), word = S.unread() ? "" : EK.checkedWord(row.checked, S.pickNameOf(p.id, row.checked)), change = c.diff_stat ? diffWords(c.diff_stat) : "";
     var head = "Combination " + c.n + " · round " + row.round + (word ? " · " + word : "");
     if (c.running) return [head, EK.stateWord("running"), change];
     if (c.excluded) return [head + " · left out", c.excluded, pct == null ? "" : searchChange(pct)];
@@ -88,7 +95,7 @@
       var meta = paramOf(p.setting) || { type: "" };
       return [head, labelOf(p.setting) + ": " + EK.valueText(meta, c.params[p.setting]), "Today: " + EK.valueText(meta, meta.default)];
     }
-    var lost = c.failed || pct == null, said = lost ? "Did not finish" : word ? EK.change(pct, (S.goalOf() || {}).direction) + " on the cases it learned from" : searchChange(pct);
+    var lost = c.failed || pct == null, said = lost ? "Did not finish" : word ? searchFigure(pct) + " on the cases it learned from" : searchChange(pct);
     return [head, said, change || (lost ? "" : lookWords(c))];
   }
 
@@ -98,8 +105,9 @@
     return Math.max(300, Math.round((panel && panel.clientWidth) || Math.min(1216, window.innerWidth - 64)));
   }
   /** The tabs whose content is designed next: one sentence each. */
-  var RESERVED = { tradeoff: "Designed next: the trade-off between your goals.", ai: "Designed next: what the AI proposed, and what came of it." };
-  /** The points of the plots on screen: [{el, setting, points}], for `drawPlots`. */
+  var RESERVED = { ai: "Designed next: what the AI proposed, and what came of it." };
+  /** The points of the plots on screen: [{el, setting, points}], for `drawPlots`; a plot with cards of its own says
+      them (`card(point)`: the card's lines; `actions(point)`: what a card that stays holds; `hint`). */
   S.plotPoints = [];
   /** What a tab holds. Its parts are slots (`S.slot`): a poll redraws the ones that changed. */
   function viewHtml(view) {
@@ -107,6 +115,7 @@
     if (view === "overview") return S.overview();
     if (view === "combinations") return S.combinationsHtml();
     if (view === "run") return S.theRun();
+    if (view === "tradeoff") return S.tradeoffHtml();
     return S.slot("view", RESERVED[view] ? EK.reservedPlace(RESERVED[view]) : viewBody(view));
   }
   /** What a plot's place says before there are tries; nothing once there are. */
@@ -125,6 +134,7 @@
     var t = triesNow(), phone = EK.isPhone(), W = viewWidth(), plotPoints = S.plotPoints, marks = marksNow();
     var empty = noTries();
     if (empty) return empty;
+    var onFirst = trades() ? ", on " + S.goalOf().first : "";
     if (view === "cases") {
       var cv = EK.casesView(Object.assign({}, t, caseGroupRows()), { W: W, phone: phone, picks: marks.picks, checked: marks.checked, use: marks.use });
       plotPoints.push({ el: "cases", points: cv.points });
@@ -135,8 +145,8 @@
         <div class="plot-legend"><span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.2" style="fill:var(--ink-1)"/></svg>full look</span>
         <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/></svg>quick look${some(function (c) { return c.running; }) ? ", or still running" : ""}</span>
         ${some(function (c) { return c.excluded; }) ? html`<span><svg width="10" height="10" aria-hidden="true"><path class="bc-cross" d="M1.5 1.5l7 7m0-7l-7 7"/></svg>left out</span>` : ""}
-        <span>right column: tries ahead of today on that case (not checked)</span></div>
-        ${weakest ? html`<p class="type-small ink-2">Hardest case: ${String(weakest[0]).replace(/\.[A-Za-z0-9]+$/, "")}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked).</p>` : ""}`;
+        <span>right column: tries ahead of today on that case (not checked)${onFirst}</span></div>
+        ${weakest ? html`<p class="type-small ink-2">Hardest case: ${String(weakest[0]).replace(/\.[A-Za-z0-9]+$/, "")}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked)${onFirst}.</p>` : ""}`;
     }
     if (view === "code") return codeView(t);
     if (!S.st.paramOrder || S.st.paramOrder.length !== (t.parameters || []).length) {
@@ -146,12 +156,12 @@
     var shown = S.st.showAllSettings ? params : params.slice(0, 6);
     var cols = phone ? 1 : W > 1100 ? 3 : 2, pw = Math.floor((W - (cols - 1) * 16) / cols) - 28;
     var panels = shown.map(function (p) {
-      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, picks: marks.picks, checked: marks.checked, use: marks.use, label: labelOf(p.name), direction: (S.goalOf() || {}).direction });
+      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, picks: marks.picks, checked: marks.checked, use: marks.use, label: labelOf(p.name), direction: (S.goalOf() || {}).direction, of: (S.goalOf() || {}).first });
       plotPoints.push({ el: "setting", setting: p.name, points: sp.points });
-      return html`<div class="setting-panel"><h3>${labelOf(p.name)}</h3><span class="type-small ink-2">${sp.good || "Today: " + EK.valueText(p, p.default)}</span>${EK.raw(sp.svg)}</div>`;
+      return html`<div class="setting-panel"><h3>${labelOf(p.name)}</h3><span class="type-small ink-2">${(!trades() && sp.good) || "Today: " + EK.valueText(p, p.default)}</span>${EK.raw(sp.svg)}</div>`;
     });
     // The band in the goal's own direction word, and not checked: nothing claims "better" before the final check (J6).
-    var g = S.goalOf() || {}, band = "values in tries over 1 % " + (g.direction === "higher" ? "higher" : "lower") + (g.says ? " " + g.says : "") + " (not checked)";
+    var g = S.goalOf() || {}, band = "values in tries over 1 % " + (g.direction === "higher" ? "higher" : "lower") + (g.says ? " " + (g.first || g.says) : "") + " (not checked)";
     return html`<p class="type-small ink-2">${EK.plural(params.length, "setting")} tuned, the ones that moved the result most first. The band: ${band}.</p>
       <div class="settings-grid">${panels}</div>
       ${params.length > 6 && !S.st.showAllSettings ? html`<p>${EK.link("Show all " + params.length, { act: "all-settings" })}</p>` : ""}`;
@@ -204,13 +214,13 @@
         if (top < 0) top = m.r.top - hr.top + p.y * m.s + 16;
         var old = document.getElementById("hover-card");
         if (old) old.remove();
-        var picked = S.picks().indexOf(p.id) >= 0;
-        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(cardLines(p), { hint: pinned ? "" : "Click to pick or open it", close: !!pinned })));
+        var picked = S.picks().indexOf(p.id) >= 0, own = !!group.card;
+        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(own ? group.card(p) : cardLines(p), { hint: pinned ? "" : own ? group.hint || "" : "Click to pick or open it", close: !!pinned })));
         var card = document.getElementById("hover-card");
         card.style.left = left + "px"; card.style.top = top + "px";
         if (pinned) {
           card.classList.add("is-pinned");
-          card.insertAdjacentHTML("beforeend", String(html`<span class="actions">${EK.button(picked ? "Unpick" : "Pick it", { kind: "secondary", size: "s", act: picked ? "unpick" : "pick", arg: p.id })}
+          card.insertAdjacentHTML("beforeend", String(own ? group.actions ? group.actions(p) : "" : html`<span class="actions">${EK.button(picked ? "Unpick" : "Pick it", { kind: "secondary", size: "s", act: picked ? "unpick" : "pick", arg: p.id })}
             ${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: p.id })}</span>`));
         }
         svg.setAttribute("aria-describedby", "hover-card");
@@ -240,7 +250,7 @@
         else if ((ev.key === "Enter" || ev.key === " ") && cursor >= 0) {
           ev.preventDefault();
           show(cursor, true);
-          var first = EK.$("#hover-card button[data-act='pick'], #hover-card button[data-act='unpick']");
+          var first = EK.$("#hover-card button[data-act='tradeoff-pick'], #hover-card button[data-act='pick'], #hover-card button[data-act='unpick'], #hover-card button[data-act='details']");
           if (first) first.focus({ preventScroll: true });
         }
       });

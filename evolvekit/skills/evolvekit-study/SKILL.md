@@ -5,8 +5,8 @@ description: "Runs an evolvekit study from a problem description: asks only what
 
 Read `references/evolvekit.md` first: its words, commands and rules hold here.
 Its sections are "Words", "Where things live", "Commands", "The verdict document" and "Rules"; this file does not repeat them.
-Placeholders, each with one meaning: NAME the study's name, SLUG its short name, PATH the application, T a template, H the held-back cases, N the combinations, R the rounds, K the settings tuned, HH:MM the time the plan is done, <url> the study's address, <name> the study it is queued behind, REPO the source folder of a code study, A and B branches of it, BRANCH the branch a pull request goes into.
-Use the app's words with the engineer (study, case, held-back case, measure, goal, combination, round, final check).
+Placeholders, each with one meaning: NAME the study's name, SLUG its short name, PATH the application, T a template, H the held-back cases, N the combinations, R the rounds, K the settings tuned, HH:MM the time the plan is done, <url> the study's address, <name> the study it is queued behind, REPO the source folder of a code study, A and B branches of it, BRANCH the branch a pull request goes into, ID a point of a trade-off, MEASURE one of its measures, AMOUNT what that measure may lose (`3%`, or a number in its units).
+Use the app's words with the engineer (study, case, held-back case, measure, goal, combination, round, final check, point, pick).
 
 ## 1. Ground
 
@@ -26,7 +26,7 @@ Use the engineer's words, not the keys. Go through this checklist against the re
 - [ ] What may change: settings, data? → `vary.settings` (`tune`, `{fixed: value}` or `default` per setting), `vary.data`.
 - [ ] What stays fixed? → `{fixed: value}`; what the request does not name stays as the template has it.
 - [ ] Where are the cases, which are representative, how many are held back? → `study cases --add … --hold-back H`; "the requests in cases/" means all of them.
-- [ ] The measure and its direction? → `kpis` and `goal.levels`: the harness measure whose label or help says what the engineer said ("shorter tours" → the tour length, `lower`). When two fit, ask.
+- [ ] The measure and its direction? → `kpis` and `goal.levels`: the harness measure whose label or help says what the engineer said ("shorter tours" → the tour length, `lower`). When two fit, ask. Two or three measures that pull against each other and no order between them → `goal.measures` (`references/evolvekit.md`).
 - [ ] How long per case? → `limits.time_per_case_s`; when the request does not say, keep the harness's default and name it in the plan line.
 - [ ] How much time in total? → `budget.hours`, the minutes ÷ 60 to three decimals (ten minutes → `0.167`). Never chosen by you.
 - [ ] The starting point: today's settings or a settings file? → today's settings are the harness's defaults (nothing to write); a settings file goes into `inputs` when the harness takes one.
@@ -122,6 +122,19 @@ When the request asks to change the application's code (its source, or a file it
   It exits 1 when part of it failed: say the sentence it printed, and what it says was made.
 - Report as in step 6: the verdict's line and its advice, and nothing more; after `--yes`, also the PR's address it printed.
 - Never push, and never open a pull request, any other way.
+
+## Trade-off studies
+
+When the engineer names two or three measures that pull against each other, with no order between them (`goal.measures`), steps 1–6 hold with these changes.
+
+- Ask how many cases can be held back: six are advised for a study that trades measures (`references/evolvekit.md`, "The trade-off document"); say so with the plan line when there are fewer.
+- The run ends with a curve, not an answer: `study verdict` says no point has been checked. Say that, and name no point as the one to take.
+- The Study page's Trade-off tab (<url>) is where a person sees the curve and picks a point; it offers a pick only where one can be made now, and says why not otherwise. Point there anyone who would rather look than read the file.
+- To pick, show the engineer the `suggested` points and the `notes` of `runs/<id>/tradeoff.json`, and let them choose the point and what each measure may do. Run `evolvekit study pick SLUG ID --show` and show its lines as they are, "pick 1 of 3" included.
+- Only after the engineer's yes run `evolvekit study pick SLUG ID --wait`, with `--gain MEASURE`, `--may-lose MEASURE=AMOUNT` and `--report MEASURE` as they said. A pick spends one of the study's three and cannot be undone.
+- Report as in step 6: the line and its advice. A *use* needs the chance the pick's own comparison was declared with: quote the verdict's `rule` when asked, never a number of your own. When `--wait` says the run's answer stays another pick's, say that line too.
+- `study pick` exits 2 with a sentence when it refuses the pick (a fourth pick, a point that broke a limit, a measure outside the study's picks), and 1 when it cannot launch it now (the study runs, another study's run has the computer, another session is starting a pick of it): relay the sentence, and stop.
+- Goals in order of two levels or more are searched the same way and their first point in that order is checked by itself; report as in step 6.
 
 ## When it goes wrong
 

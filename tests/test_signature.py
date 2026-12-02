@@ -32,7 +32,7 @@ from evolvekit.evaluate.signature import (
     twin_margins,
     within,
 )
-from evolvekit.evaluate.types import StageOutcome
+from evolvekit.evaluate.types import EvalResult, StageOutcome
 
 IGNORE = DEFAULT_SIGNATURE_IGNORE
 DIGITS = DEFAULT_SIGNATURE_DIGITS
@@ -550,6 +550,56 @@ def test_among_equal_scores_the_twin_is_the_first_one_seen():
     assert verdict.reason == "behavioural duplicate of first at stage full"
 
 
+GOALS = {"cost": "lower", "speed": "higher"}
+
+
+def _measured(cost, speed, score=0.0):
+    """What the rule compares of a run that trades cost and speed, and its measures."""
+    numbers = {"cost": cost, "speed": speed}
+    return Behaviour(numbers, {}, score, dict(numbers))
+
+
+def test_with_goal_measures_a_twin_is_at_least_as_good_on_each_and_the_score_is_not_read():
+    """The stored scores are of other rounds' balances: one huge, one tiny."""
+    margins = {"cost": 2.0, "speed": 2.0}
+    index = BehaviourIndex()
+    index.add("far", "full", "", _measured(90.0, 60.0, score=5.0))
+    index.add("slower", "full", "", _measured(99.0, 49.0, score=1e9))
+    index.add("first", "full", "", _measured(99.5, 50.5, score=-1e9))
+    index.add("second", "full", "", _measured(99.0, 51.0, score=3.0))
+
+    def twin(child, **kw):
+        return index.check_values("full", child, margins, 9, goals=GOALS, **kw).twin_id
+
+    assert twin(_measured(100.0, 50.0)) == "first", "the first that is at least as good, not the best by score"
+    assert twin(_measured(99.2, 50.0)) == "second"
+    assert twin(_measured(99.0, 51.0)) == "second", "equal is as good"
+    assert twin(_measured(98.9, 50.0)) is None, "ahead of all that are within the noise on cost"
+    assert twin(_measured(100.0, 51.1)) is None, "ahead of them on speed"
+    assert twin(_measured(99.5, 50.5), exclude="first") == "second"
+    unread = Behaviour({"cost": 100.0, "speed": 50.0}, {}, -1e12)
+    assert index.check_values("full", unread, margins, 9, goals=GOALS).twin_id is None, "nothing to compare"
+
+
+def test_a_goal_measure_is_hashed_at_its_own_digits_in_both_spellings():
+    def three(cost, per_case, trucks=4.0):
+        return behaviour_signature({"cost": cost, "trucks": trucks}, {"cost_per_instance": per_case}, ignore=IGNORE,
+                                   digits=3, goals=("cost",), goal_digits=9)
+
+    start = three(10.0, [10.0])
+    assert three(9.998, [10.0]) != start and three(10.0, [9.998]) != start
+    assert three(10.0 - 1e-12, [10.0 + 1e-12], trucks=4.001) == start, "the others at three"
+    assert sig({"cost": 9.998}, digits=3) == sig({"cost": 10.0}, digits=3), "without goals as ever"
+
+
+def test_the_measures_of_an_entry_come_back_from_its_row_and_are_not_on_another_run_s():
+    entry = _measured(99.5, 50.5, score=1.5)
+    assert Behaviour.from_json(entry.to_json()) == entry
+    assert entry.to_json()["measures"] == {"cost": 99.5, "speed": 50.5}
+    assert set(Behaviour({"cost": 1.0}, {}, 2.0).to_json()) == {"kpis", "vectors", "score"}
+    assert Behaviour.from_json({**entry.to_json(), "measures": {"cost": "x"}}) is None
+
+
 def test_an_entry_without_values_is_only_a_hash():
     index = BehaviourIndex()
     index.add("legacy", "full", "h1")
@@ -839,3 +889,54 @@ def test_a_resumed_run_rebuilds_the_index_the_live_run_built(tmp_path):
     assert resumed.behaviour.by_key == live.behaviour.by_key
     assert resumed.behaviour.values == live.behaviour.values
     assert resumed.behaviour.generations == live.behaviour.generations, "the rounds the noise rule reads"
+
+
+# -- kept measures (`evaluate.kept_kpis`): recorded, never part of behaviour ------
+
+
+def test_a_kept_measure_is_in_neither_spelling_of_the_signature():
+    plain = sig({"cost": 1.0}, {"cost_per_instance": [1.0, 2.0]})
+    vectors = {"cost_per_instance": [1.0, 2.0], "speed_per_instance": [3.0, 4.0]}
+    kept = behaviour_signature({"cost": 1.0, "speed": 9.0}, vectors, ignore=IGNORE, digits=DIGITS, kept=("speed",))
+    assert kept == plain
+    ignored = behaviour_signature({"cost": 1.0, "speed": 9.0}, vectors, ignore=(*IGNORE, "speed"), digits=DIGITS)
+    assert ignored != plain, "an ignored measure keeps its vector in the hash: existing signatures do not change"
+
+
+def test_a_kept_measure_is_not_among_the_compared_numbers():
+    outcome = StageOutcome(stage_id="full", ok=True, kpis={"cost": 95.0, "speed": 3.0},
+                           vector_kpis={"cost_per_instance": [100.0, 140.0], "speed_per_instance": [1.0, 2.0],
+                                        "speed": [5.0]})
+    seen = compared_numbers(outcome, ignore=IGNORE, per_instance=True, objective="cost", kept=("speed",))
+    assert set(seen.vectors) == {"cost_per_instance"}
+    seen = compared_numbers(outcome, ignore=IGNORE, per_instance=False, objective="cost", kept=("speed",))
+    assert seen.kpis == {"cost": 95.0} and set(seen.vectors) == {"cost_per_instance"}
+
+
+@pytest.mark.parametrize("kept", [(), ("block_chars",)])
+def test_the_cascade_leaves_a_kept_measure_out_of_the_twin_rule_and_records_it(two_stage_config, tmp_path, kept):
+    config = replace(two_stage_config, evaluate=replace(
+        two_stage_config.evaluate, signature_ignore=DEFAULT_SIGNATURE_IGNORE, kept_kpis=kept))
+    found = Cascade(config, work_dir=tmp_path / "work").evaluate_generation(_twin_pair())["b"]
+    assert found.behaviour_twin_id == ("a" if kept else None)
+    assert "block_chars" in found.kpis
+
+
+def test_a_kept_measure_of_the_screen_never_sits_on_a_full_row(two_stage_config, tmp_path):
+    """Decision 9: what the newest command stage did not report is dropped, kept measures only."""
+    config = replace(two_stage_config,
+                     evaluate=replace(two_stage_config.evaluate, kept_kpis=("speed", "weight")))
+    cascade = Cascade(config, work_dir=tmp_path / "work")
+    static = config.evaluate.stages[0]
+    proxy, full = [s for s in config.evaluate.stages if s.kind == "command"]
+    objective = config.evaluate.score.objective
+    result = EvalResult(score=0.0)
+    cascade._absorb(result, StageOutcome(stage_id=static.id, ok=True, kpis={"complexity": 3.0}), static)
+    cascade._absorb(result, StageOutcome(
+        stage_id=proxy.id, ok=True, kpis={objective: 1.0, "speed": 7.0, "weight": 1.0, "other": 4.0},
+        kpi_cv={objective: 0.1, "speed": 0.2, "weight": 0.1, "other": 0.3}), proxy)
+    assert result.kpis["speed"] == 7.0
+    cascade._absorb(result, StageOutcome(stage_id=full.id, ok=True, kpis={objective: 2.0, "weight": 5.0},
+                                         kpi_cv={objective: 0.1, "weight": 0.0}), full)
+    assert result.kpis == {"complexity": 3.0, objective: 2.0, "weight": 5.0, "other": 4.0}
+    assert result.kpi_cv == {objective: 0.1, "weight": 0.0, "other": 0.3}
