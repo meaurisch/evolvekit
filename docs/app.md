@@ -490,7 +490,10 @@ about 5 %. A picked point of a trade-off is one of up to three checks on the
 same held-back cases, so its rule asks more, at the level its own comparison was
 declared with (*Use when every judged measure passes: a chance of at least …*;
 how that level is set: [the level of a pick](reference.md#the-level-of-a-pick)).
-The chance shown is
+That rule stands under a pick's answer, and its (i) says what a pick's chance is
+and that the check of a pick runs the picked point and today's settings; a study
+that trades measures has no rule, and The run no *Decides*, before a pick of it
+is checked. The chance shown is
 the chance the rule reads, so a *use* never shows a loss as its worst case.
 
 Every estimate shows its **90 % range** (the posterior's 5 % and 95 %

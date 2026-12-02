@@ -1217,6 +1217,29 @@ def test_a_pick_s_held_back_cases_are_of_the_measure_its_answer_is_read_on_in_it
     assert ">Held-back cases<" in out["one"] and "on tour length" not in out["one"] and "4.2 % lower" in out["one"]
 
 
+def test_a_pick_s_rule_note_says_what_its_chance_is_and_what_its_check_runs_once():
+    """The strip's rule line of a pick shows the pick's own rule; behind its (i) stand what a pick's chance is and what
+    its check runs (the picked point, never "the best combination"), not the rule a second time. A one-measure
+    study's note keeps its words."""
+    strip = (STATIC / "js" / "pages" / "study-strip.js").read_text(encoding="utf-8")
+    out = _node(_page_function(strip, "openNote"), _page_function(strip, "checkWords"), _page_function(strip, "ruleLine"), """
+      var f = {decision: "use", rule: "Use when every judged measure passes: at least 99 %.", rule_note: "The chance is how sure.",
+               numbers_from: {measure: 1, kpi: "total", role: "must_gain"}};
+      S.st = {status: {rule_note: "The status's note."}, openNotes: {rule: true}};
+      S.finalOf = function () { return f; };
+      S.whatOf = function () { return "settings"; };
+      function words(m) { return String(m).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); }
+      var pick = words(ruleLine({told: ""}, ""));
+      f = {decision: "use", rule: "Use when the chance of a gain is at least 95 %.", rule_note: "The chance of a gain is how likely."};
+      process.stdout.write(JSON.stringify({pick: pick, one: words(ruleLine({told: ""}, ""))}));""")
+    assert out["pick"].count("Use when every judged measure passes") == 1, out["pick"]
+    assert "The chance is how sure." in out["pick"] and "the picked point and today’s settings" in out["pick"]
+    assert "best combination" not in out["pick"]
+    assert out["one"] == ("The rule: use it at a 95 % chance or better. i Use when the chance of a gain is at least 95 %. "
+                          "The chance of a gain is how likely. The final check runs the best combination and today’s "
+                          "settings on the held-back cases, which the search never saw."), out["one"]
+
+
 def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
     """I2 of the final review: a pick's chance is the smallest of its judged measures' chances at its comparison's
     own level (99 % or 99.4 %). The Study strip and a side of Compare say the server's `chance_words`, never the
