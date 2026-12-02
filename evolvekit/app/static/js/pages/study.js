@@ -250,7 +250,7 @@
     } else if (d === "use") {
       Object.assign(x, { tone: "accent", mark: "use", kickerTone: "", kicker: "Use it · final check on " + EK.plural(f.n || heldCount(), "case"), head: verdictHead(f),
         sub: verdictSub(f), right: "range",
-        range: EK.shownRange(f) || [f.mean, null, null],
+        range: EK.shownRange(f) || (f.mean != null ? [f.mean, null, null] : null),  // a pick read on a measure in its own units has no percent
         // The chance in figures and the 90 % range, whose low end is the sentence's "at least" (decision 15);
         // a run written before A1 keeps its own caption.
         caption: f.range90 ? EK.rangeCaption({ decision: "use", chance: f.chance, range90: f.range90, posterior: f.posterior }) : "Likely range, on the final check", rule: true,

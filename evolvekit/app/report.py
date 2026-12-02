@@ -107,11 +107,41 @@ def _without_empty(lines: list[str]) -> list[str]:
     return out
 
 
+def _measures_judged(measures: list[dict[str, Any]]) -> list[str]:
+    """The judged measures of a pick's check (the verdict's `measures`), one row each: its role, its change
+    on the held-back cases in the words of its direction (in its own units where it is compared so), its
+    90 % range and the chance the answer reads. No rows, no section."""
+    from evolvekit.confirm import _allowed_words
+
+    rows = []
+    for m in measures:
+        if not m.get("judged"):
+            continue
+        direction, unit = m.get("direction") or "lower", str(m.get("unit") or "")
+        role = ("must gain" if m.get("role") == "must_gain" else
+                f"may lose up to {_allowed_words(m['allowed'], unit)}" if m.get("allowed") else str(m.get("role") or ""))
+        if m.get("compared_in") == "percent":
+            change = _change(m.get("mean_pct"), direction)
+            span = _between(*m["range90_pct"], direction) if m.get("range90_pct") else "-"
+        else:
+            difference, (toward, away) = m.get("difference"), _lower(direction)
+            change = ("-" if difference is None else "the same" if difference == 0 else
+                      f"{_number(abs(difference))}{' ' + unit if unit else ''} {toward if difference > 0 else away}")
+            span = "-"
+        rows.append([m.get("label") or m.get("kpi") or "", role, change, span, m.get("chance_words") or "-"])
+    if not rows:
+        return []
+    return ["", "## Measures judged", ""] + _table(
+        ["Measure", "Role", "Change on the held-back cases", RANGE_NAME, "Chance"], rows)
+
+
 def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None,
                   root: Path | str | None = None, *, notes: list[str] | tuple[str, ...] = (),
                   drop_empty: bool = False) -> str:
     """The report as Markdown: the verdict, the held-back cases, what changed,
-    how it ran, the rule and the files. `results` (the page's document) adds
+    how it ran, the rule and the files; of a pick's check also its judged
+    measures (`_measures_judged`) and a line per pick of the study, each its
+    own check's line. `results` (the page's document) adds
     the study's name and the application; `root`, the study folder, says
     where the files' paths start. `notes` follow the verdict's own sentences,
     each "Note: …" (a PR's body: a thin final check, `plan.check_notes`);
@@ -142,7 +172,9 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
         facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
                      f"{_change(verdict.get('mean_pct'), direction)}, {_between(low, high, direction)} ({range_name}).")
     if verdict.get("chance_words"):
-        facts.append(f"Chance of a gain: {verdict['chance_words']}.")
+        # A pick reads the smallest of its judged measures' chances: that each gains, or loses no more than allowed.
+        chance = "Chance that every judged measure passes" if verdict.get("measures") else "Chance of a gain"
+        facts.append(f"{chance}: {verdict['chance_words']}.")
     reason = verdict.get("reason") or ""
     if reason and reason.lower() not in verdict.get("line", "").lower():
         facts.append(reason[0].upper() + reason[1:] + ".")
@@ -150,6 +182,14 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
         out += [""] + [f"- {fact}" for fact in facts]
     if verdict.get("rule"):
         out += ["", f"The rule: {verdict['rule']}"]
+    out += _measures_judged(verdict.get("measures") or [])
+    used = (verdict.get("picks") or {}).get("used") or []
+    if used:
+        # Every pick of the study that counts, whichever run it was of, each in its own check's line.
+        out += ["", "## Picks of this study", ""] + [
+            f"- Pick {u.get('n')} ({u.get('id')}, run {u.get('run')}): "
+            + str(u.get("line") or ("its check is not finished" if not u.get("decision") else u["decision"]))
+            for u in used]
 
     kinds = verdict.get("groups") or {}
     if kinds:
@@ -207,7 +247,8 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
                  "the group's own line does not say use."]
     else:
         found = ["Nothing changed."]
-    if "tradeoff" not in verdict:  # a trade-off has no one combination whose changes could be listed
+    # A trade-off has no one combination whose changes could be listed, until a pick of it is its answer.
+    if "tradeoff" not in verdict or verdict.get("pick") is not None:
         out += ["", "## What changed (recommended)" if verdict.get("decision") == "use"
                 else "## What changed (found, not recommended)", "", *found]
 

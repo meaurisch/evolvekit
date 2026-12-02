@@ -812,26 +812,53 @@ much one run of a combination varies at the final stage: `stage`,
 stage the best's values are the mean of, and whose `progress.tradeoff` is the
 curve of a study that trades measures, with the best gain on each of them and
 how both grew round by round: `available`, `why`, `measures`, `curve`, `ids`,
-`best`, `series`; `available: false` with a `why` for any other run. There the
+`best`, `series`, and `picks` once the study's `picks.json` lists one, `{"allowed", "used": [{"n", "id",
+"decision", "comparison"}]}` of every pick in it (`null` when it cannot be read); `available: false` with a `why` for
+any other run. There the
 document's scores are all under one fixed balance, the view, so nothing says
 by how much one combination improved: `improvement.pct` is `null`, `instances`
 is not available, `status`'s `best.id` and `best.pct` and the results'
 `learned_pct` and `best_id` are `null`, the
 results' `changed` is empty, the tries' `best` is empty and no settings
-are downloaded before a point is checked. Such a run's search ends without a
+are downloaded before a point is checked; after, `changed`, the downloads and
+`kpis[].test` are the standing pick's. Such a run's search ends without a
 final check: `final` of `status` (as of `job.json`) is `{"skipped": "no point of
 the trade-off has been checked", "tradeoff": "tradeoff.json"}`, without
 `tradeoff` when there is no document (it could not be written, or nothing but the
 starting point ran), and `job.json`'s `search.best_id` is `null`. Once a pick of the run is checked (*Picks of a trade-off* in [reference.md](reference.md#picks-of-a-trade-off)), `final` is its standing pick, its latest *use*, else its latest finished one, with `candidate`, `confirmed`, `decision`, `seeds`, `comparison` (`confirm/pick-<n>/comparison.json`), `pick` (its `n`), `picks` (the ledger's entries of the run's finished picks), `tradeoff`, and `unfinished` (a pick's `n`) while one is not finished; a check stopped before any pick of the run was finished leaves `{"stopped": true, "pick", "tradeoff"}`. The run then has the standing pick's exports, and its `tradeoff.json` no longer notes that no point was checked. A study whose search picks its first point itself (`pick: bend`, or goals in order searched as a trade-off of their levels: `pick: levels`, [who picks first](reference.md#who-picks-first)) has that pick checked when its search ends; when it cannot be, `final` is `{"skipped": <why, in a sentence>, "tradeoff"}` and the run is `done`, and when the first point in the goal's order equals the starting point within every tolerance it is `{"skipped": "the best point equals the starting point within the tolerances", "decision": "keep", "candidate", "tradeoff"}`, whose verdict `decision` is `keep` with no figures. Such a run's `goal` has `says` and `label` in the levels' order ("total, then items picked"), and its plan says "a final check of the point picked on N held-back cases" and has the notes of any final check; the plan of `GET /api/studies/<slug>/plan` of a study that would trade measures if it ran now has `pick`, who picks first (`wait`, `bend` or `levels`). `job.json` also has `search_finished_at`, when the search ended, and while a pick is checked `check` has `label` (`pick-<n>`) and `pick` (its `n`) beside `seeds`. The study keeps its picks in `picks.json` and its lock in `picks.lock`; a pick's comparison is in `confirm/pick-<n>/`, and the starting point's runs that its picks share in `confirm/picks/cache/`. Its plan has
 the same numbers as any other's and other words: the final check's time is kept
 for checking a point you pick, and no point is checked yet, so `notes` (the plan's, the
-study's and `status`'s) are empty. `status` then says "Finished: no point has been
-checked.", its `best.line` how many combinations are on the curve and how far
-each measure goes along it on the cases learned from ("Nothing on the trade-off
-yet." before there is one; the starting point is not counted), its `series` is
-empty, `can_check` is `false` (`final-check` answers 409), and its `gated_line` says
+study's and `status`'s) are empty. `status` then says "Finished: pick a point to
+check it on the held-back cases." while a point of it can be picked and none is
+checked ("Finished: no point has been checked." while none can be), "Finished."
+once a pick of the run is, and "Checking pick 1 of 3 on the held-back cases."
+while one is checked (its `time.left_s` counts twice the plan's `final_check_s`
+from the pick's start; the card says "running · checking pick 1 of 3"); its
+`best.line` how many combinations are on the curve and how
+far each measure goes along it on the cases learned from, and "No point has been
+checked." until one of the run is ("Nothing on the trade-off yet." before there
+is one; the starting point is not counted), its `series` is empty, and its
+`gated_line` says
 of a combination that loses more than an `at_worst` that it *gave up too much on*
-that measure, never that it broke a guardrail. `goal`, wherever it is (`status`,
+that measure, never that it broke a guardrail. Its `status` also has `picks`,
+the verdict's (below), and `can_pick`: `true` when a point of the run can be
+picked now (no pick of the study is unfinished, `picks.json` can be read, no
+check goes, the run is done, stopped or failed with its search ended and a
+trade-off document, fewer than three picks are used, and at least two held-back
+cases of different content), with a run of project 2 included. `can_check` is
+`true` only while a pick of the run is not finished and no process has the run,
+and `can_resume` and `can_continue` are then `false`: that check is finished
+first. Its time used (`time.used_s`, the verdict's `elapsed_s`, the results'
+`context.took`) is the search, from `started_at` to `search_finished_at`, plus
+the active seconds of its picks' checks (`active_s`), not the days between.
+A finished card of such a run has `picks_left` (`null` when `picks.json` cannot
+be read), and once a pick of it is checked `pick` and the line "finished ·
+probably better on the terms you set (pick 1)", "finished · not proven on the
+held-back cases (pick 1)" or "finished · worse on the held-back cases (pick 1)";
+`results`' `final` has `roles` (the standing pick's, else `null`), `pick` and
+`picks`, and no `recheck`: a pick is not checked again. While a pick is
+checked, the tries' `check` is read from its own folder and has no chance: the
+objective alone is none of its answer. `goal`, wherever it is (`status`,
 `results`, a card's facts, a side of `compare`), has `tradeoff: true`, a key no
 other study's has: `says` and `label` then name all the measures and `direction`
 is the first one's alone, so it is never said with them; `status` and `results`
@@ -912,7 +939,7 @@ names:
 |---|---|
 | `schema` | 2 (1 before the verdict read a chance of a gain); bumped when a key changes meaning |
 | `study`, `run`, `phase` | the study's folder name, the run, and where the job is (`queued`, `starting`, `search`, `check`, `done`, `stopped`, `failed`) |
-| `decision` | `use`, `keep` or `worse` by the rule; `none` (nothing beat the starting point), `single` (one held-back case), `pending` (no final check yet), `stopped` (the check was stopped), `skipped` (any other skip, such as no held-back cases) |
+| `decision` | `use`, `keep` or `worse` by the rule; `none` (nothing beat the starting point), `single` (one held-back case), `pending` (no final check yet), `stopped` (the check was stopped), `skipped` (any other skip, such as no held-back cases); of a run that trades measures its standing pick's, else `skipped`, `stopped` or `pending` |
 | `reason` | with `none` and `skipped`: the sentence the run recorded |
 | `not_run` | `true` with `skipped` when the search stopped before its first round: `line` is "The search did not run: <why, in plain words>." (such as *there was not enough time left for its first round*), the advice says nothing was searched and to continue it; the page, its Past runs and Home's card say the same and offer *Continue*, never "found nothing better" |
 | `line`, `advice` | the verdict's one sentence, as the Study page shows it, and the sentence after it |
@@ -920,16 +947,19 @@ names:
 | `held_back` | `{"cases", "runs_per_case"}` |
 | `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance`, `chance_words` | the paired statistics, in percent of the starting point: the posterior mean, its 95 % credible range (for engineers), `range90_pct` its 90 % range -- the 5 % and 95 % quantiles, the range the page, the card, the report and the assistant show, named "90 % range" (`null` for a final check written before A1, which shows its 95 % range) -- `worst_pct` the 5 % bound the rule reads and `range90_pct`'s low end, the same number (the change is at least this with a 95 % chance), `chance` the chance of a gain; with goals in order of importance, those of the level the answer is read on (`numbers_from`); absent with `pending`, `stopped` and `skipped`, and on a `keep` whose every run gave exactly today's result (its `line` begins "No difference in any run"; the page shows that line and no band) |
 | `levels` | with goals in order of importance: one entry per goal with the same keys (its own `chance` among them), `deciding: true` on the one that decided and `read_on: true` on the one the answer is read on (the deciding one, else the level the comparison could go no further than) |
-| `numbers_from` | with goals in order of importance: `{"level", "kpi", "unit", "deciding"}`, the level whose figures `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` and `chance` are |
+| `numbers_from` | with goals in order of importance: `{"level", "kpi", "unit", "deciding"}`, the level whose figures `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` and `chance` are; of a pick's check `{"measure", "kpi", "role", "allowed", "unit"}`, the measure the answer is read on (`measure` its place among `measures`, from 1; `unit` `percent` or `absolute`, as it is compared): the figures are its own (in percent only when it is compared in percent, else `null`), `chance` is the smallest of the judged measures' chances and `chance_words` it in words at the comparison's own level |
+| `measures` | only on the check of a pick: one entry per measure of its goal, the judged ones first in the goal's order, then those only reported: `kpi`, `label`, `unit`, `direction`, `role` (`must_gain`, `may_lose`, `report`), `allowed` (`{"value", "relative"}`, else `null`), `allowed_pct` (what it may lose in percent, when it is compared in percent), `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` (in percent when it is compared in percent, else `null`), `chance` (that it gains, or loses no more than allowed; `null` for a measure only reported, or without two cases with a result), `chance_words`, `gain_chance` (the chance of a gain, for engineers), `judged`, `read_on` (`true` on the one the answer is read on), `compared_in` (`percent` or `absolute`) and `difference` (the mean difference in the unit it is compared in); absent when every run gave exactly the starting point's result |
+| `picks` | only on a run that trades measures: the study's picks that count for its held-back cases, whichever run they were of, `{"allowed": 3, "used": [{"n", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}], "left"}` (`line` the pick's own verdict line, `null` while it is not finished or its comparison cannot be read; `at` when it finished, else when it started); `null` when `picks.json` cannot be read |
+| `pick` | only on a run that trades measures: the `n` of its standing pick (its latest *use*, else its latest finished one), whose check the document is; `null` without one |
 | `limited_by` | `"cases"` when the final check found that only more held-back cases could firm the answer up (the runs' own noise is a small part of what keeps it open), so it added no runs; on a keep, `why_keep` then says so |
 | `learned_from` | `{"cases", "pct"}`: the cases the search learned from, labelled as such |
-| `rule` | the fixed rule, in words; not on a run that trades measures |
+| `rule` | the fixed rule, in words; of a pick's check "Use when every judged measure passes: a chance of at least <level> that it gains, or that it loses no more than allowed (one of the three points that may be checked).", at the level its comparison was declared with, and of a pick the search made in the order of the goal's levels with "The order and the tolerances of the goal say which." after it; not on a run that trades measures before a pick of it is checked |
 | `by_case` | one row per held-back case: `name`, `start`, `best`, `change_pct`, `outcome` (`better`, `worse`, `same`, `failed`) |
 | `changed` | the settings and data changes of the best combination: `name`, `label`, `from`, `to` |
 | `candidates` | only on a bake-off's run (`study bakeoff`): one entry per branch in the order given, `ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance` — each against the starting point by the same rule; `same: true` and no figures on a branch whose every run gave exactly today's result; `by_case`, the branch's held-back rows in the keys of `by_case` (none on a branch at the starting commit) |
 | `groups` | only on a run per kind of case (`per_group: true`): `{name: document}`, each group's own verdict document built from its folder `runs/<id>/groups/<slug>/` (with `group`; a group whose search has not begun is `pending`). The run's own document then has no figures, `levels`, `learned_from` or `changed` of its own: its `decision` is `pending` or `stopped` while a group has no answer, `use` only when every group checked on two or more held-back cases says use, `single` when no group has two, else `keep`. With several groups they are judged together: a group's *use* is read only once every group is checked, Holm's step-down over the groups then decides which of those *use*s stand (until then such a group is `pending`, *Its answer is read once every kind of case is checked.*); `held_back` counts every group's cases, `by_case` holds every group's rows, each with its `group`, `rule` adds the top-level rule, `rule_lines` are the sentences of `rule.md`, and `spent` (with AI) is every group's together |
 | `files` | the exports in `runs/<id>/downloads/`, relative to the study folder |
-| `tradeoff` | only on a run that trades measures: its trade-off document, `runs/<id>/tradeoff.json`, relative to the study folder, also of a run that was stopped (the report lists it under *Files*, `study verdict` and `study run` name it); `null` while there is none (the search goes, it was aborted, or nothing but the starting point ran). Nothing of such a run was checked: there is no `rule`, `decision` is `skipped` once it is done, `line` "No point of the trade-off has been checked.", `advice` "Keep today's settings for now: …", `measure` the first of its measures, and `files` and `changed` are empty |
+| `tradeoff` | only on a run that trades measures: its trade-off document, `runs/<id>/tradeoff.json`, relative to the study folder, also of a run that was stopped (the report lists it under *Files*, `study verdict` and `study run` name it); `null` while there is none (the search goes, it was aborted, or nothing but the starting point ran). Until a pick of it is checked there is no `rule`, `decision` is `skipped` once it is done, `line` "No point of the trade-off has been checked." (or, when the search's own pick was refused, the sentence why), `advice` "Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick <study> <id>), or keep today's settings." while one can be picked, else "Keep today's settings: <why not>.", `measure` the first of its measures, and `files` and `changed` are empty. Once one is, the document is its standing pick's check: `line` "Use: <sentence>.", "Keep: <sentence>." or "Worse: <sentence>." (a pick whose chances would pass as the study's only check but not as one of three: "Keep: as the only check it would pass, but this study allows three: <sentence>."), `advice` on use "Use the settings of pick 2: they are probably better on cases the search never saw, on the terms you set.", else the advice of a keep or a worse and "You have 1 pick left." or "The three picks are used; a new study that holds back other cases can check more."; `measure`, the figures and `by_case` are of the measure the answer is read on, `held_back.runs_per_case` and `changed` the pick's; the report adds a table of the judged measures and a line per pick |
 | `started_at`, `finished_at`, `elapsed_s`, `rounds`, `combinations` | how it ran |
 | `planned` | `{"rounds", "combinations"}` the plan promised; not on a bake-off |
 | `time_note` | only when the study's time per case is below the harness's own: "Tuned at 5 s a case; PyVRP's own time is 1 min: settings found here may not hold at a longer time limit." — Set up says it too (the Time row and the plan's notes), and the report's *How it ran* |

@@ -181,7 +181,8 @@ the round's `curve_changed`. And
 progress.tradeoff: {available, why,
   measures: [{kpi, says, direction, unit, compared}],
   curve, ids, best: {kpi: {id, gain, gain_pct}},
-  series: [{generation, curve, changed, best_gain_pct: {kpi: …}}]}
+  series: [{generation, curve, changed, best_gain_pct: {kpi: …}}],
+  picks: {allowed, used: [{n, id, decision, comparison}]}}
 ```
 
 * `available` is `false`, with a `why` and nothing else, in any other run,
@@ -209,7 +210,10 @@ progress.tradeoff: {available, why,
   and 0.9 combinations, not re-run by a test);
 * `series`: per round the size of the curve, `changed` (`curve_changed`;
   `null` while the round is not closed) and the best gains in percent, as of
-  then.
+  then;
+* `picks`: every pick in the study's `picks.json` (two folders up from the
+  run), whichever run it was of ([picks of a trade-off](#picks-of-a-trade-off));
+  absent while it lists none, `null` when it cannot be read.
 
 When `work/balance.json` is held open by another program for more than half a
 second, what shows a run goes on without its scores and says so (`errors` has
@@ -3163,6 +3167,22 @@ before a point is picked. Nothing is spent or written.
   `tradeoff`, and `unfinished` (a pick's number) while one is. A check that was
   stopped before any was finished: `{"stopped": true, "pick", "tradeoff"}`. The
   exports are the standing pick's.
+- **What the documents say** ([app.md](app.md#for-developers) has every key): the
+  verdict document of a run that trades measures has `picks` (`{"allowed", "used":
+  [{"n", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds",
+  "reads", "at"}], "left"}` of the picks that count, `null` when `picks.json` cannot
+  be read) and `pick` (its standing pick's `n`, or `null`); once a pick of it is
+  finished it is that pick's check, with `measures` (per measure `kpi`, `label`,
+  `unit`, `direction`, `role`, `allowed`, `allowed_pct`, `mean_pct`, `ci95_pct`,
+  `range90_pct`, `worst_pct`, `chance`, `chance_words`, `gain_chance`, `judged`,
+  `read_on`, `compared_in`, `difference`), `rule` at the comparison's own level,
+  `numbers_from` (`{"measure", "kpi", "role", "allowed", "unit"}`, the measure the
+  answer is read on, whose figures and held-back rows the document gives) and the
+  line "Use: …", "Keep: …" or "Worse: …". A run's `status` has `picks` and
+  `can_pick` (whether a point of it can be picked now), and `can_check` while a pick
+  of it is not finished; a finished card has `picks_left` and, once one is checked,
+  `pick`. `results`' `final` has `roles`, `pick` and `picks`. The time such a run
+  took is its search plus the active seconds of its picks' checks.
 
 ### Code studies
 

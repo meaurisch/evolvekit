@@ -39,9 +39,15 @@ information about the same runs, by the same rule, never another answer. `spent`
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
 `{requests, line}` for a provider that counts requests. `tradeoff`, only on
 a run that trades measures, is its trade-off document in the study folder (None
-while it has none): no point of it was checked, so once such a run is done its
-decision is `skipped`, `measure` is the first of its measures, there is no
-`rule`, and nothing here speaks for any point. The page
+while it has none). Such a run also has `picks`, the study's (`pick_state`),
+and `pick`, the number of its standing pick (None without one). Until a pick of
+it is finished its decision is `skipped`, `measure` is the first of its
+measures, there is no `rule`, and nothing here speaks for any point; after, the
+document is its standing pick's check (`picks.answer`): its decision and line
+(`pick_line`), `measures` (each measure judged and reported, `_pick_measures`),
+`rule` at the level the comparison was declared with, `measure` and the numbers
+of the measure the answer is read on (`numbers_from`), its held-back rows and
+what its settings changed. The page
 (`jobs.results`), the command line and the report all render from it, so they
 cannot disagree.
 
@@ -75,13 +81,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, RULE_WORDS, USE_CHANCE, WORSE_CHANCE,
-                               decide, decision_of, failed_more, failed_words, identical_runs, is_posterior,
-                               read_on_row, t_cdf)
+from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, PICKS_ALLOWED, RULE_WORDS, USE_CHANCE,
+                               WORSE_CHANCE, chance_pct, decide, decision_of, failed_more, failed_words, identical_runs,
+                               is_posterior, pick_rule_words, read_on_row, t_cdf)
 from evolvekit.stats import Posterior, pct_from_log
 
 __all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "converged_of", "how_it_ran", "time_note", "no_difference_line",
-           "number_text", "range90_of", "why_keep"]
+           "number_text", "pick_line", "pick_state", "range90_of", "read_on_goal", "traded_elapsed", "why_keep"]
 
 SCHEMA = 2
 """Bumped when a key of the document changes meaning."""
@@ -97,6 +103,12 @@ _STAYED_BEST = "starting point stayed the best"
 """What `execute._final_check` records when no combination beat the start."""
 NOT_CHECKED = "No point of the trade-off has been checked."
 """What a run that trades measures says of its final check (`execute.NOT_CHECKED`)."""
+_UNCHECKED = "no point of the trade-off has been checked"
+"""`execute.NOT_CHECKED`, the skip of a run that trades measures and waits for a pick: any other skip of such
+a run says why no point was checked, and is its line."""
+_NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four"}
+LEVELS_PICK = " The order and the tolerances of the goal say which."
+"""What the rule of a pick the search made in the order of the goal's levels adds (`pick: levels`)."""
 _NOT_RUN = "the search did not run"
 """What `execute._final_check` records when the search stopped before its first round (`execute.NOT_RUN`)."""
 DOWNLOADS = "downloads"
@@ -253,27 +265,124 @@ def _decision_of(final: dict[str, Any], summary: dict[str, Any]) -> str:
     return "use" if ci[0] > 0 else "worse" if ci[1] < 0 else "keep"
 
 
+def _pick_advice(keep: str, picked: dict[str, Any] | None, *, why: bool = True) -> str:
+    """What to do about a trade-off no point of which has been checked: pick one, when a pick is possible
+    (`pick_state`), else keep today's settings, and why not when `why`."""
+    picked = picked or {}
+    if picked.get("can_pick"):
+        return (f"Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick "
+                f"{picked.get('study') or '<study>'} <id>), or {keep[:1].lower() + keep[1:]}.")
+    reason = str(picked.get("why") or "") if why else ""
+    return f"{keep}: {reason}." if reason else f"{keep} for now."
+
+
+def _left_words(picked: dict[str, Any] | None) -> str:
+    """How many picks the study has left, as a sentence after the advice of a keep: "" when not known."""
+    left = ((picked or {}).get("picks") or {}).get("left")
+    if not isinstance(left, int) or isinstance(left, bool):
+        return ""
+    if left <= 0:
+        return (f" The {_NUMBER_WORDS.get(PICKS_ALLOWED, str(PICKS_ALLOWED))} picks are used; a new study that holds "
+                "back other cases can check more.")
+    return f" You have {left} pick{'s' if left != 1 else ''} left."
+
+
+def _failed_of(result: dict[str, Any]) -> int | None:
+    """The runs a pick failed that the starting point finished, as a run or on one judged measure, when more
+    than the other way round (`confirm._analyse`'s own count); else None."""
+    rows = [row.get("failed") or {} for row in (result.get("measures") or {}).get("measures") or []
+            if row.get("role") != "report"]
+    return max((n for n in map(failed_more, [result, *rows]) if n is not None), default=None)
+
+
+def pick_line(result: dict[str, Any], what: str) -> str:
+    """The line of a pick's check, from its comparison's result (`_analyse_measures`): "Use: <sentence>.",
+    "Keep: <sentence>.", "Worse: <sentence>." by `decision_of`; `no_difference_line` when every run gave the
+    starting point's result; and a pick whose chances would pass as the study's only check, but not as one
+    of the points it may check, says so."""
+    if result.get("identical"):
+        return no_difference_line(what)
+    said = str((result.get("measures") or {}).get("verdict") or "")
+    decision = decision_of(result)
+    held = result.get("holm") or {}
+    if decision != "use" and held.get("passed") is False and held.get("own") == "use":
+        more = _failed_of(result)
+        if more is not None:  # it would not pass as the only check either: its failed runs say why
+            return f"Keep: {said}; {failed_words(more)}."
+        allowed = _NUMBER_WORDS.get(int(held.get("k") or PICKS_ALLOWED), str(held.get("k")))
+        return f"Keep: as the only check it would pass, but this study allows {allowed}: {said}."
+    word = {"use": "Use", "worse": "Worse"}.get(decision, "Keep")
+    return f"{word}: {said}."
+
+
+def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[str, Any], what: str, keep: str,
+                new: str, picked: dict[str, Any] | None) -> dict[str, Any]:
+    """`_final_words` of a pick's check: its decision (`decision_of`), its line (`pick_line`) and the
+    numbers of the measure the answer is read on (`numbers_from`); `chance` is the smallest of the judged
+    measures' chances, in words at the comparison's own level (`chance_pct`)."""
+    measures = result["measures"]
+    decision = decision_of(result)
+    level, worse_at = float(measures["level"]), float(measures["worse_at"])
+    row = read_on_row(measures) or {}
+    percent = row.get("unit") == "percent"
+    chance = _number(measures.get("chance"))
+    pick = comparison.get("pick") or {}
+    base.update({
+        "decision": decision, "n": int(row.get("n") or 0),
+        "mean": _number(row.get("mean_difference")) if percent else None,
+        "ci95": list(row["ci95"]) if percent and row.get("ci95") else None,
+        "range90": list(row["range90"]) if percent and row.get("range90") else None,
+        "worst_pct": _number(row.get("worst")) if percent else None,
+        "chance": chance, "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
+        "rule": pick_rule_words(level) + (LEVELS_PICK if pick.get("by") == "levels" else ""),
+        "numbers_from": {"measure": measures.get("read_on"), "kpi": row.get("kpi"), "role": row.get("role"),
+                         "allowed": row.get("allowed"), "unit": row.get("unit")},
+        "failed_more": _failed_of(result),
+    })
+    line, left = pick_line(result, what), _left_words(picked)
+    if result.get("identical"):
+        return {**base, "mean": None, "ci95": None, "range90": None, "chance": None, "chance_words": "", "worst_pct": None,
+                "decision": "keep", "state": "same", "line": line,
+                "advice": f"{keep} for now: nothing in these runs tells the change from today's.{left}"}
+    if decision == "use":
+        return {**base, "state": "confirmed", "line": line,
+                "advice": f"Use the settings of pick {pick.get('n')}: they are probably better on cases the search never "
+                          "saw, on the terms you set."}
+    if decision == "worse":
+        return {**base, "state": "worse", "line": line, "advice": f"{keep}: {new} did worse on cases the search never saw.{left}"}
+    return {**base, "state": "unclear", "line": line, "advice": f"{keep} for now: the gain is not proven.{left}"}
+
+
 def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: dict[str, Any], what: str,
-                 baseline: str = "", *, against: str = "") -> dict[str, Any]:
+                 baseline: str = "", *, against: str = "", picked: dict[str, Any] | None = None) -> dict[str, Any]:
     """The final check in a sentence, what to do about it in another, and the
     rule that decided in a third: the app says "use it" only by `decide`.
     `against` names what the comparison's baseline is when it is not the
-    starting point (the harness defaults, `against_defaults_of`)."""
+    starting point (the harness defaults, `against_defaults_of`). `picked` is
+    a trade-off's `pick_state`: whether a point can be picked, and how many
+    picks are left, for the advice."""
     final = job.get("final") or {}
     new = f"the new {what}"
     they = "it is" if what.startswith(("combination", "code")) else "they are"
     # Anything but "use" says the action outright, as the page does: keep today's settings, then why.
     keep = {"settings": "Keep today's settings", "data changes": "Keep today's data",
             "code change": "Keep today's code"}.get(what, "Keep today's settings and data")
-    if goal.get("tradeoff") and comparison is None and final.get("skipped") and final.get("decision") == "keep":
+    unchecked = goal.get("tradeoff") and comparison is None
+    if unchecked and final.get("skipped") and final.get("decision") == "keep":
         # The search's own pick found its first point equal to the start within every tolerance (`picks.EQUAL`).
         reason = str(final["skipped"])
-        return {"state": "same", "line": reason[0].upper() + reason[1:] + ".",
-                "advice": f"{keep}: the point first in the goal's order differs from today's on no level by more than "
-                          "its tolerance."}
-    if goal.get("tradeoff") and comparison is None and not (final.get("skipped") and _not_run(final)):
+        advice = f"{keep}: the point first in the goal's order differs from today's on no level by more than its tolerance."
+        if (picked or {}).get("can_pick"):
+            advice += " " + _pick_advice(keep, picked)
+        return {"state": "same", "line": reason[0].upper() + reason[1:] + ".", "advice": advice}
+    if unchecked and final.get("skipped") and not _not_run(final) and str(final["skipped"]) != _UNCHECKED:
+        # The search's own pick was refused (three used, too few held-back cases, ...): why is the line.
+        reason = str(final["skipped"])
+        return {"state": "skipped", "line": reason[0].upper() + reason[1:] + ".",
+                "advice": _pick_advice(keep, picked, why=False)}
+    if unchecked and not (final.get("skipped") and _not_run(final)) and not (final.get("stopped") and final.get("pick")):
         return {"state": "skipped" if final.get("skipped") else "missing", "line": NOT_CHECKED,
-                "advice": f"{keep} for now: choosing a point and checking it comes with a later version."}
+                "advice": _pick_advice(keep, picked)}
     if baseline and what not in ("data changes", "code change"):
         keep += f" ({baseline})"
     if final.get("skipped") and _not_run(final):
@@ -317,6 +426,8 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
             # (decision 14a, A1's rule only): the page's caption says its chance does not decide (R6).
             "failed_more": failed_more(result) if posterior else None}
     use_advice = f"Use {new}: {they} probably better on cases the search never saw."
+    if "measures" in result:  # a pick's check: judged on several measures, before anything of one measure or of levels
+        return _pick_words(base, result, comparison, what, keep, new, picked)
     if result.get("identical"):
         # Every paired run gave exactly today's result: no range or chance can say anything about a
         # change that was never exercised, so the line gives none.
@@ -444,7 +555,8 @@ def _check_of(run_dir: Path, final: dict[str, Any]) -> tuple[dict[str, Any] | No
 
 def _run_facts(run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
     """How the run ran: when it started (a datetime), when it finished, the
-    seconds in between, and how many combinations it tried."""
+    seconds in between (of a trade-off its search and its checks' active
+    seconds, `traded_elapsed`), and how many combinations it tried."""
     from evolvekit.app import jobs
 
     started, finished = jobs._started(job, run_dir), job.get("finished_at")
@@ -454,6 +566,8 @@ def _run_facts(run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
             used_s = (datetime.fromisoformat(finished) - started).total_seconds()
         except (TypeError, ValueError):
             used_s = None
+    if job.get("search_finished_at"):  # a trade-off: its search and its checks, not the days between them
+        used_s = traded_elapsed(run_dir, job, started)
     return {"started": started, "finished_at": finished, "used_s": used_s,
             "tried": sum(1 for r in jobs._rows(run_dir) if not r.get("rejected"))}
 
@@ -535,8 +649,12 @@ def _code_row(study: Any, harness: Any, seed: dict[str, Any] | None, best: dict[
 
 
 def _decision_word(words: dict[str, Any], final: dict[str, Any]) -> str:
-    """`_final_words`'s state as one of `DECISIONS`."""
+    """`_final_words`'s state as one of `DECISIONS`; of a run that trades measures the job's own decision
+    when it has one: its standing pick's, or "keep" of a first point equal to the start (`picks.EQUAL`)."""
     state = words.get("state")
+    if final.get("decision") and (final.get("pick") is not None or final.get("skipped")) and state not in (
+            "missing", "stopped"):
+        return str(final["decision"])
     if state == "confirmed":
         return str(words.get("decision") or "use")
     if state == "skipped":
@@ -598,6 +716,163 @@ def _levels(study: Any, harness: Any, levels: dict[str, Any]) -> list[dict[str, 
     return entries
 
 
+def _pick_measures(study: Any, harness: Any, measures: dict[str, Any]) -> list[dict[str, Any]]:
+    """One entry per measure of a pick's check (`_analyse_measures`), the judged ones first in the goal's
+    order: its role and allowance, its numbers in percent when it is compared in percent (`compared_in`),
+    its mean `difference` in the unit it is compared in, the chance the answer reads (`chance`: that it
+    gains, or loses no more than allowed; None for a measure only reported) and the chance of a gain
+    (`gain_chance`), and `read_on` on the one whose chance is the smallest."""
+    level, worse_at = float(measures.get("level") or 0.0), float(measures.get("worse_at") or 0.0)
+    entries = []
+    for index, row in enumerate(measures.get("measures") or [], start=1):
+        percent = row.get("unit") == "percent"
+        chance = _number(row.get("chance"))
+        entries.append({
+            **_measure_of(study, harness, str(row.get("kpi") or ""), _level_direction(row)),
+            "role": row.get("role"), "allowed": row.get("allowed"),
+            "allowed_pct": _number(row.get("allowed_in_unit")) if percent and row.get("role") == "may_lose" else None,
+            "mean_pct": _number(row.get("mean_difference")) if percent else None,
+            "ci95_pct": list(row["ci95"]) if percent and row.get("ci95") else None,
+            "range90_pct": list(row["range90"]) if percent and row.get("range90") else None,
+            "worst_pct": _number(row.get("worst")) if percent else None,
+            "chance": chance,
+            "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
+            "gain_chance": _number(row.get("gain_chance")), "judged": row.get("role") != "report",
+            "read_on": measures.get("read_on") == index,
+            "compared_in": row.get("unit"), "difference": _number(row.get("mean_difference")),
+        })
+    return entries
+
+
+def read_on_goal(goal: dict[str, Any], comparison: dict[str, Any] | None, candidate: str) -> dict[str, Any]:
+    """`goal` (`jobs._goal`), of a pick's check with the measure its answer is read on as its `kpi` and
+    `direction`: the held-back rows are that measure's."""
+    result = ((comparison or {}).get("per_candidate") or {}).get(candidate) or {}
+    row = read_on_row(result["measures"]) if isinstance(result.get("measures"), dict) else None
+    if not row or not row.get("kpi"):
+        return goal
+    return {**goal, "kpi": str(row["kpi"]), "direction": _level_direction(row)}
+
+
+_DIGESTS: dict[tuple[str, int, int], str | None] = {}
+"""The digests of held-back cases by path and stamp: the status of a trade-off is asked every few seconds."""
+
+
+def _held_cases(root: Path, study: Any) -> list[dict[str, Any]]:
+    """The study's held-back cases as an entry of `picks.json` holds them, `{"name", "digest"}`
+    (`picks._cases`), each file read only when it changed."""
+    from evolvekit.harness import memory
+
+    cases = []
+    for name in study.test:
+        path = Path(root) / name
+        try:
+            stat = path.stat()
+        except OSError:
+            cases.append({"name": name, "digest": None})
+            continue
+        key = (str(path), stat.st_mtime_ns, stat.st_size)
+        if key not in _DIGESTS:
+            if len(_DIGESTS) > 1024:
+                _DIGESTS.clear()
+            _DIGESTS[key] = memory.case_digest(path)
+        cases.append({"name": name, "digest": _DIGESTS[key]})
+    return cases
+
+
+def _used(root: Path, entry: dict[str, Any], what: str) -> dict[str, Any]:
+    """A pick of the study as the documents list it: its `line` is its check's (`pick_line`), None while
+    it is not finished or its comparison cannot be read; `at` is when it finished, else when it started."""
+    from evolvekit.app import jobs
+
+    line = None
+    if entry.get("state") == "done" and isinstance(entry.get("comparison"), str):
+        comparison = jobs._read(Path(root) / entry["comparison"]) or {}
+        result = (comparison.get("per_candidate") or {}).get(entry["id"])
+        if isinstance(result, dict) and isinstance(result.get("measures"), dict):
+            line = pick_line(result, what)
+    return {"n": entry["n"], "run": entry["run"], "id": entry["id"], "by": entry.get("by"),
+            "decision": entry.get("decision"), "line": line, "roles": entry["roles"], "comparison": entry.get("comparison"),
+            "seeds": entry.get("seeds"), "reads": entry.get("reads"),
+            "at": entry.get("finished_at") or entry.get("started_at")}
+
+
+def pick_state(root: Path, run_dir: Path, study: Any, job: dict[str, Any], what: str = "settings") -> dict[str, Any]:
+    """The study's picks as a run of it sees them: `picks` (`{"allowed", "used", "left"}` of the picks that
+    spent one of its held-back cases, `picks.counting`; None when `picks.json` cannot be read), `standing`
+    (the run's standing pick, `picks.answer`), `unfinished` (the run's pick whose check is not finished),
+    `can_pick` and, when no point of the run can be picked, `why` in a sentence -- the one `plan_pick`
+    would refuse it with wherever that is the same. `study` is the run's own; of a study that trades no
+    measures nothing is read."""
+    from evolvekit.app import jobs
+    from evolvekit.harness import picks
+    from evolvekit.harness.execute import tradeoff_of
+
+    root, run = Path(root), run_dir.name
+    out: dict[str, Any] = {"study": root.name, "picks": None, "standing": None, "unfinished": None, "can_pick": False,
+                           "why": None}
+    if not getattr(study, "trades", False):
+        return out
+    cases = _held_cases(root, study)
+    try:
+        found = picks.counting(root, cases)
+        out["unfinished"] = picks.unfinished(root, run=run)
+    except picks.LedgerUnreadable as exc:
+        out["why"] = str(exc)
+        return out
+    out["standing"] = picks.answer(root, run)
+    out["picks"] = {"allowed": PICKS_ALLOWED, "used": [_used(root, entry, what) for entry in found],
+                    "left": max(0, PICKS_ALLOWED - len(found))}
+    try:
+        if job.get("phase") not in ("done", "stopped", "failed") or jobs.going(run_dir, job):
+            raise picks.PickRefused(f"run {run} has not ended yet")
+        picks.searched(run, job)
+        if tradeoff_of(run_dir, job) is None:
+            raise picks.PickRefused(f"run {run} has no trade-off to pick a point from")
+        different = len({case["digest"] or case["name"] for case in cases})
+        if different < picks.MIN_CASES:
+            raise picks.PickRefused(
+                f"a point is checked on at least {_NUMBER_WORDS.get(picks.MIN_CASES)} held-back cases, and this study "
+                f"holds back {_NUMBER_WORDS.get(different, str(different)) if different else 'none'}")
+        for case in cases:
+            if case["digest"] is None:
+                raise picks.PickRefused(f"held-back case {case['name']} cannot be read, so no point can be checked")
+        picks._one_of_each(cases)  # noqa: SLF001 - its own sentence
+        picks._room(root, run, found)  # noqa: SLF001 - its own sentence
+    except picks.PickRefused as exc:
+        out["why"] = " ".join(str(exc).split())
+    out["can_pick"] = out["why"] is None
+    return out
+
+
+def traded_elapsed(run_dir: Path, job: dict[str, Any], started: datetime | None, *,
+                   now: datetime | None = None) -> float | None:
+    """The seconds a run that trades measures has taken (decision 16): its search, from `started` to
+    `search_finished_at`, and the active seconds of the checks of its picks (`active_s`), with the
+    session of a check that goes counted to `now`. None for any other run, or without the times."""
+    from evolvekit.app import jobs
+    from evolvekit.harness import picks
+
+    ended = jobs._moment(job.get("search_finished_at"))
+    if started is None or ended is None:
+        return None
+    try:
+        mine = [entry for entry in picks.entries(run_dir.parent.parent) if entry["run"] == run_dir.name]
+    except picks.LedgerUnreadable:
+        mine = []
+    try:
+        used = (ended - started).total_seconds() + sum(float(_number(e.get("active_s")) or 0.0) for e in mine)
+        check = job.get("check") or {}
+        live = next((e for e in mine if e["n"] == check.get("pick") and e["state"] == "checking"), None)
+        moments = [m for m in (jobs._moment((live or {}).get("started_at")), jobs._moment(job.get("resumed_at"))) if m]
+        if job.get("phase") == "check" and live is not None and moments:
+            since = max(moments)  # this session's start: the active seconds of the earlier ones are recorded
+            used += max(0.0, ((now or datetime.now(since.tzinfo)) - since).total_seconds())
+    except (TypeError, ValueError):  # a time without its zone beside one with it: no figure
+        return None
+    return used
+
+
 def _outcome(row: dict[str, Any]) -> str:
     """A held-back case's row of `_by_case` in one word."""
     if not row.get("runs"):
@@ -619,12 +894,14 @@ def _files(root: Path, run_dir: Path) -> list[str]:
 def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str, Any], words: dict[str, Any],
               comparison: dict[str, Any] | None, held: list[dict[str, Any]], changed: list[dict[str, Any]],
               facts: dict[str, Any], learned_pct: float | None, *, baseline: str = "",
-              check_runs: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+              check_runs: list[dict[str, Any]] | None = None, picked: dict[str, Any] | None = None) -> dict[str, Any]:
     """The verdict document of a run from what the page computes too:
     `words` (`_final_words`), the held-back rows of `_by_case`, `_changed`
     and `_run_facts`. A bake-off's document also lists its `candidates`
     (`baseline` is the starting point in words, for their sentences; each
-    branch's held-back rows come from `check_runs`, the final check's runs)."""
+    branch's held-back rows come from `check_runs`, the final check's runs).
+    A run that trades measures has the study's `picks` (`pick_state`), its
+    standing `pick`, and of that pick's check its `measures` and `rule`."""
     from evolvekit.app import jobs
 
     from evolvekit.harness.execute import tradeoff_of
@@ -649,8 +926,11 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     candidate = final.get("candidate") or next(iter((comparison or {}).get("per_candidate") or {}), None)
     result = ((comparison or {}).get("per_candidate") or {}).get(candidate) or {}
     levels = _levels(study, harness, result["levels"]) if isinstance(result.get("levels"), dict) else []
+    judged = _pick_measures(study, harness, result["measures"]) if isinstance(result.get("measures"), dict) else []
     deciding = next((level for level in levels if level["deciding"]),
                     next((level for level in levels if level["read_on"]), levels[0] if levels else None))
+    if judged:  # a pick: the measure the answer is read on, whose numbers the document gives
+        deciding = next((m for m in judged if m["read_on"]), judged[0])
     document["measure"] = ({k: deciding[k] for k in ("kpi", "label", "unit", "direction")} if deciding else
                            _measure_of(study, harness, goal["kpi"], goal["direction"]))
     seeds = len((comparison or {}).get("seeds") or []) or final.get("seeds") or None
@@ -666,17 +946,21 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
             document["numbers_from"] = words["numbers_from"]
     if levels and named and not same:
         document["levels"] = levels
+    if judged and not same:  # every run gave the start's result: no figures of any measure either
+        document["measures"] = judged
     # A bake-off with no branch shown ahead names no branch: no figure of an unnamed one here either.
     # A search that did not run learned nothing: no figure, not even "the same" (persona p5, J1).
     document["learned_from"] = {"cases": len(study.training),
                                 "pct": learned_pct if named and not words.get("not_run") else None}
     if not goal.get("tradeoff"):  # whose rule decides nothing: no point of it is checked
         document["rule"] = words.get("rule") or RULE_WORDS
+    elif judged:  # the rule of a pick, at the level its comparison was declared with
+        document["rule"] = words.get("rule") or ""
     document["by_case"] = _held_rows(result, held)
-    # Not with goals in order of importance: the range is the level the answer is read on, but the
-    # held-back rows are the first measure's, so "every case improved" would not be the level read.
+    # Not with goals in order of importance, nor of a pick: the range is the level the answer is read on, but
+    # the held-back rows can be another measure's, so "every case improved" would not be the one read.
     why = (why_keep(document["decision"], words, document["by_case"], goal["direction"])
-           if named and not candidates and not levels and "levels" not in result else "")
+           if named and not candidates and not levels and "levels" not in result and "measures" not in result else "")
     if (job.get("check") or {}).get("limited_by") == "cases":
         # The check found that only more held-back cases could firm the answer (A1.3).
         document["limited_by"] = "cases"
@@ -694,6 +978,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     if goal.get("tradeoff"):
         name = tradeoff_of(run_dir, job)
         document["tradeoff"] = (run_dir / name).relative_to(root).as_posix() if name else None
+        document["picks"] = (picked or {}).get("picks")
+        document["pick"] = final.get("pick") if judged else None
     document.update({"started_at": job.get("started_at") or (facts["started"].isoformat() if facts["started"] else None),
                      "finished_at": facts["finished_at"], "elapsed_s": facts["used_s"],
                      "rounds": (job.get("search") or {}).get("generations"), "combinations": facts["tried"]})
@@ -726,7 +1012,7 @@ def _held_rows(result: dict[str, Any], held: list[dict[str, Any]]) -> list[dict[
     comparison's own: the paired mean over the final check's runs, the
     statistic the line is made of -- not the change of the means, which can
     differ by a few tenths."""
-    paired = {} if "levels" in result else {
+    paired = {} if "levels" in result or "measures" in result else {
         str(r.get("instance")): r["improvement_pct"] for r in result.get("per_instance") or []
         if isinstance(r, dict) and _number(r.get("improvement_pct")) is not None}
     rows = [{**row, "change_pct": paired.get(row["case"], row["change_pct"])} for row in held]
@@ -1034,7 +1320,8 @@ def _bakeoff_headline(document: dict[str, Any], job: dict[str, Any],
     if chosen is not None and chosen["decision"] in ("use", "single"):
         document["decision"], document["line"] = chosen["decision"], named(chosen)
         # The family Holm paid for (identical branches and the starting point are not in it), not the count.
-        paid = (((comparison or {}).get("per_candidate") or {}).get(chosen_id) or {}).get("holm") or {}
+        own = ((comparison or {}).get("per_candidate") or {}).get(chosen_id) or {}
+        paid = {} if "measures" in own else own.get("holm") or {}  # a pick's `holm` is of the picks, not the branches
         if chosen["decision"] == "use" and int(paid.get("k") or 0) >= 2:
             document["line"] += (f" Chosen among {paid['k']} branches: it passed the stricter check for choosing among "
                                  f"{paid['k']}, but the figures are this branch's own, and picking the best of "
@@ -1147,16 +1434,19 @@ def _verdict_at(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[s
     goal = jobs._goal(study, harness)
     rows = jobs._rows(run_dir)
     seed = jobs._seed_and_best(run_dir, {}, rows)[0]
-    best = None if goal.get("tradeoff") else _best_of(job, rows)  # nobody chose the first at equal weights
     final = job.get("final") or {}
+    # Nobody chose the first at equal weights: of a trade-off the best is its standing pick, else none.
+    best = _best_of(job, rows) if not goal.get("tradeoff") or final.get("pick") is not None else None
     comparison, check_runs = _check_of(run_dir, final)
     baseline = jobs._baseline(study, harness, seed)
-    words = _final_words(job, comparison, goal, jobs._what(study), baseline)
+    what = jobs._what(study)
+    picked = pick_state(root, run_dir, study, job, what) if goal.get("tradeoff") else None
+    words = _final_words(job, comparison, goal, what, baseline, picked=picked)
     candidate = str(final.get("candidate") or "")
-    held = _by_case(run_dir, goal, "", "", candidate, check_runs, learned=False)["held"]
+    held = _by_case(run_dir, read_on_goal(goal, comparison, candidate), "", "", candidate, check_runs, learned=False)["held"]
     return _document(root, run_dir, study, harness, job, words, comparison, held,
                      _changed(root, study, harness, seed, best), _run_facts(run_dir, job), _learned_pct(seed, best, goal),
-                     baseline=baseline, check_runs=check_runs)
+                     baseline=baseline, check_runs=check_runs, picked=picked)
 
 
 # ---------------------------------------------------------------------------

@@ -4,7 +4,8 @@ The Tries view plots each combination by when it finished and by how much
 better than the starting point it did; the Cases view shows each study case
 with a dot per try; the Settings view shows each tuned setting's values
 against the result. All three come from one digest of the run's own files
-(`events.jsonl`, `runs.jsonl`, and the final check's `confirm/final/`),
+(`events.jsonl`, `runs.jsonl`, and the final check's `confirm/final/`, or
+the folder of the pick being checked, `confirm/pick-<n>/`),
 built the same way for any harness:
 
 * a try's result on a case is its goal measure against the starting point's
@@ -61,10 +62,22 @@ def tree_run(run_dir: Path) -> bool:
     return isinstance(problem, dict) and problem.get("tree") is not None
 
 
+def _label(run_dir: Path) -> str:
+    """The folder under `confirm/` of the run's check (`job.json`'s `check.label`): `final`, or a pick's own."""
+    try:
+        check = json.loads((run_dir / "job.json").read_text(encoding="utf-8")).get("check") or {}
+    except (OSError, ValueError, AttributeError):
+        return "final"
+    label = check.get("label") if isinstance(check, dict) else None
+    return label if isinstance(label, str) and label and "/" not in label and "\\" not in label and ".." not in label else "final"
+
+
 def _stamp(run_dir: Path) -> tuple[Any, ...]:
-    out = []
-    for name in ("events.jsonl", "runs.jsonl", "confirm/final/events.jsonl", "job.json", CONFIG):
-        path = run_dir / name
+    """The size and time of every file the digest reads: its check's events by the label `job.json` names
+    (the label too), and the study's `picks.json`, two folders up."""
+    out: list[Any] = [_label(run_dir)]
+    for path in (*(run_dir / name for name in ("events.jsonl", "runs.jsonl", f"confirm/{out[0]}/events.jsonl", "job.json",
+                                               CONFIG)), run_dir.parent.parent / "picks.json"):
         try:
             st = path.stat()
             out.append((st.st_size, st.st_mtime_ns))
@@ -281,10 +294,14 @@ def _now_h(t0: datetime, events: list[dict[str, Any]]) -> float:
 def _check(run_dir: Path, objective: str, minimize: bool) -> dict[str, Any] | None:
     """The final check as far as it got: pairs done, per-case gains, and the
     summary -- the verdict's own (`confirm.verdict_summary`) over the cases'
-    log gains, so the numbers are the quantity the verdict reads."""
+    log gains, so the numbers are the quantity the verdict reads. Read from
+    the check `job.json` names (`check.label`, default `final`); of a pick's
+    check no summary: it is judged on several measures, and a chance of the
+    objective alone is none of its answer."""
     from evolvekit.confirm import verdict_summary
 
-    events = _lines(run_dir / "confirm" / "final" / "events.jsonl")
+    label = _label(run_dir)
+    events = _lines(run_dir / "confirm" / label / "events.jsonl")
     if not events:
         return None
     planned = next((e.get("runs_per_candidate") for e in events if e.get("runs_per_candidate")), None)
@@ -305,7 +322,7 @@ def _check(run_dir: Path, objective: str, minimize: bool) -> dict[str, Any] | No
             if gain is not None:
                 per.setdefault(case, []).append(gain)
     gains = {case: fmean(v) for case, v in per.items()}
-    summary = verdict_summary(list(gains.values()), direction=direction) if gains else {}
+    summary = verdict_summary(list(gains.values()), direction=direction) if gains and label == "final" else {}
     return {"pairs": sum(len(v) for v in per.values()), "runs_per_case": planned, "cases": len(gains),
             "per_case": {k: round(pct_from_log(v, direction), 4) for k, v in gains.items()},
             "mean": summary.get("mean"), "ci95": summary.get("ci95"), "range90": summary.get("range90"),

@@ -56,7 +56,8 @@
     if (d === "worse") return { head: EK.better(mean) + on, sub: EK.keepWords(s) + "." };
     if (d === "single") return { head: (mean != null ? EK.better(mean) : "A number") + on + " on one case", sub: "One case gives no range, so no answer." };
     if (d === "skipped" && s.not_run) return { head: "The search did not run", sub: (s.verdict && s.verdict.line) || "Continue it to give the search its time." };
-    if (d === "skipped" && (s.goal || {}).tradeoff) return { head: "No point of the trade-off has been checked", sub: EK.keepWords(s) + " for now." };
+    // A trade-off no point of which was checked: the verdict's own words, which say why (a pick refused) and what to do.
+    if (d === "skipped" && (s.goal || {}).tradeoff) return { head: ((s.verdict && s.verdict.line) || "No point of the trade-off has been checked").replace(/\.$/, ""), sub: (s.verdict && s.verdict.advice) || EK.keepWords(s) + " for now." };
     if (d === "skipped") return { head: "Nothing beat the starting point", sub: EK.keepWords(s) + "." };
     return { head: "No answer", sub: s.line || "" };
   };

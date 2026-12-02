@@ -1323,14 +1323,214 @@ def test_a_later_defaults_study_is_not_measured_when_the_chains_root_held_back_t
 
 @pytest.mark.parametrize("what, keep", [("settings", "Keep today's settings"), ("data changes", "Keep today's data"),
                                         ("combination of settings and data changes", "Keep today's settings and data")])
-def test_a_trade_off_says_that_no_point_was_checked_and_to_keep_todays(what, keep):
+def test_a_trade_off_says_that_no_point_was_checked_and_what_to_do(what, keep):
     from evolvekit.app.verdict import _final_words
 
     goal = {"kpi": "cost", "says": "cost and speed", "direction": "lower", "tradeoff": True}
-    advice = f"{keep} for now: choosing a point and checking it comes with a later version."
     line = "No point of the trade-off has been checked."
     skipped = {"final": {"skipped": "no point of the trade-off has been checked", "tradeoff": "tradeoff.json"}}
-    assert _final_words(skipped, None, goal, what, "Toy's own defaults") == {"state": "skipped", "line": line, "advice": advice}
-    assert _final_words({}, None, goal, what, "Toy's own defaults") == {"state": "missing", "line": line, "advice": advice}
+    can = {"study": "depot", "can_pick": True, "why": None, "picks": {"allowed": 3, "used": [], "left": 3}}
+    pick = (f"Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick depot <id>), or "
+            f"{keep[:1].lower() + keep[1:]}.")
+    assert _final_words(skipped, None, goal, what, "Toy's own defaults", picked=can) == {
+        "state": "skipped", "line": line, "advice": pick}
+    assert _final_words({}, None, goal, what, picked=can) == {"state": "missing", "line": line, "advice": pick}
+    cannot = {**can, "can_pick": False,
+              "why": "the three picks of this study are used; a new study that holds back other cases can check more"}
+    assert _final_words(skipped, None, goal, what, picked=cannot)["advice"] == f"{keep}: {cannot['why']}."
+    assert _final_words(skipped, None, goal, what)["advice"] == f"{keep} for now."
     not_run = {"final": {"skipped": NOT_RUN, "not_run": True}}
     assert _final_words(not_run, None, goal, what)["line"].startswith("The search did not run")
+    for picked in (can, cannot, None):
+        assert "later version" not in _final_words(skipped, None, goal, what, picked=picked)["advice"]
+
+
+REFUSED = "a point is checked on at least two held-back cases, and this study holds back one"
+
+
+@pytest.mark.parametrize("can_pick", [False, True])
+def test_a_refused_automatic_pick_is_the_line(can_pick):
+    """Its sentence why, in place of "No point of the trade-off has been checked." (task 6's refusals)."""
+    from evolvekit.app.verdict import _decision_word, _final_words
+
+    goal = {"kpi": "cost", "says": "cost and speed", "direction": "lower", "tradeoff": True}
+    job = {"final": {"skipped": REFUSED, "tradeoff": "tradeoff.json"}}
+    picked = {"study": "depot", "can_pick": can_pick, "why": None if can_pick else REFUSED}
+    words = _final_words(job, None, goal, "settings", picked=picked)
+    assert words["line"] == "A point is checked on at least two held-back cases, and this study holds back one."
+    assert words["advice"] == ("Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick "
+                               "depot <id>), or keep today's settings." if can_pick else "Keep today's settings for now.")
+    assert _decision_word(words, job["final"]) == "skipped"
+    equal = {"final": {"skipped": "the best point equals the starting point within the tolerances", "decision": "keep",
+                       "candidate": "g001-c0002", "tradeoff": "tradeoff.json"}}
+    words = _final_words(equal, None, goal, "settings", picked=picked)
+    assert words["line"] == "The best point equals the starting point within the tolerances."
+    assert words["advice"].startswith("Keep today's settings: the point first in the goal's order differs")
+    assert ("Pick a point" in words["advice"]) is can_pick
+    assert _decision_word(words, equal["final"]) == "keep", "the levels run without a deciding level"
+
+
+# -- a pick's check, in words ----------------------------------------------------------------------------
+
+
+PICK_GOAL = {"kpi": "rate", "says": "deliveries per hour and cost", "direction": "higher", "tradeoff": True,
+             "first": "deliveries per hour"}
+LEFT_2 = {"study": "depot", "can_pick": True, "why": None, "picks": {"allowed": 3, "used": [], "left": 2}}
+
+
+def _pick_words(measures, gains=None, *, given=None, picked=LEFT_2, n=1, by="person", **kwargs):
+    """`_final_words` of a pick's comparison made of `gains` (log gains per case, per measure) or of `given` runs
+    (`test_confirm_measures.compared`)."""
+    from test_confirm_measures import compared, values
+
+    from evolvekit.app.verdict import _final_words
+
+    if given is None:
+        by_kpi = {m["kpi"]: m["direction"] for m in measures}
+        given = {kpi: values(d, by_kpi[kpi]) for kpi, d in gains.items()}
+    comparison = compared(measures, given, **kwargs).to_json()
+    comparison["pick"] = {**comparison["pick"], "n": n, "by": by}
+    result = comparison["per_candidate"]["c"]
+    job = {"final": {"candidate": "c", "decision": result["decision"], "pick": n, "comparison": "x"}}
+    return _final_words(job, comparison, PICK_GOAL, "settings", picked=picked), result
+
+
+def _two():
+    from test_confirm_measures import measure
+
+    return [measure("rate"), measure("cost", "may_lose", "3 %")]
+
+
+def _gains(kind: str) -> dict:
+    from test_confirm_measures import M, _at_least, gains_with
+
+    return {"use": {"rate": _at_least(2.1, "maximize"), "cost": gains_with(0.99, at=-M)},
+            "keep": {"rate": gains_with(0.9), "cost": gains_with(0.99, at=-M)},
+            "worse": {"rate": [-g for g in _at_least(2.0, "maximize")], "cost": gains_with(0.99, at=-M)}}[kind]
+
+
+def test_a_use_of_a_pick_says_its_measures_and_the_settings_of_the_pick():
+    from evolvekit.confirm import pick_rule_words
+
+    words, result = _pick_words(_two(), _gains("use"), n=2)
+    assert result["decision"] == "use" and words["decision"] == "use" and words["state"] == "confirmed"
+    assert words["line"] == ("Use: deliveries per hour gains at least 2.1 %, and cost loses no more than the 3 % you "
+                             "allowed (chance 99 %).")
+    assert words["line"] == f"Use: {result['measures']['verdict']}.", "Task 2's sentence, exactly"
+    assert words["advice"] == ("Use the settings of pick 2: they are probably better on cases the search never saw, on "
+                               "the terms you set.")
+    assert words["rule"] == pick_rule_words(result["measures"]["level"])
+    row = result["measures"]["measures"][result["measures"]["read_on"] - 1]
+    assert words["numbers_from"] == {"measure": result["measures"]["read_on"], "kpi": row["kpi"], "role": row["role"],
+                                     "allowed": row["allowed"], "unit": "percent"}
+    assert words["chance"] == result["measures"]["chance"] and words["chance_words"] == "99 %"
+    assert (words["mean"], words["range90"], words["worst_pct"]) == (row["mean_difference"], row["range90"], row["worst"])
+
+
+def test_a_keep_and_a_worse_of_a_pick_name_the_measure_read_and_the_picks_left():
+    words, result = _pick_words(_two(), _gains("keep"))
+    assert words["decision"] == "keep" and words["state"] == "unclear"
+    assert words["line"] == f"Keep: {result['measures']['verdict']}."
+    assert words["line"].startswith("Keep: a gain on deliveries per hour is not shown (chance ")
+    assert words["advice"] == "Keep today's settings for now: the gain is not proven. You have 2 picks left."
+    words, result = _pick_words(_two(), _gains("worse"), picked={**LEFT_2, "picks": {"allowed": 3, "used": [], "left": 1}})
+    assert words["decision"] == "worse" and words["line"].startswith("Worse: loses on deliveries per hour")
+    assert words["advice"] == ("Keep today's settings: the new settings did worse on cases the search never saw. You have "
+                               "1 pick left.")
+    words, _ = _pick_words(_two(), _gains("keep"),
+                           picked={**LEFT_2, "can_pick": False, "picks": {"allowed": 3, "used": [], "left": 0}})
+    assert words["advice"] == ("Keep today's settings for now: the gain is not proven. The three picks are used; a new "
+                               "study that holds back other cases can check more.")
+    words, _ = _pick_words(_two(), _gains("keep"), picked={"picks": None})
+    assert words["advice"] == "Keep today's settings for now: the gain is not proven.", "no ledger, no count"
+
+
+def test_a_pick_its_chances_would_pass_alone_but_not_as_one_of_three_says_so():
+    from test_confirm_measures import gains_with, measure
+
+    words, result = _pick_words([measure("rate")], {"rate": gains_with(0.97)})
+    assert result["holm"]["own"] == "use" and result["holm"]["passed"] is False and words["decision"] == "keep"
+    assert words["line"] == ("Keep: as the only check it would pass, but this study allows three: "
+                             f"{result['measures']['verdict']}.")
+
+
+def test_a_use_that_failed_more_runs_is_keep_in_its_own_sentence():
+    from test_confirm_measures import TWO, USE_TWO, _per_run
+
+    given = {kpi: _per_run(v) for kpi, v in USE_TWO.items()}
+    for kpi in given:
+        given[kpi][0] = [given[kpi][0][0], given[kpi][0][1], (given[kpi][0][2][0], None)]
+    words, result = _pick_words(TWO, given=given, seeds=(0, 1, 2), level=0.97)
+    assert result["decision"] == "keep" and words["decision"] == "keep" and words["failed_more"] == 1
+    assert words["line"] == "Keep: passes on the results, but it failed 1 run the starting point finished."
+
+
+def test_a_pick_that_failed_more_runs_is_never_said_to_pass_as_the_only_check():
+    """Its chances alone would pass at 95 % and not at the level; its failed runs keep it either way."""
+    from test_confirm_measures import _at_least, measure, values
+
+    good = values(_at_least(2.1, "maximize"), "maximize")
+    per_run = [[pair, pair, (pair[0], None) if i in (1, 2) else pair] for i, pair in enumerate(good)]
+    words, result = _pick_words([measure("rate")], given={"rate": per_run}, seeds=(0, 1, 2))
+    assert result["holm"]["own"] == "use" and result["holm"]["passed"] is False and words["failed_more"] == 2
+    assert words["line"] == f"Keep: {result['measures']['verdict']}; it failed 2 runs the starting point finished."
+
+
+def test_a_pick_no_run_of_which_differed_has_no_figures():
+    from evolvekit.app.verdict import no_difference_line
+
+    words, result = _pick_words(_two(), {"rate": [0.0] * 4, "cost": [0.0] * 4})
+    assert result["identical"] and words["state"] == "same" and words["decision"] == "keep"
+    assert words["line"] == no_difference_line("settings")
+    assert (words["mean"], words["range90"], words["chance"], words["chance_words"]) == (None, None, None, "")
+    assert words["advice"].endswith("You have 2 picks left.")
+
+
+def test_a_measure_without_a_chance_is_read_and_no_chance_is_claimed():
+    from test_confirm_measures import values
+
+    given = {"rate": values([-0.03, -0.031, -0.029, -0.032], "maximize"),
+             "cost": [(100.0, 99.0), (None, None), (None, None), (None, None)]}
+    words, result = _pick_words(_two(), given=given)
+    assert result["measures"]["chance"] is None and words["decision"] == "keep", "never worse beside a missing chance"
+    assert words["chance"] is None and words["chance_words"] == ""
+    assert words["numbers_from"]["kpi"] == "cost"
+    assert words["line"] == "Keep: cost could not be compared: fewer than two held-back cases have a result."
+
+
+def test_a_measure_in_its_own_units_gives_no_percent():
+    from test_confirm_measures import _at_least, measure, values
+
+    given = {"rate": values(_at_least(2.1, "maximize"), "maximize"),
+             "cost": [(0.0, -0.01), (0.0, -0.02), (0.0, -0.03), (0.0, -0.01)]}
+    words, result = _pick_words([measure("rate"), measure("cost")], given=given)
+    rows = result["measures"]["measures"]
+    assert rows[1]["unit"] == "absolute" and result["measures"]["read_on"] == 2, "the gain in its own units is read"
+    assert (words["mean"], words["range90"], words["worst_pct"]) == (None, None, None)
+    assert words["numbers_from"]["unit"] == "absolute" and words["chance"] == rows[1]["chance"]
+
+
+def test_three_measures_and_a_levels_pick():
+    from test_confirm_measures import _at_least, measure
+
+    from evolvekit.app.verdict import LEVELS_PICK
+    from evolvekit.confirm import pick_rule_words
+
+    three = [measure("rate"), measure("cost", "may_lose", "2.5 %"), measure("late")]
+    words, result = _pick_words(three, {"rate": _at_least(2.1, "maximize"), "cost": [0.02, 0.03, 0.025, 0.035],
+                                        "late": _at_least(0.6, "minimize")}, by="levels")
+    assert words["decision"] == "use" and words["line"] == f"Use: {result['measures']['verdict']}."
+    assert words["rule"] == pick_rule_words(result["measures"]["level"]) + LEVELS_PICK
+    assert words["rule"].endswith("(one of the three points that may be checked). The order and the tolerances of the "
+                                  "goal say which.")
+
+
+def test_no_line_or_advice_of_a_pick_speaks_in_odds():
+    import re
+
+    said = []
+    for kind in ("use", "keep", "worse"):
+        words, _ = _pick_words(_two(), _gains(kind))
+        said += [words["line"], words["advice"], words["rule"], words["chance_words"]]
+    for text in said:
+        assert text and not re.search(r"\b\d+ in \d+\b|\bodds\b", text), text

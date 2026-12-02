@@ -1393,10 +1393,12 @@ class _Run:
         `tradeoff.json` judge them (`BalanceBook.progress`); `gain` is in the
         measure's `unit`, positive when better. No number of it is a score."""
         def nothing(why: str) -> dict[str, Any]:
-            return {"available": False, "why": why, "measures": [], "curve": 0, "ids": [], "best": {}, "series": []}
+            return self._with_picks({"available": False, "why": why, "measures": [], "curve": 0, "ids": [], "best": {},
+                                     "series": []})
 
         if not self._traded:
-            return nothing("the run trades no measures (evaluate.score.measures)")
+            return {"available": False, "why": "the run trades no measures (evaluate.score.measures)", "measures": [],
+                    "curve": 0, "ids": [], "best": {}, "series": []}
         if self.held:
             return nothing(HELD_OPEN)
         unfinished = "the starting point has not finished the full cases yet"
@@ -1430,7 +1432,7 @@ class _Run:
                 gain_pct = pct(m, [end])
                 best[m.kpi] = {"id": end, "gain": gain_pct if unit_of(m, start) == "log" else gains[end][m.kpi],
                                "gain_pct": gain_pct}
-        return {
+        return self._with_picks({
             "available": True,
             "why": "the combinations with full data that no other beats on every measure, beyond the noise; gains are "
                    "against the starting point",
@@ -1447,7 +1449,24 @@ class _Run:
                  "best_gain_pct": {m.kpi: pct(m, on) for m in measures}}
                 for number, on in rounds
             ],
-        }
+        })
+
+    def _with_picks(self, found: dict[str, Any]) -> dict[str, Any]:
+        """`found` with `picks`, the picks of the study the run is in (its `picks.json`, two folders up,
+        `harness.picks`): `{"allowed", "used": [{"n", "id", "decision", "comparison"}]}`; `null` when the
+        file cannot be read, and absent while it lists none."""
+        from evolvekit.confirm import PICKS_ALLOWED
+        from evolvekit.harness import picks
+
+        try:
+            entries = picks.entries(self.directory.parent.parent)
+        except picks.LedgerUnreadable:
+            return {**found, "picks": None}
+        if entries:
+            found["picks"] = {"allowed": PICKS_ALLOWED,
+                              "used": [{key: entry.get(key) for key in ("n", "id", "decision", "comparison")}
+                                       for entry in entries]}
+        return found
 
     def _curve_changed(self, generation: int) -> bool | None:
         """Whether a round added to the trade-off beyond the noise, as its

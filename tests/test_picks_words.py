@@ -1,0 +1,266 @@
+"""What a picked point's check says (task 7 of plan v2-1c): the verdict document, the run's status, the list card, the
+results and the report of a study whose run had picks, and `study verdict` and `study status`. All data is made up: the
+picks are checked through `test_picks_run`'s application, in this process."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from evolvekit.app import jobs, report, tries
+from evolvekit.app.server import _run_stamp
+from evolvekit.app.verdict import build_verdict
+from evolvekit.cli import main
+from evolvekit.confirm import PICKS_ALLOWED, pick_rule_words
+from evolvekit.harness import picks
+from evolvekit.harness.execute import read_job
+from evolvekit.harness.study import load_study
+from evolvekit.status import build_status
+from test_picks import ran  # noqa: F401  (a fixture)
+from test_picks_run import (KEEP, USE, World, execute_stop, pick, points, root, set_to, stops,  # noqa: F401  (fixtures)
+                            world)
+
+SLUG = "toy-depot"
+MEASURE_KEYS = {"kpi", "label", "unit", "direction", "role", "allowed", "allowed_pct", "mean_pct", "ci95_pct", "range90_pct",
+                "worst_pct", "chance", "chance_words", "gain_chance", "judged", "read_on", "compared_in", "difference"}
+USED_KEYS = {"n", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}
+PICK = ("Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick toy-depot <id>), or keep "
+        "today's settings.")
+
+
+def strict(document) -> str:
+    return json.dumps(document, allow_nan=False)
+
+
+def said_by(argv: list[str], capsys) -> list[str]:
+    capsys.readouterr()
+    assert main(argv) == 0
+    return capsys.readouterr().out.splitlines()
+
+
+# -- before a pick ----------------------------------------------------------------------------------
+
+
+def test_a_run_no_point_of_which_is_checked_says_to_pick_one(root):  # noqa: F811
+    document = build_verdict(root, "r1")
+    assert (document["decision"], document["line"], document["advice"]) == (
+        "skipped", "No point of the trade-off has been checked.", PICK)
+    assert document["picks"] == {"allowed": 3, "used": [], "left": 3} and document["pick"] is None
+    assert "measures" not in document and "rule" not in document
+    status = jobs.status(root, "r1", build_status)
+    assert status["sentence"] == "Finished: pick a point to check it on the held-back cases."
+    assert (status["can_pick"], status["picks"], status["can_check"]) == (True, document["picks"], False)
+    assert status["best"]["line"].endswith(" No point has been checked.")
+    assert "picks" not in build_status(root / "runs" / "r1")["progress"]["tradeoff"], "absent without entries"
+    results = jobs.results(root, "r1", build_status)
+    assert (results["final"]["line"], results["final"]["advice"]) == (document["line"], document["advice"])
+    assert results["final"]["roles"] is None and results["changed"] == [] and results["downloads"] == [
+        {"name": "report", "label": "The report as a file (report.html)"}]
+
+
+def test_a_torn_ledger_reads_as_no_picks_and_no_pick_possible(root):  # noqa: F811
+    (root / "picks.json").write_text("{", encoding="utf-8")
+    document = build_verdict(root, "r1")
+    assert document["picks"] is None and document["decision"] == "skipped"
+    assert document["advice"].startswith("Keep today's settings: toy-depot/picks.json cannot be read, so no point can be "
+                                         "checked: ")
+    status = jobs.status(root, "r1", build_status)
+    assert (status["picks"], status["can_pick"]) == (None, False)
+    assert status["sentence"] == "Finished: no point has been checked."
+    assert build_status(root / "runs" / "r1")["progress"]["tradeoff"]["picks"] is None
+    card = jobs.state_line(root, load_study(root), build_status)
+    assert card["picks_left"] is None and card["verdict"]["line"] == document["line"]
+    strict(document), strict(status), strict(card)
+
+
+# -- a use, then a keep -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def two_picks(root, world):  # noqa: F811
+    """Pick 1 says use, pick 2 keep: the run's standing pick is pick 1 (a later keep never hides an earlier use)."""
+    one, two = points(root)[:2]
+    set_to(world, USE)
+    pick(root, one)
+    set_to(world, KEEP)
+    pick(root, two)
+    assert [e["decision"] for e in picks.entries(root)] == ["use", "keep"]
+    return root
+
+
+def test_the_document_is_the_standing_pick_s(two_picks):
+    root = two_picks  # noqa: F811
+    document = build_verdict(root, "r1")
+    first, second = picks.entries(root)
+    comparison = json.loads((root / first["comparison"]).read_text(encoding="utf-8"))
+    result = comparison["per_candidate"][first["id"]]
+    assert (document["decision"], document["pick"]) == ("use", 1)
+    assert document["line"] == f"Use: {result['measures']['verdict']}."
+    assert document["advice"] == ("Use the settings of pick 1: they are probably better on cases the search never saw, "
+                                  "on the terms you set.")
+    assert document["rule"] == pick_rule_words(comparison["pick"]["level"])
+    assert "95 %" not in document["rule"] and "99.4 %" in document["rule"], "the level the comparison was declared with"
+    assert document["picks"]["allowed"] == PICKS_ALLOWED and document["picks"]["left"] == 1
+    used = document["picks"]["used"]
+    assert [set(u) for u in used] == [USED_KEYS, USED_KEYS]
+    assert [(u["n"], u["run"], u["id"], u["decision"], u["by"]) for u in used] == [
+        (1, "r1", first["id"], "use", "person"), (2, "r1", second["id"], "keep", "person")]
+    assert used[0]["line"] == document["line"] and used[1]["line"].startswith("Keep: ")
+    assert used[0]["at"] == first["finished_at"] and used[1]["roles"] == second["roles"]
+    rows = document["measures"]
+    assert [set(row) for row in rows] == [MEASURE_KEYS] * len(rows) and sum(row["read_on"] for row in rows) == 1
+    assert [row["kpi"] for row in rows] == ["total", "picked_count"] and all(row["judged"] for row in rows)
+    assert [row["role"] for row in rows] == ["must_gain", "may_lose"] and rows[1]["allowed_pct"] == pytest.approx(3.0)
+    read = next(row for row in rows if row["read_on"])
+    assert document["measure"] == {k: read[k] for k in ("kpi", "label", "unit", "direction")}
+    assert document["numbers_from"]["kpi"] == read["kpi"] and document["chance"] == read["chance"]
+    assert document["chance_words"] == read["chance_words"] and document["mean_pct"] == read["mean_pct"]
+    assert [row["name"] for row in document["by_case"]] == ["cases/s2.json", "cases/s3.json", "cases/s4.json"] or [
+        row["name"] for row in document["by_case"]] == ["s2", "s3", "s4"]
+    assert document["held_back"] == {"cases": 3, "runs_per_case": 3}
+    assert document["changed"], "the settings of pick 1 against the starting point's"
+    assert "why_keep" not in document
+    strict(document)
+
+
+def test_the_page_the_card_the_status_and_the_command_line_say_the_document_s_words(two_picks, capsys):
+    root = two_picks  # noqa: F811
+    document = build_verdict(root, "r1")
+    results = jobs.results(root, "r1", build_status)
+    final = results["final"]
+    assert (final["line"], final["advice"], final["decision"]) == (document["line"], document["advice"], "use")
+    assert final["roles"] == picks.entries(root)[0]["roles"] and final["picks"] == document["picks"]
+    assert final["recheck"] is None and "read_twice" not in final, "no check of a pick again (decision 19)"
+    assert results["changed"] and {d["name"] for d in results["downloads"]} > {"report"}
+    assert "was checked on 3 held-back cases" in results["summary_text"]
+    assert results["headline"] != document["line"] and "No point has been checked" not in results["headline"]
+    status = jobs.status(root, "r1", build_status)
+    assert status["sentence"] == "Finished." and status["picks"] == document["picks"] and status["can_pick"] is True
+    assert not status["best"]["line"].endswith("No point has been checked.")
+    card = jobs.state_line(root, load_study(root), build_status)
+    assert card["line"] == "finished · probably better on the terms you set (pick 1)"
+    assert (card["decision"], card["pick"], card["picks_left"]) == ("use", 1, 1)
+    assert (card["verdict"]["line"], card["verdict"]["advice"]) == (document["line"], document["advice"])
+    home = str(root.parents[1])
+    assert said_by(["study", "verdict", SLUG, "--home", home], capsys)[:2] == [document["line"], document["advice"]]
+    assert said_by(["study", "status", SLUG, "--home", home], capsys)[:3] == [card["line"], document["line"],
+                                                                                 document["advice"]]
+    page = jobs.report_html(results)
+    assert document["line"] in page and "The final check" in page
+    strict(results), strict(status), strict(card)
+
+
+def test_the_report_has_a_table_of_the_judged_measures_and_a_line_per_pick(two_picks):
+    root = two_picks  # noqa: F811
+    document = build_verdict(root, "r1")
+    text = report.render_report(document, jobs.results(root, "r1", build_status), root=root)
+    lines = text.splitlines()
+    assert lines[4] == document["line"] and document["advice"] in lines
+    assert "## Measures judged" in lines and "## Picks of this study" in lines
+    table = lines[lines.index("## Measures judged") + 2:]
+    assert table[0].startswith("| Measure | Role |") and len([row for row in table[2:4] if row.startswith("| ")]) == 2
+    picked = lines[lines.index("## Picks of this study") + 2:][:2]
+    assert picked == [f"- Pick {u['n']} ({u['id']}, run r1): {u['line']}" for u in document["picks"]["used"]]
+    assert "## What changed (recommended)" in lines
+    assert "Chance that every judged measure passes: " + document["chance_words"] + "." in text
+    assert not re.search(r"\b\d+ in \d+\b|\bodds\b", text)
+
+
+def test_a_keep_standing_pick_says_the_picks_left(root, world):  # noqa: F811
+    set_to(world, KEEP)
+    pick(root, points(root)[0])
+    document = build_verdict(root, "r1")
+    assert document["decision"] == "keep" and document["line"].startswith("Keep: ")
+    assert document["advice"].endswith(" You have 2 picks left.")
+    card = jobs.state_line(root, load_study(root), build_status)
+    assert card["line"] == "finished · not proven on the held-back cases (pick 1)" and card["tone"] == "warn"
+    for other in points(root)[1:3]:
+        pick(root, other)
+    document = build_verdict(root, "r1")
+    assert document["advice"].endswith(" The three picks are used; a new study that holds back other cases can check more.")
+    status = jobs.status(root, "r1", build_status)
+    assert status["can_pick"] is False and status["picks"]["left"] == 0
+
+
+# -- the study's picks, across runs -------------------------------------------------------------------
+
+
+def test_a_pick_in_one_run_changes_the_picks_left_on_the_card_of_another(root, world):  # noqa: F811
+    shutil.copytree(root / "runs" / "r1", root / "runs" / "r2")
+    study = load_study(root)
+    before = jobs.run_line(root, study, root / "runs" / "r2")
+    assert before["picks_left"] == 3 and before["decision"] == "skipped"
+    stamp = _run_stamp(root / "runs" / "r2")
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    assert _run_stamp(root / "runs" / "r2") != stamp, "the status document of r2 is built again"
+    after = jobs.run_line(root, study, root / "runs" / "r2")
+    assert after["picks_left"] == 2 and after["decision"] == "skipped", "a kept card is not read again"
+    other = build_verdict(root, "r2")
+    assert other["picks"]["left"] == 2 and other["pick"] is None and other["picks"]["used"][0]["run"] == "r1"
+    assert build_status(root / "runs" / "r2")["progress"]["tradeoff"]["picks"] == {
+        "allowed": 3, "used": [{"n": 1, "id": points(root)[0], "decision": "use",
+                                "comparison": "runs/r1/confirm/pick-1/comparison.json"}]}
+
+
+# -- while a pick is checked, and one not finished ----------------------------------------------------
+
+
+def test_while_a_pick_is_checked(root, world):  # noqa: F811
+    seen = {}
+
+    def look(w: World) -> None:
+        if len(w.runs) == 4 and not seen:
+            seen["status"] = jobs.status(root, "r1", build_status)
+            seen["card"] = jobs.run_line(root, load_study(root), root / "runs" / "r1", build_status)
+            seen["digest"] = tries.digest(root / "runs" / "r1")
+
+    set_to(world, USE)
+    world.on_run = look
+    pick(root, points(root)[0])
+    status, card = seen["status"], seen["card"]
+    assert status["phase"] == "check" and status["sentence"] == "Checking pick 1 of 3 on the held-back cases."
+    plan = read_job(root / "runs" / "r1")["plan"]
+    assert 0 < status["time"]["left_s"] <= 2 * plan["final_check_s"], "from the pick's start, twice its final check"
+    assert status["can_pick"] is False and status["can_check"] is False
+    assert " · checking pick 1 of 3" in card["line"] and card["check"]["done"] >= 1
+    assert seen["digest"]["check"] is None or seen["digest"]["check"]["chance"] is None
+    done = tries.digest(root / "runs" / "r1")["check"]
+    assert done is not None and done["pairs"] > 0 and done["chance"] is None, "no chance of the objective alone"
+
+
+def test_a_pick_not_finished_is_checked_before_anything_else(root, world):  # noqa: F811
+    set_to(world, USE)
+    world.on_run = lambda w: execute_stop(root) if len(w.runs) == 3 else None
+    job = pick(root, points(root)[0])
+    assert job["phase"] == "stopped" and job["final"]["pick"] == 1 and "comparison" not in job["final"]
+    status = jobs.status(root, "r1", build_status)
+    assert (status["can_check"], status["can_resume"], status["can_continue"], status["can_pick"]) == (
+        True, False, False, False)
+    document = build_verdict(root, "r1")
+    assert document["decision"] == "stopped" and document["line"] == "The final check was stopped before it finished."
+    assert document["picks"]["used"][0]["line"] is None and document["picks"]["left"] == 2
+
+
+# -- how long it took --------------------------------------------------------------------------------
+
+
+def test_a_trade_off_took_its_search_and_its_checks_not_the_days_between(two_picks):
+    root = two_picks  # noqa: F811
+    run = root / "runs" / "r1"
+    job = read_job(run)
+    start = datetime(2026, 11, 1, 8, 0, tzinfo=timezone.utc)
+    job.update(started_at=start.isoformat(), search_finished_at=(start + timedelta(minutes=30)).isoformat(),
+               finished_at=(start + timedelta(days=3)).isoformat())
+    (run / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    ledger = json.loads((root / "picks.json").read_text(encoding="utf-8"))
+    for entry, seconds in zip(ledger["entries"], (100.0, 20.0)):
+        entry["active_s"] = seconds
+    (root / "picks.json").write_text(json.dumps(ledger), encoding="utf-8")
+    assert build_verdict(root, "r1")["elapsed_s"] == pytest.approx(1800.0 + 120.0)
+    assert jobs.status(root, "r1", build_status)["time"]["used_s"] == pytest.approx(1920.0)
+    assert jobs.results(root, "r1", build_status)["context"]["took"] == "32 min"

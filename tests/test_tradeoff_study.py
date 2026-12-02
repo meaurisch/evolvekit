@@ -40,7 +40,8 @@ TWO = [LOWER_TOTAL, MORE_PICKED]
 CAPPED = [{**LOWER_TOTAL, "at_worst": "8 %"}, MORE_PICKED]
 THREE = [*TWO, {"kpi": "value_moved", "direction": "lower"}]
 LINE = "No point of the trade-off has been checked."
-ADVICE = "Keep today's settings for now: choosing a point and checking it comes with a later version."
+ADVICE = "Keep today's settings: a point is checked on at least two held-back cases, and this study holds back one."
+"""What to do: of this study, which holds back one case, no point can be picked (`verdict.pick_state`)."""
 SKIPPED = "no point of the trade-off has been checked"
 QUIET = {"log": lambda _m: None}
 
