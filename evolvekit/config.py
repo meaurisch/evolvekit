@@ -916,6 +916,8 @@ class MeasureConfig:
 
     `positive`: its value is above 0 by its nature, so a gain on it is read as
     a ratio. `says`: the words for people, empty for the KPI's own name.
+    `unit`: its own unit, words for people too (a gain in the measure's own
+    units is said in it), empty for none.
     `at_worst`: `(value, relative)`, the most a candidate may lose on it
     against the seed -- a fraction of the seed's value when relative, else in
     the KPI's own units."""
@@ -925,10 +927,11 @@ class MeasureConfig:
     positive: bool = False
     says: str = ""
     at_worst: tuple[float, bool] | None = None
+    unit: str = ""
 
     def describe(self) -> dict[str, Any]:
         return {
-            "kpi": self.kpi, "direction": self.direction, "positive": self.positive, "says": self.says,
+            "kpi": self.kpi, "direction": self.direction, "positive": self.positive, "says": self.says, "unit": self.unit,
             "at_worst": None if self.at_worst is None else {"value": self.at_worst[0], "relative": self.at_worst[1]},
         }
 
@@ -961,13 +964,16 @@ def _parse_measures(raw: Any) -> tuple[MeasureConfig, ...]:
     for index, item in enumerate(items):
         where = f"{path}[{index}]"
         data = _as_mapping(item, where)
-        _reject_unknown(data, {"kpi", "direction", "positive", "says", "at_worst"}, where)
+        _reject_unknown(data, {"kpi", "direction", "positive", "says", "unit", "at_worst"}, where)
         direction = _as_str(_require(data, "direction", where), f"{where}.direction")
         if direction not in DIRECTIONS:
             raise ConfigError(f"{where}.direction: must be 'maximize' or 'minimize', got {direction!r}")
         says = data.get("says", "")
         if not isinstance(says, str):
             raise ConfigError(f"{where}.says: expected words, got {says!r}")
+        unit = data.get("unit", "")
+        if not isinstance(unit, str):
+            raise ConfigError(f"{where}.unit: expected words, got {unit!r}")
         measures.append(
             MeasureConfig(
                 kpi=_as_str(_require(data, "kpi", where), f"{where}.kpi"),
@@ -975,6 +981,7 @@ def _parse_measures(raw: Any) -> tuple[MeasureConfig, ...]:
                 positive=_as_flag(data.get("positive", False), f"{where}.positive"),
                 says=says.strip(),
                 at_worst=_parse_at_worst(data.get("at_worst"), f"{where}.at_worst"),
+                unit=unit.strip(),
             )
         )
     names = [measure.kpi for measure in measures]

@@ -277,11 +277,28 @@ def test_a_traded_limit_in_the_measure_s_own_units_and_a_measure_of_the_study(tm
     assert config["evaluate"]["score"]["measures"] == [
         {"kpi": "total", "direction": "minimize", "positive": True, "says": "Total",
          "at_worst": {"value": 25.0, "relative": False}},
-        {"kpi": "heavy", "direction": "minimize", "positive": False, "says": "Weight of the heavy items"},
+        {"kpi": "heavy", "direction": "minimize", "positive": False, "says": "Weight of the heavy items", "unit": "kg"},
         {"kpi": "a_value", "direction": "maximize", "positive": False, "says": "Value of kind a"},
     ]
     assert "Goal: a trade-off between lowest Total, lowest Weight of the heavy items and highest Value of kind a. " in (
         config["problem"]["description"])
+
+
+def test_a_traded_measure_with_a_unit_compiles_with_it(tmp_path):
+    """Task 4 of plan v2-1d: a measure's own unit (the harness's `unit`) reaches the engine's measures, so the run's
+    status words a measure compared in its own units as `tradeoff.json` does; one without a unit compiles as before."""
+    import copy
+
+    manifest = copy.deepcopy(MANIFEST)
+    manifest["kpis"]["picked_count"]["unit"] = "items"
+    harness = load_harness(write_toy_harness(tmp_path / "h", manifest=manifest))
+    config, _ = _compile(tmp_path / "s", harness, _with(goal=TRADED, kpis={"picked_count": {"from": "harness"},
+                                                                          "total": {"from": "harness"}}))
+    measures = config["evaluate"]["score"]["measures"]
+    assert measures[0] == {"kpi": "picked_count", "direction": "maximize", "positive": False, "says": "Items picked",
+                           "unit": "items"}
+    assert "unit" not in measures[1], "no unit: as before"
+    assert build_config(config, base_dir=tmp_path).evaluate.score.measures[0].unit == "items"
 
 
 def test_the_description_says_the_trade_off(tmp_path, harness):
@@ -306,7 +323,7 @@ def test_a_folded_study_compiles_its_first_three_levels_to_the_engine_s_measures
     assert evaluate["score"] == {"measures": [
         {"kpi": "picked_count", "direction": "maximize", "positive": False, "says": "Items picked"},
         {"kpi": "total", "direction": "minimize", "positive": True, "says": "Total"},
-        {"kpi": "heavy", "direction": "minimize", "positive": False, "says": "Weight of the heavy items"},
+        {"kpi": "heavy", "direction": "minimize", "positive": False, "says": "Weight of the heavy items", "unit": "kg"},
     ]}, "no at_worst: what may be given up is the order itself"
     assert evaluate["stages"][-1]["normalize"] == "none"
     assert "a_value" in study_run["kpis"] and "a_value" not in json.dumps(evaluate["score"]), "recorded, never traded"

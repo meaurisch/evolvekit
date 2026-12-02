@@ -753,6 +753,24 @@ def test_a_measure_whose_starting_value_is_0_has_a_gain_and_no_percentage(tmp_pa
     assert "lateness up to 0.25 lower, cost up to 10.0 % lower than the starting point" in render_text(document)
 
 
+def test_a_measure_compared_in_its_own_units_has_its_unit(tmp_path):
+    """Task 4 of plan v2-1d (Decision 11): `progress.tradeoff.measures[].unit` is the measure's own unit, as the run
+    describes it (`run_started`), where it was empty: "%" for a measure compared in percent, else its unit, as
+    `tradeoff.document` words it, so the app, the CLI and `tradeoff.json` agree. Made up: lateness in stops."""
+    run = a_tradeoff_run(tmp_path / "run", [{"kpi": "late", "direction": "minimize", "says": "lateness", "unit": "stops"},
+                                            {"kpi": "cost", "direction": "minimize", "positive": True, "says": "cost",
+                                             "unit": "EUR"}],
+                         {"a": (1, {"late": -0.25, "cost": 100.0}), "b": (1, {"late": 0.5, "cost": 90.0})},
+                         starts={"late": 0.0, "cost": 100.0})
+    document = build_status(run)
+    found = document["progress"]["tradeoff"]
+    assert [(m["unit"], m["compared"]) for m in found["measures"]] == [("stops", "absolute"), ("%", "log")]
+    late, cost = (tradeoff.Measure("late", "lower", unit="stops"), tradeoff.Measure("cost", "lower", unit="EUR", positive=True))
+    start = tradeoff.Start("s", {"late": 0.0, "cost": 100.0})
+    assert [("%" if tradeoff.unit_of(m, start) == "log" else m.unit) for m in (late, cost)] == ["stops", "%"]
+    assert "lateness up to 0.25 stops lower, cost up to 10.0 % lower than the starting point" in render_text(document)
+
+
 def test_what_breaks_a_limit_or_was_stopped_is_not_on_the_curve_and_a_twin_with_full_data_is(tmp_path):
     twin = {"rejected": True, "behaviour_twin_id": "s", "competes": False}
     run = a_tradeoff_run(

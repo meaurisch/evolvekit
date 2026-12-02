@@ -1043,8 +1043,10 @@ much one run of a combination varies at the final stage: `stage`,
 `runs_per_candidate`, whose `best.replicates` is how many runs at the final
 stage the best's values are the mean of, and whose `progress.tradeoff` is the
 curve of a study that trades measures, with the best gain on each of them and
-how both grew round by round: `available`, `why`, `measures`, `curve`, `ids`,
-`best`, `series`, and `picks` once the study's `picks.json` lists one, `{"allowed", "used": [{"n", "id",
+how both grew round by round: `available`, `why`, `measures` (each `kpi`,
+`says`, `direction`, `unit` and `compared`: `unit` is `%` for a measure compared
+in percent, else the measure's own unit, as `tradeoff.json` words it, empty when
+it has none), `curve`, `ids`, `best`, `series`, and `picks` once the study's `picks.json` lists one, `{"allowed", "used": [{"n", "id",
 "decision", "comparison"}]}` of every pick in it (`null` when it cannot be read) -- also of those that spent none of
 the held-back cases the study holds now, so `allowed` minus their number is not the picks left: how many count and are
 left is the verdict's `picks` (`used`, `left`), counted by the held-back cases; `available: false` with a `why` for
