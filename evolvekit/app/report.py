@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from evolvekit.app.verdict import RANGE_NAME, number_text
+from evolvekit.app.verdict import RANGE_NAME, is_pick, number_text
 
 
 def _number(value: Any) -> str:
@@ -180,8 +180,9 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
     # (decision 15); a comparison written before A1 has only its 95 % interval, and keeps it.
     shown, range_name = ((verdict["range90_pct"], RANGE_NAME) if verdict.get("range90_pct") else
                          (verdict.get("ci95_pct"), "95 % interval"))
-    pick = "range_name" in verdict
-    if pick:  # a pick: its range at its own level, whose low end is its sentence's "at least"
+    # A pick by its own marks (`is_pick`), never by `measures`, which every finished document lists.
+    pick, ranged = is_pick(verdict), "range_name" in verdict
+    if ranged:  # a pick: its range at its own level, whose low end is its sentence's "at least"
         shown, range_name = verdict.get("range_pct"), verdict.get("range_name") or "range"
         if not shown and verdict.get("by_signs") and verdict.get("mean_pct") is not None:
             facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
@@ -189,12 +190,12 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
                          "no range.")
     if shown:
         low, high = shown
-        change = _sensed(verdict.get("mean_pct"), direction) if pick else _change(verdict.get("mean_pct"), direction)
+        change = _sensed(verdict.get("mean_pct"), direction) if ranged else _change(verdict.get("mean_pct"), direction)
         facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
                      f"{change}, {_between(low, high, direction)} ({range_name}).")
     if verdict.get("chance_words"):
         # A pick reads the smallest of its judged measures' chances: that each gains, or loses no more than allowed.
-        chance = "Smallest chance among the judged measures" if verdict.get("measures") else "Chance of a gain"
+        chance = "Smallest chance among the judged measures" if pick else "Chance of a gain"
         facts.append(f"{chance}: {verdict['chance_words']}.")
     reason = verdict.get("reason") or ""
     if reason and reason.lower() not in verdict.get("line", "").lower():
@@ -203,7 +204,7 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
         out += [""] + [f"- {fact}" for fact in facts]
     if verdict.get("rule"):
         out += ["", f"The rule: {verdict['rule']}"] + (["", verdict["chance_is"]] if verdict.get("chance_is") else [])
-    out += _measures_judged(verdict.get("measures") or [])
+    out += _measures_judged(verdict.get("measures") or []) if pick else []
     used = (verdict.get("picks") or {}).get("used") or []
     if used:
         # Every pick of the study that counts, whichever run it was of, each in its own check's line.
@@ -249,8 +250,8 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
         # A pick's column is the picked point, by its place; its outcome is on the measure the answer is read on.
         used = (verdict.get("picks") or {}).get("used") or []
         place = next((u.get("ordinal") or u.get("n") for u in used if u.get("n") == verdict.get("pick")), verdict.get("pick"))
-        best = f"Pick {place}" if verdict.get("measures") and place else "Best"
-        outcome = f"Outcome on {measure.get('label') or 'the measure'}" if verdict.get("measures") else "Outcome"
+        best = f"Pick {place}" if pick and place else "Best"
+        outcome = f"Outcome on {measure.get('label') or 'the measure'}" if pick else "Outcome"
         out += _table([*kind, "Case", f"Start{of}", f"{best}{of}",
                        f"Change in {measure.get('label') or 'the measure'} (mean of the paired runs)", outcome],
                       [[*([r.get("group") or ""] if kinds else []), r["name"], _number(r.get("start")),

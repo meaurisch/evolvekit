@@ -63,15 +63,11 @@ from typing import Any
 
 import yaml
 
-<<<<<<< HEAD
-from evolvekit.evaluate.tradeoff import GIVES_UP
-from evolvekit.leaderboard import competes, replay_veto
-=======
 from evolvekit.candidate import SEED_OPERATOR
+from evolvekit.evaluate.tradeoff import GIVES_UP
 from evolvekit.events import TERMINAL_EVENTS
 from evolvekit.harness.plan import RoundRecord, round_records
 from evolvekit.leaderboard import competes, rank, read_reevaluations, replay_veto, run_holdout_penalty, view_rows
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 from evolvekit.stats import log_gain, pct_from_log
 
 __all__ = ["Reading", "change_of", "digest", "number_of", "reading_of", "round_of", "tree_run"]
@@ -97,7 +93,6 @@ def tree_run(run_dir: Path) -> bool:
     return isinstance(problem, dict) and problem.get("tree") is not None
 
 
-<<<<<<< HEAD
 def _label(run_dir: Path) -> str:
     """The folder under `confirm/` of the run's check (`job.json`'s `check.label`): `final`, or a pick's own."""
     try:
@@ -108,19 +103,18 @@ def _label(run_dir: Path) -> str:
     return label if isinstance(label, str) and label and "/" not in label and "\\" not in label and ".." not in label else "final"
 
 
-def _stamp(run_dir: Path) -> tuple[Any, ...]:
-    """The size and time of every file the digest reads: its check's events by the label `job.json` names
-    (the label too), and the study's `picks.json`, two folders up."""
-    out: list[Any] = [_label(run_dir)]
-    for path in (*(run_dir / name for name in ("events.jsonl", "runs.jsonl", f"confirm/{out[0]}/events.jsonl", "job.json",
-                                               CONFIG)), run_dir.parent.parent / "picks.json"):
-=======
-def _stamp(run_dir: Path, names: tuple[str, ...] = (*READ_FILES, "confirm/final/events.jsonl", "job.json", CONFIG)
-           ) -> tuple[Any, ...]:
-    out = []
-    for name in names:
-        path = run_dir / name
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+def _stamp(run_dir: Path, names: tuple[str, ...] | None = None) -> tuple[Any, ...]:
+    """The size and time of the files `names` of the run's folder; by default of every file the digest
+    reads: its check's events by the label `job.json` names (the label too), and the study's `picks.json`,
+    two folders up."""
+    out: list[Any] = []
+    if names is not None:
+        paths = [run_dir / name for name in names]
+    else:
+        out.append(_label(run_dir))
+        paths = [*(run_dir / name for name in (*READ_FILES, f"confirm/{out[0]}/events.jsonl", "job.json", CONFIG)),
+                 run_dir.parent.parent / "picks.json"]
+    for path in paths:
         try:
             st = path.stat()
             out.append((st.st_size, st.st_mtime_ns))
@@ -609,7 +603,7 @@ def _build(run_dir: Path) -> dict[str, Any]:
     return {
         "available": True, "objective": objective, "minimize": minimize, "base": base,
         "full_stage": full_stage, "quick_cases": len(stage_cases.get(stage_order[0], ())) if stage_order else 0,
-        "cases": cases, "combinations": combos, "best": best, "best_line": _best_line(reading, goal),
+        "cases": cases, "combinations": combos, "best": best, "best_line": [] if traded else _best_line(reading, goal),
         "rounds": [{"round": r, "start_h": round(starts[r], 4), "start_s": starts_s[r]} for r in rounds],
         "running": sorted(running.values(), key=lambda r: r["since_h"]), "restarts": reading.restarts_h,
         "restarts_s": reading.restarts_s,

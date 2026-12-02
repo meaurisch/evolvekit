@@ -876,18 +876,29 @@
   "chance_words": "about 98 %",
   "changed": [
    {
+    "choices": [],
     "from": "3",
+    "high": 10.0,
     "label": "Threshold",
+    "low": 0.0,
     "name": "threshold",
     "to": "7.89119"
    },
    {
+    "choices": [],
     "from": "1",
+    "high": 2.0,
     "label": "Factor",
+    "low": 0.5,
     "name": "factor",
     "to": "0.693092"
    }
   ],
+  "check": {
+   "line": "3 held-back cases, 12 runs each, read once.",
+   "reads": 1,
+   "runs_per_case": 12
+  },
   "ci95_pct": [
    8.433329875383777,
    50.420502911704766
@@ -897,9 +908,19 @@
   "files": [
    "runs/r1/downloads/settings_json.json"
   ],
+  "found": {
+   "line": "The best was found in round 1 of 3. The last 2 rounds found nothing better.",
+   "of": 3,
+   "round": 1,
+   "rounds_since": 2
+  },
   "held_back": {
+   "better": 3,
    "cases": 3,
-   "runs_per_case": 12
+   "failed": 0,
+   "runs_per_case": 12,
+   "same": 0,
+   "worse": 0
   },
   "learned_from": {
    "cases": 2,
@@ -962,6 +983,30 @@
    "label": "Total",
    "unit": ""
   },
+  "measures": [
+   {
+    "best": 27.254821333333336,
+    "change_pct": 32.62174345659945,
+    "direction": "lower",
+    "goal": true,
+    "label": "Total",
+    "name": "total",
+    "outcome": "better",
+    "start": 39.666666666666664,
+    "unit": ""
+   },
+   {
+    "best": 2.0,
+    "change_pct": -39.42931357226202,
+    "direction": "higher",
+    "goal": false,
+    "label": "Items picked",
+    "name": "picked_count",
+    "outcome": "worse",
+    "start": 3.0,
+    "unit": ""
+   }
+  ],
   "numbers_from": {
    "deciding": true,
    "kpi": "total",
@@ -982,7 +1027,9 @@
   "run": "r1",
   "schema": 2,
   "study": "toy-depot",
+  "unchanged": [],
   "why_keep": "The answer is set by the held-back cases, not by the runs: hold back more cases for a firmer answer.",
+  "why_not_search": "The search showed 42.1 % on the cases it learned from, and it picked the best of many tries there; the held-back cases, which it never saw, are the answer: 32.6 %.",
   "worst_pct": 17.030144794974177
  },
  "run_test": {

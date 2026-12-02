@@ -31,12 +31,8 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import replace
-<<<<<<< HEAD
-from datetime import datetime, timezone
-from functools import partial
-=======
 from datetime import datetime, timedelta, timezone
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Iterator
 

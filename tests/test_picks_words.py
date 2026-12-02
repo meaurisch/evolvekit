@@ -15,7 +15,7 @@ from evolvekit.app import jobs, report, tries
 from evolvekit.app.server import _run_stamp
 from evolvekit.app.verdict import build_verdict
 from evolvekit.cli import main
-from evolvekit.confirm import PICKS_ALLOWED, pick_rule_words
+from evolvekit.confirm import PICK_CHANCE_IS, PICKS_ALLOWED, pick_rule_words
 from evolvekit.harness import picks
 from evolvekit.events import read_events
 from evolvekit.harness.execute import continue_study, read_job
@@ -124,7 +124,16 @@ def test_the_document_is_the_standing_pick_s(two_picks):
     assert document["chance_words"] == read["chance_words"] and document["mean_pct"] == read["mean_pct"]
     assert [row["name"] for row in document["by_case"]] == ["cases/s2.json", "cases/s3.json", "cases/s4.json"] or [
         row["name"] for row in document["by_case"]] == ["s2", "s3", "s4"]
-    assert document["held_back"] == {"cases": 3, "runs_per_case": 3}
+    held = document["held_back"]  # master's counts of the rows (stage 3a): of the measure the answer is read on
+    assert {key: held[key] for key in ("cases", "runs_per_case")} == {"cases": 3, "runs_per_case": 3}
+    assert sum(held[key] for key in ("better", "worse", "same", "failed")) == 3
+    rows = document["by_case"]
+    for outcome in ("better", "worse", "same", "failed"):
+        assert held[outcome] == sum(row["outcome"] == outcome for row in rows), outcome
+    # The rows are of the measure read on (items picked, about 0.15 % more), not of the first (total, about 5.8 % less).
+    assert read["kpi"] == document["numbers_from"]["kpi"] == "picked_count"
+    assert sum(row["change_pct"] for row in rows) / len(rows) == pytest.approx(read["mean_pct"], abs=0.01)
+    assert all(row["best"] > row["start"] for row in rows), "more items picked: higher is the measure's gain"
     assert document["changed"], "the settings of pick 1 against the starting point's"
     assert "why_keep" not in document
     strict(document)
@@ -156,6 +165,23 @@ def test_the_page_the_card_the_status_and_the_command_line_say_the_document_s_wo
     page = jobs.report_html(results)
     assert document["line"] in page and "The final check" in page
     strict(results), strict(status), strict(card)
+
+
+def test_a_trade_off_has_no_rule_before_a_pick_and_the_standing_pick_s_after(root, world):  # noqa: F811
+    """No rule decides a trade-off until a pick of it is checked: the status's `rule` and `rule_note` are None, as the
+    results' are. After a pick they are the standing pick's rule and what its chance is (`PICK_CHANCE_IS`), never the
+    one-measure rule's "chance of a gain", nor a sentence that reads every measure in the first one's direction."""
+    status, final = jobs.status(root, "r1", build_status), jobs.results(root, "r1", build_status)["final"]
+    assert (status["rule"], status["rule_note"]) == (None, None)
+    assert (final.get("rule"), final.get("rule_note")) == (None, None)
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    status, final = jobs.status(root, "r1", build_status), jobs.results(root, "r1", build_status)["final"]
+    document = build_verdict(root, "r1")
+    assert status["rule"] == final["rule"] == document["rule"] and status["rule"].startswith(pick_rule_words(0.99)[:40])
+    assert status["rule_note"] == final["rule_note"] == document["chance_is"] == PICK_CHANCE_IS
+    for words in (status["rule"], status["rule_note"]):
+        assert "chance of a gain" not in words and "items picked than" not in words, words
 
 
 def test_the_report_has_a_table_of_the_judged_measures_and_a_line_per_pick(two_picks):

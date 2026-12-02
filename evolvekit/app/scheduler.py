@@ -534,18 +534,6 @@ def _no_verdict(run_dir: Path, job: dict[str, Any]) -> bool:
     return planned > 0 and done >= planned
 
 
-<<<<<<< HEAD
-def _in_check(run_dir: Path, state: str | None) -> bool:
-    """A run in its final check, or launched for one and not yet saying so (`--check`, or the check of a
-    pick: `--pick`)."""
-    if state == "check":
-        return True
-    argv = (_read(run_dir / jobs.LAUNCH) or {}).get("argv")
-    return state == "starting" and isinstance(argv, list) and ("--check" in argv or "--pick" in argv)
-
-
-=======
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 def _hours(seconds: float) -> str:
     minutes = round(seconds / 60.0)
     return f"{minutes} min" if minutes < 90 else f"{seconds / 3600.0:.1f} h"

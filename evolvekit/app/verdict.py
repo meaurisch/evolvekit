@@ -37,34 +37,32 @@ only on a warm-started study whose final check answered, sets the same held-back
 those of the latest study that started from the harness defaults (`against_defaults_of`):
 information about the same runs, by the same rule, never another answer. `spent`, on a run
 with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
-<<<<<<< HEAD
-`{requests, line}` for a provider that counts requests. `tradeoff`, only on
-a run that trades measures, is its trade-off document in the study folder (None
-while it has none). Such a run also has `picks`, the study's (`pick_state`),
-and `pick`, the number of its standing pick (None without one). Until a pick of
-it is finished its decision is `skipped`, `measure` is the first of its
-measures, there is no `rule`, and nothing here speaks for any point; after, the
-document is its standing pick's check (`picks.answer`): its decision and line
-(`pick_line`), `measures` (each measure judged and reported, `_pick_measures`),
-`rule` at the level the comparison was declared with, `measure` and the numbers
-of the measure the answer is read on (`numbers_from`), its held-back rows and
-what its settings changed. The page
-=======
 `{requests, line}` for a provider that counts requests; both with `requests`,
 `tokens_in`, `tokens_out` and `tokens`, the two together.
+
+`tradeoff`, only on a run that trades measures, is its trade-off document in
+the study folder (None while it has none). Such a run also has `picks`, the
+study's (`pick_state`), and `pick`, the number of its standing pick (None
+without one). Until a pick of it is finished its decision is `skipped`,
+`measure` is the first of its measures, there is no `rule`, and nothing here
+speaks for any point; after, the document is its standing pick's check
+(`picks.answer`): its decision and line (`pick_line`), `measures` (each measure
+judged and reported, `_pick_measures`), `rule` at the level the comparison was
+declared with, `measure` and the numbers of the measure the answer is read on
+(`numbers_from`), its held-back rows and what its settings changed.
 
 What a finished run's page shows beside its answer is here too, all of it
 absent while the run is live and where its files do not say it: `found`
 (`found_of`), when the search found its best; `near` (`near_of`), how many
 combinations came about as close; `measures` (`measures_of`), every measure on
-the held-back cases; `held_back`'s counts of `by_case[].outcome`; `check`
+the held-back cases -- of a pick's check its own `measures` above stand in its
+place; `held_back`'s counts of `by_case[].outcome`; `check`
 (`check_of`), how much the final check ran; and `why_not_search`, on a `keep`,
 why the search's own figure is not the answer. `changed` has the range the
 study declared for each setting (`with_ranges`), and `unchanged` the labels of
 the settings that stayed. None of them has a say in `decision`, `line` or
 `advice`, and a kind of case whose answer the run still holds back has none
 that says anything of it (`withhold`). The page
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 (`jobs.results`), the command line and the report all render from it, so they
 cannot disagree.
 
@@ -104,14 +102,10 @@ from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, PI
                                t_cdf)
 from evolvekit.stats import Posterior, pct_from_log
 
-<<<<<<< HEAD
-__all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "converged_of", "how_it_ran", "time_note", "no_difference_line",
-           "number_text", "pick_line", "pick_state", "range90_of", "read_on_goal", "traded_elapsed", "why_keep"]
-=======
-__all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran",
-           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "rule_note", "rule_note_of", "rule_of", "rule_words", "tried_of", "why_keep",
+__all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran", "is_pick",
+           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "pick_line", "pick_state", "range90_of",
+           "read_on_goal", "rule_note", "rule_note_of", "rule_of", "rule_words", "traded_elapsed", "tried_of", "why_keep",
            "why_not_search", "with_ranges", "withhold", "withhold_results"]
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 
 SCHEMA = 2
 """Bumped when a key of the document changes meaning."""
@@ -282,10 +276,23 @@ def rule_words(summary: dict[str, Any] | None = None) -> str:
     return LEGACY_RULE_WORDS if summary and not is_posterior(summary) else RULE_WORDS
 
 
+def _pick_rule(result: dict[str, Any], comparison: dict[str, Any]) -> str:
+    """The rule of a pick's check (`result` its comparison's candidate): at the level its comparison was declared
+    with; of the search's own pick in the order of the goal's levels, saying that the order decides."""
+    return (pick_rule_words(float(result["measures"]["level"]))
+            + (LEVELS_PICK if (comparison.get("pick") or {}).get("by") == "levels" else ""))
+
+
 def rule_of(run_dir: Path, job: dict[str, Any], study: Any) -> str | None:
     """The rule that decides the run at `run_dir`, before its final check and after it (the status route's
-    `rule`); None when no case is held back and nothing was compared: then nothing decides."""
+    `rule`); None when no case is held back and nothing was compared: then nothing decides. A study that trades
+    measures has no rule until a pick of it is checked; then it is the standing pick's, the results' `final.rule`."""
     final = job.get("final") or {}
+    if getattr(study, "trades", False):
+        comparison = None if final.get("skipped") or final.get("stopped") else _check_of(run_dir, final)[0]
+        candidate = final.get("candidate") or next(iter((comparison or {}).get("per_candidate") or {}), None)
+        result = ((comparison or {}).get("per_candidate") or {}).get(candidate) or {}
+        return _pick_rule(result, comparison or {}) if isinstance(result.get("measures"), dict) else None
     comparison = None if final.get("skipped") or final.get("stopped") or job.get("phase") != "done" else _check_of(run_dir, final)[0]
     if comparison is None:
         return rule_words() if study.test else None
@@ -305,9 +312,12 @@ def rule_note(goal: dict[str, Any], what: str, *, several: bool = False) -> str:
 
 
 def rule_note_of(run_dir: Path, job: dict[str, Any], study: Any, goal: dict[str, Any]) -> str:
-    """`rule_note` of the run at `run_dir`."""
+    """`rule_note` of the run at `run_dir`; of a study that trades measures, what a pick's chance is
+    (`PICK_CHANCE_IS`): a pick's rule is the only one it has."""
     from evolvekit.app import jobs
 
+    if getattr(study, "trades", False):
+        return PICK_CHANCE_IS
     return rule_note(goal, jobs._what(study), several=len(study.goal) > 1 or jobs.bakeoff_refs_of(run_dir, job) is not None)
 
 
@@ -408,7 +418,7 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
         "range_name": None if row.get("by_signs") else pick_range_name(level),
         "tied": bool(row.get("tied")), "by_signs": bool(row.get("by_signs")),
         "chance": chance, "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
-        "rule": pick_rule_words(level) + (LEVELS_PICK if pick.get("by") == "levels" else ""),
+        "rule": _pick_rule(result, comparison),
         "numbers_from": {"measure": measures.get("read_on"), "kpi": row.get("kpi"), "role": row.get("role"),
                          "allowed": row.get("allowed"), "unit": row.get("unit")},
         "failed_more": _failed_of(result),
@@ -922,6 +932,14 @@ def _used(root: Path, entry: dict[str, Any], what: str) -> dict[str, Any]:
             "at": entry.get("finished_at") or entry.get("started_at")}
 
 
+def is_pick(document: dict[str, Any] | None) -> bool:
+    """Whether a verdict document (or the page's `final`) is a pick's check: by the pick's own marks, its
+    `numbers_from` naming the role of the measure the answer is read on, or the pick it checks (`pick`),
+    as `EK.isPick` reads them on the page. Never by `measures`, which every finished document lists."""
+    document = document or {}
+    return "role" in (document.get("numbers_from") or {}) or document.get("pick") is not None
+
+
 def pick_state(root: Path, run_dir: Path, study: Any, job: dict[str, Any], what: str = "settings") -> dict[str, Any]:
     """The study's picks as a run of it sees them: `picks` (`{"allowed", "used", "left"}` of the picks that
     spent one of its held-back cases, `picks.counting`; None when `picks.json` cannot be read), `standing`
@@ -1107,16 +1125,11 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
         document["rule"] = words.get("rule") or ""
         document["chance_is"] = PICK_CHANCE_IS
     document["by_case"] = _held_rows(result, held)
-<<<<<<< HEAD
-    # Not with goals in order of importance, nor of a pick: the range is the level the answer is read on, but
-    # the held-back rows can be another measure's, so "every case improved" would not be the one read.
-=======
     live = job.get("phase") in jobs.ACTIVE
     if named and not live:
         document["held_back"].update(_counts(document["by_case"]))
-    # Not with goals in order of importance: the range is the level the answer is read on, but the
-    # held-back rows are the first measure's, so "every case improved" would not be the level read.
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+    # Not with goals in order of importance, nor of a pick: the range is the level the answer is read on, but
+    # the held-back rows can be another measure's, so "every case improved" would not be the one read.
     why = (why_keep(document["decision"], words, document["by_case"], goal["direction"])
            if named and not candidates and not levels and "levels" not in result and "measures" not in result else "")
     if (job.get("check") or {}).get("limited_by") == "cases":
@@ -1131,11 +1144,15 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     if named and seed_row is not None and best_row is not None and getattr(study, "code", None) is None:
         document["unchanged"] = [c["label"] for c in changed if not c["changed"]]
     if not live:
-        more = {"found": found_of(run_dir, job, seed_row, best_row, decision),
-                "near": near_of(root, run_dir, study, job, goal, decision),
-                "measures": measures_of(study, harness, goal, document, candidate, check_runs or []),
-                "why_not_search": "" if job.get("bakeoff") else why_not_search(document, goal),
-                "check": check_of(run_dir, comparison, document["decision"])}
+        # A trade-off has no best the search found, nor one others came close to: no point of it is the
+        # search's answer, and a pick is read on several measures, its own `measures` (`_pick_measures`).
+        traded = bool(goal.get("tradeoff"))
+        more = {"found": None if traded else found_of(run_dir, job, seed_row, best_row, decision),
+                "near": None if traded else near_of(root, run_dir, study, job, goal, decision),
+                "measures": [] if judged else measures_of(study, harness, goal, document, candidate, check_runs or []),
+                "why_not_search": "" if job.get("bakeoff") or traded else why_not_search(document, goal),
+                "check": check_of(run_dir, comparison, document["decision"],
+                                  folder=(run_dir / final["comparison"]).parent if final.get("comparison") else None)}
         document.update({key: value for key, value in more.items() if value})
     if not named:
         # A bake-off with no branch shown ahead: no unnamed branch speaks for the run. Each branch's
@@ -1353,11 +1370,12 @@ def _measure_outcome(start: float | None, best: float | None, direction: str, ch
     return "same" if abs(change) < SAME_PCT else "better" if change > 0 else "worse"
 
 
-def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str) -> dict[str, Any] | None:
+def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str,
+             folder: Path | None = None) -> dict[str, Any] | None:
     """How much the final check ran, `{"elapsed_s", "runs_per_case", "reads", "line"}`: the seconds of the check
     that gave this answer (`progress.last_check`; None when its events are gone), its runs per held-back case and
     how often its answer was read (`comparison.json`'s `looks`). None without an answer, and for a check written
-    before it counted its reads."""
+    before it counted its reads. `folder` is the check's: `confirm/final/`, or a pick's `confirm/pick-<n>/`."""
     from evolvekit.app import progress, tries
 
     looks, cases = (comparison or {}).get("looks"), len((comparison or {}).get("instances") or [])
@@ -1365,7 +1383,7 @@ def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str) ->
     if decision in _NO_ANSWER or not isinstance(looks, int) or looks < 1 or not cases or not runs:
         return None
     spans = progress._try(lambda: progress.last_check(tries.reading_of(run_dir),
-                                                      tries.reading_of(run_dir / "confirm" / "final")), [])
+                                                      tries.reading_of(folder or run_dir / "confirm" / "final")), [])
     return {"elapsed_s": sum(span.seconds for span in spans) if spans else None, "runs_per_case": runs, "reads": looks,
             "line": _check_line(cases, runs, looks)}
 
@@ -1838,14 +1856,9 @@ def _verdict_at(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[s
     candidate = str(final.get("candidate") or "")
     held = _by_case(run_dir, read_on_goal(goal, comparison, candidate), "", "", candidate, check_runs, learned=False)["held"]
     return _document(root, run_dir, study, harness, job, words, comparison, held,
-<<<<<<< HEAD
-                     _changed(root, study, harness, seed, best), _run_facts(run_dir, job), _learned_pct(seed, best, goal),
-                     baseline=baseline, check_runs=check_runs, picked=picked)
-=======
                      with_ranges(root, run_dir, study, harness, _changed(root, study, harness, seed, best)),
                      _run_facts(run_dir, job), _learned_pct(seed, best, goal),
-                     baseline=baseline, check_runs=check_runs)
->>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+                     baseline=baseline, check_runs=check_runs, picked=picked)
 
 
 # ---------------------------------------------------------------------------
