@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from evolvekit.app import AppError, jobs
+from evolvekit.app.verdict import is_pick
 
 __all__ = ["PER_GROUP_COMPARE", "compare"]
 
@@ -58,9 +59,10 @@ def _side(home: Any, ref: str, document_of: jobs.DocumentOf) -> dict[str, Any]:
         "headline": data["headline"],
         "final": {**{key: final.get(key) for key in ("state", "decision", "line", "advice", "chance", "ci95", "range90", "mean", "n",
                                                        "worst_pct", "posterior")},
-                  # a pick's check: its chance in the verdict's own words, at the comparison's own level
-                  **({key: final.get(key) for key in ("chance_words", "numbers_from", "failed_more")}
-                     if "role" in (final.get("numbers_from") or {}) else {})},
+                  # a pick's check: its chance in the verdict's own words, at the comparison's own level, and the
+                  # pick and the study's picks, for its head ("Pick 2 of 3: Use")
+                  **({key: final.get(key) for key in ("chance_words", "numbers_from", "failed_more", "pick", "picks")}
+                     if is_pick(final) else {})},
         "improvement_pct": data.get("improvement_pct"), "phase": data.get("phase"),
         "held": [{key: row.get(key) for key in ("case", "start", "best", "change_pct")} for row in data["by_case"]["held"]],
         "changes": [{key: change.get(key) for key in ("name", "label", "old_text", "new_text", "changed")}

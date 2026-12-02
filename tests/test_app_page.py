@@ -3472,6 +3472,41 @@ def test_the_study_page_of_a_trade_off_names_the_measure_of_a_figure_and_no_best
     assert STUDY_PAGE.count("of: (S.goalOf() || {}).first") == 1, "a setting's panel"
 
 
+def test_a_side_of_compare_that_is_a_pick_heads_with_the_pick_s_own_words():
+    """Task 4 of plan v2-1d: a side whose check is a pick (known by `numbers_from.role`, or by `pick`; never by
+    `measures`) heads with its place among the picks and its decision, "Pick 2 of 3: Use", never the one-measure
+    headline ("4.20 % better on total"), whose measure is not what a pick is judged on. A one-measure side keeps its words.
+    Made up: pick 2 of the run, its place 2 of 3."""
+    pick = json.dumps({"state": "confirmed", "decision": "use", "chance": 0.996, "chance_words": "99.6 %", "n": 4,
+                       "mean": 4.2, "line": "Use: total gains at least 1.1 %, items picked loses at most 0.4 %.",
+                       "numbers_from": {"measure": 1, "kpi": "total", "role": "must_gain", "allowed": None,
+                                        "unit": "percent"},
+                       "pick": 2, "picks": {"allowed": 3, "left": 1, "used": [{"n": 1, "ordinal": 1, "decision": "keep"},
+                                                                              {"n": 2, "ordinal": 2, "decision": "use"}]}})
+    out = _node(_page_function(COMPARE_PAGE, "sideKind"), _page_function(COMPARE_PAGE, "checked"),
+                _page_function(COMPARE_PAGE, "answer"), f"""
+      var f = {pick}, goal = {{ says: "total and items picked", direction: "lower", tradeoff: true }};
+      var side = function (g) {{ return {{ final: Object.assign({{}}, f, g), what: "settings", goal: goal }}; }};
+      var byPick = Object.assign({{}}, f, {{ numbers_from: {{ measure: 1, kpi: "total", unit: "percent" }} }});
+      var torn = Object.assign({{}}, f, {{ picks: null }});
+      process.stdout.write(JSON.stringify({{
+        use: answer(side({{}})), keep: answer(side({{ decision: "keep", state: "unclear" }})),
+        worse: answer(side({{ decision: "worse", state: "worse" }})),
+        same: answer(side({{ decision: "keep", state: "same", chance: null, chance_words: "", mean: null,
+                            line: "No run told the new settings from today’s." }})),
+        by_pick: answer({{ final: byPick, what: "settings", goal: goal }})[1],
+        torn: answer({{ final: torn, what: "settings", goal: goal }})[1],
+        one: answer({{ final: {{ state: "confirmed", decision: "use", mean: 4.2, chance: 0.99, n: 4, posterior: true }},
+                      what: "settings", goal: {{ says: "tour length", direction: "lower" }} }})[1] }}));""")
+    assert out["use"] == ["use", "Pick 2 of 3: Use", "Smallest chance among the judged measures: 99.6 % · 4 held-back cases"]
+    assert out["keep"][:2] == ["keep", "Pick 2 of 3: Keep"] and out["worse"][:2] == ["worse", "Pick 2 of 3: Worse"]
+    assert out["same"] == ["keep", "Pick 2 of 3: Keep", "No run told the new settings from today’s."]
+    assert out["by_pick"] == "Pick 2 of 3: Use", "known by `pick` too"
+    assert out["torn"] == "The pick: Use", "picks.json torn: no place said, no number made up"
+    assert "%" not in "".join(out["use"][:2]) and "lower" not in out["use"][1]
+    assert out["one"] == "4.20 % better on tour length (lower)", "a one-measure side keeps master's headline"
+
+
 def test_compare_says_that_a_trade_off_has_no_checked_point():
     out = _node(*(_page_function(COMPARE_PAGE, name) for name in ("sideKind", "checked", "answer", "overlap", "goalText",
                                                                   "verdictHead")), """

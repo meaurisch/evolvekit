@@ -3340,10 +3340,13 @@ before a point is picked. Nothing is spent or written.
   `can_pick` (whether a point of it can be picked now), and `can_check` while a pick
   of it is not finished; a finished card has `picks_left` and, once one is checked,
   `pick`. `results`' `final` has `roles`, `pick` and `picks`; a side of `compare`
-  whose answer is a pick's check also has `final.chance_words`, `numbers_from` and
-  `failed_more`. The Study and Compare pages caption a pick's chance with
+  whose answer is a pick's check (by `numbers_from.role` or `pick`) also has
+  `final.chance_words`, `numbers_from`, `failed_more`, `pick` and `picks`, the
+  verdict's. The Study and Compare pages caption a pick's chance with
   `chance_words` ("Smallest chance among the judged measures: 98.9 %"), never with
-  a one-measure check's 95 % words. The time such a run
+  a one-measure check's 95 % words, and Compare heads such a side with the pick's
+  place and its decision ("Pick 2 of 3: Use"; "The pick: Use" when `picks` cannot
+  say its place), never one measure's figure. The time such a run
   took is its search plus the active seconds of its picks' checks.
 
 #### The level of a pick

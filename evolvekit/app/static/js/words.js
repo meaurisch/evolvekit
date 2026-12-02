@@ -84,6 +84,14 @@
       read on (goals in order name a level instead). */
   EK.isPick = function (f) { return !!(f && f.numbers_from && "role" in f.numbers_from); };
 
+  /** A pick's head: its place among the picks that count (`ordinal` of its entry in `picks.used`, whose `n` is
+      `pick`) and its decision, "Pick 2 of 3: Use"; "The pick: Use" when the ledger (`picks`) does not say its place. */
+  EK.pickHead = function (f) {
+    var picks = f.picks || {}, own = (picks.used || []).filter(function (u) { return u.n === f.pick; })[0];
+    var place = own && picks.allowed ? "Pick " + (own.ordinal || own.n) + " of " + picks.allowed : "The pick";
+    return place + ": " + ({ use: "Use", worse: "Worse" }[f.decision] || "Keep");
+  };
+
   /** A pick's chance (`EK.isPick`): the smallest of its judged
       measures' chances in the server's own words (`chance_words`, at the comparison's own level), never
       a level or a rounding made here; "" without them. */

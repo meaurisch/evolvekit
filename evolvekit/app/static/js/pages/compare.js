@@ -17,13 +17,17 @@
     if (!checked(s)) {
       return [kind, (s.improvement_pct != null ? EK.capital(EK.better(s.improvement_pct)) : "A number") + ", not checked", "On its own study cases"];
     }
+    // A pick's check, as `verdict.is_pick` knows it: by `numbers_from.role` or by the pick it checks, never by `measures`.
+    var pick = EK.isPick(f) || f.pick != null;
     // No run told the change from today's: the verdict's own line, and no figure.
-    if (f.state === "same") return [kind, f.line, EK.keepWords({ what: s.what }) + "."];
-    var w = EK.answerWords({ decision: f.decision, mean: f.mean, ci95: f.ci95, chance: f.chance, what: s.what, goal: s.goal });
+    if (f.state === "same") return pick ? [kind, EK.pickHead(f), f.line] : [kind, f.line, EK.keepWords({ what: s.what }) + "."];
+    // A pick is judged on several measures: its head is its own words, never one measure's figure.
+    var head = pick ? EK.pickHead(f)
+      : EK.answerWords({ decision: f.decision, mean: f.mean, ci95: f.ci95, chance: f.chance, what: s.what, goal: s.goal }).head;
     // A pick's chance in the server's own words (`chance_words`, at its comparison's own level), never the 95 % rule's.
-    var chance = EK.isPick(f) ? EK.pickChance(f) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
+    var chance = pick ? EK.pickChance(f) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
     var sub = chance + (f.n ? (chance ? " · " : "") + EK.plural(f.n, "held-back case") : "");
-    return [kind, w.head, sub];
+    return [kind, head, sub];
   }
   function overlap(a, b) { return a && b && a[0] <= b[1] && b[0] <= a[1]; }
   /** A side's range -- the 90 % range, or a run written before A1's own 95 % range -- the band and its

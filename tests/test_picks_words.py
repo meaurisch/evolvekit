@@ -550,6 +550,9 @@ def test_a_side_of_compare_that_is_a_pick_has_the_verdict_s_chance_words(two_pic
     side = compare.compare(Home(root.parents[1]), f"{SLUG}/r1", f"{SLUG}/r1", build_status)["a"]["final"]
     assert side["chance_words"] == document["chance_words"] and side["chance_words"]
     assert side["numbers_from"] == document["numbers_from"] and "role" in side["numbers_from"]
+    # Task 4 of plan v2-1d: the pick and the study's picks, the verdict's, so the side heads "Pick 1 of 3: Use".
+    assert (side["pick"], side["picks"]) == (document["pick"], document["picks"]) and side["pick"] == 1
+    assert side["picks"]["allowed"] == PICKS_ALLOWED and side["picks"]["used"][0]["ordinal"] == 1
 
 
 def test_a_pick_is_said_by_its_place_among_the_picks_that_count(root, world, capsys):  # noqa: F811

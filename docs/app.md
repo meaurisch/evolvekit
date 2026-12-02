@@ -1098,11 +1098,14 @@ probably better on the terms you set (pick 1)", "finished · not proven on the
 held-back cases (pick 1)" or "finished · worse on the held-back cases (pick 1)";
 `results`' `final` has `roles` (the standing pick's, else `null`), `pick` and
 `picks`, and no `recheck`: a pick is not checked again. A side of `compare`
-whose answer is a pick's check has, in `final`, also `chance_words`,
-`numbers_from` and `failed_more`, the verdict's; the Study and Compare pages
-caption a pick's chance with `chance_words` ("Smallest chance among the judged
-measures: 98.9 %", at the comparison's own level), never with the 95 % words of a
-one-measure check. A card's "(pick 1)" and every other sentence name a pick by its
+whose answer is a pick's check (by `numbers_from.role` or `pick`) has, in
+`final`, also `chance_words`, `numbers_from`, `failed_more`, `pick` and `picks`,
+the verdict's; the Study and Compare pages caption a pick's chance with
+`chance_words` ("Smallest chance among the judged measures: 98.9 %", at the
+comparison's own level), never with the 95 % words of a one-measure check, and
+Compare heads such a side with the pick's place and its decision ("Pick 2 of 3:
+Use"; "The pick: Use" when `picks` cannot say its place), never one measure's
+figure. A card's "(pick 1)" and every other sentence name a pick by its
 place among the picks that count (`ordinal`); `pick` and `n` are keys. While a pick is
 checked, the tries' `check` is read from its own folder and has no chance: the
 objective alone is none of its answer. `goal`, wherever it is (`status`,
