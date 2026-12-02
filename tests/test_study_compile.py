@@ -374,3 +374,10 @@ def test_an_unfolded_study_s_copy_is_its_file(tmp_path, harness):
     (root / "study.yaml").write_text(yaml.safe_dump(EXAMPLE, sort_keys=False) + "# kept\n", encoding="utf-8")
     run_dir = write_run(Study.parse(EXAMPLE), harness, PLAN, root, "r1")
     assert (run_dir / "study.yaml").read_bytes() == (root / "study.yaml").read_bytes()
+
+
+def test_a_file_with_an_empty_pick_is_written_whole_and_never_names_pick_twice(tmp_path, harness):
+    text = yaml.safe_dump(Study.parse(_with(cases__test=["cases/d.json", "cases/e.json"])).to_yaml(), sort_keys=False)
+    root, pinned, read, study = _pinned(tmp_path, harness, text + "pick:\n")
+    assert read == study and read.pick == "levels"
+    assert pinned.count("pick:") == 1 and pinned.startswith("study: 1\n"), "written whole, one pick"

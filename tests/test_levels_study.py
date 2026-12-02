@@ -422,7 +422,7 @@ def test_one_held_back_case_ends_the_run_done(bend_root):
     study = execute.run_study_of(bend_root, run)
     study.test = study.test[:1]
     save_study(study, run)
-    assert _refused(bend_root)["skipped"] == "a point is checked on at least two held-back cases, and this study holds back 1"
+    assert _refused(bend_root)["skipped"] == "a point is checked on at least two held-back cases, and this study holds back one"
 
 
 def test_held_back_cases_that_share_content_end_the_run_done(bend_root):

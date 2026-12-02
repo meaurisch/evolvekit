@@ -442,7 +442,7 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     different = _different(cases)
     if different < MIN_CASES:
         raise PickRefused(f"a point is checked on at least {_WORDS[MIN_CASES]} held-back cases, and this study holds back "
-                          f"{different or 'none'}")
+                          f"{_WORDS.get(different, different) if different else 'none'}")
     for case in cases:
         if case["digest"] is None:
             raise PickRefused(f"held-back case {case['name']} cannot be read, so no point can be checked")

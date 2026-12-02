@@ -513,15 +513,21 @@ FOLDED = "pick: levels\n"
 def _pin(study: Study, source: Path, run_dir: Path) -> None:
     """The run's copy of `study.yaml` (`source`) as it was when it started. Of a study folded into a trade-off
     of its levels (`pick: levels`) that its file does not say, the copy is the file and the line `FOLDED`,
-    when that reads as `study`; else `study` written whole. A copy of goals in order without `pick` is a run
-    from before the folding, and reads as one."""
+    when that reads as `study` and the file names no `pick` of its own (the line would make it twice); else
+    `study` written whole. A copy of goals in order without `pick` is a run from before the folding, and reads
+    as one."""
     if study.pick != "levels":
         shutil.copyfile(source, run_dir / "study.yaml")
         return
     from evolvekit.harness.study import save_study
 
     text = source.read_bytes().decode("utf-8")
-    for pinned in (text, text + ("" if text.endswith("\n") or not text else "\n") + FOLDED):
+    try:
+        said = yaml.safe_load(text)
+    except yaml.YAMLError:
+        said = None
+    names_pick = isinstance(said, dict) and "pick" in said  # also `pick:` with nothing after it
+    for pinned in (text,) if names_pick else (text, text + ("" if text.endswith("\n") or not text else "\n") + FOLDED):
         try:
             same = Study.parse(yaml.safe_load(pinned)) == study
         except (HarnessError, yaml.YAMLError, ValueError, TypeError):

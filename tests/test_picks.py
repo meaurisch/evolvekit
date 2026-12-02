@@ -481,7 +481,7 @@ def test_a_run_that_cannot_be_picked_from_is_refused(root, tmp_path):
 
     cases = yaml.safe_load(text)["cases"]
     at_least = "a point is checked on at least two held-back cases, and this study holds back "
-    assert with_(cases={**cases, "test": ["cases/s2.json"]}) == f"{at_least}1"
+    assert with_(cases={**cases, "test": ["cases/s2.json"]}) == f"{at_least}one"
     assert with_(cases={**cases, "test": []}) == f"{at_least}none"
     assert with_(goal={"levels": [LOWER_TOTAL]}) == "this run has one goal, so its final check is the check"
     assert "searched each kind of case on its own" in with_(per_group=True)
@@ -665,7 +665,7 @@ def test_held_back_cases_of_one_content_are_one(root):
     point = some_point(root)
     for n in (3, 4):
         shutil.copy(root / "cases" / "s2.json", root / "cases" / f"s{n}.json")
-    assert refused(root, point) == "a point is checked on at least two held-back cases, and this study holds back 1"
+    assert refused(root, point) == "a point is checked on at least two held-back cases, and this study holds back one"
 
 
 SAME = "keep only one of each in the study before a point is picked"
@@ -690,7 +690,7 @@ def test_held_back_cases_that_share_content_are_refused(root):
                                     f"cases/s3.json, cases/s5.json and cases/s6.json; {SAME}")
     for n in (3, 5, 6):
         shutil.copy(root / "cases" / "s2.json", root / "cases" / f"s{n}.json")
-    assert refused(root, point) == "a point is checked on at least two held-back cases, and this study holds back 1"
+    assert refused(root, point) == "a point is checked on at least two held-back cases, and this study holds back one"
 
 
 def test_a_plan_over_held_back_cases_that_share_content_is_never_declared(root):

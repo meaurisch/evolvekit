@@ -469,9 +469,14 @@ def test_a_template_of_levels_compiles_both_ways(tmp_path, monkeypatch):
 
     seen = []
     own = compiling.compile_study
-    monkeypatch.setattr(compiling, "compile_study", lambda study, *a, **k: seen.append(study.pick) or own(study, *a, **k))
+    monkeypatch.setattr(compiling, "compile_study",
+                        lambda study, *a, **k: seen.append((study.pick, study.test)) or own(study, *a, **k))
     templates = {"two": {**TEMPLATES["values"], "goal": {"levels": [
         {"kpi": "picked_count", "direction": "higher", "equal_within": "10 %"}, {"kpi": "total", "direction": "lower"}]},
         "kpis": {"picked_count": {"from": "harness"}, "total": {"from": "harness"}}}}
     load_harness(write_toy_harness(tmp_path / "toy", templates=templates))
-    assert seen == ["", "levels"]
+    assert seen == [("", []), ("levels", ["cases/c.case", "cases/d.case"])], "stand-in held-back cases for the fold only"
+    seen.clear()
+    load_harness(write_toy_harness(tmp_path / "one", templates={"one": TEMPLATES["tune"], "trade": {
+        **TEMPLATES["values"], "goal": TRADED}}))
+    assert seen == [("", []), ("", [])], "a template that does not fold compiles as written, with no held-back case"

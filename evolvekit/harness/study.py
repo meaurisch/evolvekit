@@ -1134,15 +1134,19 @@ def check_templates(harness: Harness) -> None:
         study.application_path = str(Path.home() / "application")  # never started: only its form counts here
         if study.code is not None:
             study.code.repo = str(Path.home() / "source")  # a stand-in too: a study records its own
-        study.training, study.test = ["cases/a.case", "cases/b.case"], ["cases/c.case", "cases/d.case"]
-        problems = study_problems(study, harness, for_search=False)
+        study.training = ["cases/a.case", "cases/b.case"]
+        # Stand-in held-back cases only where the folded way needs them: as written, a template compiles as it did.
+        held = ["cases/c.case", "cases/d.case"]
+        problems = study_problems(replace(study, test=held) if study.pick == "levels" else study, harness,
+                                  for_search=False)
         if problems:
             raise HarnessError(f"{where}: {problems[0]}")
         # Goals in order compile both ways: as a trade-off of their levels when a study of them folds
         # (`fold`), and as goals in order when it cannot (one held-back case, a schedule, ...).
         ways = [study]
-        if not study.measures and len(study.goal) >= 2 and fold_problem(study, harness) is None:
-            ways = [replace(study, pick=""), replace(study, pick="levels")]
+        folded = replace(study, test=held, pick="levels")
+        if not study.measures and len(study.goal) >= 2 and fold_problem(folded, harness) is None:
+            ways = [replace(study, pick=""), folded]
         for way in ways:
             try:
                 compile_study(way, harness, Plan.fixed(), bakeoff=True)
