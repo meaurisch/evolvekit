@@ -329,3 +329,149 @@ def test_a_template_may_name_the_measures_to_trade_off(tmp_path):
                          ids=lambda p: p.parent.name)
 def test_every_shipped_template_still_has_no_problem(folder):
     check_templates(load_harness(folder.parent, check_templates=False))
+
+
+# -- pick: who picks the first point, and goals in order folded (Task 6 of plan v2-1c) ------------------
+
+def _levels(test=("cases/d.json", "cases/e.json", "cases/f.json"), **changes):
+    """The example's two levels, with three held-back cases: a study that folds."""
+    return _with(cases={"training": EXAMPLE["cases"]["training"], "test": list(test)}, **changes)
+
+
+def test_pick_is_read_written_and_left_out_when_not_said(tmp_path):
+    study = Study.parse(_levels(pick="levels"))
+    assert study.pick == "levels" and study.to_yaml()["pick"] == "levels"
+    assert list(study.to_yaml()).index("pick") == list(study.to_yaml()).index("goal") + 1
+    save_study(study, tmp_path)
+    assert load_study(tmp_path) == study
+    assert "pick" not in Study.parse(EXAMPLE).to_yaml() and Study.parse(EXAMPLE).pick == ""
+
+
+def test_pick_is_a_key_of_a_template_and_of_a_saved_step(tmp_path):
+    from evolvekit.app import store
+    from evolvekit.harness.study import TEMPLATE_KEYS
+
+    assert "pick" in TEMPLATE_KEYS and "pick" in store.STEP_KEYS and "pick" in store.OPTIONAL_KEYS
+    templates = {"trade": {**TEMPLATES["values"], "goal": TRADED, "pick": "bend"}}
+    found = load_harness(write_toy_harness(tmp_path / "toy", templates=templates))
+    assert study_from_template(found, "trade", "x").pick == "bend"
+    assert study_from_template(found, None, "x").pick == ""
+
+
+def test_what_a_study_trades():
+    measures, levels = Study.parse(_trading()), Study.parse(_levels())
+    assert measures.trades and measures.traded == measures.measures
+    assert not levels.trades and levels.traded == []
+    folded = Study.parse(_levels(pick="levels"))
+    assert folded.trades and folded.traded == [GoalMeasure("picked_count", "higher"), GoalMeasure("penalty", "lower")]
+    four = Study.parse(_levels(pick="levels", goal={"levels": [
+        {"kpi": k, "direction": "lower", "equal_within": "1 %"} for k in ("total", "picked_count", "heavy")]
+        + [{"kpi": "a_value", "direction": "lower"}]}))
+    assert [m.kpi for m in four.traded] == ["total", "picked_count", "heavy"], "the fourth level is never traded"
+    assert all(m.at_worst is None for m in four.traded)
+
+
+ONE_LEVEL = {"levels": [{"kpi": "total", "direction": "lower"}]}
+SATURDAYS = {"windows": [{"days": ["sat"], "from": "08:00", "to": "20:00"}]}
+
+
+@pytest.mark.parametrize("changes, problem", [
+    ({"pick": "maybe"}, "pick: must be 'wait', 'bend' or 'levels', got 'maybe'"),
+    ({"pick": "levels", "goal": ONE_LEVEL}, "pick: says which point of a trade-off is checked first; this goal has none"),
+    ({"pick": "bend", "goal": ONE_LEVEL}, "pick: says which point of a trade-off is checked first; this goal has none"),
+    ({"pick": "levels", "goal": TRADED},
+     "pick: levels picks the first point in the order of goal.levels, and this goal trades measures; pick wait or bend"),
+    ({"pick": "wait"}, "pick: wait is for a goal of measures; a goal of levels picks the first point in its order "
+                       "(pick: levels), or leave pick out"),
+    ({"pick": "bend"}, "pick: bend is for a goal of measures; a goal of levels picks the first point in its order "
+                       "(pick: levels), or leave pick out"),
+    ({"pick": "levels", "per_group": True},
+     "pick: levels: goals in order and a run per kind of case are not searched as a trade-off yet"),
+    ({"pick": "levels", "schedule": SATURDAYS}, "pick: levels: goals in order and a schedule are not searched as a "
+                                                "trade-off yet"),
+    ({"pick": "levels", "test": ["cases/d.json"]},
+     "pick: levels: a point is checked on at least two held-back cases, and this study holds back one"),
+])
+def test_a_pick_that_does_not_go_with_the_study_is_a_problem(tmp_path, harness, changes, problem):
+    changes = dict(changes)
+    document = _levels(changes.pop("test", ("cases/d.json", "cases/e.json", "cases/f.json")), **changes)
+    found = study_problems(Study.parse(document), harness, root=_study_folder(tmp_path, document))
+    assert problem in found and sum(p.startswith("pick") for p in found) == 1, found
+
+
+def test_pick_goes_with_its_goal(tmp_path, harness):
+    for document in (_levels(pick="levels"), _levels(goal=TRADED, pick="wait"), _levels(goal=TRADED, pick="bend")):
+        assert study_problems(Study.parse(document), harness, root=_study_folder(tmp_path, document)) == []
+
+
+def _moved_levels(**changes) -> dict:
+    document = _levels(goal={"levels": [{"kpi": "value_moved", "direction": "lower", "equal_within": 1},
+                                        {"kpi": "total", "direction": "lower"}]}, **changes)
+    document["kpis"]["value_moved"] = {"from": "harness"}
+    return document
+
+
+def test_a_level_the_data_changes_move_refuses_an_explicit_pick_of_levels(tmp_path, harness):
+    document = _moved_levels(pick="levels")
+    found = study_problems(Study.parse(document), harness, root=_study_folder(tmp_path, document))
+    assert f"pick: levels: Value moved {MOVED_BY_DATA}" in found
+
+
+def test_a_code_study_is_not_folded(harness):
+    from evolvekit.harness.study import fold, fold_problem
+
+    study = Study.parse(_levels())
+    study.code = CodeVary(repo="/source", brief="faster")
+    assert fold_problem(study, harness) == "goals in order and a code study are not searched as a trade-off yet"
+    assert fold(study, harness).pick == ""
+
+
+def test_fold_decides_who_picks_first(harness):
+    from evolvekit.harness.study import fold
+
+    levels = Study.parse(_levels())
+    assert fold(levels, harness).pick == "levels" and levels.pick == "", "a copy: the study itself is not changed"
+    assert fold(Study.parse(_trading()), harness).pick == "wait"
+    assert fold(Study.parse(_with(goal=TRADED, pick="bend")), harness).pick == "bend"
+    assert fold(Study.parse(EXAMPLE), harness).pick == "", "one held-back case: as before"
+    assert fold(Study.parse(_levels(goal=ONE_LEVEL)), harness).pick == ""
+    folded = fold(levels, harness)
+    assert folded == Study.parse(_levels(pick="levels")) and fold(folded, harness) == folded
+
+
+@pytest.mark.parametrize("changes, why", [
+    ({"goal": ONE_LEVEL}, "a goal of one level has nothing to trade"),
+    ({"goal": TRADED}, "the goal trades measures, so it has no levels to pick by"),
+    ({"per_group": True}, "goals in order and a run per kind of case are not searched as a trade-off yet"),
+    ({"schedule": SATURDAYS}, "goals in order and a schedule are not searched as a trade-off yet"),
+    ({"test": ["cases/d.json"]}, "a point is checked on at least two held-back cases, and this study holds back one"),
+    ({"test": []}, "a point is checked on at least two held-back cases, and this study holds back none"),
+])
+def test_fold_leaves_a_study_it_cannot_fold_as_it_is(harness, changes, why):
+    from evolvekit.harness.study import fold, fold_problem
+
+    study = Study.parse(_levels(**changes))
+    assert fold_problem(study, harness) == why
+    assert fold(study, harness).pick == ("wait" if study.measures else "")
+
+
+def test_fold_of_a_level_the_data_changes_move(harness):
+    from evolvekit.harness.study import fold, fold_problem
+
+    study = Study.parse(_moved_levels())
+    assert fold_problem(study, harness) == f"Value moved {MOVED_BY_DATA}" and fold(study, harness).pick == ""
+    study.data = {}
+    assert fold_problem(study, harness) is None and fold(study, harness).pick == "levels"
+
+
+def test_a_template_of_levels_compiles_both_ways(tmp_path, monkeypatch):
+    from evolvekit.harness import compile as compiling
+
+    seen = []
+    own = compiling.compile_study
+    monkeypatch.setattr(compiling, "compile_study", lambda study, *a, **k: seen.append(study.pick) or own(study, *a, **k))
+    templates = {"two": {**TEMPLATES["values"], "goal": {"levels": [
+        {"kpi": "picked_count", "direction": "higher", "equal_within": "10 %"}, {"kpi": "total", "direction": "lower"}]},
+        "kpis": {"picked_count": {"from": "harness"}, "total": {"from": "harness"}}}}
+    load_harness(write_toy_harness(tmp_path / "toy", templates=templates))
+    assert seen == ["", "levels"]

@@ -444,11 +444,12 @@ def _plan_numbers(plan: dict[str, Any]) -> str:
 def _plan_line(root: Path, study: Study, harness: Harness, models: dict[str, Any] | None = None) -> str:
     """The plan in words, as the Limits step shows it (`models`: the ones the run is compiled with)."""
     from evolvekit.harness.execute import plan_for, read_preview
+    from evolvekit.harness.study import fold
 
     measured = read_preview(root)
     timing = measured if measured and measured.get("ok") else {"overhead_s": 0.0, "wall_s": study.limits.time_per_case_s}
     try:
-        return plan_for(study, harness, timing, models=models).summary()
+        return plan_for(fold(study, harness), harness, timing, models=models).summary()
     except (HarnessError, ValueError, ZeroDivisionError):
         return ""
 
@@ -830,6 +831,8 @@ def apply_card(root: Path, card: dict[str, Any]) -> None:
             updated.measures = []
             if updated.goal:
                 updated.goal[-1].equal_within = None if len(updated.goal) > 1 else updated.goal[-1].equal_within
+            if updated.pick and (updated.pick != "levels" or len(updated.goal) < 2):
+                updated.pick = ""  # who picks first goes with the goal it was said for
         elif kind == "guardrail":
             if card["kpi"] not in updated.kpis and card["kpi"] in harness.kpis:
                 updated.kpis[card["kpi"]] = StudyKpi(kind="harness")

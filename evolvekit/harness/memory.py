@@ -30,7 +30,7 @@ import threading
 from statistics import fmean, median, median_low
 from typing import Any, Callable, Sequence
 
-from evolvekit.harness import HarnessError
+from evolvekit.harness import HarnessError, picks
 from evolvekit.harness.execute import BAKEOFF, run_study_of
 from evolvekit.harness.library import find_harnesses
 from evolvekit.harness.manifest import Harness, load_harness
@@ -70,13 +70,25 @@ class Finished:
     not_run: bool = False
     """The search stopped before its first round (`verdict.not_run`): listed with its line, and adding up no
     setting -- its "best" is the starting point, which it never searched from (persona p5, I2)."""
+    picked: dict[str, Any] | None = None
+    """Of a study that trades measures, its run's standing pick (`picks.answer`); None without one."""
 
     @property
     def adds_up(self) -> bool:
         """Whether its search says something of a setting: it tuned settings, it ran, and it had one measure
         or goals in order. The "best" of a study that trades measures is the first at equal weights, which
-        nobody chose: it is listed, and adds up no setting."""
-        return self.kind in ("settings", "both") and not self.not_run and not self.study.measures
+        nobody chose: it adds up the settings of its standing pick when that pick's answer is "use"
+        (decision 31 of plan v2-1c), and is listed, adding up nothing, otherwise."""
+        if self.kind not in ("settings", "both") or self.not_run:
+            return False
+        return not self.study.trades or (self.picked or {}).get("decision") == "use"
+
+    def best(self, item: dict[str, Any]) -> Any:
+        """The value of a setting (`item`, of `_items`) the study ended with: its standing pick's of a study
+        that trades measures, else its search's best."""
+        if self.study.trades:
+            return ((self.picked or {}).get("settings") or {}).get(item["name"])
+        return item["best"]
 
 
 def _moment(value: Any, fallback: datetime) -> datetime:
@@ -150,7 +162,8 @@ def finished_studies(home: Any, harness_id: str) -> list[Finished]:
             words = _words(root, run_dir, job)
             found.append(Finished(root.name, study.name, root, run_dir.name, run_dir, at, words["decision"], words["line"],
                                   _kind(run_dir, job, study), study, pinned,
-                                  not_run=verdict_doc._not_run(job.get("final") or {})))
+                                  not_run=verdict_doc._not_run(job.get("final") or {}),
+                                  picked=picks.answer(root, run_dir.name) if study.trades else None))
             break
     return sorted(found, key=lambda f: (f.finished_at, f.slug))
 
@@ -264,10 +277,11 @@ def learned(home: Any, harness_id: str, *, document_of: Callable[[Path], dict] |
                 continue
             entry["tuned_in"] += 1
             entry["_values"].append((item["importance"], item["n"], item["p"]))
-            if item["best"] is not None:
-                entry["_bests"].append(item["best"])
-            if f.decision == "use" and item["best"] is not None:
-                entry["winners"].append({"value": item["best"], "study": f.slug, "finished_at": f.finished_at.isoformat()})
+            best = f.best(item)
+            if best is not None:
+                entry["_bests"].append(best)
+            if f.decision == "use" and best is not None:
+                entry["winners"].append({"value": best, "study": f.slug, "finished_at": f.finished_at.isoformat()})
                 entry["_starts"].append(item["default"])
         out["notes"] += gone + changed
     for name, entry in seen.items():

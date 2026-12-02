@@ -270,7 +270,7 @@ def test_the_engine_s_words_promise_no_check_of_a_trade_off(root, capsys, monkey
         assert main(["study", *command, "--home", str(home)]) == 0
         said = capsys.readouterr().out
         assert "is unlikely" not in said and "a final check" not in said, said
-    assert "kept for checking a point on 1 held-back case (no point is checked yet)" in said
+    assert "kept for checking a point you pick on 1 held-back case (no point is checked yet)" in said
     plan = execute.plan_for(load_study(root), study_harness(root), {})
     assert plan.notes == [] == plan.to_json()["notes"] and "a final check" not in plan.summary()
     logged: list[str] = []

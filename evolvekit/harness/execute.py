@@ -64,7 +64,7 @@ from evolvekit.harness.manifest import Harness, load_harness
 from evolvekit.harness.plan import (CHECK_SEEDS, CONVERGE_MIN_ROUNDS, DEFAULT_CHECK_SEEDS, Measured, Plan, converged,
                                     make_plan, replan, round_records)
 from evolvekit.harness.sql import schema_database, sql_problem
-from evolvekit.harness.study import Study, load_study, load_study_file, require_valid, resolve_kpi
+from evolvekit.harness.study import Study, fold, load_study, load_study_file, require_valid, resolve_kpi
 from evolvekit.candidate import SEED_OPERATOR
 from evolvekit.evaluate.balance import trades
 from evolvekit.leaderboard import rank, read_rows
@@ -265,7 +265,7 @@ def plan_for(study: Study, harness: Harness, measured: dict[str, Any], *, hours:
         time_limit_s=float(study.limits.time_per_case_s), hours=float(study.budget.hours if hours is None else hours),
         overhead_s=float(measured.get("overhead_s") or 0.0), measured_s=float(measured.get("wall_s") or study.limits.time_per_case_s),
         accepts_time_limit=harness.time_limit.accepts, overrides=overrides, operators=operators,
-        traded=bool(study.measures),
+        traded=study.trades, pick=study.pick,
     )
 
 
@@ -380,6 +380,7 @@ def run_study(
     if study.per_group:  # one search per kind of case (design §6.4)
         return run_per_group(root, run_id, models=models, log=log)
     harness = study_harness(root)
+    study = fold(study, harness)  # who picks first, decided once: the run's own copy says it from here on
     require_valid(study, harness, root=root)
     plan = plan_for(study, harness, measured(root), models=models)
     write_run(study, harness, plan, root, run_id, models=models, log=log)  # compiles into `run_dir`
@@ -872,7 +873,7 @@ def final_check(root: str | Path, run_id: str, *, seeds: int | None = None,
         raise HarnessError(f"runs/{run_id}: the search was aborted: {state['search'].get('stop_reason')}")
     study = run_study_of(root, run_dir)
     with _among_picks(root, study):
-        if study.measures:
+        if study.trades:
             if seeds is not None:
                 raise picks.PickRefused("a pick's runs per case are fixed by the study")
             if picks.unfinished(root, run=run_id) is not None:
@@ -1024,7 +1025,7 @@ def _among_picks(root: Path, study: Study, *, unfinished_of: str | None = None) 
     trades measures is taken up again, until its `job.json` says that it
     goes; refused while the check of a pick goes, and while one of the run
     `unfinished_of` is not finished. Nothing for any other run."""
-    if not study.measures:
+    if not study.trades:
         yield
         return
     with picks.study_lock(root):
@@ -1183,7 +1184,7 @@ def continue_study(
     # The same moment as `resumed_at`: a resume after this one is younger.
     job.update(continued_at=job.state["resumed_at"], hours_added=hours)
     log(f"continuing runs/{run_id} for {hours:g} h more: {rounds} round(s), then "
-        f"{'the trade-off' if study.measures else 'the final check'} again")
+        f"{'the trade-off' if study.trades else 'the final check'} again")
     try:
         config = load_config(run_dir / CONFIG)
         used_h = active_seconds(read_events(run_dir)) / 3600.0
@@ -1389,7 +1390,7 @@ def write_tradeoff(root: Path, run_dir: Path, study: Study, harness: Harness) ->
     nothing but the starting point was run."""
     from evolvekit.harness import rerank  # it reads runs through this module
 
-    if not study.measures:
+    if not study.trades:
         return None
     goal = rerank.study_goal(study, harness)
     try:
@@ -1414,7 +1415,7 @@ def _write_tradeoff(root: Path, run_dir: Path, study: Study, log: Callable[[str]
     and once a pick's check has: the run ends as it would have without the document, which `study rerank`
     can make again. When none is written, one of an earlier end of the search
     does not stay in its place (`_drop_tradeoff`)."""
-    if not study.measures:
+    if not study.trades:
         return None
     written = None
     try:
@@ -1428,7 +1429,7 @@ def _write_tradeoff(root: Path, run_dir: Path, study: Study, log: Callable[[str]
 
 def _drop_tradeoff(run_dir: Path, study: Study, log: Callable[[str], None]) -> None:
     """Removes the trade-off document of an earlier end of the run's search."""
-    if not study.measures:
+    if not study.trades:
         return
     try:
         (run_dir / TRADEOFF).unlink(missing_ok=True)
@@ -1545,10 +1546,12 @@ def _final_check(study: Study, plan: Plan, config: Any, run_dir: Path, job: Job,
     `up` is the way from the run's folder to the study's (`GROUP_UP` for a
     group's folder of a per-group run). A search that stopped before its
     first round has nothing to check, and says so (`not_run_words`): never
-    that the starting point stayed the best, which no round looked into. Of a
-    study that trades measures nothing is checked here: no combination is its
-    answer before a person picks one, and it ends with its curve (`tradeoff`,
-    its document) and what its picks said so far (`_picked`)."""
+    that the starting point stayed the best, which no round looked into. A
+    study that trades measures ends with its curve (`tradeoff`, its document)
+    and what its picks said so far (`_picked`); before its first pick, the
+    search picks a point by itself when its study says so (`_first_pick`),
+    else nothing is checked: no combination is its answer before a person
+    picks one."""
     search, traded = job.state.get("search") or {}, _trades(config)
     written = {"tradeoff": tradeoff.name} if tradeoff else {}
     picked = _picked(run_dir.parent.parent, run_dir.name, written) if traded else None
@@ -1563,7 +1566,8 @@ def _final_check(study: Study, plan: Plan, config: Any, run_dir: Path, job: Job,
                                   "not_run": True, **written})
         return
     if traded:
-        job.finish("done", final={"skipped": NOT_CHECKED, **written})
+        if not _first_pick(study, run_dir, job, search, written, log):
+            job.finish("done", final={"skipped": NOT_CHECKED, **written})
         return
     if not study.test:
         _write_exports(run_dir, log, up)
@@ -1622,6 +1626,46 @@ def _picked(root: Path, run_id: str, written: dict[str, Any]) -> dict[str, Any] 
             "picks": picks.finished(root, run_id), **written, **({"unfinished": open_["n"]} if open_ is not None else {})}
 
 
+def _first_pick(study: Study, run_dir: Path, job: Job, search: dict[str, Any], written: dict[str, Any],
+                log: Callable[[str], None]) -> bool:
+    """The search's own first pick (`study.pick` "bend" or "levels"), checked in its job as a pick by hand is
+    (`check_pick`), when the search neither was aborted nor stopped on request, and the run has no pick of its
+    own yet: a run continued after picks picks nothing by itself. Whatever refuses it (three picks used, one
+    unfinished, the lock, the ledger, too few held-back cases, no such point) ends the run `done` with the
+    sentence why, and spends nothing; so does a first point that is the starting point, or equals it within
+    every tolerance (`picks.EQUAL`: its answer is "keep"). False when nothing was picked, and the run is left
+    to end as one that waits."""
+    if study.pick not in ("bend", "levels") or search.get("aborted") or search.get("stop_reason") == "stopped on request":
+        return False
+    root, run_id = run_dir.parent.parent, run_dir.name
+    try:
+        if any(entry["run"] == run_id for entry in picks.entries(root)):
+            return False
+        plan = picks.first_pick(root, run_id)
+        if isinstance(plan, str):
+            final: dict[str, Any] = {"skipped": plan}
+            if plan == picks.EQUAL:
+                final.update(decision="keep", candidate=_first_ranked(run_dir, written))
+            job.finish("done", final={**final, **written})
+            return True
+        check_pick(root, run_id, plan, by=study.pick, job=job, log=log)
+    except picks.PickRefused as exc:
+        if job.state.get("phase") == "failed":  # refused after its pick was recorded: finished another time
+            raise
+        log(f"no point was picked: {exc}")
+        job.finish("done", final={"skipped": " ".join(str(exc).split()), **written})
+    return True
+
+
+def _first_ranked(run_dir: Path, written: dict[str, Any]) -> str | None:
+    """The first point in the order of the run's trade-off document (`written`), None without one."""
+    try:
+        document = json.loads((run_dir / str(written["tradeoff"])).read_text(encoding="utf-8"))
+        return next(str(p["id"]) for p in document["points"] if p.get("rank") == 1)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return None
+
+
 def check_pick(root: str | Path, run_id: str, plan: picks.PickPlan | None, *, by: str = "person", job: Job | None = None,
                log: Callable[[str], None] = print) -> dict[str, Any]:
     """The check of one picked point on the held-back cases (design 9): `plan`
@@ -1653,7 +1697,7 @@ def _check_pick(root: Path, run_id: str, plan: picks.PickPlan | None, *, by: str
     picks.searched(run_id, state, inside=job is not None or plan is None)
     try:
         study, config = run_study_of(root, run_dir), load_config(run_dir / CONFIG)
-        if not study.measures:
+        if not study.trades:
             raise picks.PickRefused("this run has one goal, so its final check is the check")
         entry = picks.unfinished(root, run=run_id) if plan is None else picks.draft(root, run_dir, plan, by=by)
         if entry is None:

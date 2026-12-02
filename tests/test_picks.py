@@ -813,10 +813,11 @@ def test_a_run_s_own_fourth_level_is_judged_too(root, monkeypatch):
     path = root / "runs" / "r1" / "runs.jsonl"
     path.write_text("".join(json.dumps({**r, "kpis": {**r["kpis"], "extra": 5.0 + (r["id"] != start_id(root))}}) + "\n"
                             for r in rows), encoding="utf-8")
-    plan = plan_pick(root, "r1", some_point(root), may_lose={"value_moved": "1"})
+    plan = plan_pick(root, "r1", some_point(root), may_lose={"value_moved": "1"}, gain=["extra"])
     assert list(plan.roles) == ["picked_count", "total", "value_moved", "extra"]
     assert plan.measures[3].direction == "higher", "as its level says"
     assert plan.roles["extra"] == GAIN and plan.gain_pct["extra"] == pytest.approx(20.0)
+    assert plan.prefilled["extra"] == Role("report"), "goals in order pre-fill by their order (Task 6): below, reported"
 
 
 def test_later_picks_judge_the_first_one_s_measures(root):
@@ -885,3 +886,62 @@ def test_a_gain_is_read_against_the_noise_of_the_runs_the_point_has(root, monkey
 
     assert with_runs(16).notes == () and with_runs(16).roles[kpi] == GAIN
     assert with_runs(1).notes == ("no gain was beyond the noise in the search",)
+
+
+# -- the roles of a pick under goals in order (Task 6, design 10, decision 11) -----------------------
+
+LEVELLED = Goal((), (Level("cost", "lower", (0.10, True)), Level("rate", "higher", (2.0, False)), Level("wait", "lower")))
+"""Cost first, equal within 10 % (20 at the start's 200); then deliveries per hour, within 2; then waiting time."""
+BASE = {"id": "start", "values": {"cost": 200.0, "rate": 50.0, "wait": 4.0}}
+
+
+def levelled(goal: Goal = LEVELLED, start: dict = BASE, **values) -> dict | None:
+    return picks.roles_of_levels({"id": "p", "values": {**start["values"], **values}}, goal, start)
+
+
+def test_the_first_level_apart_from_the_start_decides_and_those_above_it_may_lose_their_tolerance():
+    # Steps (0, +2): cost 6 higher is 0.3 of a tolerance; 4 more deliveries are two tolerances.
+    assert levelled(cost=206.0, rate=54.0, wait=9.0) == {"cost": LOSE(0.10), "rate": GAIN, "wait": Role("report")}
+
+
+def test_a_first_level_a_step_apart_decides_alone():
+    assert levelled(cost=180.0, rate=10.0, wait=99.0) == {"cost": GAIN, "rate": Role("report"), "wait": Role("report")}
+    assert levelled(cost=211.0)["cost"] == GAIN, "half a tolerance or more is a step: ranking and role agree"
+
+
+def test_with_no_level_apart_the_last_decides_when_it_is_better():
+    assert levelled(cost=201.0, rate=49.5, wait=3.9) == {"cost": LOSE(0.10), "rate": LOSE(2.0, False), "wait": GAIN}
+
+
+def test_a_point_equal_to_the_start_on_every_level_has_no_roles():
+    assert levelled(cost=201.0, rate=49.5) is None, "the last level is not better: nothing to check"
+    assert levelled(wait=4.5) is None
+    assert levelled(cost=None) is None, "a level without a value: nothing is said"
+
+
+def test_a_starting_value_of_0_allows_its_tolerance_in_the_measure_s_units():
+    goal = Goal((), (Level("wait", "lower", (0.5, False)), Level("cost", "lower")))
+    zero = {"id": "start", "values": {"wait": 0.0, "cost": 200.0}}
+    assert levelled(goal, zero, wait=0.2, cost=150.0) == {"wait": LOSE(0.5, False), "cost": GAIN}
+    relative = Goal((), (Level("wait", "lower", (0.1, True)), Level("cost", "lower")))
+    assert levelled(relative, zero, wait=0.04, cost=150.0) == {"wait": LOSE(0.1, False), "cost": GAIN}, (
+        "a share of 0 is no amount: the tolerance is read in units, as the ranking reads it")
+
+
+def test_four_levels_may_be_decided_on_the_fourth():
+    goal = Goal((), (*LEVELLED.levels[:2], Level("wait", "lower", (1.0, False)), Level("late", "lower")))
+    start = {"id": "start", "values": {**BASE["values"], "late": 10.0}}
+    assert levelled(goal, start, cost=203.0, rate=50.5, wait=4.2, late=9.0) == {
+        "cost": LOSE(0.10), "rate": LOSE(2.0, False), "wait": LOSE(1.0, False), "late": GAIN}
+
+
+def test_a_hand_pick_of_a_run_of_goals_in_order_is_pre_filled_by_its_order(root, monkeypatch):
+    levels = (Level("total", "lower", (0.5, True)), Level("picked_count", "higher"))
+    rules = rerank.measures_of(load_study(root), study_harness(root))
+    monkeypatch.setattr(rerank, "study_goal", lambda *a: Goal((rules["total"], rules["picked_count"]), levels))
+    point = some_point(root)
+    plan = plan_pick(root, "r1", point)
+    document = rerank.document_of(rerank.pool(root / "runs" / "r1", limits=None), Goal(
+        (rules["total"], rules["picked_count"]), levels), study=root.name)
+    entry = next(p for p in document["points"] if p["id"] == point)
+    assert plan.prefilled == plan.roles == picks.roles_of_levels(entry, Goal((), levels), document["start"])

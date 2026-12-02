@@ -51,7 +51,10 @@ def _side(home: Any, ref: str, document_of: jobs.DocumentOf) -> dict[str, Any]:
     return {
         "slug": slug, "name": data["study"], "run": run, "harness": data["harness"], "what": what,
         "goal": {key: goal[key] for key in ("says", "direction", "tradeoff") if key in goal},
-        "_goal_kpi": sorted((m.kpi, m.direction) for m in study.measures) or goal.get("kpi", ""),
+        # A trade-off is its measures in any order; goals in order searched as a trade-off, their levels in order.
+        "_goal_kpi": (sorted((m.kpi, m.direction) for m in study.measures) if study.measures else
+                      [("levels", ""), *((m.kpi, m.direction) for m in study.traded)] if study.trades else
+                      goal.get("kpi", "")),
         "headline": data["headline"],
         "final": {key: final.get(key) for key in ("state", "decision", "line", "advice", "chance", "ci95", "range90", "mean", "n", "worst_pct",
                                                     "posterior")},

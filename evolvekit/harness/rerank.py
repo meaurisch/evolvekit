@@ -201,8 +201,9 @@ def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list
 
 
 def study_goal(study: Study, harness: Harness) -> Goal:
-    """The goal of a study that trades measures, as a goal file that names the
-    same measures has it."""
+    """The goal of a study that trades measures, or of one whose goals in
+    order are searched as a trade-off of their levels (`study.fold`), as a
+    goal file that names the same measures or levels has it."""
     return parse_goal({"goal": study.to_yaml()["goal"]}, study, harness)[0]
 
 

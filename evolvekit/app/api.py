@@ -26,7 +26,7 @@ from evolvekit.harness.execute import plan_for, read_preview
 from evolvekit.harness.manifest import Harness
 from evolvekit.harness.plan import plan_notes
 from evolvekit.harness.schedule import PRESETS, when_words
-from evolvekit.harness.study import SettingChoice, save_study
+from evolvekit.harness.study import SettingChoice, fold, save_study
 
 __all__ = ["ROUTES", "describe_harness"]
 
@@ -286,7 +286,8 @@ def _document(req: Request, slug: str) -> dict[str, Any]:
     clock = scheduler.clock_of(req.home)
     if clock.simulated:  # a rehearsal: Set up says a window's hours on its clock and in real time
         document["clock"] = {"line": clock.words(), "speed": clock.speed}
-    document["notes"] = plan_notes(len(study.test), traded=bool(study.measures))  # too few held-back cases for a firm answer, before any run
+    folded = fold(study, pinned)  # who picks first, as a run of the study as it is now would say it
+    document["notes"] = plan_notes(len(study.test), traded=folded.trades, pick=folded.pick)  # too few held-back cases for a firm answer, before any run
     return document
 
 
@@ -473,6 +474,7 @@ def remove_input(req: Request) -> dict[str, Any]:
 
 def plan(req: Request) -> dict[str, Any]:
     root, study, pinned = req.home.load(req.params["slug"])
+    study = fold(study, pinned)  # planned as `study start` runs it: who picks first, decided once
     measured = read_preview(root)
     estimated = not (measured and measured.get("ok"))
     timing = measured if not estimated else {"overhead_s": 0.0, "wall_s": study.limits.time_per_case_s}
@@ -512,6 +514,7 @@ def plan(req: Request) -> dict[str, Any]:
     return {"summary": chosen.summary(when=window["line"] if window else None), "estimated": estimated,
             "time_note": verdict_doc.time_note(study.limits.time_per_case_s, pinned), "warning": warning,
             "fixes": fixes, "tunables": tunables, **chosen.to_json(),
+            **({"pick": chosen.pick} if chosen.pick else {}),
             **({"window": window} if window else {}), **({"whole_window": whole} if whole else {})}
 
 

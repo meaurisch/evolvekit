@@ -289,3 +289,88 @@ def test_the_description_says_the_trade_off(tmp_path, harness):
     assert ("Goal: a trade-off between highest Items picked and lowest Total. The balance between them changes every "
             "round; a gain on one that costs nothing on the others always counts.") in config["problem"]["description"]
     assert "in order of importance" not in config["problem"]["description"]
+
+
+# -- goals in order, folded into a trade-off of their levels (Task 6 of plan v2-1c) --------------------
+
+FOUR = {"levels": [{"kpi": "picked_count", "direction": "higher", "equal_within": "10 %"},
+                   {"kpi": "total", "direction": "lower", "equal_within": 5},
+                   {"kpi": "heavy", "direction": "lower", "equal_within": "1 %"},
+                   {"kpi": "a_value", "direction": "higher"}]}
+
+
+def test_a_folded_study_compiles_its_first_three_levels_to_the_engine_s_measures(tmp_path, harness):
+    document = _with(goal=FOUR, pick="levels", cases__test=["cases/d.json", "cases/e.json"])
+    config, study_run = _compile(tmp_path, harness, document)
+    evaluate = config["evaluate"]
+    assert evaluate["score"] == {"measures": [
+        {"kpi": "picked_count", "direction": "maximize", "positive": False, "says": "Items picked"},
+        {"kpi": "total", "direction": "minimize", "positive": True, "says": "Total"},
+        {"kpi": "heavy", "direction": "minimize", "positive": False, "says": "Weight of the heavy items"},
+    ]}, "no at_worst: what may be given up is the order itself"
+    assert evaluate["stages"][-1]["normalize"] == "none"
+    assert "a_value" in study_run["kpis"] and "a_value" not in json.dumps(evaluate["score"]), "recorded, never traded"
+    assert evaluate["kept_kpis"] == list(study_run["kept_kpis"]) == ["value_moved"]
+    built = build_config(config, base_dir=tmp_path).evaluate
+    assert [m.kpi for m in built.score.measures] == ["picked_count", "total", "heavy"]
+    description = config["problem"]["description"]
+    assert ("Goal: first highest Items picked, then lowest Total, then lowest Weight of the heavy items; the search "
+            "explores the trade-off between them.") in description
+    assert "in order of importance" not in description and "The balance between them" not in description
+
+
+def test_the_same_study_unfolded_compiles_its_levels_as_before(tmp_path, harness):
+    config, _ = _compile(tmp_path, harness, _with(goal=FOUR, cases__test=["cases/d.json", "cases/e.json"]))
+    assert [level["kpi"] for level in config["evaluate"]["score"]["levels"]] == ["picked_count", "total", "heavy",
+                                                                                 "a_value"]
+    assert "Goal, in order of importance: highest Items picked (counting as equal within 10 %)" in (
+        config["problem"]["description"])
+
+
+def _pinned(tmp_path, harness, text: str | None = None, **changes):
+    """The run's copy of a study folded into a trade-off of its levels, whose `study.yaml` is `text` (as saved,
+    when None)."""
+    from evolvekit.harness.study import fold, load_study_file, save_study
+
+    document = _with(cases__test=["cases/d.json", "cases/e.json"], **changes)
+    root = _study_folder(tmp_path, document)
+    save_study(Study.parse(document), root)
+    if text is not None:
+        (root / "study.yaml").write_text(text, encoding="utf-8", newline="\n")
+    study = fold(Study.parse(yaml.safe_load((root / "study.yaml").read_text(encoding="utf-8"))), harness)
+    run_dir = write_run(study, harness, PLAN, root, "r1")
+    return root, (run_dir / "study.yaml").read_text(encoding="utf-8"), load_study_file(run_dir / "study.yaml"), study
+
+
+def test_a_folded_run_s_copy_of_the_study_is_its_file_and_one_line(tmp_path, harness):
+    root, pinned, read, study = _pinned(tmp_path, harness)
+    assert study.pick == "levels" and read == study
+    assert pinned == (root / "study.yaml").read_text(encoding="utf-8") + "pick: levels\n"
+    assert "pick:" not in (root / "study.yaml").read_text(encoding="utf-8"), "the study folder's own file stays as it is"
+
+
+def test_a_file_that_ends_in_a_comment_without_a_line_end_gains_the_line_on_its_own(tmp_path, harness):
+    text = yaml.safe_dump(Study.parse(_with(cases__test=["cases/d.json", "cases/e.json"])).to_yaml(), sort_keys=False)
+    root, pinned, read, study = _pinned(tmp_path, harness, text + "# my last words")
+    assert pinned == text + "# my last words\npick: levels\n" and read == study
+
+
+def test_a_file_the_line_cannot_be_added_to_is_written_whole(tmp_path, harness):
+    """A study written in one flow block: a line after it is no YAML."""
+    text = json.dumps(Study.parse(_with(cases__test=["cases/d.json", "cases/e.json"])).to_yaml(), indent=1)
+    root, pinned, read, study = _pinned(tmp_path, harness, text)
+    assert read == study and read.pick == "levels" and pinned.startswith("study: 1\n")
+
+
+def test_a_file_that_says_pick_already_is_copied_as_it_is(tmp_path, harness):
+    text = yaml.safe_dump({**Study.parse(_with(cases__test=["cases/d.json", "cases/e.json"])).to_yaml(),
+                           "pick": "levels"}, sort_keys=False)
+    root, pinned, read, study = _pinned(tmp_path, harness, text)
+    assert pinned == text and read == study
+
+
+def test_an_unfolded_study_s_copy_is_its_file(tmp_path, harness):
+    root = _study_folder(tmp_path)
+    (root / "study.yaml").write_text(yaml.safe_dump(EXAMPLE, sort_keys=False) + "# kept\n", encoding="utf-8")
+    run_dir = write_run(Study.parse(EXAMPLE), harness, PLAN, root, "r1")
+    assert (run_dir / "study.yaml").read_bytes() == (root / "study.yaml").read_bytes()

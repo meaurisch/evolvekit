@@ -2983,6 +2983,7 @@ What `study.yaml` can say:
 | `kpis` | `{from: harness}`, `{template, params}`, `{sql, direction}`, or `{weighted: {kpi: weight}}` |
 | `goal.levels` | one KPI; or up to four in order of importance, each but the last with `equal_within` (`"1 %"` or a number), as in [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels); or one weighted KPI |
 | `goal.measures` | instead of `levels`: two or three measures of the study, each `{kpi, direction, at_worst}`: the study searches along [the trade-off between them](#a-trade-off-evaluatescoremeasures) and ends with its curve. `direction` is `lower` or `higher` and has to be given; `at_worst` (`"10 %"` of the starting point's value, or a number in the measure's units) is the most a combination may lose on it. Each names an entry of `kpis`; whether it is `positive` comes from the harness, so one written in SQL, a template or a weighted sum is compared as a difference. Not together with `goal.levels`, a code study, a schedule or a run per kind of case; a measure the data changes distort is refused |
+| `pick` | who picks the first point of a trade-off to check ([who picks first](#who-picks-first)): `wait` (a person; the default of `goal.measures`), `bend` (the search, at the bend of the curve; with `goal.measures`) or `levels` (the search, the first point in the order of `goal.levels`; the default of two levels or more when the study can be searched as a trade-off of them). Left out, it is decided when the study runs; refused beside a goal of one measure, `levels` beside `goal.measures`, `wait` or `bend` beside `goal.levels`, and `levels` where the levels cannot be traded |
 | `guardrails` | `{kpi, max}` or `{kpi, min}`: a candidate that breaks one is out of the running, as a [gate](#gates-conditions-every-candidate-has-to-meet-evaluategates) |
 | `inputs` | the extra files a harness asks for, such as PyVRP's `solver_settings` to start from |
 | `schedule` | `{windows: [{days, from, to}], until, keep_awake}`: the hours the study may run in, local wall-clock time; `budget.hours` is then the whole campaign's search time; `keep_awake: false`: a scheduled session lets the computer sleep ([campaigns](#studies-over-time)) |
@@ -3072,6 +3073,45 @@ Unknown keys are refused by name.
 - **Refused**, in one sentence (exit 2): a run that has not ended, a bake-off,
   a campaign's run, a run per kind of case, a code study, a run whose starting
   point has no full-case results, and a goal file that cannot be read.
+
+### Who picks first
+
+`pick` in `study.yaml` says who picks the first point of a trade-off, once the
+search has ended: a person (`wait`), or the search itself, at the bend of its curve
+(`bend`) or first in the order of the goal's levels (`levels`).
+
+**Goals in order are searched as a trade-off of their levels** when a study of two
+levels or more is started (`study start`, `study run`, `study compile`, the app's
+plan and `study check` decide it the same way, once): unless it changes code, has
+a schedule, runs per kind of case, holds back fewer than two cases, or has a level
+whose measure its own data changes move. Such a run compiles the first three
+levels to `evaluate.score.measures` (no `at_worst`: the order itself says what may
+be given up; a fourth level is recorded and ranked by, never traded), its
+`tradeoff.json` has `goal.levels` and a `rank` per point, and its copy of
+`study.yaml` (`runs/<id>/study.yaml`) ends with the line `pick: levels` (or is
+written whole when the line cannot be added). Every other study, and every run
+started before, is searched and checked as it always was: a run's copy of goals in
+order without `pick` is such a run, and a copy of `goal.measures` without `pick`
+waits.
+
+**The search's own first pick** is made when the search ends by itself (not
+aborted, not stopped on request, not before its first round) and the run has no
+pick yet; a run continued after a pick picks nothing more. It is checked as a pick
+by hand is, with the roles pre-filled, and recorded with `by` `bend` or `levels`.
+A pick of the levels' order gets its roles from the order: the first level on which
+the point is half a tolerance or more from the starting point (as the ranking
+counts steps), else the last level where the point is better, must gain; each level
+above it may lose up to its `equal_within` (in its units where the starting value is
+0), and the levels below are reported. When the first point in the order is the
+starting point the run ends `final: {skipped: "the starting point stayed the best:
+there is nothing to check"}`; when it equals it within every tolerance,
+`final: {skipped: "the best point equals the starting point within the
+tolerances", decision: "keep", candidate}` and the verdict is *keep*. Whatever
+would refuse a pick by hand (three picks used, one unfinished, the lock, a
+`picks.json` that cannot be read, too few held-back cases or ones that share
+content, no bend) ends the run `done` with `final: {skipped: <the sentence>,
+tradeoff}`, never failed, and spends no pick. A hand pick of a run of goals in
+order is pre-filled the same way.
 
 ### Picks of a trade-off
 

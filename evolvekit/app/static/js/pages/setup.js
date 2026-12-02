@@ -219,8 +219,9 @@
     // search; done around Sun 12:00"), never "done around" from now (persona p4, H1).
     var when = p.window ? EK.capital(p.window.line) : EK.hours(p.hours) + " in total · done around " + done;
     var phone = EK.isPhone();
-    // A trade-off's check is kept time, and no point is checked yet: the words of the engine's `Plan.summary`.
-    var check = ((study().goal || {}).measures || []).length
+    // A trade-off's check is kept time, and no point is checked yet, unless its search picks the first point
+    // itself (the plan's `pick`, "bend" or "levels"): the words of the engine's `Plan.summary`.
+    var check = ((study().goal || {}).measures || []).length && p.pick !== "bend" && p.pick !== "levels"
       ? { some: "Kept for a check", yet: " (no point is checked yet)", none: "No point can be checked",
           then: checkH ? ", then " + EK.hours(checkH) + " kept for a check (no point is checked yet)" : ", and no point can be checked" }
       : { some: "Final check", yet: "", none: "No final check", then: ", then the final check, " + EK.hours(checkH) };
@@ -682,7 +683,10 @@
       done: function () {
         if (!draft.levels.length) { EK.closeDrawer(); return; }
         var lv = draft.levels.map(function (l, i) { var o = { kpi: l.kpi, direction: l.direction }; if (i < draft.levels.length - 1) o.equal_within = l.equal_within || "1 %"; return o; });
-        save({ kpis: draft.kpis, goal: { levels: lv } }, main).then(function () { EK.closeDrawer(); });
+        // Who picks first goes with the goal it was said for: a goal of levels keeps only `pick: levels`, and only
+        // with two levels or more.
+        var pick = study().pick === "levels" && lv.length > 1 ? "levels" : null;
+        save({ kpis: draft.kpis, goal: { levels: lv }, pick: pick }, main).then(function () { EK.closeDrawer(); });
       }
     };
     var name = st.h.title || st.h.application.label;

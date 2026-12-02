@@ -806,16 +806,21 @@ def _duration(seconds: float | None) -> str:
 def _goal(study: Study, harness: Harness) -> dict[str, Any]:
     """The goal a run's numbers are in, and its words. Of a trade-off the first
     measure (`kpi`, `direction`, `first` its words), with `says` and `label`
-    the words of all of them, and `tradeoff`: no `direction` goes with those."""
-    if study.measures:
+    the words of all of them, and `tradeoff`: no `direction` goes with those.
+    Of goals in order searched as a trade-off (`study.fold`) they are said in
+    their order: "deliveries per hour, then cost"."""
+    if study.trades:
         words = []
-        for measure in study.measures:
+        for measure in study.traded:
             try:
                 words.append(_in_sentence(resolve_kpi(study, harness, measure.kpi).get("says") or measure.kpi))
             except KeyError:
                 words.append(measure.kpi)
-        says = ", ".join(words[:-1]) + (" and " if words[:-1] else "") + words[-1]
-        first = study.measures[0]
+        if study.measures:
+            says = ", ".join(words[:-1]) + (" and " if words[:-1] else "") + words[-1]
+        else:
+            says = ", then ".join(words)
+        first = study.traded[0]
         return {"kpi": first.kpi, "says": says, "label": says[:1].upper() + says[1:], "direction": first.direction,
                 "first": words[0], "tradeoff": True}
     level = study.goal[0] if study.goal else None
@@ -1264,7 +1269,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         # What the run's AI spent so far, of its cap (`verdict.ai_spent`); None for a run without AI.
         "spent": verdict_doc.ai_spent(run_dir, study, job),
         # What to hear before and while the study runs, besides the plan: too few held-back cases for a firm answer.
-        "notes": plan_notes(len(study.test), traded=bool(study.measures)),
+        "notes": plan_notes(len(study.test), traded=study.trades, pick=study.pick),
         # After the first round: how many of the planned rounds the pace so far buys, when fewer (`pace`).
         "pace": pace(progress.get("series") or [], plan, job),
         "now": now_line,
@@ -1282,7 +1287,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         # A run stopped before its search began has a `search` but no runs, and nothing to check.
         # Nor has a trade-off, of which no point has been chosen.
         "can_check": (bool(job.get("search")) and job.get("phase") in ("stopped", "failed") and bool(study.test)
-                      and not study.measures and (run_dir / "runs.jsonl").is_file()),
+                      and not study.trades and (run_dir / "runs.jsonl").is_file()),
         "can_resume": can_resume(run_dir, job),
         "can_continue": can_continue(run_dir, job),
         "dashboard": f"/studies/{root.name}/runs/{run}/dashboard/",
@@ -1686,11 +1691,11 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     rules = [c.says for c in study.constraints]
 
     # Of a trade-off none: the starting point's settings are not what its search found.
-    changed = [] if study.measures else verdict_doc._changed(root, study, harness, seed, best)
+    changed = [] if study.trades else verdict_doc._changed(root, study, harness, seed, best)
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
-    if study.measures:
+    if study.trades:
         kinds = set()  # no combination is the study's answer
     downloads = [{"name": name, "label": export.label} for name, export in harness.exports.items() if export.applies_to in kinds]
     downloads.append({"name": "report", "label": "The report as a file (report.html)"})
@@ -1756,7 +1761,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
 
 def _chosen(study: Study) -> None:
     """Refuses a study that trades measures: no one combination is its answer."""
-    if study.measures:
+    if study.trades:
         raise AppError(NOT_CHOSEN, 409)
 
 

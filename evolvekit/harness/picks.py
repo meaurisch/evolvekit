@@ -29,7 +29,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Iterator, Mapping, Sequence
 
 from evolvekit.confirm import BASELINE, PICKS_ALLOWED, _allowed_words, pick_alpha
+from evolvekit.config import LevelConfig
 from evolvekit.evaluate import tradeoff
+from evolvekit.evaluate.levels import level_steps, make_anchor
 from evolvekit.harness import HarnessError
 from evolvekit.harness.study import Study, finite_within
 from evolvekit.leaderboard import read_rows
@@ -39,9 +41,9 @@ from evolvekit.lock import lock_owner_alive
 if TYPE_CHECKING:
     from evolvekit.harness.manifest import Harness
 
-__all__ = ["LedgerUnreadable", "MIN_CASES", "PICKS", "PickPlan", "PickRefused", "Role", "SECOND_READ", "allowance", "answer",
-           "counting", "declare", "draft", "entries", "family", "finished", "same_check", "plan_pick", "prefill", "searched",
-           "study_lock", "unfinished", "update", "used"]
+__all__ = ["EQUAL", "LedgerUnreadable", "MIN_CASES", "PICKS", "PickPlan", "PickRefused", "Role", "SECOND_READ", "STAYED",
+           "allowance", "answer", "counting", "declare", "draft", "entries", "family", "finished", "first_pick", "same_check",
+           "plan_pick", "prefill", "roles_of_levels", "searched", "study_lock", "unfinished", "update", "used"]
 
 PICKS = "picks.json"
 LOCK = "picks.lock"
@@ -197,6 +199,42 @@ def prefill(point: Mapping[str, Any], measures: Sequence[tradeoff.Measure], star
     return found
 
 
+def roles_of_levels(point: Mapping[str, Any], goal: tradeoff.Goal, start_row: Mapping[str, Any], *,
+                    per_case: Mapping[str, Sequence[float]] | None = None) -> dict[str, Role] | None:
+    """The roles of a pick of `point` (an entry of a trade-off document) under a goal of levels in order
+    (design 10, decision 11 of plan v2-1c), read as `tradeoff.rank` reads it: `level_steps` of the point's
+    shown values against the anchor of the starting point's (`start_row`, its entry; `per_case` the pool's
+    values of it per case). The deciding level is the first whose step is not 0 (half a tolerance or more
+    apart), else the last when the point is better there; it must gain. Each level above it may lose up to
+    its `equal_within`, in its units where the starting value is 0; the levels below are reported. None when
+    there is no deciding level, or a value of a level is missing."""
+    levels = goal.levels
+    values, base = point.get("values") or {}, start_row.get("values") or {}
+    kpis = [level.kpi for level in levels]
+    if len(levels) < 2 or any(tradeoff._number(values.get(kpi)) is None or tradeoff._number(base.get(kpi)) is None
+                              for kpi in kpis):
+        return None
+    configs = [LevelConfig(level.kpi, _DIRECTION[level.direction], *(level.equal_within or (None, False)))
+               for level in levels]
+    anchor = make_anchor(configs, {kpi: float(base[kpi]) for kpi in kpis}, per_case)
+    steps = level_steps(configs, anchor, {kpi: float(values[kpi]) for kpi in kpis})
+    deciding = next((index for index, step in enumerate(steps) if step != 0), None)
+    if deciding is None:
+        last = levels[-1]
+        gain = (1.0 if last.direction == "higher" else -1.0) * (float(values[last.kpi]) - float(base[last.kpi]))
+        if not gain > 0:
+            return None
+        deciding = len(levels) - 1
+    roles: dict[str, Role] = {}
+    for index, level in enumerate(levels):
+        if index < deciding:
+            value, relative = level.equal_within  # type: ignore[misc]  # every level but the last has one
+            roles[level.kpi] = Role("may_lose", value, relative and float(base[level.kpi]) != 0)
+        else:
+            roles[level.kpi] = Role("must_gain") if index == deciding else Role("report")
+    return roles
+
+
 def allowance(text: str, m: tradeoff.Measure, start: tradeoff.Start) -> Role:
     """"may lose" as it is asked for: "3 %" of the starting point's value, or a
     number in the measure's own units. Refused, naming the measure, when it is
@@ -338,6 +376,59 @@ def searched(run_id: str, job: Mapping[str, Any], *, inside: bool = False) -> No
         raise PickRefused(f"the search of run {run_id} was aborted: {search.get('stop_reason')}")
 
 
+STAYED = "the starting point stayed the best: there is nothing to check"
+"""Why a run whose first point in the goal's order is the starting point checks nothing (`first_pick`)."""
+EQUAL = "the best point equals the starting point within the tolerances"
+"""Why a run whose first point in the goal's order differs from the start on no level checks nothing (`first_pick`)."""
+NO_BEND = "the trade-off has no bend, so the search picked no point by itself"
+
+
+def first_pick(root: Path, run_id: str) -> PickPlan | str:
+    """The first pick the search of run `run_id` makes by itself, as its study's `pick` says (its own copy,
+    `execute.run_study_of`): the bend of its trade-off (`bend`), or the first point in the order of its levels
+    (`levels`), with the roles pre-filled. A sentence instead when there is nothing to check: the first point
+    is the starting point (`STAYED`), or equals it within every tolerance (`EQUAL`). Refused (`PickRefused`)
+    as a pick by hand is, and when there is no such point. Asked inside the run's own process, whose phase is
+    still the search's: whether the search ended so that a point may be picked is the caller's."""
+    from evolvekit.harness import rerank
+
+    root = Path(root)
+    run_dir = root / "runs" / run_id
+    try:
+        study, harness = rerank._study(root, run_dir), rerank._harness(root, run_dir)  # noqa: SLF001
+        if study.pick not in ("bend", "levels") or not study.trades:
+            raise PickRefused("this run waits for a person to pick a point")
+        found = rerank.pool(run_dir, limits=None)
+        goal = rerank.study_goal(study, harness)
+        document = rerank.document_of(found, goal, study=root.name)
+    except PickRefused:
+        raise
+    except HarnessError as exc:
+        raise PickRefused(str(exc)) from None
+    start = document["start"]["id"]
+    if study.pick == "bend":
+        point = next((entry["id"] for entry in document["suggested"] if entry["why"] == "the bend"), None)
+        if point is None:
+            raise PickRefused(NO_BEND)
+        if point == start:
+            raise PickRefused("the bend of the trade-off is the starting point, so there is nothing to check")
+    else:
+        ranked = sorted((entry for entry in document["points"] if entry["rank"] is not None), key=lambda e: e["rank"])
+        if not ranked:
+            raise PickRefused("no point is ranked in the order of the goal's levels, so the search picked none")
+        point = ranked[0]["id"]
+        if point == start:
+            return STAYED
+        if roles_of_levels(ranked[0], goal, document["start"], per_case=found.per_case) is None:
+            return EQUAL
+    try:
+        return _plan(root, run_dir, point, gain=(), may_lose={}, goal_file=None)
+    except PickRefused:
+        raise
+    except HarnessError as exc:
+        raise PickRefused(str(exc)) from None
+
+
 def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_lose: Mapping[str, str],
           goal_file: Path | None) -> PickPlan:
     """`plan_pick` of a run that is known to be one that can be picked from."""
@@ -345,7 +436,7 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     from evolvekit.harness.execute import TRADEOFF
 
     study, harness = rerank._study(root, run_dir), rerank._harness(root, run_dir)  # noqa: SLF001
-    if not study.measures:
+    if not study.trades:
         raise PickRefused("this run has one goal, so its final check is the check")
     cases = _cases(root, study)
     different = _different(cases)
@@ -377,7 +468,9 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
         gains[m.kpi] = mine
         margins[m.kpi] = tradeoff.margin_of(found.noise[m.kpi], row.runs) if m.kpi in found.noise else 0.0
 
-    prefilled = prefill(entry, measures, found.start, gains=gains, margins=margins)
+    # Goals in order pre-fill by their order (`roles_of_levels`); where that says nothing, by the search's numbers.
+    prefilled: dict[str, Role | None] = dict(roles_of_levels(entry, goal, document["start"], per_case=found.per_case)
+                                             or prefill(entry, measures, found.start, gains=gains, margins=margins))
     roles = _changed(prefilled, measures, found.start, gain=gain, may_lose=may_lose)
     notes = () if any(_gains(m.kpi, gains, margins) for m in measures) else (NO_GAIN,)
     return PickPlan(

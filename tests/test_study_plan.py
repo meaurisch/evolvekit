@@ -805,11 +805,26 @@ def test_the_plan_of_a_trade_off_keeps_the_check_s_time_and_promises_none():
     one, traded = make_plan(**{**GATE, "test": 1}), make_plan(**{**GATE, "test": 1}, traded=True)
     assert "a final check on 1 held-back case with " in one.summary(now) and one.summary(now).endswith(THIN.replace("2 held-back cases", "1 held-back case"))
     said = traded.summary(now)
-    assert "kept for checking a point on 1 held-back case (no point is checked yet); done around" in said
+    assert "kept for checking a point you pick on 1 held-back case (no point is checked yet); done around" in said
+    assert make_plan(**{**GATE, "test": 1}, traded=True, pick="wait").summary(now) == said
     assert "final check" not in said and "unlikely" not in said and traded.notes == [] == traded.to_json()["notes"]
     assert {**one.to_json(), "notes": []} == traded.to_json(), "the numbers are the same, and no key is new"
     assert "no point can be checked (no case is held back)" in make_plan(**{**GATE, "test": 0}, traded=True).summary(now)
     assert plan_notes(1) and plan_notes(1, traded=True) == []
+
+
+@pytest.mark.parametrize("pick", ["bend", "levels"])
+def test_the_plan_of_a_trade_off_whose_search_picks_first_says_its_final_check(pick):
+    """Task 6: a search that picks its first point itself checks it at the end, and hears the notes a check hears."""
+    now = datetime(2026, 11, 8, 5, 38)
+    one, picked = make_plan(**{**GATE, "test": 1}), make_plan(**{**GATE, "test": 1}, traded=True, pick=pick)
+    said = picked.summary(now)
+    assert f"a final check of the point picked on 1 held-back case with {one.check_seeds} runs each (≈ " in said, said
+    assert "kept for" not in said and "no point is checked yet" not in said
+    assert picked.notes == one.notes == plan_notes(1, traded=True, pick=pick) != []
+    assert picked.to_json() == one.to_json(), "the numbers are the same, and no key is new"
+    assert "no point can be checked (no case is held back)" in make_plan(**{**GATE, "test": 0}, traded=True,
+                                                                         pick=pick).summary(now)
 
 
 def test_a_blocked_plan_of_a_trade_off_holds_back_cases_for_a_point():

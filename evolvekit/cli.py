@@ -1195,9 +1195,12 @@ def _study_library_command(command: str, args: argparse.Namespace) -> int:
             return 2
         _advance_step(home.study_root(slug), len(STEPS))  # ready: the Set up's last step, Review and start
         print("ready: no problems")
-        study = home.load(slug)[1]
+        from evolvekit.harness.study import fold
+
+        _, study, pinned = home.load(slug)
+        study = fold(study, pinned)  # who picks first, as `study start` will run it
         print(_plan_line(study))
-        for note in plan_notes(len(study.test), traded=bool(study.measures)):  # a note, not a problem: the study runs as it is
+        for note in plan_notes(len(study.test), traded=study.trades, pick=study.pick):  # a note, not a problem: the study runs as it is
             print(f"note: {note}")
         _say_next(args, f"study start {slug}")
         return 0
@@ -1878,7 +1881,7 @@ def _bakeoff(home, root: Path, study, args: argparse.Namespace) -> int:
 def cmd_study(args: argparse.Namespace) -> int:
     from evolvekit.harness import execute, library
     from evolvekit.harness.compile import write_run
-    from evolvekit.harness.study import load_study, require_valid
+    from evolvekit.harness.study import fold, load_study, require_valid
 
     command = args.study_command
     if command == "new":
@@ -1954,6 +1957,7 @@ def cmd_study(args: argparse.Namespace) -> int:
             print(f"  {name:<24} {value:.6g}")
         return 0
     study, harness = load_study(folder), execute.study_harness(folder)
+    study = fold(study, harness)  # who picks first: `study run` decides it the same way again
     require_valid(study, harness, root=folder)
     models = _study_models(args, study, keys=command == "run")
     if command == "compile":
@@ -1999,7 +2003,7 @@ def cmd_study(args: argparse.Namespace) -> int:
               f"{folder / 'runs' / job['run_id'] / final['comparison']}")
     elif final.get("skipped"):
         print(f"final check: {final['skipped']}")
-    if study.measures and execute.tradeoff_of(folder / "runs" / job["run_id"], job):
+    if study.trades and execute.tradeoff_of(folder / "runs" / job["run_id"], job):
         print(f"the trade-off: {folder / 'runs' / job['run_id'] / execute.TRADEOFF}")
     return 0 if job["phase"] in ("done", "stopped") else 1
 

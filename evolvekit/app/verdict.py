@@ -265,6 +265,12 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
     # Anything but "use" says the action outright, as the page does: keep today's settings, then why.
     keep = {"settings": "Keep today's settings", "data changes": "Keep today's data",
             "code change": "Keep today's code"}.get(what, "Keep today's settings and data")
+    if goal.get("tradeoff") and comparison is None and final.get("skipped") and final.get("decision") == "keep":
+        # The search's own pick found its first point equal to the start within every tolerance (`picks.EQUAL`).
+        reason = str(final["skipped"])
+        return {"state": "same", "line": reason[0].upper() + reason[1:] + ".",
+                "advice": f"{keep}: the point first in the goal's order differs from today's on no level by more than "
+                          "its tolerance."}
     if goal.get("tradeoff") and comparison is None and not (final.get("skipped") and _not_run(final)):
         return {"state": "skipped" if final.get("skipped") else "missing", "line": NOT_CHECKED,
                 "advice": f"{keep} for now: choosing a point and checking it comes with a later version."}

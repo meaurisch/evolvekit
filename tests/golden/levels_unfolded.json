@@ -1,0 +1,1084 @@
+{
+ "compiled": {
+  "code": {
+   "config": {
+    "budget": {
+     "max_full_evals_per_day": 22,
+     "max_hours": 1.0,
+     "max_usd": 1.0
+    },
+    "evaluate": {
+     "kept_kpis": [
+      "solver_length",
+      "iterations"
+     ],
+     "score": {
+      "levels": [
+       {
+        "direction": "minimize",
+        "kpi": "tour_length",
+        "relative": true,
+        "tolerance": 0.01
+       },
+       {
+        "direction": "minimize",
+        "kpi": "longest_leg"
+       }
+      ]
+     },
+     "stages": [
+      {
+       "id": "static",
+       "kind": "builtin-static"
+      },
+      {
+       "command": "{python} ../../harness/runner.py --app {app} solve --case {instance} --seed {seed} --study study-run.json --time-limit 2",
+       "id": "full",
+       "instances": [
+        "../../cases/a.json",
+        "../../cases/b.json"
+       ],
+       "kind": "command",
+       "kpis_from": "stdout",
+       "normalize": "none",
+       "retries": 1,
+       "seeds": 1,
+       "timeout": 33.0,
+       "workers": 1
+      }
+     ]
+    },
+    "problem": {
+     "description": "A small travelling-salesman solver with a command line, to try evolvekit on in minutes.\nStudy: F.\nGoal, in order of importance: lowest Tour length (counting as equal within 1 %); then lowest Longest leg.\nWhat to improve: Shorter tours in the same time; change the local search in solver.py so that it finds them.",
+     "tree": {
+      "app": "{tree}/solver.py",
+      "base": "HEAD",
+      "open": [
+       "solver.py"
+      ],
+      "repo": "<path 0>"
+     }
+    },
+    "search": {
+     "big_step_every": 0,
+     "children_per_generation": 4,
+     "generations": 3,
+     "novelty": {
+      "behavioural": "off",
+      "near": {
+       "method": "off"
+      }
+     },
+     "operators": {
+      "param_lhs": 1.0
+     },
+     "scratchpad_every": 0,
+     "seed": 1
+    },
+    "stop": {
+     "patience": 3
+    }
+   },
+   "study_run": {
+    "constraints": [],
+    "guardrails": [],
+    "harness": {
+     "id": "demo-tour",
+     "version": "1.1.0"
+    },
+    "inputs": {},
+    "kept_kpis": {
+     "iterations": {
+      "direction": "higher",
+      "sql": "SELECT iterations FROM summary"
+     },
+     "solver_length": {
+      "direction": "lower",
+      "sql": "SELECT weighted_length FROM summary"
+     }
+    },
+    "kpis": {
+     "longest_leg": {
+      "direction": "lower",
+      "sql": "SELECT MAX(leg) FROM tour"
+     },
+     "tour_length": {
+      "direction": "lower",
+      "sql": "SELECT length FROM summary"
+     }
+    },
+    "levers": {},
+    "name": "F",
+    "settings": {
+     "base": {},
+     "tuned": []
+    },
+    "study_run": 1,
+    "tables": {
+     "stops": {
+      "stop_id": "int",
+      "tag": "text",
+      "weight": "float",
+      "x": "float",
+      "y": "float"
+     },
+     "summary": {
+      "iterations": "int",
+      "length": "float",
+      "weighted_length": "float"
+     },
+     "tour": {
+      "leg": "float",
+      "position": "int",
+      "previous_id": "int",
+      "stop_id": "int",
+      "weighted_leg": "float"
+     }
+    },
+    "time_limit_s": 2.0
+   }
+  },
+  "one held-back case": {
+   "config": {
+    "budget": {
+     "max_full_evals_per_day": 64,
+     "max_hours": 1.0,
+     "max_usd": 1.0
+    },
+    "evaluate": {
+     "gates": [
+      {
+       "kpi": "guardrail_violation",
+       "max": 0
+      }
+     ],
+     "kept_kpis": [
+      "value_moved"
+     ],
+     "score": {
+      "levels": [
+       {
+        "direction": "maximize",
+        "kpi": "picked_count",
+        "relative": true,
+        "tolerance": 0.1
+       },
+       {
+        "direction": "minimize",
+        "kpi": "penalty"
+       }
+      ]
+     },
+     "stages": [
+      {
+       "id": "static",
+       "kind": "builtin-static"
+      },
+      {
+       "command": "<path 0> ../../harness/runner.py solve --case {instance} --seed {seed} --values {params_json} --study study-run.json --time-limit 5",
+       "id": "full",
+       "instances": [
+        "../../cases/a.json",
+        "../../cases/b.json",
+        "../../cases/c.json"
+       ],
+       "kind": "command",
+       "kpis_from": "stdout",
+       "normalize": "none",
+       "retries": 1,
+       "seeds": 2,
+       "timeout": 37.5,
+       "workers": 2
+      }
+     ]
+    },
+    "problem": {
+     "description": "Pick items: a stand-in for a real application.\nStudy: Item values for the March lists.\nGoal, in order of importance: highest Items picked (counting as equal within 10 %); then lowest Heavy weight, plus half the value of a.\nConstraints: Values of kind a at most double the factor; No item above 50.\nMust hold on every case: total at most 500.",
+     "parameter_constraints": [
+      {
+       "expr": "a_values <= 2 * factor",
+       "says": "Values of kind a at most double the factor"
+      }
+     ],
+     "parameters": {
+      "a_values": {
+       "default": 1.0,
+       "help": "a factor on value in items of the rows where kind = 'a'. The solver picks by value; changing values changes the picks.",
+       "high": 2.0,
+       "low": 0.5,
+       "type": "float"
+      },
+      "b_boost": {
+       "default": 0.0,
+       "help": "an amount added to Boost in items of the rows where kind = 'b'",
+       "high": 5.0,
+       "low": 0.0,
+       "type": "float"
+      },
+      "factor": {
+       "default": 1.0,
+       "help": "Scales the total.",
+       "high": 1.5,
+       "low": 0.8,
+       "type": "float"
+      },
+      "threshold": {
+       "default": 4.0,
+       "help": "Items whose value exceeds the threshold are picked.",
+       "high": 10.0,
+       "low": 0.0,
+       "type": "float"
+      }
+     }
+    },
+    "search": {
+     "archive": {
+      "descriptors": [
+       {
+        "bins": 4,
+        "param": "threshold"
+       },
+       {
+        "bins": 4,
+        "param": "factor"
+       }
+      ]
+     },
+     "big_step_every": 0,
+     "children_per_generation": 6,
+     "generations": 9,
+     "novelty": {
+      "behavioural": "off"
+     },
+     "operators": {
+      "param_cross": 0.1,
+      "param_lhs": 0.15,
+      "param_local": 0.5,
+      "param_tpe": 0.25
+     },
+     "scratchpad_every": 0,
+     "seed": 1
+    },
+    "stop": {
+     "patience": 9
+    }
+   },
+   "study_run": {
+    "constraints": [
+     {
+      "expr": "a_values <= 2 * factor",
+      "says": "Values of kind a at most double the factor"
+     },
+     {
+      "says": "No item above 50",
+      "sql": "SELECT COUNT(*) = 0 FROM items WHERE value > 50"
+     }
+    ],
+    "guardrails": [
+     {
+      "kpi": "total",
+      "max": 500.0
+     }
+    ],
+    "harness": {
+     "id": "toy",
+     "version": "1.0.0"
+    },
+    "inputs": {
+     "start": "../../inputs/start.json"
+    },
+    "kept_kpis": {
+     "value_moved": {
+      "direction": "lower",
+      "sql": "SELECT TOTAL(i.value - o.value) FROM items i JOIN orig_items o ON o.id = i.id"
+     }
+    },
+    "kpis": {
+     "a_value": {
+      "direction": "lower",
+      "params": {
+       "kind": "a"
+      },
+      "sql": "SELECT TOTAL(value) FROM items WHERE kind = :kind"
+     },
+     "heavy": {
+      "direction": "lower",
+      "sql": "SELECT TOTAL(weight) FROM items WHERE weight > 1"
+     },
+     "penalty": {
+      "direction": "lower",
+      "weighted": {
+       "a_value": 0.5,
+       "heavy": 1.0
+      }
+     },
+     "picked_count": {
+      "direction": "higher",
+      "measure": true
+     },
+     "total": {
+      "direction": "lower",
+      "sql": "SELECT total FROM summary"
+     }
+    },
+    "levers": {
+     "a_values": {
+      "code": false,
+      "column": "value",
+      "integer": false,
+      "lever": "item_values",
+      "mode": "scale",
+      "table": "items",
+      "where": "kind = 'a'"
+     },
+     "b_boost": {
+      "code": true,
+      "column": null,
+      "integer": false,
+      "lever": "boost",
+      "mode": "add",
+      "table": "items",
+      "where": "kind = 'b'"
+     }
+    },
+    "name": "Item values for the March lists",
+    "settings": {
+     "base": {
+      "crash": false,
+      "factor": 1.0,
+      "threshold": 4.0
+     },
+     "tuned": [
+      "threshold",
+      "factor"
+     ]
+    },
+    "study_run": 1,
+    "tables": {
+     "items": {
+      "count": "int",
+      "id": "int",
+      "kind": "text",
+      "tag": "text",
+      "value": "float",
+      "weight": "float"
+     },
+     "picks": {
+      "id": "int"
+     },
+     "summary": {
+      "time_limit": "float",
+      "total": "float"
+     }
+    },
+    "time_limit_s": 5.0
+   }
+  },
+  "per group": {
+   "config": {
+    "budget": {
+     "max_full_evals_per_day": 64,
+     "max_hours": 1.0,
+     "max_usd": 1.0
+    },
+    "evaluate": {
+     "gates": [
+      {
+       "kpi": "guardrail_violation",
+       "max": 0
+      }
+     ],
+     "kept_kpis": [
+      "value_moved"
+     ],
+     "score": {
+      "levels": [
+       {
+        "direction": "maximize",
+        "kpi": "picked_count",
+        "relative": true,
+        "tolerance": 0.1
+       },
+       {
+        "direction": "minimize",
+        "kpi": "penalty"
+       }
+      ]
+     },
+     "stages": [
+      {
+       "id": "static",
+       "kind": "builtin-static"
+      },
+      {
+       "command": "<path 0> ../../harness/runner.py solve --case {instance} --seed {seed} --values {params_json} --study study-run.json --time-limit 5",
+       "id": "full",
+       "instances": [
+        "../../cases/a.json",
+        "../../cases/b.json",
+        "../../cases/c.json"
+       ],
+       "kind": "command",
+       "kpis_from": "stdout",
+       "normalize": "none",
+       "retries": 1,
+       "seeds": 2,
+       "timeout": 37.5,
+       "workers": 2
+      }
+     ]
+    },
+    "problem": {
+     "description": "Pick items: a stand-in for a real application.\nStudy: Item values for the March lists.\nGoal, in order of importance: highest Items picked (counting as equal within 10 %); then lowest Heavy weight, plus half the value of a.\nConstraints: Values of kind a at most double the factor; No item above 50.\nMust hold on every case: total at most 500.",
+     "parameter_constraints": [
+      {
+       "expr": "a_values <= 2 * factor",
+       "says": "Values of kind a at most double the factor"
+      }
+     ],
+     "parameters": {
+      "a_values": {
+       "default": 1.0,
+       "help": "a factor on value in items of the rows where kind = 'a'. The solver picks by value; changing values changes the picks.",
+       "high": 2.0,
+       "low": 0.5,
+       "type": "float"
+      },
+      "b_boost": {
+       "default": 0.0,
+       "help": "an amount added to Boost in items of the rows where kind = 'b'",
+       "high": 5.0,
+       "low": 0.0,
+       "type": "float"
+      },
+      "factor": {
+       "default": 1.0,
+       "help": "Scales the total.",
+       "high": 1.5,
+       "low": 0.8,
+       "type": "float"
+      },
+      "threshold": {
+       "default": 4.0,
+       "help": "Items whose value exceeds the threshold are picked.",
+       "high": 10.0,
+       "low": 0.0,
+       "type": "float"
+      }
+     }
+    },
+    "search": {
+     "archive": {
+      "descriptors": [
+       {
+        "bins": 4,
+        "param": "threshold"
+       },
+       {
+        "bins": 4,
+        "param": "factor"
+       }
+      ]
+     },
+     "big_step_every": 0,
+     "children_per_generation": 6,
+     "generations": 9,
+     "novelty": {
+      "behavioural": "off"
+     },
+     "operators": {
+      "param_cross": 0.1,
+      "param_lhs": 0.15,
+      "param_local": 0.5,
+      "param_tpe": 0.25
+     },
+     "scratchpad_every": 0,
+     "seed": 1
+    },
+    "stop": {
+     "patience": 9
+    }
+   },
+   "study_run": {
+    "constraints": [
+     {
+      "expr": "a_values <= 2 * factor",
+      "says": "Values of kind a at most double the factor"
+     },
+     {
+      "says": "No item above 50",
+      "sql": "SELECT COUNT(*) = 0 FROM items WHERE value > 50"
+     }
+    ],
+    "guardrails": [
+     {
+      "kpi": "total",
+      "max": 500.0
+     }
+    ],
+    "harness": {
+     "id": "toy",
+     "version": "1.0.0"
+    },
+    "inputs": {
+     "start": "../../inputs/start.json"
+    },
+    "kept_kpis": {
+     "value_moved": {
+      "direction": "lower",
+      "sql": "SELECT TOTAL(i.value - o.value) FROM items i JOIN orig_items o ON o.id = i.id"
+     }
+    },
+    "kpis": {
+     "a_value": {
+      "direction": "lower",
+      "params": {
+       "kind": "a"
+      },
+      "sql": "SELECT TOTAL(value) FROM items WHERE kind = :kind"
+     },
+     "heavy": {
+      "direction": "lower",
+      "sql": "SELECT TOTAL(weight) FROM items WHERE weight > 1"
+     },
+     "penalty": {
+      "direction": "lower",
+      "weighted": {
+       "a_value": 0.5,
+       "heavy": 1.0
+      }
+     },
+     "picked_count": {
+      "direction": "higher",
+      "measure": true
+     },
+     "total": {
+      "direction": "lower",
+      "sql": "SELECT total FROM summary"
+     }
+    },
+    "levers": {
+     "a_values": {
+      "code": false,
+      "column": "value",
+      "integer": false,
+      "lever": "item_values",
+      "mode": "scale",
+      "table": "items",
+      "where": "kind = 'a'"
+     },
+     "b_boost": {
+      "code": true,
+      "column": null,
+      "integer": false,
+      "lever": "boost",
+      "mode": "add",
+      "table": "items",
+      "where": "kind = 'b'"
+     }
+    },
+    "name": "Item values for the March lists",
+    "settings": {
+     "base": {
+      "crash": false,
+      "factor": 1.0,
+      "threshold": 4.0
+     },
+     "tuned": [
+      "threshold",
+      "factor"
+     ]
+    },
+    "study_run": 1,
+    "tables": {
+     "items": {
+      "count": "int",
+      "id": "int",
+      "kind": "text",
+      "tag": "text",
+      "value": "float",
+      "weight": "float"
+     },
+     "picks": {
+      "id": "int"
+     },
+     "summary": {
+      "time_limit": "float",
+      "total": "float"
+     }
+    },
+    "time_limit_s": 5.0
+   }
+  },
+  "schedule": {
+   "config": {
+    "budget": {
+     "max_full_evals_per_day": 64,
+     "max_hours": 1.0,
+     "max_usd": 1.0
+    },
+    "evaluate": {
+     "gates": [
+      {
+       "kpi": "guardrail_violation",
+       "max": 0
+      }
+     ],
+     "kept_kpis": [
+      "value_moved"
+     ],
+     "score": {
+      "levels": [
+       {
+        "direction": "maximize",
+        "kpi": "picked_count",
+        "relative": true,
+        "tolerance": 0.1
+       },
+       {
+        "direction": "minimize",
+        "kpi": "penalty"
+       }
+      ]
+     },
+     "stages": [
+      {
+       "id": "static",
+       "kind": "builtin-static"
+      },
+      {
+       "command": "<path 0> ../../harness/runner.py solve --case {instance} --seed {seed} --values {params_json} --study study-run.json --time-limit 5",
+       "id": "full",
+       "instances": [
+        "../../cases/a.json",
+        "../../cases/b.json",
+        "../../cases/c.json"
+       ],
+       "kind": "command",
+       "kpis_from": "stdout",
+       "normalize": "none",
+       "retries": 1,
+       "seeds": 2,
+       "timeout": 37.5,
+       "workers": 2
+      }
+     ]
+    },
+    "problem": {
+     "description": "Pick items: a stand-in for a real application.\nStudy: Item values for the March lists.\nGoal, in order of importance: highest Items picked (counting as equal within 10 %); then lowest Heavy weight, plus half the value of a.\nConstraints: Values of kind a at most double the factor; No item above 50.\nMust hold on every case: total at most 500.",
+     "parameter_constraints": [
+      {
+       "expr": "a_values <= 2 * factor",
+       "says": "Values of kind a at most double the factor"
+      }
+     ],
+     "parameters": {
+      "a_values": {
+       "default": 1.0,
+       "help": "a factor on value in items of the rows where kind = 'a'. The solver picks by value; changing values changes the picks.",
+       "high": 2.0,
+       "low": 0.5,
+       "type": "float"
+      },
+      "b_boost": {
+       "default": 0.0,
+       "help": "an amount added to Boost in items of the rows where kind = 'b'",
+       "high": 5.0,
+       "low": 0.0,
+       "type": "float"
+      },
+      "factor": {
+       "default": 1.0,
+       "help": "Scales the total.",
+       "high": 1.5,
+       "low": 0.8,
+       "type": "float"
+      },
+      "threshold": {
+       "default": 4.0,
+       "help": "Items whose value exceeds the threshold are picked.",
+       "high": 10.0,
+       "low": 0.0,
+       "type": "float"
+      }
+     }
+    },
+    "search": {
+     "archive": {
+      "descriptors": [
+       {
+        "bins": 4,
+        "param": "threshold"
+       },
+       {
+        "bins": 4,
+        "param": "factor"
+       }
+      ]
+     },
+     "big_step_every": 0,
+     "children_per_generation": 6,
+     "generations": 9,
+     "novelty": {
+      "behavioural": "off"
+     },
+     "operators": {
+      "param_cross": 0.1,
+      "param_lhs": 0.15,
+      "param_local": 0.5,
+      "param_tpe": 0.25
+     },
+     "scratchpad_every": 0,
+     "seed": 1
+    },
+    "stop": {
+     "patience": 9
+    }
+   },
+   "study_run": {
+    "constraints": [
+     {
+      "expr": "a_values <= 2 * factor",
+      "says": "Values of kind a at most double the factor"
+     },
+     {
+      "says": "No item above 50",
+      "sql": "SELECT COUNT(*) = 0 FROM items WHERE value > 50"
+     }
+    ],
+    "guardrails": [
+     {
+      "kpi": "total",
+      "max": 500.0
+     }
+    ],
+    "harness": {
+     "id": "toy",
+     "version": "1.0.0"
+    },
+    "inputs": {
+     "start": "../../inputs/start.json"
+    },
+    "kept_kpis": {
+     "value_moved": {
+      "direction": "lower",
+      "sql": "SELECT TOTAL(i.value - o.value) FROM items i JOIN orig_items o ON o.id = i.id"
+     }
+    },
+    "kpis": {
+     "a_value": {
+      "direction": "lower",
+      "params": {
+       "kind": "a"
+      },
+      "sql": "SELECT TOTAL(value) FROM items WHERE kind = :kind"
+     },
+     "heavy": {
+      "direction": "lower",
+      "sql": "SELECT TOTAL(weight) FROM items WHERE weight > 1"
+     },
+     "penalty": {
+      "direction": "lower",
+      "weighted": {
+       "a_value": 0.5,
+       "heavy": 1.0
+      }
+     },
+     "picked_count": {
+      "direction": "higher",
+      "measure": true
+     },
+     "total": {
+      "direction": "lower",
+      "sql": "SELECT total FROM summary"
+     }
+    },
+    "levers": {
+     "a_values": {
+      "code": false,
+      "column": "value",
+      "integer": false,
+      "lever": "item_values",
+      "mode": "scale",
+      "table": "items",
+      "where": "kind = 'a'"
+     },
+     "b_boost": {
+      "code": true,
+      "column": null,
+      "integer": false,
+      "lever": "boost",
+      "mode": "add",
+      "table": "items",
+      "where": "kind = 'b'"
+     }
+    },
+    "name": "Item values for the March lists",
+    "settings": {
+     "base": {
+      "crash": false,
+      "factor": 1.0,
+      "threshold": 4.0
+     },
+     "tuned": [
+      "threshold",
+      "factor"
+     ]
+    },
+    "study_run": 1,
+    "tables": {
+     "items": {
+      "count": "int",
+      "id": "int",
+      "kind": "text",
+      "tag": "text",
+      "value": "float",
+      "weight": "float"
+     },
+     "picks": {
+      "id": "int"
+     },
+     "summary": {
+      "time_limit": "float",
+      "total": "float"
+     }
+    },
+    "time_limit_s": 5.0
+   }
+  }
+ },
+ "resumed": {
+  "advice": "Keep today's settings (Toy's own defaults) for now: the gain is not proven.",
+  "by_case": [
+   {
+    "best": 18.59457,
+    "change_pct": 40.96961904761904,
+    "name": "s2",
+    "outcome": "better",
+    "start": 31.5
+   },
+   {
+    "best": 28.872035999999998,
+    "change_pct": 31.257057142857146,
+    "name": "s3",
+    "outcome": "better",
+    "start": 42.0
+   },
+   {
+    "best": 34.297858000000005,
+    "change_pct": 24.620092307692296,
+    "name": "s4",
+    "outcome": "better",
+    "start": 45.5
+   }
+  ],
+  "chance": 0.9844583106103061,
+  "chance_words": "about 98 %",
+  "changed": [
+   {
+    "from": "3",
+    "label": "Threshold",
+    "name": "threshold",
+    "to": "7.89119"
+   },
+   {
+    "from": "1",
+    "label": "Factor",
+    "name": "factor",
+    "to": "0.693092"
+   }
+  ],
+  "ci95_pct": [
+   8.433329875383777,
+   50.420502911704766
+  ],
+  "combinations": 11,
+  "decision": "keep",
+  "files": [
+   "runs/r1/downloads/settings_json.json"
+  ],
+  "held_back": {
+   "cases": 3,
+   "runs_per_case": 12
+  },
+  "learned_from": {
+   "cases": 2,
+   "pct": 42.125432258064514
+  },
+  "levels": [
+   {
+    "chance": 0.9844583106103061,
+    "chance_words": "about 98 %",
+    "ci95_pct": [
+     8.433329875383777,
+     50.420502911704766
+    ],
+    "compared_in": "percent",
+    "deciding": true,
+    "difference": 32.62174345659945,
+    "direction": "lower",
+    "kpi": "total",
+    "label": "Total",
+    "mean_pct": 32.62174345659945,
+    "range90_pct": [
+     17.030144794974177,
+     45.283387037256105
+    ],
+    "read_on": true,
+    "state": "undecided",
+    "unit": "",
+    "worst_pct": 17.030144794974177
+   },
+   {
+    "chance": 0.12922942416268446,
+    "chance_words": "about 13 %",
+    "ci95_pct": [
+     -84.7643051688179,
+     140.8034615407632
+    ],
+    "compared_in": "percent",
+    "deciding": false,
+    "difference": -39.42931357226202,
+    "direction": "higher",
+    "kpi": "picked_count",
+    "label": "Items picked",
+    "mean_pct": -39.42931357226202,
+    "range90_pct": [
+     -76.25819636136782,
+     54.52945825723003
+    ],
+    "read_on": false,
+    "state": "worse",
+    "unit": "",
+    "worst_pct": -76.25819636136782
+   }
+  ],
+  "limited_by": "cases",
+  "line": "Not proven on 3 held-back cases: level 1 (total) is not yet decided within 50 %.",
+  "mean_pct": 32.62174345659945,
+  "measure": {
+   "direction": "lower",
+   "kpi": "total",
+   "label": "Total",
+   "unit": ""
+  },
+  "numbers_from": {
+   "deciding": true,
+   "kpi": "total",
+   "level": 1,
+   "unit": "percent"
+  },
+  "phase": "done",
+  "planned": {
+   "combinations": 12,
+   "rounds": 3
+  },
+  "range90_pct": [
+   17.030144794974177,
+   45.283387037256105
+  ],
+  "rounds": 3,
+  "rule": "Use when the chance of a gain is at least 95 %.",
+  "run": "r1",
+  "schema": 2,
+  "study": "toy-depot",
+  "why_keep": "The answer is set by the held-back cases, not by the runs: hold back more cases for a firmer answer.",
+  "worst_pct": 17.030144794974177
+ },
+ "run_test": {
+  "budget": {
+   "max_full_evals_per_day": 11,
+   "max_hours": 1.0,
+   "max_usd": 1.0
+  },
+  "evaluate": {
+   "kept_kpis": [
+    "value_moved"
+   ],
+   "score": {
+    "levels": [
+     {
+      "direction": "minimize",
+      "kpi": "total",
+      "relative": true,
+      "tolerance": 0.5
+     },
+     {
+      "direction": "maximize",
+      "kpi": "picked_count"
+     }
+    ]
+   },
+   "stages": [
+    {
+     "id": "static",
+     "kind": "builtin-static"
+    },
+    {
+     "command": "<path 0> ../../harness/runner.py solve --case {instance} --seed {seed} --values {params_json} --study study-run.json",
+     "id": "full",
+     "instances": [
+      "../../cases/s0.json"
+     ],
+     "kind": "command",
+     "kpis_from": "stdout",
+     "normalize": "none",
+     "retries": 1,
+     "seeds": 1,
+     "timeout": 30.0,
+     "workers": 1
+    }
+   ]
+  },
+  "problem": {
+   "description": "Pick items: a stand-in for a real application.\nStudy: Toy depot.\nGoal, in order of importance: lowest Total (counting as equal within 50 %); then highest Items picked.",
+   "parameters": {
+    "factor": {
+     "default": 1.0,
+     "help": "Scales the total.",
+     "high": 2.0,
+     "low": 0.5,
+     "type": "float"
+    },
+    "threshold": {
+     "default": 3.0,
+     "help": "Items whose value exceeds the threshold are picked.",
+     "high": 10.0,
+     "low": 0.0,
+     "type": "float"
+    }
+   }
+  },
+  "search": {
+   "archive": {
+    "descriptors": [
+     {
+      "bins": 4,
+      "param": "threshold"
+     },
+     {
+      "bins": 4,
+      "param": "factor"
+     }
+    ]
+   },
+   "big_step_every": 0,
+   "children_per_generation": 1,
+   "generations": 1,
+   "novelty": {
+    "behavioural": "auto"
+   },
+   "operators": {
+    "param_cross": 0.1,
+    "param_lhs": 0.15,
+    "param_local": 0.5,
+    "param_tpe": 0.25
+   },
+   "scratchpad_every": 0,
+   "seed": 1
+  },
+  "stop": {
+   "patience": 1
+  }
+ }
+}
