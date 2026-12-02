@@ -145,11 +145,12 @@ def test_the_page_the_card_the_status_and_the_command_line_say_the_document_s_wo
     assert status["sentence"] == "Finished." and status["picks"] == document["picks"] and status["can_pick"] is True
     assert not status["best"]["line"].endswith("No point has been checked.")
     card = jobs.state_line(root, load_study(root), build_status)
-    assert card["line"] == "finished · probably better on the terms you set (pick 1)"
+    assert card["line"] == "finished · probably better on the terms you set (pick 1) · 1 pick left"
     assert (card["decision"], card["pick"], card["picks_left"]) == ("use", 1, 1)
     assert (card["verdict"]["line"], card["verdict"]["advice"]) == (document["line"], document["advice"])
     home = str(root.parents[1])
-    assert said_by(["study", "verdict", SLUG, "--home", home], capsys)[:2] == [document["line"], document["advice"]]
+    assert said_by(["study", "verdict", SLUG, "--home", home], capsys)[:3] == [document["line"], document["advice"],
+                                                                                  document["chance_is"]]
     assert said_by(["study", "status", SLUG, "--home", home], capsys)[:3] == [card["line"], document["line"],
                                                                                  document["advice"]]
     page = jobs.report_html(results)
@@ -171,6 +172,19 @@ def test_the_report_has_a_table_of_the_judged_measures_and_a_line_per_pick(two_p
     assert "## What changed (recommended)" in lines
     assert "Smallest chance among the judged measures: " + document["chance_words"] + "." in text
     assert "Chance that every judged measure passes" not in text, "the number is no joint chance"
+    # A fresh reader's notes: what the chance is, beside the rule; better or worse in the goal's sense; the pick's
+    # own column and the measure its outcome is on.
+    from evolvekit.confirm import PICK_CHANCE_IS
+
+    assert document["chance_is"] == PICK_CHANCE_IS
+    assert lines[lines.index(f"The rule: {document['rule']}") + 2] == PICK_CHANCE_IS
+    assert "(this study may check three points)" in document["rule"]
+    assert all(row.split("|")[3].strip().endswith(("(better)", "(worse)", "the same")) for row in table[2:4])
+    fact = next(line for line in lines if line.startswith("- Change in "))
+    assert re.search(r"\d % (lower|higher) \((better|worse)\), ", fact), fact
+    held = lines[lines.index("## Held-back cases") + 2]
+    label = document["measure"]["label"]
+    assert held.startswith("| Case | Start (mean of ") and "| Pick 1 (mean of " in held and f"| Outcome on {label} |" in held
     assert not re.search(r"\b\d+ in \d+\b|\bodds\b", text)
 
 
@@ -195,7 +209,7 @@ def test_a_pick_s_range_is_its_own_in_the_document_the_report_and_the_page(root,
     assert document["by_signs"] is False and document["range_pct"][0] == document["bound_pct"]
     assert document["range_pct"] == final["range_pct"] and document["range_name"] == final["range_name"]
     name, (low, high) = document["range_name"], document["range_pct"]
-    assert name.endswith(" % range") and name != "90 % range" and "90 % range" not in text
+    assert name.endswith(" % bounds") and "90 % range" not in text and f"| {name} |" in text
     fact = next(line for line in text.splitlines() if line.startswith("- Change in "))
     assert fact.endswith(f"({name}).")
     assert report._between(low, high, document["measure"]["direction"]) in fact, "its low end is the bound's"
@@ -242,7 +256,7 @@ def test_a_keep_standing_pick_says_the_picks_left(root, world):  # noqa: F811
     assert document["decision"] == "keep" and document["line"].startswith("Keep: ")
     assert document["advice"].endswith(" You have 2 picks left.")
     card = jobs.state_line(root, load_study(root), build_status)
-    assert card["line"] == "finished · not proven on the held-back cases (pick 1)" and card["tone"] == "warn"
+    assert card["line"] == "finished · not proven on the held-back cases (pick 1) · 2 picks left" and card["tone"] == "warn"
     for other in points(root)[1:3]:
         pick(root, other)
     document = build_verdict(root, "r1")
@@ -529,6 +543,6 @@ def test_a_pick_is_said_by_its_place_among_the_picks_that_count(root, world, cap
     assert document["pick"] == 1 and document["picks"]["used"][0]["ordinal"] == 2, "n stays the key"
     assert document["advice"].startswith("Use the settings of pick 2:")
     card = jobs.state_line(root, load_study(root), build_status)
-    assert card["line"] == "finished · probably better on the terms you set (pick 2)" and card["pick"] == 1
+    assert card["line"] == "finished · probably better on the terms you set (pick 2) · 2 picks left" and card["pick"] == 1
     text = report.render_report(document, jobs.results(root, "r1", build_status), root=root)
     assert f"- Pick 2 ({ledger['entries'][0]['id']}, run r1): " in text and "- Pick 1 (" not in text

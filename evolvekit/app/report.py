@@ -43,6 +43,13 @@ def _change(pct: Any, direction: str) -> str:
     return f"{abs(pct):.1f} % {toward if pct > 0 else away}"
 
 
+def _sensed(pct: Any, direction: str) -> str:
+    """`_change`, with whether it is better or worse in the goal's sense: "9.8 % lower (better)". A pick's
+    words, where "must gain" may sit beside "lower"."""
+    said = _change(pct, direction)
+    return said if pct is None or abs(pct) < 0.05 else f"{said} ({'better' if pct > 0 else 'worse'})"
+
+
 def _between(low: float, high: float, direction: str) -> str:
     """A range in the words of the goal's direction; a bound that rounds to zero has no sign."""
     toward, away = _lower(direction)
@@ -125,13 +132,14 @@ def _measures_judged(measures: list[dict[str, Any]]) -> list[str]:
         role = ("must gain" if m.get("role") == "must_gain" else
                 f"may lose up to {_allowed_words(m['allowed'], unit)}" if m.get("allowed") else str(m.get("role") or ""))
         if m.get("compared_in") == "percent":
-            change = _change(m.get("mean_pct"), direction)
+            change = _sensed(m.get("mean_pct"), direction)
             shown = m.get("range_pct") if own else m.get("range90_pct")
             span = (_between(*shown, direction) if shown else "read by its signs" if m.get("by_signs") else "-")
         else:
             difference, (toward, away) = m.get("difference"), _lower(direction)
             change = ("-" if difference is None else "the same" if difference == 0 else
-                      f"{_number(abs(difference))}{' ' + unit if unit else ''} {toward if difference > 0 else away}")
+                      f"{_number(abs(difference))}{' ' + unit if unit else ''} {toward if difference > 0 else away} "
+                      f"({'better' if difference > 0 else 'worse'})")
             span = "read by its signs" if m.get("by_signs") else "-"
         rows.append([m.get("label") or m.get("kpi") or "", role, change, span, m.get("chance_words") or "-"])
     if not rows:
@@ -172,16 +180,18 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
     # (decision 15); a comparison written before A1 has only its 95 % interval, and keeps it.
     shown, range_name = ((verdict["range90_pct"], RANGE_NAME) if verdict.get("range90_pct") else
                          (verdict.get("ci95_pct"), "95 % interval"))
-    if "range_name" in verdict:  # a pick: its range at its own level, whose low end is its sentence's "at least"
+    pick = "range_name" in verdict
+    if pick:  # a pick: its range at its own level, whose low end is its sentence's "at least"
         shown, range_name = verdict.get("range_pct"), verdict.get("range_name") or "range"
         if not shown and verdict.get("by_signs") and verdict.get("mean_pct") is not None:
             facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
-                         f"{_change(verdict.get('mean_pct'), direction)}, read by the signs of its held-back cases: "
+                         f"{_sensed(verdict.get('mean_pct'), direction)}, read by the signs of its held-back cases: "
                          "no range.")
     if shown:
         low, high = shown
+        change = _sensed(verdict.get("mean_pct"), direction) if pick else _change(verdict.get("mean_pct"), direction)
         facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
-                     f"{_change(verdict.get('mean_pct'), direction)}, {_between(low, high, direction)} ({range_name}).")
+                     f"{change}, {_between(low, high, direction)} ({range_name}).")
     if verdict.get("chance_words"):
         # A pick reads the smallest of its judged measures' chances: that each gains, or loses no more than allowed.
         chance = "Smallest chance among the judged measures" if verdict.get("measures") else "Chance of a gain"
@@ -192,7 +202,7 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
     if facts:
         out += [""] + [f"- {fact}" for fact in facts]
     if verdict.get("rule"):
-        out += ["", f"The rule: {verdict['rule']}"]
+        out += ["", f"The rule: {verdict['rule']}"] + (["", verdict["chance_is"]] if verdict.get("chance_is") else [])
     out += _measures_judged(verdict.get("measures") or [])
     used = (verdict.get("picks") or {}).get("used") or []
     if used:
@@ -236,8 +246,13 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
         runs = (verdict.get("held_back") or {}).get("runs_per_case")
         of = f" (mean of {runs} run{'s' if runs != 1 else ''})" if runs else " (mean)"
         kind = ["Kind of case"] if kinds else []  # a per-group run: each row against its own group's best
-        out += _table([*kind, "Case", f"Start{of}", f"Best{of}",
-                       f"Change in {measure.get('label') or 'the measure'} (mean of the paired runs)", "Outcome"],
+        # A pick's column is the picked point, by its place; its outcome is on the measure the answer is read on.
+        used = (verdict.get("picks") or {}).get("used") or []
+        place = next((u.get("ordinal") or u.get("n") for u in used if u.get("n") == verdict.get("pick")), verdict.get("pick"))
+        best = f"Pick {place}" if verdict.get("measures") and place else "Best"
+        outcome = f"Outcome on {measure.get('label') or 'the measure'}" if verdict.get("measures") else "Outcome"
+        out += _table([*kind, "Case", f"Start{of}", f"{best}{of}",
+                       f"Change in {measure.get('label') or 'the measure'} (mean of the paired runs)", outcome],
                       [[*([r.get("group") or ""] if kinds else []), r["name"], _number(r.get("start")),
                         _number(r.get("best")), _change(r.get("change_pct"), direction),
                         _OUTCOME.get(r.get("outcome"), r.get("outcome") or "")] for r in rows])

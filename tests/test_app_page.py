@@ -1281,18 +1281,18 @@ def test_a_pick_s_range_starts_at_its_sentence_s_at_least():
     from test_confirm_measures import _at_least, measure
     from test_verdict import _pick_words
 
-    # Read on the measure that must gain, at 98.33 %: its range is the central 96.67 %.
+    # Read on the measure that must gain, at 98.33 %: its range is between its 98.33 % bounds.
     words, _ = _pick_words([measure("rate")], {"rate": _at_least(2.1, "maximize")})
     tied, _ = _pick_words([measure("rate")], {"rate": [math.log(1.02)] * 4}, level=0.99)
-    assert words["decision"] == "use" and words["range_name"] == "96.67 % range"
+    assert words["decision"] == "use" and words["range_name"] == "98.33 % bounds"
     assert words["range_pct"][0] == words["bound_pct"] != words["range90"][0]
     out = _node(f"""var f = {json.dumps(words)}, t = {json.dumps(tied)};
       process.stdout.write(JSON.stringify({{ caption: EK.pickCaption(f), shown: EK.shownRange(f),
         tied: EK.pickCaption(t), tiedShown: EK.shownRange(t),
         one: EK.shownRange({{ mean: 2, range90: [1, 3] }}) }}));""")
     at_least = re.search(r"gains at least (\d+\.\d) %", words["line"]).group(1)
-    assert f"96.67 % range from {at_least} % better to " in out["caption"], (words["line"], out["caption"])
-    assert out["shown"][1:4] == [*words["range_pct"], "96.67 % range"]
+    assert f"98.33 % bounds from {at_least} % better to " in out["caption"], (words["line"], out["caption"])
+    assert out["shown"][1:4] == [*words["range_pct"], "98.33 % bounds"]
     assert tied["tied"] is True and tied["range_pct"] is None and out["tiedShown"] is None
     assert out["tied"] == ("Smallest chance among the judged measures: 94 % · The same on every held-back case: 2.0 % "
                            "better, read by the signs of its 4 held-back cases")

@@ -1544,7 +1544,7 @@ def test_three_measures_and_a_levels_pick():
                                         "late": _at_least(0.6, "minimize")}, by="levels")
     assert words["decision"] == "use" and words["line"] == f"Use: {result['measures']['verdict']}."
     assert words["rule"] == pick_rule_words(result["measures"]["level"]) + LEVELS_PICK
-    assert words["rule"].endswith("(one of the three points that may be checked). The order and the tolerances of the "
+    assert words["rule"].endswith("(this study may check three points). The order and the tolerances of the "
                                   "goal say which.")
 
 

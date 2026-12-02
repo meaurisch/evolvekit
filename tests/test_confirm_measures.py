@@ -367,13 +367,14 @@ def test_a_case_without_a_pair_both_sides_finished_is_not_read_by_the_signs():
     measures = [measure("rate"), measure("late", "may_lose", 1.0, unit="vehicles")]
     at_99 = compared(measures, given(), level=0.99, seeds=(0, 1, 2)).per_candidate["c"]
     rate, late = at_99["measures"]["measures"]
-    assert (rate["n"], rate["n_by_signs"], late["n"], late["n_by_signs"]) == (8, 7, 8, 7)
-    assert rate["by_signs"] and late["by_signs"] and late["tied"] and late["in_units"] == [0.0] * 7
-    assert rate["chance"] == late["chance"] == 1 - 1 / 128 and at_99["decision"] == "use"
-    assert at_99["measures"]["verdict"] == (
-        "deliveries per hour gains at least 10.0 % on every held-back case, read by the signs of its 7 held-back "
-        "cases, and lateness loses no more than the 1 vehicles you allowed (it is unchanged on every held-back case, "
-        "read by the signs of its 7 held-back cases) (chance 99 %, the most 7 held-back cases can show by their signs)")
+    # Q2: deliveries per hour gains 10 to 16 % on the seven compared cases, none alike: the imputed eighth (as large
+    # as the largest, 16 %) would tie with the seventh, but a tie is looked for on the compared cases only.
+    assert (rate["n"], rate["n_by_signs"], late["n"], late["n_by_signs"]) == (8, None, 8, 7)
+    assert not rate["by_signs"] and late["by_signs"] and late["tied"] and late["in_units"] == [0.0] * 7
+    assert rate["chance"] > late["chance"] == 1 - 1 / 128 and at_99["decision"] == "use"
+    assert at_99["measures"]["verdict"].endswith(
+        "lateness loses no more than the 1 vehicles you allowed (it is unchanged on every held-back case, read by the "
+        "signs of its 7 held-back cases) (chance 99 %, the most 7 held-back cases can show by their signs)")
     strict = compared(measures, given(), level=0.994, seeds=(0, 1, 2)).per_candidate["c"]
     assert strict["decision"] == "keep" and strict["holm"]["own"] == "use", "1 - 1/256 would have read use"
     failed = compared(measures, given(failed_candidate=True), level=0.99, seeds=(0, 1, 2)).per_candidate["c"]
@@ -382,6 +383,18 @@ def test_a_case_without_a_pair_both_sides_finished_is_not_read_by_the_signs():
     assert failed["measures"]["verdict"] == "passes on the results, but it failed 1 run the starting point finished"
     continuous = of_gains([measure("rate")], {"rate": GAINS})["measures"][0]
     assert continuous["n_by_signs"] is None and "compared" not in continuous["per_case"][0], "the posterior's as before"
+
+
+def test_the_mean_of_a_measure_read_by_its_signs_is_of_its_compared_cases():
+    """Statistician 5, Q1: counts of 10 that gain 1 on six cases and lose 1 on one; the starting point failed every
+    run of an eighth. Over the seven compared cases the mean log gain is (6 log 1.1 + log 0.9) / 7 = 0.06664, a
+    gain of 6.9 %; with the eighth's imputed win it would be 7.4 %."""
+    given = {"rate": [[(10.0, 11.0)] * 3] * 6 + [[(10.0, 9.0)] * 3] + [[(None, 11.0)] * 3]}
+    got = compared([measure("rate")], given, level=0.99, seeds=(0, 1, 2)).per_candidate["c"]["measures"]
+    row = got["measures"][0]
+    assert row["by_signs"] and row["n_by_signs"] == 7 and row["n"] == 8
+    assert pct_from_log((6 * math.log(1.1) + math.log(0.9)) / 7, "maximize") == pytest.approx(6.89, abs=0.01)
+    assert "it gains 6.9 % on average over its 7 held-back cases, read by their signs" in got["verdict"]
 
 
 def test_above_thirty_cases_the_signs_are_counted_exactly():
@@ -1301,6 +1314,6 @@ def test_a_loss_of_exactly_what_is_allowed_is_a_tie():
 def test_the_points_that_may_be_checked_are_counted_once(monkeypatch):
     from evolvekit import confirm as module
 
-    assert "(one of the three points that may be checked)" in module.pick_rule_words(0.99)
+    assert "(this study may check three points)" in module.pick_rule_words(0.99)
     monkeypatch.setattr(module, "PICKS_ALLOWED", 2)
-    assert "(one of the two points that may be checked)" in module.pick_rule_words(0.99)
+    assert "(this study may check two points)" in module.pick_rule_words(0.99)

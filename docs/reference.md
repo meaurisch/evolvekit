@@ -3299,10 +3299,19 @@ before a point is picked. Nothing is spent or written.
   `by_signs`, `chance`, `chance_words`, `gain_chance`, `judged`, `read_on`,
   `compared_in`, `difference`), the same `bound_pct`, `range_pct`, `range_name`,
   `tied` and `by_signs` at the top for the measure the answer is read on: a pick's
-  range is `range_pct`, at its own level, whose low end is its sentence's "at least",
-  and the report draws it under `range_name`; `range90_pct` and `worst_pct` are the
-  posterior's, for engineers, and `null` (with `ci95_pct`) for a measure read by its
-  signs, which has no range anywhere. `rule` at the comparison's own level,
+  range is `range_pct`, between its bounds at its own level, so named (`range_name`,
+  "99 % bounds" at 99 %: the change is above the low end with that chance, its
+  sentence's "at least", and below the high end with it), and the report draws it
+  under that name; `range90_pct` and `worst_pct` are the posterior's, for engineers,
+  and `null` (with `ci95_pct`) for a measure read by its signs, which has no range
+  anywhere. It has `rule` at the comparison's own level, and `chance_is` beside it: "The
+  chance is how sure the check is, from the held-back cases, that a judged measure
+  gains, or loses no more than allowed; the smallest one decides." The report and
+  `study verdict` print it after the rule and the advice. In a pick's report a change
+  says whether it is better or worse in the goal's sense ("9.8 % lower (better)"), the
+  held-back table's column is the pick's ("Pick 1") and its outcome is on the measure
+  the answer is read on ("Outcome on cost"), and its card line ends with the picks
+  left ("· 2 picks left"). It also has
   `numbers_from` (`{"measure", "kpi", "role", "allowed", "unit"}`, the measure the
   answer is read on, whose figures and held-back rows the document gives) and the
   line "Use: …", "Keep: …" or "Worse: …". A run's `status` has `picks` and

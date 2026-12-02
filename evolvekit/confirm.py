@@ -1660,15 +1660,16 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
         # A log ratio's own size is 1; a difference's is the size of the values it is of.
         size = 1.0 if unit == "percent" else abs(found["baseline_mean"] or 0.0)
         step, span, differences, compared = _whole_steps(comparison, cid, str(measure["kpi"]))
-        tied = _tied(gains, size)
-        signs = len(gains) >= 2 and (tied or _by_signs(gains, size, step, span))
+        # Whether it is read by its signs, and on which cases, is decided on the held-back cases where a pair
+        # finished on both sides: a case one side failed every run of has an imputed gain (decision 14a), as large
+        # as the largest, which says nothing of a sign and would tie with that case (statistician 5, P1/P2, Q2).
+        on_both = [case["gain"] for case in found["per_case"] if case["instance"] in compared]
+        tied = len(on_both) >= 2 and _tied(on_both, size)
+        signs = len(on_both) >= 2 and (tied or _by_signs(on_both, size, step, span))
         per_case, read = found["per_case"], gains
         if signs:
-            # Its signs are read on the held-back cases where a pair finished on both sides: a case one side failed
-            # every run of has an imputed gain (decision 14a), which says nothing of a sign (statistician 5, P1/P2).
             per_case = [{**case, "compared": case["instance"] in compared} for case in per_case]
-            read = [case["gain"] for case in per_case if case["compared"]]
-            tied = len(read) >= 2 and _tied(read, size)
+            read = on_both
         chance = gain_chance = bound = spread = None
         if len(read) >= 2:
             gain_chance = _chance_beyond(read, 0.0, size, signs)
@@ -1738,10 +1739,10 @@ def _by_their_signs(row: Mapping[str, Any], unit: str) -> str:
         values = [float(v) for v in (row.get("in_units") if row["unit"] == "percent" else
                                      [case["gain"] for case in row["per_case"] if case.get("compared", True)])]
         mean = fmean(values)
-    else:
-        values = [pct_from_log(float(case["gain"]), row["direction"]) for case in row["per_case"]
-                  if case.get("compared", True)]
-        mean = float(row["mean_difference"])
+    else:  # the mean of the compared cases' own gains, not of a case left out (Q1)
+        logs = [float(case["gain"]) for case in row["per_case"] if case.get("compared", True)]
+        values = [pct_from_log(g, row["direction"]) for g in logs]
+        mean = pct_from_log(fmean(logs), row["direction"])
 
     def amount(value: float) -> str:
         if not own:
@@ -2009,7 +2010,19 @@ def pick_rule_words(level: float) -> str:
     """The rule of a pick in one sentence, with the level it is judged at."""
     allowed = {1: "one", 2: "two", 3: "three"}.get(PICKS_ALLOWED, str(PICKS_ALLOWED))
     return (f"Use when every judged measure passes: a chance of at least {level_pct(level)} that it gains, or that it "
-            f"loses no more than allowed (one of the {allowed} points that may be checked).")
+            f"loses no more than allowed (this study may check {allowed} points).")
+
+
+def pick_range_name(level: float) -> str:
+    """The name of a pick's range at its level: "99 % bounds". Its low end is what that chance supports (the
+    change is above it with that chance) and its high end the same from above, so the range sits beside a rule of
+    the same figure, not of 2 x level - 1, the central share between them."""
+    return f"{level_pct(level)} bounds"
+
+
+PICK_CHANCE_IS = ("The chance is how sure the check is, from the held-back cases, that a judged measure gains, or "
+                  "loses no more than allowed; the smallest one decides.")
+"""What "chance" means beside a pick's rule: in the report and `study verdict` (the verdict's `chance_is`)."""
 
 
 _MEASURES_ANSWER = {"use": "Use", "worse": "Worse", "keep": "Keep"}

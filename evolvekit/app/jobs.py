@@ -2701,7 +2701,9 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                           "worse": ("worse on the held-back cases", "bad")}.get(
                 decision, ("not proven on the held-back cases", "warn"))
             place = ((comparison or {}).get("pick") or {}).get("ordinal") or final["pick"]  # in words: its place (`ordinal`)
-            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {said} (pick {place})", **facts,
+            left = facts.get("picks_left")
+            more = f" · {left} pick{'s' if left != 1 else ''} left" if isinstance(left, int) and left > 0 else ""
+            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {said} (pick {place}){more}", **facts,
                     **({"tone": tone} if tone else {})}
         elif decision == "use":
             amount = f": {_pct(mean)} {_better_word(goal['direction'])} {goal['says']}" if isinstance(mean, (int, float)) else ""

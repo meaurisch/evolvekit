@@ -1410,6 +1410,8 @@ def _say_verdict(document: dict) -> None:
         print(f"  {name}: {own.get('line', '')}")
     if document.get("advice"):
         print(document["advice"])
+    if document.get("chance_is"):
+        print(document["chance_is"])  # a pick's check: what its chance is, beside its rule
     if document.get("tradeoff"):
         print(f"the trade-off: {document['tradeoff']}")  # a study that trades measures ends with its curve
     if (document.get("against_defaults") or {}).get("line"):

@@ -81,9 +81,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, PICKS_ALLOWED, RULE_WORDS, USE_CHANCE,
-                               WORSE_CHANCE, chance_pct, decide, decision_of, failed_more, failed_words, identical_runs,
-                               is_posterior, level_pct, pick_rule_words, read_on_row, t_cdf)
+from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, PICK_CHANCE_IS, PICKS_ALLOWED, RULE_WORDS,
+                               USE_CHANCE, WORSE_CHANCE, chance_pct, decide, decision_of, failed_more, failed_words,
+                               identical_runs, is_posterior, level_pct, pick_range_name, pick_rule_words, read_on_row,
+                               t_cdf)
 from evolvekit.stats import Posterior, pct_from_log
 
 __all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "converged_of", "how_it_ran", "time_note", "no_difference_line",
@@ -343,7 +344,7 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
         "bound_pct": _number(row.get("bound")) if percent else None,
         "range_pct": list(row["range_at_level"]) if percent and row.get("range_at_level") else None,
         # A measure read by the signs of its held-back cases has no posterior bound and no range (L2).
-        "range_name": None if row.get("by_signs") else f"{level_pct(2 * level - 1)} range",
+        "range_name": None if row.get("by_signs") else pick_range_name(level),
         "tied": bool(row.get("tied")), "by_signs": bool(row.get("by_signs")),
         "chance": chance, "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
         "rule": pick_rule_words(level) + (LEVELS_PICK if pick.get("by") == "levels" else ""),
@@ -751,7 +752,7 @@ def _pick_measures(study: Any, harness: Any, measures: dict[str, Any]) -> list[d
             "bound_pct": _number(row.get("bound")) if percent else None, "tied": bool(row.get("tied")),
             "by_signs": signs,
             "range_pct": list(row["range_at_level"]) if percent and row.get("range_at_level") else None,
-            "range_name": None if signs or not percent else f"{level_pct(2 * level - 1)} range",
+            "range_name": None if signs or not percent else pick_range_name(level),
             "chance": chance,
             "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
             "gain_chance": _number(row.get("gain_chance")), "judged": row.get("role") != "report",
@@ -1024,8 +1025,9 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
                                 "pct": learned_pct if named and not words.get("not_run") else None}
     if not goal.get("tradeoff"):  # whose rule decides nothing: no point of it is checked
         document["rule"] = words.get("rule") or RULE_WORDS
-    elif judged:  # the rule of a pick, at the level its comparison was declared with
+    elif judged:  # the rule of a pick, at the level its comparison was declared with, and what its chance is
         document["rule"] = words.get("rule") or ""
+        document["chance_is"] = PICK_CHANCE_IS
     document["by_case"] = _held_rows(result, held)
     # Not with goals in order of importance, nor of a pick: the range is the level the answer is read on, but
     # the held-back rows can be another measure's, so "every case improved" would not be the one read.
