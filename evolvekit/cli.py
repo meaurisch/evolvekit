@@ -497,6 +497,23 @@ def build_parser() -> argparse.ArgumentParser:
     s_bake.add_argument("--timeout", type=float, help="with --wait: give up waiting after this many seconds (exit 4)")
     s_bake.add_argument("--home", help=home_help)
     s_bake.add_argument("--json", action="store_true", help='print {"run", "started"|"queued", "refs"} (one JSON document per line)')
+    s_pick = study.add_parser("pick", help="check a point of a finished run's trade-off on the held-back cases "
+                                           "(at most three per study); prints its roles first")
+    s_pick.add_argument("slug", help="the study's name in the library home")
+    s_pick.add_argument("id", help="the point of the trade-off, by its id")
+    s_pick.add_argument("--gain", action="append", default=[], metavar="MEASURE",
+                        help="a measure that must gain (once per measure; default: as the search's numbers say)")
+    s_pick.add_argument("--may-lose", action="append", default=[], metavar="MEASURE=AMOUNT",
+                        help="how much a measure may lose: 3%% of the starting point's value, or a number in its "
+                             "units (once per measure)")
+    s_pick.add_argument("--goal", metavar="FILE", help="judge it under the goal of this file (the study's first pick only)")
+    s_pick.add_argument("--run", help="a run's id (default: the latest)")
+    s_pick.add_argument("--show", action="store_true", help="print the pick and its roles, and start nothing")
+    s_pick.add_argument("--wait", action="store_true", help="then wait until its check has ended, as study wait does")
+    s_pick.add_argument("--timeout", type=float, help="with --wait: give up waiting after this many seconds (exit 4)")
+    s_pick.add_argument("--home", help=home_help)
+    s_pick.add_argument("--json", action="store_true",
+                        help='print {"run", "pick", "started", "plan"} (one JSON document per line); with --show the plan')
     s_stop = study.add_parser("stop", help="ask the study's running run to stop, or take back a queued one; "
                                            "pauses a campaign")
     s_stop.add_argument("slug", help="the study's name in the library home")
@@ -1202,7 +1219,7 @@ def _study_library_command(command: str, args: argparse.Namespace) -> int:
         print(_plan_line(study))
         for note in plan_notes(len(study.test), traded=study.trades, pick=study.pick):  # a note, not a problem: the study runs as it is
             print(f"note: {note}")
-        _say_next(args, f"study start {slug}")
+        _say_next(args, f"study start {slug}", then=_picks_later(slug, study, pinned))
         return 0
     if command == "application":
         if args.detect:
@@ -1338,15 +1355,25 @@ def _home_flag(home: str | None) -> str:
     return f' --home "{home}"' if home else ""
 
 
-def _say_next(args: argparse.Namespace, *commands: str) -> None:
+def _say_next(args: argparse.Namespace, *commands: str, then: str | None = None) -> None:
     """The next step for people, on stderr (`next: evolvekit study start depot-a`), with the
-    `--home` the user passed: never on stdout and never with `--json`, so scripts read what they did."""
+    `--home` the user passed: never on stdout and never with `--json`, so scripts read what they did.
+    `then`: the step after it (`; then evolvekit study pick depot-a <id>`)."""
     if getattr(args, "json", False):
         return
     sys.stdout.flush()  # the command's own result first: a piped stdout is buffered, stderr is not
     flag = _home_flag(getattr(args, "home", None))
     said = ", or ".join("evolvekit " + command + flag for command in commands)
-    print(f"next: {said}", file=sys.stderr)
+    after = f"; then evolvekit {then}{flag}" if then else ""
+    print(f"next: {said}{after}", file=sys.stderr)
+
+
+def _picks_later(slug: str, study, harness) -> str | None:
+    """The step after the run of a study that waits for a person to pick a point of its trade-off
+    (`pick: wait`, as `fold` decides it): `study pick`; None for any other study."""
+    from evolvekit.harness.study import fold
+
+    return f"study pick {slug} <id>" if fold(study, harness).pick == "wait" else None
 
 
 def _plan_line(study) -> str:
@@ -1523,8 +1550,9 @@ def _change_command(command: str, args: argparse.Namespace) -> int:
     return 0
 
 
-def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.Namespace | None = None) -> int:
-    """`study wait`: until the latest run has ended -- 0 done (the verdict),
+def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.Namespace | None = None, *,
+          run: str | None = None) -> int:
+    """`study wait`: until the latest run (or `run`) has ended -- 0 done (the verdict),
     1 stopped or failed, 4 when `timeout` seconds pass first; on an armed
     campaign, until the campaign has its answer (`_wait_campaign`). For people (not
     `as_json`), the state line on stderr whenever it changes, as `study watch`
@@ -1538,7 +1566,7 @@ def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.
 
         if (scheduler.read_campaign(root) or {}).get("state") == "armed":
             return _wait_campaign(home, slug, root, study, timeout, as_json, args)
-    run = _run_of(root)
+    run = _run_of(root, run)
     run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     deadline = None if timeout is None else time.monotonic() + timeout
     said = None
@@ -1778,9 +1806,11 @@ def _study_run_command(command: str, args: argparse.Namespace) -> int:
         return _wait(home, slug, args.timeout, args.json, args)
     if command == "watch":
         return _watch(home, slug, args.every, args.json)
-    root, study, _ = home.load(slug)
+    root, study, harness = home.load(slug)
     if command == "bakeoff":
         return _bakeoff(home, root, study, args)
+    if command == "pick":
+        return _pick(home, root, args)
     if command == "start":
         if study.schedule is not None:
             return _start_campaign(home, root, args)
@@ -1798,7 +1828,7 @@ def _study_run_command(command: str, args: argparse.Namespace) -> int:
         print(json.dumps(document) if args.json else line, flush=True)
         if args.wait:
             return _wait(home, slug, args.timeout, args.json, args)
-        _say_next(args, f"study wait {slug}", f"study watch {slug}")
+        _say_next(args, f"study wait {slug}", f"study watch {slug}", then=_picks_later(slug, study, harness))
         return 0
     if command == "stop":
         from evolvekit.app import scheduler
@@ -1878,6 +1908,80 @@ def _bakeoff(home, root: Path, study, args: argparse.Namespace) -> int:
     return 0
 
 
+def _pick(home, root: Path, args: argparse.Namespace) -> int:
+    """`study pick SLUG ID`: a point of a finished run's trade-off, checked on the held-back cases (`jobs.pick`).
+    Its place among the study's picks and its roles in words first; `--show` stops there. Exit 0 started (or
+    shown), 1 refused by the launcher, 2 refused by the plan, 4 when `--wait` timed out."""
+    from evolvekit.app import jobs
+    from evolvekit.harness import picks
+
+    def refused(exc: Exception, code: int) -> int:
+        """The sentence on stderr; with `--json` also `{"ok": false, "error"}` on stdout."""
+        said = " ".join(str(exc).split())
+        if args.json:
+            print(json.dumps({"ok": False, "error": said}))
+        print(said, file=sys.stderr)
+        return code
+
+    slug, goal = args.slug, Path(args.goal) if args.goal else None
+    try:
+        run = _run_of(root, args.run)
+        may_lose = picks.allowances(args.may_lose)
+        plan = jobs.pick_plan(root, run, args.id, gain=args.gain, may_lose=may_lose, goal=goal)
+    except (picks.PickRefused, AppError) as exc:  # `RefusedPick`, or a study with no run yet
+        return refused(exc, 2)
+    if not args.json:
+        for line in _pick_words(plan, run):
+            print(line)
+    if args.show:
+        if args.json:
+            print(json.dumps(plan))
+        _say_next(args, _pick_again(args, run))
+        return 0
+    try:
+        answer = jobs.pick(home, root, run, args.id, gain=args.gain, may_lose=may_lose, goal=goal)
+    except jobs.RefusedPick as exc:  # what was planned changed since
+        return refused(exc, 2)
+    except AppError as exc:  # the study runs, or another study has the computer
+        return refused(exc, 1)
+    said = plan["pick"]
+    print(json.dumps({**answer, "started": True, "plan": plan}) if args.json
+          else f"started the check of pick {said['ordinal']} of {said['allowed']} (run {run})", flush=True)
+    if args.wait:
+        return _wait(home, slug, args.timeout, args.json, args, run=run)
+    if run == jobs.latest_run(root):
+        _say_next(args, f"study wait {slug}", f"study watch {slug}")
+    else:
+        _say_next(args, f"study status {slug} --run {run}")
+    return 0
+
+
+def _pick_words(plan: dict, run: str) -> list[str]:
+    """A pick as `study pick` says it before anything runs: its place among the study's picks, the point and
+    its run, then each measure's role (`Role.words`) and the plan's notes."""
+    said = plan["pick"]
+    head = f"pick {said['ordinal']} of {said['allowed']}: {plan['id']} of run {run}"
+    if said["finishes"]:
+        head += ", whose check was not finished: it goes on with the roles it started with"
+    lines = [head, *(f"  {words}" for words in plan["words"])]
+    lines += [f"note: {note}" for note in plan["notes"]]
+    if plan.get("reread_of") is not None and not said["finishes"]:
+        lines.append(f"note: its answer is read from the runs of pick {plan['reread_of']}; nothing new is run")
+    return lines
+
+
+def _pick_again(args: argparse.Namespace, run: str) -> str:
+    """The `study pick` that `--show` showed, without `--show`: the next command it says."""
+    def quoted(text: str) -> str:
+        return f'"{text}"' if any(c.isspace() or c in "\"'&|<>;" for c in text) else text
+
+    words = ["study", "pick", args.slug, quoted(args.id), *(["--run", quoted(run)] if args.run else [])]
+    words += [part for kpi in args.gain for part in ("--gain", quoted(kpi))]
+    words += [part for text in args.may_lose for part in ("--may-lose", quoted(text))]
+    words += ["--goal", quoted(args.goal)] if args.goal else []
+    return " ".join(words)
+
+
 def cmd_study(args: argparse.Namespace) -> int:
     from evolvekit.harness import execute, library
     from evolvekit.harness.compile import write_run
@@ -1934,7 +2038,7 @@ def cmd_study(args: argparse.Namespace) -> int:
         return 0
     if command in ("application", "code", "list", "check", "cases"):
         return _study_library_command(command, args)
-    if command in ("start", "bakeoff", "stop", "status", "watch", "wait"):
+    if command in ("start", "bakeoff", "pick", "stop", "status", "watch", "wait"):
         return _study_run_command(command, args)
     if command in ("verdict", "report"):
         return _verdict_command(command, args)

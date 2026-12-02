@@ -774,7 +774,28 @@ refused), `start` (with
 `{"resume": RUN}`: that run goes on where it stopped; while another study
 runs, the run is queued and the server starts it later), `stop` (on a queued
 run: it is taken out of the line), `final-check` (with `{"seeds": N}`: again,
-with N runs per case), `continue` (`{"run": RUN, "hours": H}`: a finished
+with N runs per case; of a run that trades measures only the check of its pick
+that is not finished, with the runs per case the study fixed -- `seeds` is then
+a 400 -- and a 409 "no combination has been chosen yet" without one), `pick`
+(a `GET ?run=&id=` is what a pick of the point `id` of the run, else the latest,
+would check, and records nothing: `id`, `settings`, `goal` (its trade-off
+document), `cases`, `measures`, `roles` and `prefilled` (`{measure: {"role":
+"must_gain" | "may_lose" | "report", "value", "relative"}}`), `words` (each
+role in a sentence: "total must gain", "items picked may lose up to 3 %"),
+`gain_pct`, `noise_pct`, `notes`, `reread_of` (the pick whose stored runs
+answer it), and `pick`: `{"n", "ordinal", "allowed", "finishes"}` -- its number
+in `picks.json`, its place among the picks that count ("pick 1 of 3"), and
+`finishes: true` when it finishes the run's pick whose check is not finished,
+whose roles it then has. A `POST` with `{run?, id, gain?: [measure], may_lose?:
+{measure: "3 %"}, goal?: "name.yaml"}` checks it, launched at once:
+`{"run", "pick": n}`; `goal` is a file of the study folder, for the study's
+first pick only. Either is a 404 for a run or a point that is not there, and
+a 409 with the sentence for any other refusal -- the starting point, a point
+without full-case data or that broke a limit, roles already checked, a fourth
+pick, a pick not finished, `picks.json` that cannot be read -- and for a
+study that runs or another study's run; the process plans it again under the
+study's lock, so a launch that raced is refused there and `job.json` stays as it
+was), `continue` (`{"run": RUN, "hours": H}`: a finished
 run searches on for H hours more, at most 48, then checks again; 409 while
 anything runs; on a study with a schedule the time goes to its next window
 instead, see below, and `{"now": true}` continues at once, as a session by
@@ -825,7 +846,7 @@ are downloaded before a point is checked; after, `changed`, the downloads and
 final check: `final` of `status` (as of `job.json`) is `{"skipped": "no point of
 the trade-off has been checked", "tradeoff": "tradeoff.json"}`, without
 `tradeoff` when there is no document (it could not be written, or nothing but the
-starting point ran), and `job.json`'s `search.best_id` is `null`. Once a pick of the run is checked (*Picks of a trade-off* in [reference.md](reference.md#picks-of-a-trade-off)), `final` is its standing pick, its latest *use*, else its latest finished one, with `candidate`, `confirmed`, `decision`, `seeds`, `comparison` (`confirm/pick-<n>/comparison.json`), `pick` (its `n`), `picks` (the ledger's entries of the run's finished picks), `tradeoff`, and `unfinished` (a pick's `n`) while one is not finished; a check stopped before any pick of the run was finished leaves `{"stopped": true, "pick", "tradeoff"}`. The run then has the standing pick's exports, and its `tradeoff.json` no longer notes that no point was checked. A study whose search picks its first point itself (`pick: bend`, or goals in order searched as a trade-off of their levels: `pick: levels`, [who picks first](reference.md#who-picks-first)) has that pick checked when its search ends; when it cannot be, `final` is `{"skipped": <why, in a sentence>, "tradeoff"}` and the run is `done`, and when the first point in the goal's order equals the starting point within every tolerance it is `{"skipped": "the best point equals the starting point within the tolerances", "decision": "keep", "candidate", "tradeoff"}`, whose verdict `decision` is `keep` with no figures. Such a run's `goal` has `says` and `label` in the levels' order ("total, then items picked"), and its plan says "a final check of the point picked on N held-back cases" and has the notes of any final check; the plan of `GET /api/studies/<slug>/plan` of a study that would trade measures if it ran now has `pick`, who picks first (`wait`, `bend` or `levels`). `job.json` also has `search_finished_at`, when the search ended, and while a pick is checked `check` has `label` (`pick-<n>`) and `pick` (its `n`) beside `seeds`. The study keeps its picks in `picks.json` and its lock in `picks.lock`; a pick's comparison is in `confirm/pick-<n>/`, and the starting point's runs that its picks share in `confirm/picks/cache/`. Its plan has
+starting point ran), and `job.json`'s `search.best_id` is `null`. Once a pick of the run is checked (*Picks of a trade-off* in [reference.md](reference.md#picks-of-a-trade-off)), `final` is its standing pick, its latest *use*, else its latest finished one, with `candidate`, `confirmed`, `decision`, `seeds`, `comparison` (`confirm/pick-<n>/comparison.json`), `pick` (its `n`), `picks` (the ledger's entries of the run's finished picks), `tradeoff`, and `unfinished` (a pick's `n`) while one is not finished; a check stopped before any pick of the run was finished leaves `{"stopped": true, "pick", "tradeoff"}`. The run then has the standing pick's exports, `next` starts the new study from its settings, and its `tradeoff.json` no longer notes that no point was checked. A study whose search picks its first point itself (`pick: bend`, or goals in order searched as a trade-off of their levels: `pick: levels`, [who picks first](reference.md#who-picks-first)) has that pick checked when its search ends; when it cannot be, `final` is `{"skipped": <why, in a sentence>, "tradeoff"}` and the run is `done`, and when the first point in the goal's order equals the starting point within every tolerance it is `{"skipped": "the best point equals the starting point within the tolerances", "decision": "keep", "candidate", "tradeoff"}`, whose verdict `decision` is `keep` with no figures. Such a run's `goal` has `says` and `label` in the levels' order ("total, then items picked"), and its plan says "a final check of the point picked on N held-back cases" and has the notes of any final check; the plan of `GET /api/studies/<slug>/plan` of a study that would trade measures if it ran now has `pick`, who picks first (`wait`, `bend` or `levels`). `job.json` also has `search_finished_at`, when the search ended, and while a pick is checked `check` has `label` (`pick-<n>`) and `pick` (its `n`) beside `seeds`. The study keeps its picks in `picks.json` and its lock in `picks.lock`; a pick's comparison is in `confirm/pick-<n>/`, and the starting point's runs that its picks share in `confirm/picks/cache/`. Its plan has
 the same numbers as any other's and other words: the final check's time is kept
 for checking a point you pick, and no point is checked yet, so `notes` (the plan's, the
 study's and `status`'s) are empty. `status` then says "Finished: pick a point to
@@ -846,7 +867,8 @@ picked now (no pick of the study is unfinished, `picks.json` can be read, no
 check goes, the run is done, stopped or failed with its search ended and a
 trade-off document, fewer than three picks are used, and at least two held-back
 cases of different content), with a run of project 2 included. `can_check` is
-`true` only while a pick of the run is not finished and no process has the run,
+`true` only while a pick of the run is not finished and no process has the run
+(`final-check` then finishes it, as `study pick` of the same point does),
 and `can_resume` and `can_continue` are then `false`: that check is finished
 first (they are `false` too while `picks.json` cannot be read). Whether a pick of
 the run is checked is `job.json`'s word (`final.pick` and its comparison), so
@@ -883,7 +905,9 @@ zip body imports a study (refused without `study.yaml`, or with a member
 outside its folder); `POST …/cases/{name}/restore` brings a removed case
 back; `GET /api/compare?a=<name>[/<run>]&b=<name>[/<run>]` is two runs side
 by side. A run is `python -m evolvekit.app.job STUDY RUN`, started so that it
-outlives the app.
+outlives the app; the check of a pick is `… STUDY RUN --pick ID [--gain M]…
+[--may-lose M=3%]… [--goal FILE]`, and a pick whose check is not finished is
+finished by `… --check`.
 
 **A study with a schedule.** `GET /api/studies/{name}` then also has:
 

@@ -45,6 +45,7 @@ from evolvekit.events import HEARTBEAT_INTERVAL_S, read_events, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, STUDY_RUN
 from evolvekit.harness.execute import (
+    FIXED_SEEDS,
     NOT_CHOSEN,
     BAKEOFF,
     JOB,
@@ -70,7 +71,8 @@ from evolvekit.stopping import STOP_REQUEST, active_seconds
 
 __all__ = ["active_run", "branch_of", "can_continue", "can_resume", "continue_run", "download", "earlier_use",
            "latest_run", "launch_queued",
-           "check_refs", "next_study", "phase", "report_html", "results", "resume_final_check", "run_alive",
+           "check_refs", "next_study", "phase", "pick", "pick_plan", "report_html", "results", "resume_final_check",
+           "run_alive",
            "run_folder", "run_line",
            "running", "runs",
            "start", "state_line", "status", "stop"]
@@ -778,11 +780,105 @@ def stop(root: Path, run: str) -> dict[str, Any]:
     return {"stopping": True, "run": run}
 
 
+class RefusedPick(AppError):
+    """A pick its plan refuses (`picks.plan_pick`), in its sentence: 404 when the run or the point is not
+    there, else 409. `study pick` exits 2 on it, and 1 on a refusal of the launch."""
+
+
+def _refused(exc: Exception) -> RefusedPick:
+    from evolvekit.harness import picks
+
+    return RefusedPick(" ".join(str(exc).split()), 404 if isinstance(exc, picks.PickNotFound) else 409)
+
+
+def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
+              goal: Path | None = None) -> dict[str, Any]:
+    """What a pick of the point `id` of run `run` would check (`PickPlan.to_json()`), and `pick`: its number
+    in the study's ledger (`n`), its place among the picks that count for its held-back cases (`ordinal`,
+    "pick 1 of 3"), `allowed` and `finishes` -- true when it finishes the run's pick whose check is not
+    finished (`picks.finishes`), whose roles and goal it then has. Nothing is recorded; `RefusedPick` says why
+    not."""
+    from evolvekit.harness import picks
+
+    try:
+        run_folder(root, run)
+    except AppError as exc:
+        raise RefusedPick(str(exc), 404) from None
+    try:
+        entry = picks.finishes(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal)
+        if entry is not None:
+            return {**_finishing(root, run, entry), "pick": {"n": entry["n"], "ordinal": entry.get("ordinal") or entry["n"],
+                                                             "allowed": PICKS_ALLOWED, "finishes": True}}
+        plan = picks.plan_pick(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal)
+        every = picks.entries(root)
+    except picks.PickRefused as exc:
+        raise _refused(exc) from None
+    return {**plan.to_json(), "pick": {"n": 1 + max((e["n"] for e in every), default=0),
+                                       "ordinal": 1 + len(picks.counting(root, plan.cases, read=every)),
+                                       "allowed": PICKS_ALLOWED, "finishes": False}}
+
+
+def _finishing(root: Path, run: str, entry: dict[str, Any]) -> dict[str, Any]:
+    """The pick whose check is not finished, in the form of `PickPlan.to_json()`: its roles, goal and
+    settings as they were declared; what the search showed of it read from the run's trade-off document."""
+    from evolvekit.harness import picks
+
+    judged = {m["kpi"]: m for m in entry.get("judged") or [] if isinstance(m, dict) and "kpi" in m}
+    roles = {kpi: picks.Role.from_json(raw) for kpi, raw in entry["roles"].items()}
+    shown = next((p for p in (_read(root / "runs" / run / str(entry.get("goal"))) or {}).get("points") or []
+                  if isinstance(p, dict) and p.get("id") == entry["id"]), {})
+    measures = [{"kpi": kpi, "says": (judged.get(kpi) or {}).get("says") or kpi, "unit": (judged.get(kpi) or {}).get("unit"),
+                 "direction": "higher" if (judged.get(kpi) or {}).get("direction") == "maximize" else "lower"}
+                for kpi in roles]
+    return {
+        "id": entry["id"], "settings": entry["settings"], "goal": entry.get("goal"), "cases": entry.get("cases"),
+        "measures": measures, "roles": {kpi: role.to_json() for kpi, role in roles.items()},
+        "prefilled": {kpi: role.to_json() for kpi, role in roles.items()},
+        "words": [roles[m["kpi"]].words(m["says"], m["unit"] or "") for m in measures],
+        "gain_pct": {kpi: (shown.get("gain_pct") or {}).get(kpi) for kpi in roles},
+        "noise_pct": {kpi: (shown.get("noise_pct") or {}).get(kpi) for kpi in roles},
+        "notes": [], "reread_of": entry.get("reread_of"),
+    }
+
+
+def pick(home: Any, root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
+         goal: Path | None = None) -> dict[str, Any]:
+    """Check the point `id` of run `run` on the held-back cases: planned (`pick_plan`, `RefusedPick`), then
+    launched at once (`job.py --pick ID ...`; a pick that finishes the run's unfinished one, `job.py --check`).
+    The process plans it again under the study's lock, so a launch that raced is refused there and leaves
+    `job.json` as it was. `{"run", "pick": n}`, n its number in the study's ledger."""
+    run_dir = run_folder(root, run)
+    planned = pick_plan(root, run, id, gain=gain, may_lose=may_lose, goal=goal)
+    if running(root):
+        raise AppError("the study is already running", 409)
+    extra = ["--check"] if planned["pick"]["finishes"] else [
+        "--pick", id, *(f"--gain={kpi}" for kpi in gain), *(f"--may-lose={kpi}={text}" for kpi, text in (may_lose or {}).items()),
+        *([f"--goal={Path(goal).resolve()}"] if goal is not None else [])]
+    with _launch_guard:
+        _one_at_a_time(home)
+        # A pick only runs the application: nothing in it has a use for a key.
+        _launch(home, root, run_dir, extra, with_keys=False)
+    return {"run": run, "pick": planned["pick"]["n"]}
+
+
 def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None) -> dict[str, Any]:
+    """The final check of a run again (`job.py --check`): after a stop or a crash, or with `seeds` runs per
+    case. Of a run that trades measures only the check of its pick that is not finished, with the runs per
+    case the study fixed (`seeds`: 400); without one no combination is chosen (409)."""
+    from evolvekit.harness import picks
+
     run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is running", 409)
-    _chosen(run_study_of(root, run_dir))
+    if run_study_of(root, run_dir).trades:
+        try:
+            open_ = picks.unfinished(root, run=run)
+        except picks.LedgerUnreadable as exc:
+            raise AppError(" ".join(str(exc).split()), 409) from None
+        if open_ is None:
+            raise AppError(NOT_CHOSEN, 409)
+        if seeds is not None:
+            raise AppError(FIXED_SEEDS, 400)
     job = phase(run_dir)
     if is_per_group(run_dir, job):
         raise AppError(PER_GROUP_ALONE, 409)
@@ -2633,17 +2729,25 @@ def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, car
 
 def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
     """A new study that starts where this result ends: the same harness,
-    cases and choices, with the best settings as its starting settings."""
+    cases and choices, with the best settings as its starting settings: of a
+    trade-off, those of its standing pick (decision 17 of plan v2-1c)."""
     import copy
 
+    from evolvekit.harness import picks
     from evolvekit.status import build_status
 
     run_dir = run_folder(root, run)
-    _chosen(run_study_of(root, run_dir))
+    own = run_study_of(root, run_dir)
+    standing = picks.answer(root, run) if own.trades else None
+    if standing is not None:
+        values = dict(standing["settings"])
+    else:
+        _chosen(own)
+        _, best = _seed_and_best(run_dir, build_status(run_dir))
+        if best is None:
+            raise AppError("the run has no result to start from", 409)
+        values = dict(best.get("params") or {})
     study = load_study(root)
-    _, best = _seed_and_best(run_dir, build_status(run_dir))
-    if best is None:
-        raise AppError("the run has no result to start from", 409)
     slug = home.create_study(study.harness_id, study.template or None, name or f"{study.name} (next)")
     new_root = home.study_root(slug)
     fresh = copy.deepcopy(study)
@@ -2655,7 +2759,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
             for path in source.iterdir():
                 if path.is_file():
                     (new_root / sub / path.name).write_bytes(path.read_bytes())
-    tuned = {k: v for k, v in (best.get("params") or {}).items() if k in study.tuned_settings()}
+    tuned = {k: v for k, v in values.items() if k in study.tuned_settings()}
     if tuned:
         harness = load_harness(new_root / "harness")
         settings_input = next((n for n, s in harness.inputs.items() if s.provides == "settings"), None)
@@ -2676,7 +2780,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
                 if key in fresh.settings and fresh.settings[key].mode == "tune":
                     fresh.settings[key].start = value
     for key, change in fresh.data.items():  # a data change starts where the result left it
-        value = (best.get("params") or {}).get(key)
+        value = values.get(key)
         if isinstance(value, (int, float)) and change.low <= value <= change.high:
             change.start = float(value)
     fresh.step = 4

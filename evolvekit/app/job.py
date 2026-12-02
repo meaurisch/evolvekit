@@ -6,6 +6,8 @@
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --resume   the search again from where it stopped, then the check
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --continue --hours 2    a finished search on for 2 hours more, then the check again
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --bakeoff  the branches in runs/<id>/bakeoff.json against the starting point
+    python -m evolvekit.app.job STUDY_FOLDER RUN_ID --pick ID [--gain M]... [--may-lose M=3%]... [--goal FILE]
+                                                         the point ID of the run's trade-off, checked on the held-back cases
 
 Everything it does is `evolvekit.harness.execute`; this module only reads the
 models the app chose (`runs/<id>/models.json`, when AI search help is on) and
@@ -24,6 +26,7 @@ from evolvekit.app import awake
 from evolvekit.harness.execute import (
     JOB,
     Job,
+    check_pick,
     continue_study,
     final_check,
     read_job,
@@ -31,7 +34,19 @@ from evolvekit.harness.execute import (
     run_bakeoff,
     run_study,
 )
-from evolvekit.harness.picks import PickRefused
+from evolvekit.harness.picks import PickRefused, allowances, finishes, plan_pick
+
+
+def _pick(root: Path, run: str, args: argparse.Namespace, log) -> dict:
+    """`--pick`: planned again here, as `jobs.pick` planned it, and checked under the study's lock
+    (`check_pick`), which refuses whatever changed since (`PickRefused`) before anything is written. The
+    same point as the run's pick whose check is not finished, without other roles, finishes that one."""
+    goal = Path(args.goal) if args.goal else None
+    may_lose = allowances(args.may_lose)
+    if finishes(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal) is not None:
+        return check_pick(root, run, None, log=log)
+    plan = plan_pick(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal)
+    return check_pick(root, run, plan, by="person", log=log)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -44,6 +59,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--continue", dest="more", action="store_true", help="a finished search on, with --hours more")
     parser.add_argument("--hours", type=float, default=None, help="with --continue: how much more time")
     parser.add_argument("--bakeoff", action="store_true", help="compare the branches in bakeoff.json, with no search")
+    parser.add_argument("--pick", metavar="ID", help="check this point of the run's trade-off on the held-back cases")
+    parser.add_argument("--gain", action="append", default=[], metavar="MEASURE", help="with --pick: it must gain")
+    parser.add_argument("--may-lose", action="append", default=[], metavar="MEASURE=AMOUNT",
+                        help="with --pick: it may lose up to AMOUNT (3%% of the starting point's value, or a number in its units)")
+    parser.add_argument("--goal", metavar="FILE", help="with --pick: under the goal of this file (the study's first pick only)")
     args = parser.parse_args(argv)
     root = Path(args.study).resolve()
     run_dir = root / "runs" / args.run
@@ -59,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
         with awake.keeping_awake(run_dir):
             if args.bakeoff:
                 job = run_bakeoff(root, args.run, log=log)
+            elif args.pick is not None:
+                job = _pick(root, args.run, args, log)
             elif args.check:
                 job = final_check(root, args.run, seeds=args.seeds, log=log)
             else:

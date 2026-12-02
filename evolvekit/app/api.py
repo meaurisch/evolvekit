@@ -21,6 +21,7 @@ from evolvekit.app import verdict as verdict_doc
 from evolvekit.app.detach import no_window_flags
 from evolvekit.app.detect import detect as detect_applications
 from evolvekit.app.server import FileResponse, Request, route
+from evolvekit.app.store import safe_relative
 from evolvekit.harness import HarnessError, memory
 from evolvekit.harness.execute import plan_for, read_preview
 from evolvekit.harness.manifest import Harness
@@ -749,6 +750,40 @@ def final_check(req: Request) -> dict[str, Any]:
         req.home, root, run, int(seeds) if seeds is not None else None))
 
 
+def pick_plan(req: Request) -> dict[str, Any]:
+    """`?run=&id=`: what a pick of the point `id` would check, with its roles pre-filled (`jobs.pick_plan`);
+    nothing is recorded. 404 for a run or a point that is not there, 409 with the sentence for any other."""
+    root, _, _ = req.home.load(req.params["slug"])
+    point = req.query.get("id")
+    if not point:
+        raise AppError("id: the point of the trade-off to pick")
+    return jobs.pick_plan(root, _run(req, root), point)
+
+
+def pick(req: Request) -> dict[str, Any]:
+    """`{run?, id, gain?: [measure], may_lose?: {measure: "3 %"}, goal?: "name.yaml"}`: check the point `id`
+    of the run (else the latest) on the held-back cases, launched at once (`jobs.pick`: `{"run", "pick"}`).
+    `goal` is a file of the study folder."""
+    root, _, _ = req.home.load(req.params["slug"])
+    body = req.json()
+    run, point = body.get("run") or _run(req, root), body.get("id")
+    gain, may_lose, goal = body.get("gain") or [], body.get("may_lose") or {}, body.get("goal")
+    if not isinstance(run, str):
+        raise AppError("run: the name of a run")
+    if not isinstance(point, str) or not point:
+        raise AppError("id: the point of the trade-off to pick")
+    if not isinstance(gain, list) or not all(isinstance(kpi, str) and kpi for kpi in gain):
+        raise AppError("gain: a list of the measures that must gain")
+    if not isinstance(may_lose, dict) or not all(isinstance(v, (str, int, float)) and not isinstance(v, bool)
+                                                 for v in may_lose.values()):
+        raise AppError('may_lose: how much each measure may lose, as {"cost": "3 %"}')
+    if goal is not None and not isinstance(goal, str):
+        raise AppError("goal: the name of a goal file of the study")
+    path = safe_relative(root, goal) if goal is not None else None
+    return scheduler.by_hand(req.home, root, lambda: jobs.pick(
+        req.home, root, run, point, gain=gain, may_lose={str(k): str(v) for k, v in may_lose.items()}, goal=path))
+
+
 def continue_run(req: Request) -> dict[str, Any]:
     """`{"run": RUN, "hours": H}`: a finished run searched on for H hours
     more (the study's hours when not said), then checked again. On a study with a
@@ -909,6 +944,8 @@ ROUTES = [
     route("POST", "/api/studies/{slug}/bakeoff")(bakeoff),
     route("POST", "/api/studies/{slug}/stop")(stop),
     route("POST", "/api/studies/{slug}/final-check")(final_check),
+    route("GET", "/api/studies/{slug}/pick")(pick_plan),
+    route("POST", "/api/studies/{slug}/pick")(pick),
     route("POST", "/api/studies/{slug}/continue")(continue_run),
     route("GET", "/api/studies/{slug}/status")(status),
     route("GET", "/api/studies/{slug}/runs")(runs_of),

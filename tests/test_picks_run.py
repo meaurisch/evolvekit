@@ -99,7 +99,12 @@ def set_to(world: World, kind: dict) -> None:
 @pytest.fixture
 def root(ran, tmp_path):  # noqa: F811
     """The study, whose run checks on three runs per case, one at a time, and has time for three more."""
-    shutil.copytree(ran, tmp_path / "home")
+    return a_root(ran, tmp_path)
+
+
+def a_root(finished: Path, tmp_path: Path) -> Path:
+    """`root` made from the home of a finished study (`ran`) in `tmp_path`, for modules that call it otherwise."""
+    shutil.copytree(finished, tmp_path / "home")
     folder = tmp_path / "home" / "studies" / "toy-depot"
     run = folder / "runs" / "r1"
     config = yaml.safe_load((run / "evolvekit.yaml").read_text(encoding="utf-8"))

@@ -875,7 +875,7 @@ def final_check(root: str | Path, run_id: str, *, seeds: int | None = None,
     with _among_picks(root, study):
         if study.trades:
             if seeds is not None:
-                raise picks.PickRefused("a pick's runs per case are fixed by the study")
+                raise picks.PickRefused(FIXED_SEEDS)
             if picks.unfinished(root, run=run_id) is not None:
                 return _check_pick(root, run_id, None, log=log)
             state = read_job(run_dir) or state  # a check may have ended since
@@ -1448,6 +1448,8 @@ def tradeoff_of(run_dir: Path, job: dict[str, Any]) -> str | None:
 
 NOT_CHOSEN = "no combination has been chosen yet"
 """Why nothing is exported of a run that trades measures before a point of it was checked."""
+FIXED_SEEDS = "a pick's runs per case are fixed by the study"
+"""Why the final check of a run that trades measures takes no runs per case of its own."""
 
 
 class ExportFailed(HarnessError):

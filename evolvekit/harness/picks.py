@@ -41,9 +41,10 @@ from evolvekit.lock import lock_owner_alive
 if TYPE_CHECKING:
     from evolvekit.harness.manifest import Harness
 
-__all__ = ["EQUAL", "LedgerUnreadable", "MIN_CASES", "PICKS", "PickPlan", "PickRefused", "Role", "SECOND_READ", "STAYED",
-           "allowance", "answer", "counting", "declare", "draft", "entries", "family", "finished", "first_pick", "same_check",
-           "plan_pick", "prefill", "roles_of_levels", "searched", "study_lock", "unfinished", "update", "used"]
+__all__ = ["EQUAL", "LedgerUnreadable", "MIN_CASES", "PICKS", "PickNotFound", "PickPlan", "PickRefused", "Role",
+           "SECOND_READ", "STAYED", "allowance", "allowances", "answer", "counting", "declare", "draft", "entries", "family",
+           "finished", "finishes", "first_pick", "same_check", "plan_pick", "prefill", "roles_of_levels", "searched",
+           "study_lock", "unfinished", "update", "used"]
 
 PICKS = "picks.json"
 LOCK = "picks.lock"
@@ -75,6 +76,10 @@ class PickRefused(HarnessError):
 
 class LedgerUnreadable(PickRefused):
     """`picks.json` is there and cannot be read: how many picks are used is not known, so none can be checked."""
+
+
+class PickNotFound(PickRefused):
+    """A pick of a run, or of a point of it, that is not there (the API's 404; any other refusal is a 409)."""
 
 
 # ---------------------------------------------------------------------------
@@ -351,11 +356,16 @@ def plan_pick(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), 
     study's first pick only), with the pre-filled roles changed by `gain` (the
     measures that must gain) and `may_lose` (an `allowance` by measure).
     Nothing is run or written; what cannot be checked is refused in one
-    sentence (`PickRefused`)."""
+    sentence (`PickRefused`; `PickNotFound` when the run or the point is not there)."""
+    from evolvekit.app import AppError, jobs
     from evolvekit.harness import rerank
     from evolvekit.harness.execute import read_job
 
     root = Path(root)
+    try:
+        jobs.run_folder(root, run_id)
+    except AppError as exc:
+        raise PickNotFound(str(exc)) from None
     try:
         run_dir = rerank._run_dir(root, run_id)  # noqa: SLF001
         searched(run_id, read_job(run_dir) or {})
@@ -364,6 +374,46 @@ def plan_pick(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), 
         raise
     except HarnessError as exc:
         raise PickRefused(str(exc)) from None
+
+
+def allowances(asked: Sequence[str]) -> dict[str, str]:
+    """`--may-lose` as it is given on a command line, `MEASURE=AMOUNT` each (`cost=3%`), by measure; refused
+    in a sentence when one is not of that form, or a measure is named twice. The amounts are read by `allowance`."""
+    found: dict[str, str] = {}
+    for text in asked:
+        kpi, given, amount = str(text).partition("=")
+        kpi, amount = kpi.strip(), amount.strip()
+        if not given or not kpi or not amount:
+            raise PickRefused(f"--may-lose {text}: say a measure and how much it may lose, as cost=3%")
+        if kpi in found:
+            raise PickRefused(f"--may-lose names {kpi} twice")
+        found[kpi] = amount
+    return found
+
+
+def finishes(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), may_lose: Mapping[str, str] | None = None,
+             goal_file: Path | None = None) -> dict[str, Any] | None:
+    """The run's pick whose check is not finished, when a pick of `point` asks for that one: the same point,
+    and no roles, or roles and a goal it has (an `allowance` read as the same amount). None for any other
+    pick, which `plan_pick` judges (and refuses while that one is not finished). Its ledger as `entries`."""
+    from evolvekit.harness import rerank
+
+    entry = unfinished(Path(root), run=run_id)
+    if entry is None or entry["id"] != point:
+        return None
+    if goal_file is not None and rerank.document_name(Path(goal_file)) != entry.get("goal"):
+        return None
+    roles = {kpi: Role.from_json(raw) for kpi, raw in entry["roles"].items()}
+    if any(roles.get(kpi) != Role("must_gain") for kpi in gain):
+        return None
+    for kpi, text in (may_lose or {}).items():
+        try:
+            given = finite_within(text)
+        except ValueError:
+            return None
+        if given is None or roles.get(kpi) != Role("may_lose", *given):
+            return None
+    return entry
 
 
 def searched(run_id: str, job: Mapping[str, Any], *, inside: bool = False) -> None:
@@ -535,7 +585,7 @@ def _point(document: Mapping[str, Any], run_id: str, point: str) -> Mapping[str,
 
     entry = next((p for p in document["points"] if p["id"] == point), None)
     if entry is None:
-        raise PickRefused(f"this run has no point {point}")
+        raise PickNotFound(f"this run has no point {point}")
     if point == document["start"]["id"]:
         raise PickRefused("that is the starting point")
     if not entry["full_data"]:
