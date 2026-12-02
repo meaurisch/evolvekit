@@ -15,7 +15,7 @@ from evolvekit.app import jobs, report, tries
 from evolvekit.app.server import _run_stamp
 from evolvekit.app.verdict import build_verdict
 from evolvekit.cli import main
-from evolvekit.confirm import PICKS_ALLOWED, pick_rule_words
+from evolvekit.confirm import PICK_CHANCE_IS, PICKS_ALLOWED, pick_rule_words
 from evolvekit.harness import picks
 from evolvekit.events import read_events
 from evolvekit.harness.execute import continue_study, read_job
@@ -158,6 +158,23 @@ def test_the_page_the_card_the_status_and_the_command_line_say_the_document_s_wo
     page = jobs.report_html(results)
     assert document["line"] in page and "The final check" in page
     strict(results), strict(status), strict(card)
+
+
+def test_a_trade_off_has_no_rule_before_a_pick_and_the_standing_pick_s_after(root, world):  # noqa: F811
+    """No rule decides a trade-off until a pick of it is checked: the status's `rule` and `rule_note` are None, as the
+    results' are. After a pick they are the standing pick's rule and what its chance is (`PICK_CHANCE_IS`), never the
+    one-measure rule's "chance of a gain", nor a sentence that reads every measure in the first one's direction."""
+    status, final = jobs.status(root, "r1", build_status), jobs.results(root, "r1", build_status)["final"]
+    assert (status["rule"], status["rule_note"]) == (None, None)
+    assert (final.get("rule"), final.get("rule_note")) == (None, None)
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    status, final = jobs.status(root, "r1", build_status), jobs.results(root, "r1", build_status)["final"]
+    document = build_verdict(root, "r1")
+    assert status["rule"] == final["rule"] == document["rule"] and status["rule"].startswith(pick_rule_words(0.99)[:40])
+    assert status["rule_note"] == final["rule_note"] == document["chance_is"] == PICK_CHANCE_IS
+    for words in (status["rule"], status["rule_note"]):
+        assert "chance of a gain" not in words and "items picked than" not in words, words
 
 
 def test_the_report_has_a_table_of_the_judged_measures_and_a_line_per_pick(two_picks):

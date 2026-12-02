@@ -276,10 +276,23 @@ def rule_words(summary: dict[str, Any] | None = None) -> str:
     return LEGACY_RULE_WORDS if summary and not is_posterior(summary) else RULE_WORDS
 
 
+def _pick_rule(result: dict[str, Any], comparison: dict[str, Any]) -> str:
+    """The rule of a pick's check (`result` its comparison's candidate): at the level its comparison was declared
+    with; of the search's own pick in the order of the goal's levels, saying that the order decides."""
+    return (pick_rule_words(float(result["measures"]["level"]))
+            + (LEVELS_PICK if (comparison.get("pick") or {}).get("by") == "levels" else ""))
+
+
 def rule_of(run_dir: Path, job: dict[str, Any], study: Any) -> str | None:
     """The rule that decides the run at `run_dir`, before its final check and after it (the status route's
-    `rule`); None when no case is held back and nothing was compared: then nothing decides."""
+    `rule`); None when no case is held back and nothing was compared: then nothing decides. A study that trades
+    measures has no rule until a pick of it is checked; then it is the standing pick's, the results' `final.rule`."""
     final = job.get("final") or {}
+    if getattr(study, "trades", False):
+        comparison = None if final.get("skipped") or final.get("stopped") else _check_of(run_dir, final)[0]
+        candidate = final.get("candidate") or next(iter((comparison or {}).get("per_candidate") or {}), None)
+        result = ((comparison or {}).get("per_candidate") or {}).get(candidate) or {}
+        return _pick_rule(result, comparison or {}) if isinstance(result.get("measures"), dict) else None
     comparison = None if final.get("skipped") or final.get("stopped") or job.get("phase") != "done" else _check_of(run_dir, final)[0]
     if comparison is None:
         return rule_words() if study.test else None
@@ -299,9 +312,12 @@ def rule_note(goal: dict[str, Any], what: str, *, several: bool = False) -> str:
 
 
 def rule_note_of(run_dir: Path, job: dict[str, Any], study: Any, goal: dict[str, Any]) -> str:
-    """`rule_note` of the run at `run_dir`."""
+    """`rule_note` of the run at `run_dir`; of a study that trades measures, what a pick's chance is
+    (`PICK_CHANCE_IS`): a pick's rule is the only one it has."""
     from evolvekit.app import jobs
 
+    if getattr(study, "trades", False):
+        return PICK_CHANCE_IS
     return rule_note(goal, jobs._what(study), several=len(study.goal) > 1 or jobs.bakeoff_refs_of(run_dir, job) is not None)
 
 
@@ -402,7 +418,7 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
         "range_name": None if row.get("by_signs") else pick_range_name(level),
         "tied": bool(row.get("tied")), "by_signs": bool(row.get("by_signs")),
         "chance": chance, "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
-        "rule": pick_rule_words(level) + (LEVELS_PICK if pick.get("by") == "levels" else ""),
+        "rule": _pick_rule(result, comparison),
         "numbers_from": {"measure": measures.get("read_on"), "kpi": row.get("kpi"), "role": row.get("role"),
                          "allowed": row.get("allowed"), "unit": row.get("unit")},
         "failed_more": _failed_of(result),
