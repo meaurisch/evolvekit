@@ -4,6 +4,7 @@ the tests are made in this process (`World`), through everything else that a run
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -65,6 +66,7 @@ class World:
         for kpi, sign in (("total", -1.0), ("picked_count", 1.0)):
             noise = random.Random(f"{run}/{sorted(settings.items())}/{kpi}").gauss(0.0, self.sd)
             gain = self.gains[kpi] if side == "point" else 0.0
+            gain = gain[run[1]] if isinstance(gain, dict) else gain  # by case
             kpis[kpi] = 100.0 * math.exp(sign * (gain + noise))
         stdout_path.write_text(json.dumps({"kpis": kpis}) + "\n", encoding="utf-8")
         return BoundedRun(0, False, 0.0)
@@ -76,7 +78,9 @@ class World:
 USE = {"gains": {"total": 0.06, "picked_count": 0.001}, "sd": 0.002}
 KEEP = {"gains": {"total": 0.0, "picked_count": 0.0}, "sd": 0.002}
 OPEN = {"gains": {"total": 0.012, "picked_count": 0.0}, "sd": 0.03}
-"""Worlds whose check says use at its first read, keep at its first, and is open at its first read and read again."""
+CASES_DIFFER = {"gains": {"total": {"s2": 0.10, "s3": -0.08, "s4": 0.01}, "picked_count": 0.0}, "sd": 0.001}
+"""Worlds whose check says use at its first read, keep at its first, is open at its first read and read again, and is
+open at its first read where only more held-back cases could tell."""
 
 
 @pytest.fixture
@@ -274,7 +278,7 @@ def test_the_standing_pick_is_the_run_s_answer(root, world):
     again = final_check(root, "r1", **QUIET)
     assert again["phase"] == "done" and again["final"] == final, "nothing is left to check, and nothing runs"
     before = files(root)
-    assert refused(lambda: final_check(root, "r1", seeds=6, **QUIET)) == "a pick's runs per case are fixed"
+    assert refused(lambda: final_check(root, "r1", seeds=6, **QUIET)) == "a pick's runs per case are fixed by the study"
     assert files(root) == before
 
 
@@ -345,6 +349,11 @@ def test_a_stopped_pick_is_finished_by_the_final_check(root, world):
     started(world, USE)
 
     def stop(w: World) -> None:
+        if len(w.runs) == 1:  # a session of this check before this one, which ran for 5 s
+            events = root / "runs" / "r1" / "confirm" / "pick-1" / "events.jsonl"
+            with events.open("a", encoding="utf-8") as handle:
+                for at in ("10:00:00", "10:00:05"):
+                    handle.write(json.dumps({"type": "x", "session": "before", "ts": f"2026-11-30T{at}+00:00"}) + "\n")
         if len(w.runs) == 5:
             execute_stop(root)
 
@@ -353,18 +362,21 @@ def test_a_stopped_pick_is_finished_by_the_final_check(root, world):
     assert job["phase"] == "stopped" and job["final"] == {"stopped": True, "pick": 1, "tradeoff": "tradeoff.json"}
     entry, = picks.entries(root)
     assert (entry["state"], entry["reads"], entry["decision"]) == ("stopped", 0, None) and not (root / "picks.lock").exists()
+    assert entry["active_s"] >= 5.0, "the seconds it ran, all its sessions"
     assert json.loads((root / "runs" / "r1" / "tradeoff.json").read_text(encoding="utf-8"))["picks"]["left"] == 2, "it counts"
     said = f"pick 1 ({entry['id']}) is not finished: finish its check first"
     assert refused(lambda: a_plan(root, points(root)[1])) == said
     before = files(root)
     for call in (lambda: continue_study(root, "r1", hours=0.001, **QUIET), lambda: resume_study(root, "r1", **QUIET)):
         assert refused(call) == "finish pick 1's check first"
-    assert refused(lambda: final_check(root, "r1", seeds=6, **QUIET)) == "a pick's runs per case are fixed"
+    assert refused(lambda: final_check(root, "r1", seeds=6, **QUIET)) == "a pick's runs per case are fixed by the study"
     assert files(root) == before
     done = len(world.runs)
     (root / "runs" / "r1" / STOP_REQUEST).write_text("stop", encoding="utf-8")  # asked for once more, after it had stopped
-    world.on_run = lambda w: [s.poll() for s in STOPS]
+    states = []
+    world.on_run = lambda w: [s.poll() for s in STOPS] and states.append(picks.entries(root)[0]["state"])
     job = final_check(root, "r1", **QUIET)
+    assert set(states) == {"checking"}, "while it is finished it is being checked"
     assert job["phase"] == "done" and job["final"]["decision"] == "use" and len(picks.entries(root)) == 1
     assert len(world.runs) <= done + 2 * CASES * FIRST - 4, "what was finished is not run again"
     assert picks.entries(root)[0]["state"] == "done"
@@ -680,6 +692,8 @@ def test_a_read_that_is_written_down_is_never_made_again(root, world, monkeypatc
     planned(root, final_check_s=0.0, run_s=1e6)  # no time for another read
     final_check(root, "r1", **QUIET)
     assert not world.runs and stored(root) == read and picks.entries(root)[0]["reads"] == reads
+    if reads == 1:
+        assert read_job(root / "runs" / "r1")["check"] == {"seeds": FIRST, "label": "pick-1", "pick": 1}
 
 
 def test_a_page_the_process_did_not_come_to_is_written(root, world, monkeypatch):
@@ -768,8 +782,11 @@ def test_a_run_made_anew_under_the_name_of_a_deleted_one_does_not_finish_its_pic
     rewrite(root, entry["id"], params={"threshold": 1.0, "factor": 1.0})
     before = files(root)
     assert refused(lambda: final_check(root, "r1", **QUIET)) == (
-        f"run r1 has no point {entry['id']} with these settings any more")
+        f"run r1 has no point {entry['id']} with the settings pick 1 started with, so its check cannot be finished; "
+        "it ends when the folder of run r1 is deleted")
     assert files(root) == before and not world.runs
+    shutil.rmtree(root / "runs" / "r1")
+    assert picks.unfinished(root) is None and len(picks.entries(root)) == 1
 
 
 # -- nothing is spent by what cannot be checked ---------------------------------------------------------
@@ -897,7 +914,6 @@ def test_a_pick_while_another_process_has_the_run(root, world, another_process, 
     state = json.loads(path.read_text(encoding="utf-8"))
     path.write_text(json.dumps({**state, "phase": phase, "pid": another_process.pid, "resumed_at": execute._now()}),
                     encoding="utf-8")
-    (root / "runs" / "r1" / "study-launch.json").unlink(missing_ok=True)
     before = files(root)
     said = "run r1 has not ended yet; wait for it (evolvekit study wait toy-depot)"
     assert refused(lambda: check_pick(root, "r1", plan, **QUIET)) == said and files(root) == before
@@ -941,3 +957,112 @@ def test_two_runs_of_a_study_count_together(root, world):
     assert [(e["n"], e["ordinal"], e["run"]) for e in picks.entries(root)] == [(1, 1, "r1"), (2, 2, "r2")]
     assert [e["n"] for e in read_job(root / "runs" / "r2")["final"]["picks"]] == [2], "a run's own"
     assert stored(root)["pick"]["n"] == 1 and (root / "runs" / "r2" / "confirm" / "pick-2" / "comparison.json").is_file()
+
+
+# -- found in review ------------------------------------------------------------------------------------
+
+
+def test_only_more_held_back_cases_could_tell_and_that_stays_the_pick_s(root, world):
+    """M2: `limited_by` is the pick's; the next one says it anew."""
+    started(world, CASES_DIFFER)
+    one, two = points(root)[:2]
+    job = pick(root, one)
+    entry = picks.entries(root)[0]
+    assert (entry["limited_by"], entry["reads"]) == ("cases", 1)
+    assert job["check"] == {"seeds": FIRST, "label": "pick-1", "pick": 1, "limited_by": "cases"}
+    started(world, USE)
+    job = pick(root, two)
+    assert picks.entries(root)[1]["limited_by"] is None and "limited_by" not in job["check"]
+
+
+def automatic(root: Path, plan, **how) -> execute.Job:
+    """The search's own pick, in its process: its job is still in phase search."""
+    run = root / "runs" / "r1"
+    job = execute.Job.resume(run, read_job(run), "search")
+    check_pick(root, "r1", plan, by="bend", job=job, **{**QUIET, **how})
+    return job
+
+
+def phase_check_killed(monkeypatch):
+    own = execute.Job.update
+
+    def update(self, **fields):
+        if fields.get("phase") == "check":
+            raise Killed
+        own(self, **fields)
+
+    monkeypatch.setattr(execute.Job, "update", update)
+
+
+@pytest.mark.parametrize("point", ["the phase is check", "between runs", "the first read is written"])
+def test_the_search_s_own_pick_that_dies_is_finished_by_the_final_check(root, world, monkeypatch, point, tmp_path):
+    """Its entry is written while `job.json` still says search: the search had ended, or there would be no entry."""
+    other = tmp_path / "whole" / "studies" / "toy-depot"
+    shutil.copytree(root, other)
+    started(world, OPEN)
+    phases = []
+    world.on_run = lambda w: phases.append(read_job(other / "runs" / "r1")["phase"])
+    automatic(other, a_plan(other))
+    assert set(phases) == {"check"}, "its phase is the check's while it runs"
+    whole = the_answer(other)
+    started(world, OPEN)
+    with monkeypatch.context() as patched:
+        {"the phase is check": lambda: phase_check_killed(patched), "between runs": lambda: at_run(world, 8),
+         "the first read is written": lambda: patched.setattr(execute, "runs_can_help", kill)}[point]()
+        with pytest.raises(Killed):
+            automatic(root, a_plan(root))
+    world.on_run = lambda w: None
+    job_of_the_dead(root)
+    assert picks.entries(root)[0]["state"] == "checking"
+    assert refused(lambda: resume_study(root, "r1", **QUIET)) == "finish pick 1's check first"
+    job = final_check(root, "r1", **QUIET)
+    assert job["phase"] == "done" and the_answer(root) == whole
+
+
+@pytest.mark.parametrize("call", ["final check", "resume", "continue"])
+def test_what_job_json_says_is_read_again_under_the_lock(root, world, monkeypatch, call):
+    """M6, M41: whatever happened between the first look and the lock, the run goes on from what is written then."""
+    started(world, USE)
+    pick(root)
+    own, path = picks.study_lock, root / "runs" / "r1" / "job.json"
+
+    def lock(at):
+        state = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**state, "said_meanwhile": True}), encoding="utf-8")
+        return own(at)
+
+    monkeypatch.setattr(picks, "study_lock", lock)
+    monkeypatch.setattr("evolvekit.search.driver.Driver.run", kill)
+    with pytest.raises(Killed) if call != "final check" else contextlib.nullcontext():
+        {"final check": lambda: final_check(root, "r1", **QUIET), "resume": lambda: resume_study(root, "r1", **QUIET),
+         "continue": lambda: continue_study(root, "r1", hours=0.001, **QUIET)}[call]()
+    assert read_job(root / "runs" / "r1")["said_meanwhile"] is True
+
+
+def test_a_traded_run_is_checked_on_the_runs_per_case_the_study_fixed(root, world):
+    """Also before any pick: a later pick's first read takes the plan's."""
+    before = files(root)
+    assert refused(lambda: final_check(root, "r1", seeds=6, **QUIET)) == "a pick's runs per case are fixed by the study"
+    assert files(root) == before
+
+
+def test_the_starting_point_s_run_noise_stays_whenever_the_process_died(root, world, monkeypatch, tmp_path):
+    """5: the read made again from the runs keeps what the declaration knew of the starting point."""
+    path = root / "runs" / "r1" / "runs.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    for row in rows:
+        if row.get("operator") == "human-seed":
+            row["kpi_cv"] = {"total": 0.05, "picked_count": 0.04}
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    planned(root, final_check_s=0.0, run_s=1e6)
+    other = tmp_path / "whole" / "studies" / "toy-depot"
+    shutil.copytree(root, other)
+    started(world, USE)
+    pick(other)
+    started(world, USE)
+    with monkeypatch.context() as patched:
+        kill_at_write(patched, "comparison.json", 1)
+        with pytest.raises(Killed):
+            pick(root)
+    final_check(root, "r1", **QUIET)
+    assert stored(root)["run_noise"] == stored(other)["run_noise"] == 0.05

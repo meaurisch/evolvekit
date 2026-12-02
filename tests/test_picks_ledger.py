@@ -290,6 +290,57 @@ def test_the_lock_says_who_holds_it_and_is_gone_afterwards(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_this_process_is_refused_its_own_lock_whatever_its_clock_says(tmp_path, monkeypatch):
+    """A clock set back makes this process look younger than its lock: it holds it all the same."""
+    import datetime as dt
+
+    monkeypatch.setattr("evolvekit.lock.pid_started_at", lambda pid: dt.datetime(2100, 1, 1, tzinfo=dt.timezone.utc))
+    with study_lock(tmp_path):
+        mine = (tmp_path / "picks.lock").read_bytes()
+        assert locked_out(tmp_path) == GOING and (tmp_path / "picks.lock").read_bytes() == mine
+
+
+def test_a_lock_that_is_being_written_is_held(tmp_path):
+    """Made, and its content not written yet: a few seconds old, it is somebody's."""
+    root = tmp_path / "toy-depot"
+    root.mkdir()
+    (root / "picks.lock").write_text("", encoding="utf-8")
+    assert locked_out(root) == GOING
+    old = time.time() - 60
+    os.utime(root / "picks.lock", (old, old))
+    assert locked_out(root) == "toy-depot/picks.lock cannot be read; if no check of this study is going, delete it"
+
+
+def test_of_three_the_newest_lock_stays(tmp_path, monkeypatch):
+    """One moved a dead lock aside after a second had taken it over, and a third made its own meanwhile: the third's
+    stays, nothing is left beside it, and the one that moved it aside is refused."""
+    a_lock(tmp_path, pid=0)
+    winner = study_lock(tmp_path)
+    looked, moved, third = [], [], json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "started": "x", "token": "third"})
+    own_rename = os.rename
+
+    def alive(owner):
+        looked.append(owner)
+        if len(looked) == 1:
+            winner.__enter__()
+        return False
+
+    def rename(src, dst):
+        own_rename(src, dst)
+        moved.append(Path(src).name)
+        if moved.count("picks.lock") == 2:  # the second's take-over was the first
+            Path(src).write_text(third, encoding="utf-8")  # the third one, between the move and the look
+
+    monkeypatch.setattr(picks, "lock_owner_alive", alive)
+    monkeypatch.setattr(picks.os, "rename", rename)
+    assert locked_out(tmp_path) == GOING
+    assert (tmp_path / "picks.lock").read_text(encoding="utf-8") == third
+    assert [p.name for p in tmp_path.iterdir()] == ["picks.lock"]
+    monkeypatch.undo()
+    winner.__exit__(None, None, None)
+    assert (tmp_path / "picks.lock").read_text(encoding="utf-8") == third, "not the winner's any more: left alone"
+
+
 def test_of_two_threads_one_has_the_lock(tmp_path):
     found: list[str] = []
     with study_lock(tmp_path):
@@ -350,6 +401,8 @@ def test_a_lock_that_cannot_be_read_may_be_held(tmp_path, text):
     root = tmp_path / "toy-depot"
     root.mkdir()
     (root / "picks.lock").write_text(text, encoding="utf-8")
+    old = time.time() - 60
+    os.utime(root / "picks.lock", (old, old))
     assert locked_out(root) == "toy-depot/picks.lock cannot be read; if no check of this study is going, delete it"
     assert (root / "picks.lock").read_text(encoding="utf-8") == text
 

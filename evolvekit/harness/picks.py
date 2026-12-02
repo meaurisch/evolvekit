@@ -700,27 +700,46 @@ def _owner(path: Path, text: str) -> dict[str, Any]:
 def _reclaim(path: Path, text: str) -> None:
     """Take away a lock whose process is gone. It is moved aside and looked at
     again: one that says something else was made since by somebody who found
-    the same, and is put back."""
+    the same, and is put back -- unless a newer one is there by now, which
+    stays (the one moved aside is then nobody's: its writes are refused)."""
     aside = path.with_name(f"{LOCK}.{uuid.uuid4().hex}")
     try:
         os.rename(path, aside)
-        same = aside.read_text(encoding="utf-8") == text
-        if not same:
-            os.rename(aside, path)
     except OSError:
         raise PickRefused(GOING) from None
-    if not same:
+    try:
+        if aside.read_text(encoding="utf-8") == text:
+            return
+        try:
+            os.link(aside, path)  # never over another
+        except FileExistsError:
+            pass
+        except OSError:  # a file system without links
+            if not path.exists():
+                os.rename(aside, path)
         raise PickRefused(GOING)
-    aside.unlink(missing_ok=True)
+    except OSError:
+        raise PickRefused(GOING) from None
+    finally:
+        aside.unlink(missing_ok=True)
+
+
+BEING_MADE_S = 5.0
+"""A lock without content younger than this is being written by its maker."""
 
 
 def _take(path: Path) -> str:
+    if _holds(path):
+        raise PickRefused(GOING)  # this process holds it, whatever its clock says of its age
     text = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "started": _now(), "token": uuid.uuid4().hex})
     if not _made(path, text):
         try:
             found = path.read_text(encoding="utf-8")
+            young = not found and time.time() - path.stat().st_mtime < BEING_MADE_S
         except (OSError, ValueError):
             raise PickRefused(GOING) from None  # it was just let go of, or is being written
+        if young:
+            raise PickRefused(GOING)
         owner = _owner(path, found)
         if owner["host"] != socket.gethostname():
             raise PickRefused(f"{GOING} on {owner['host']}; if it is not, delete {path.parent.name}/{LOCK}")
@@ -775,12 +794,16 @@ def _write(root: Path, found: Sequence[Mapping[str, Any]]) -> None:
 
 
 def same_check(root: Path, run_dir: Path, point: str, settings: Mapping[str, Any], cases: Sequence[Mapping[str, Any]],
-               *, fix: str) -> None:
+               *, fix: str, n: int | None = None) -> None:
     """Refuse to check `point` when the run has no such point with `settings`
     (any more), or `cases` are not the held-back cases as they are now; `fix`
-    says what to do then."""
+    says what to do then. `n`: the pick to finish, which cannot be of another
+    point; it ends when its run's folder is deleted."""
     row = next((row for row in read_rows(run_dir, strict=False) if str(row["id"]) == point), None)
     if row is None or tradeoff._plain(row.get("params") or {}) != settings:
+        if n is not None:
+            raise PickRefused(f"run {run_dir.name} has no point {point} with the settings pick {n} started with, so its "
+                              f"check cannot be finished; it ends when the folder of run {run_dir.name} is deleted")
         raise PickRefused(f"run {run_dir.name} has no point {point} with these settings any more")
     from evolvekit.harness import memory
 

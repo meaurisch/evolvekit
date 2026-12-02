@@ -873,8 +873,8 @@ def final_check(root: str | Path, run_id: str, *, seeds: int | None = None,
     study = run_study_of(root, run_dir)
     with _among_picks(root, study):
         if study.measures:
-            if seeds is not None and any(entry["run"] == run_id for entry in picks.entries(root)):
-                raise picks.PickRefused("a pick's runs per case are fixed")
+            if seeds is not None:
+                raise picks.PickRefused("a pick's runs per case are fixed by the study")
             if picks.unfinished(root, run=run_id) is not None:
                 return _check_pick(root, run_id, None, log=log)
             state = read_job(run_dir) or state  # a check may have ended since
@@ -1649,7 +1649,8 @@ def _check_pick(root: Path, run_id: str, plan: picks.PickPlan | None, *, by: str
     if state is None:
         raise picks.PickRefused(f"run {run_id} has no readable {JOB}, so no point of it can be checked")
     _nobody_else(root, run_dir, state)
-    picks.searched(run_id, state, inside=job is not None)
+    # A pick to finish was declared after its search ended, also when its process died before `job.json` said so.
+    picks.searched(run_id, state, inside=job is not None or plan is None)
     try:
         study, config = run_study_of(root, run_dir), load_config(run_dir / CONFIG)
         if not study.measures:
@@ -1661,7 +1662,7 @@ def _check_pick(root: Path, run_id: str, plan: picks.PickPlan | None, *, by: str
         stored = stored_check(run_dir, planned)
         if plan is None and (stored is None or stored.looks < 2):  # what is read for good is not asked again
             picks.same_check(root, run_dir, entry["id"], entry["settings"], entry["cases"],
-                             fix=f"put it back to finish the check of pick {entry['n']}")
+                             fix=f"put it back to finish the check of pick {entry['n']}", n=entry["n"])
     except picks.PickRefused:
         raise
     except (OSError, ValueError, HarnessError) as exc:  # nothing is written yet: no pick is spent
@@ -1716,7 +1717,7 @@ def _planned_check(root: Path, run_dir: Path, study: Study, config: Any, entry: 
     """The comparison that checks the pick `entry`, as it is declared. Of the
     same point under other roles (`reread_of`) it is the whole answer, read
     from the runs of the earlier pick."""
-    from evolvekit.confirm import _first_judged, _with_instances
+    from evolvekit.confirm import _first_judged, _run_noise_of, _with_instances
 
     pick = picks.as_compared(entry)
     if entry.get("reread_of") is not None:
@@ -1730,7 +1731,7 @@ def _planned_check(root: Path, run_dir: Path, study: Study, config: Any, entry: 
     return Comparison(
         label=entry["label"], objective=str(judged["kpi"]), direction=str(judged["direction"]), stage=stage.id, seeds=[],
         instances=list(stage.instance_names()), baseline_id=str(start["id"]), candidates=[entry["id"]],
-        measures=entry["judged"], pick=pick)
+        measures=entry["judged"], pick=pick, run_noise=_run_noise_of(start, str(judged["kpi"])))
 
 
 def _read_pick(root: Path, study: Study, stored_plan: dict[str, Any], config: Any, run_dir: Path, job: Job,
