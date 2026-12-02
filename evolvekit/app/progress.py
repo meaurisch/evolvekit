@@ -358,6 +358,7 @@ class _Now:
             "words": words, "last_s": self._last_s(),
             "silent_s": self._since(reported) if self.note == "silent" else None,
             "ended": day_clock(reported) if self.note == "gone" and reported else None,
+            "why": f"{jobs.PROCESS_GONE[0].upper()}{jobs.PROCESS_GONE[1:]}." if self.gone else None,
         }
 
     def _since(self, reported: datetime | None) -> float | None:
@@ -673,7 +674,7 @@ class _Now:
         return [] if self.bakeoff or self.reading.t0 is None else tries.digest(self.run_dir)["best_line"]
 
     def found(self) -> dict[str, Any] | None:
-        """When the best was found; None while the starting point is the best."""
+        """When the best was found; None while the starting point is the best. Only of a live run it says that the round is the last one finished."""
         line = self._best_line()
         if not line or line[-1]["id"] == self.reading.start_id:
             return None
@@ -682,8 +683,9 @@ class _Now:
         since = max(0, self.rounds["done"] - point["round"])
         until = self._last_s() if self.note == "silent" and not self.in_check else self.search_s
         flat = f"flat since round {point['round']} ({_span(max(0.0, (until or 0.0) - s))})"
+        last = ", the last one finished" if self.live else ""
         return {"elapsed_s": s, "round": point["round"], "rounds_since": since,
-                "words": flat if since else f"found in round {point['round']}"}
+                "words": flat if since else f"found in round {point['round']}{last}"}
 
     # -- how it ran ----------------------------------------------------------
 

@@ -132,6 +132,19 @@ def test_a_comparison_written_before_a1_keeps_its_rule_sentence():
     assert fresh["rule"] == RULE_WORDS
 
 
+@pytest.mark.parametrize("legacy", [True, False])
+def test_the_status_says_the_rule_that_decided(tmp_path, legacy):
+    """One sentence, one function: the status route's `rule` is the results' `final.rule`."""
+    from evolvekit.confirm import LEGACY_RULE_WORDS, RULE_WORDS, verdict_summary
+    from evolvekit.status import build_status
+
+    root, _ = study_with_runs(tmp_path)
+    run_dir = root / "runs" / "20260101-000000"
+    finished_run(run_dir, summary=None if legacy else verdict_summary([0.01, 0.016, 0.0025], direction="minimize"))
+    said = jobs.status(root, run_dir.name, build_status)["rule"]
+    assert said == (LEGACY_RULE_WORDS if legacy else RULE_WORDS) == jobs.results(root, run_dir.name, build_status)["final"]["rule"]
+
+
 def test_an_answer_read_twice_is_not_checked_a_third_time(tmp_path):
     """Fix round 2 (decision 13b): the app refuses a recheck of an answer read twice, as a conflict."""
     from evolvekit.app import AppError
@@ -570,7 +583,7 @@ def test_after_its_first_round_a_live_search_says_how_many_planned_rounds_its_pa
     from evolvekit.harness.study import load_study
 
     root, run_dir = _live_search(tmp_path, monkeypatch)
-    said = "At this pace about 2 of the 11 planned rounds will run."
+    said = "At this pace the time buys about 2 of the 11 planned rounds."
     after_one = _rounds_done(5.077, 232.789)
     pace = jobs.status(root, run_dir.name, after_one)["pace"]
     assert pace == {"rounds": 2, "planned": 11, "line": said}
@@ -595,7 +608,7 @@ def test_the_pace_reads_rounds_left_from_job_json():
               {"generation": 2, "elapsed_s": 95.0}]
     plan = {"rounds": 11, "rounds_done": 2, "rounds_left": 3, "max_hours": 1}
     assert jobs.pace(series, plan, job) == {
-        "rounds": 5, "planned": 11, "line": "At this pace about 5 of the 11 planned rounds will run."}
+        "rounds": 5, "planned": 11, "line": "At this pace the time buys about 5 of the 11 planned rounds."}
     assert jobs.pace(series, {**plan, "rounds_left": 9}, job) is None, "the plan's rounds will run"
     legacy = {"rounds": 11, "max_hours": 1}  # a run from before A4: the series estimate stays
     assert jobs.pace(series, legacy, job) is None  # 2 + floor(3505 / 45) rounds buy the plan

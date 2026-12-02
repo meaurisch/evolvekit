@@ -60,3 +60,49 @@ be split; `reasons` classes raw failure text by the rule today's page has.
 
 **Gate:** `python tasks.py check` on e630156: green, **3787 passed, 5 skipped in 49 min 29 s**, nothing
 beside it (the base: 3446 passed).
+
+## 3b — the strip, the tabs, Overview, The run (`v2/3b-study-page-strip`)
+
+Plan: [2026-11-29-v2-3b-study-page-strip.md](../plans/2026-11-29-v2-3b-study-page-strip.md), seven tasks; its
+Decisions 1 to 32 hold the rulings, 7 to 32 from the builder check. What a reader of the pull request
+should know:
+
+| # | Decision | Why |
+|---|---|---|
+| M1 | The running segment fills by its open stage (quick look, then full look), so it starts again within a round; its line says on how many cases | the engine plans runs per stage, not per round |
+| M2 | *of 14* is left out when the timeline lists rounds beyond the plan | the engine is given two or three rounds more than the plan shows |
+| M3 | The pace line (*At this pace the time buys about 13 of the 14 planned rounds.*) moved behind the Ends (i) | beside a timeline that ends halfway between *if it settles* and *if it does not* it was a third count of the rounds to come; a fresh reader named it the third most confusing thing |
+| M4 | `life.why` (new key): the gone strip's plain sentence; the job's error, which quotes an engine log line, stays in *What went wrong* | words made plain (spec 6.2) |
+| M5 | A final check that died offers *Run the final check now*, not *Continue where it stopped* | the latter would start the search session again |
+| M6 | *Stop it and continue where it stopped* goes on only when the run says it stopped (or is gone); a run that ended with its own error is left as it is | the server's resume drops the error |
+| M7 | `status.rule` (new key): The run says what will decide in every state (*Decides*) | a fresh reader of a running study found the rule nowhere |
+| M8 | `status.continued` (new key): *As planned* and *of 18 h* are never said of a continued run | `job.json` keeps only the last continuation's hours |
+| M9 | *found in round 6, the last one finished* while the best is of the last round (live only) | the reader could not tell *still getting better* from silence |
+| M10 | While a pointer or a key is down on the page nothing is redrawn (2 s at most) | a poll between press and release swallowed the press: the reader pressed twice |
+| M11 | The chart's and the bars' marks use the accent only on *use*; the axis reaches at most 1.25 times what must be seen, every dot beyond is an arrow | one far try flattened the best-so-far line |
+| M12 | A run per kind of case shows its own start and no end in the header, no *How it ran* and no range of one kind as the run's | a kind's facts were said as the run's |
+| M13 | The branches' lines of a bake-off stand in the strip only; *Compare branches* once per screen; the paragraph under *Nothing to change* is behind an (i) | word budget |
+
+**Looked at** (the app on the made-up library, in the preview; 1280 px light and dark, 390 px light and
+dark): running, quiet, silent, gone, queued, check, use, keep, stopped, failed, per kind of case, The run,
+beside artboards 1 to 7 and 12; the implementers rendered every other state with headless Edge. No
+difference of structure, order or state is left but: *gone* has three readouts (the error's sentence needs
+the width); Files stands under the set-up; the label at the last report is *last report 02:56*.
+
+**Words on Overview before a click** (tables and axis labels apart; desktop / phone): running 48 / 40, AI
+43 / 35, final check 72 / 64, use 93 / 76, keep 103 / 86, worse 105 / 88, levels 81 / 64, code 88 / 71;
+per kind of case 98 to 146 (each kind's own line).
+
+**Fresh readers, first pass.** Running: R1 to R6, R9 to R11 and C3 PASS within the clicks; R7 right but
+hesitant (M9); C2 not on a running page (M7). Finished (use, keep): F1 to F13, W2, W8, W10, C1 to C4 PASS
+within the clicks; W9 not reached. The full check is 3d's.
+
+**Reviews.** Seven tasks, seven reviewers; each found at least one real fault, fixed in one round. The
+whole-branch review: three important (a false *Nothing went wrong* beside *No sign of life*, the reference
+manual, M3), twelve minor; fixed in one wave with the reader's three.
+
+**Gate:** `python tasks.py check` on edd5651: **4026 passed, 5 skipped, 1 failed in 1 h 05 min 57 s**. The
+one is `test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second`, which 3b does not touch
+(`status.py` is unchanged since 3a): 1.37 s of a 1 s limit on a machine that had been at work all night.
+Run alone right after, the base f68cbe8 took 1.03 to 1.09 s and failed it too, 3a's green commit 1.08 to
+1.11 s, this one 1.14 s, then 0.89 and 0.96 s (passed): the machine's speed, not the branch.

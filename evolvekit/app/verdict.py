@@ -90,7 +90,7 @@ from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, RU
 from evolvekit.stats import Posterior, pct_from_log
 
 __all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran",
-           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "tried_of", "why_keep",
+           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "rule_of", "rule_words", "tried_of", "why_keep",
            "why_not_search", "with_ranges", "withhold", "withhold_results"]
 
 SCHEMA = 2
@@ -249,6 +249,22 @@ def range90_of(summary: dict[str, Any], direction: str = "minimize") -> list[flo
     return [pct_from_log(low, direction), pct_from_log(high, direction)]
 
 
+def rule_words(summary: dict[str, Any] | None = None) -> str:
+    """The rule in its own sentence: the one `summary` was decided by, the app's own before there is one."""
+    return LEGACY_RULE_WORDS if summary and not is_posterior(summary) else RULE_WORDS
+
+
+def rule_of(run_dir: Path, job: dict[str, Any], study: Any) -> str | None:
+    """The rule that decides the run at `run_dir`, before its final check and after it (the status route's
+    `rule`); None when no case is held back and nothing was compared: then nothing decides."""
+    final = job.get("final") or {}
+    comparison = None if final.get("skipped") or final.get("stopped") or job.get("phase") != "done" else _check_of(run_dir, final)[0]
+    if comparison is None:
+        return rule_words() if study.test else None
+    candidate = final.get("candidate") or next(iter(comparison.get("per_candidate") or {}), None)
+    return rule_words(((comparison.get("per_candidate") or {}).get(candidate) or {}).get("summary"))
+
+
 def _decision_of(final: dict[str, Any], summary: dict[str, Any]) -> str:
     """The run's decision; a run made before runs decided gets it from the
     comparison by the same rule, or from the interval when the comparison
@@ -314,7 +330,7 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
     shown = range90_of(summary, str(comparison.get("direction") or "minimize")) if posterior else None
     base = {"n": n, "seeds": seeds, "mean": mean, "ci95": ci, "range90": shown, "decision": decision, "chance": chance,
             "chance_words": _chance_words(chance, posterior), "worst_pct": worst,
-            "rule": RULE_WORDS if posterior or not summary else LEGACY_RULE_WORDS,
+            "rule": rule_words(summary),
             "posterior": posterior,
             # The runs it failed that the starting point finished, when more than the other way round
             # (decision 14a, A1's rule only): the page's caption says its chance does not decide (R6).

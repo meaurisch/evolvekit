@@ -19,6 +19,7 @@ from evolvekit.app.server import AppServer
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "evolvekit" / "app" / "static"
+STUDY_PAGE = "".join(p.read_text(encoding="utf-8") for p in sorted((STATIC / "js" / "pages").glob("study*.js")))
 SOURCE = (ROOT / "examples" / "cli-solver").resolve()
 RUN = "20260101-000000"
 T0 = "2026-01-01T00:00:00+00:00"
@@ -135,12 +136,12 @@ def test_tries_diff_with_odd_text_still_serves(tmp_path):
 
 
 def test_tries_drawer_renders_diff():
-    js = (STATIC / "js" / "pages" / "study.js").read_text(encoding="utf-8")
+    js = STUDY_PAGE
     view = js[js.index("function diffView"):js.index("function", js.index("function diffView") + 10)]
     assert "diff-add" in view and "diff-del" in view and "diff-hunk" in view and "<pre" in view
     assert "hljs" not in js and "highlight" not in view, "no highlighting library: added and removed lines coloured"
-    assert "diffWords(c.diff_stat)" in js[js.index("function cardLines"):js.index("function comboDrawer")]
-    assert "d.diff ? diffView(d.diff)" in js[js.index("function comboDrawer"):js.index("function runsDrawer")]
+    assert "diffWords(c.diff_stat)" in _function(js, "cardLines")
+    assert "d.diff ? diffView(d.diff)" in _function(js, "comboDrawer")
     css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
     assert ".diff-add" in css and "var(--good-tint)" in css[css.index(".diff-add"):][:200]
     assert ".diff-del" in css and "var(--critical-tint)" in css[css.index(".diff-del"):][:200]
@@ -159,7 +160,7 @@ def test_diff_view_escapes_marks_and_counts():
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not on PATH")
-    js = (STATIC / "js" / "pages" / "study.js").read_text(encoding="utf-8")
+    js = STUDY_PAGE
     core = (STATIC / "js" / "core.js").read_text(encoding="utf-8")
     diff = ("diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,3 @@\n keep\n"
             "--- an old comment\n+<script>alert(1)</script> caf�\n+++ more\n")

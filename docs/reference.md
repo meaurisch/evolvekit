@@ -1063,8 +1063,8 @@ the round a re-evaluation was made in, the best is the pooled value, not an
 improvement either way, and earlier rounds keep the values they had. The hold-out
 veto's reference stays the starting point's hold-out score as first written,
 even when the starting point is the best that is run again. The Study page's
-*Tries* view draws each try from its own evaluator runs, so a re-evaluated best
-shows there with its first measurement. `runs.jsonl` keeps the row as it was written; each re-evaluation is one
+Overview chart shows a re-evaluated best with its pooled value, where it first
+finished; *Cases* draws its own evaluator runs. `runs.jsonl` keeps the row as it was written; each re-evaluation is one
 row of `reevaluations.jsonl` beside it (`id`, `generation`, `seed`, `stage`,
 `prior_runs` — the n above —, `kpis` and `score` of the new run alone,
 normalised against the run's reference like any other, and `at`), read back on
@@ -2361,8 +2361,8 @@ depot-a` prints the state line each time it changes; `study status depot-a`
 prints it once; `study stop depot-a` asks the run to stop. While a study with
 AI help searches, `study status` also says what its AI has spent (`AI: $0.42
 of $1.00`), and after the first round, when the time will not buy every
-planned round, how many will run (`At this pace about 2 of the 11 planned
-rounds will run.`). When the latest run does not say use and an earlier run
+planned round, how many it buys (`At this pace the time buys about 2 of the
+11 planned rounds.`). When the latest run does not say use and an earlier run
 did, `study status` adds `An earlier run (<id>) says use: <its verdict
 line>`, and for a run `study pr` made a branch for, `Branch <name> pushed to
 <remote>` (or `made, not pushed`). `study verdict` prints the verdict's own sentence and its
@@ -2473,8 +2473,8 @@ stops `wait` and `watch`, never the run.
   first round) and `measured` (`{"round_s", "ai_child_s"}`: the median
   round's evaluation seconds plus `children` times the AI's measured seconds
   per child, adopted and older rounds left out of that ratio; `null` until
-  the first round). The planned numbers stay; "At this pace about k of N
-  rounds" reads `rounds_done + rounds_left`. The search's own time stop
+  the first round). The planned numbers stay; "At this pace the time
+  buys about k of N planned rounds" reads `rounds_done + rounds_left`. The search's own time stop
   starts no round the longest of the last two would not let finish, so after
   a slow round it may run one round fewer than `rounds_left`, which counts the
   median round.
@@ -2516,16 +2516,15 @@ stops `wait` and `watch`, never the run.
   (40 000 studies, runs noisier than cases or pure run noise): under the
   rule's 10 %. The verdict's `converged` key says where the time went.
   `python -m evolvekit study stop depot-a` ends it cleanly.
-- **The Tries chart** compares each try with this run's starting point, including
-  a warm start, not necessarily the harness defaults. Changes are relative
-  percent, not percentage points. The best-so-far line and its best markers
-  count only eligible, completed full looks, using the ranking's eligibility
-  rules; a trial that breaks a guardrail remains visible as an excluded cross
-  and does not advance the line. The line averages each case's percent
-  change; the status figure compares the plain mean objective values, so their
-  magnitudes can differ. Selecting a dot does not check it: the chart calls
-  it checked only when it is the candidate of a completed final check, never
-  when that check was skipped, stopped or missing.
+- **The Overview chart** (*Best so far, over time*) compares each combination with
+  this run's starting point, including a warm start, not necessarily the harness
+  defaults. Changes are relative percent, not percentage points, and change of
+  the plain averages. The line is the status document's `best.steps`, so it ends
+  at the status figure: finished full looks that the ranking counts, a point per
+  finished round. A combination that breaks a rule is left out: it stays on the
+  chart as a cross and does not move the line. Selecting a dot does not check
+  it: the chart calls it checked only when it is the one a completed final check
+  compared, never when that check was skipped, stopped or missing.
 - **The final check** runs the best combination against the starting point
   on the held-back cases, several runs per case (the plan says how many),
   with the paired statistics of
