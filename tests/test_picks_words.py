@@ -28,7 +28,7 @@ from test_picks_run import (KEEP, USE, World, execute_stop, pick, points, root, 
 
 SLUG = "toy-depot"
 MEASURE_KEYS = {"kpi", "label", "unit", "direction", "role", "allowed", "allowed_pct", "mean_pct", "ci95_pct", "range90_pct",
-                "worst_pct", "bound_pct", "tied", "chance", "chance_words", "gain_chance", "judged", "read_on",
+                "worst_pct", "bound_pct", "tied", "by_signs", "chance", "chance_words", "gain_chance", "judged", "read_on",
                 "compared_in", "difference"}
 USED_KEYS = {"n", "ordinal", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}
 PICK = ("Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick toy-depot <id>), or keep "

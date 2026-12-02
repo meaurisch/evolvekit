@@ -1543,8 +1543,11 @@ def _by_signs(gains: Sequence[float], size: float, step: float | None, span: flo
 
 
 SIGN_FLIP_EXACT = 30
-"""Up to this many held-back cases the sign-flip chance counts every one of the 2^n sign patterns (by halves,
-2^(n/2) each); beyond it, the normal limit of the same distribution."""
+"""Up to this many held-back cases the sign-flip chance counts every one of the 2^n sign patterns by halves
+(2^(n/2) sums each); beyond it, by the distinct sums, which values in whole steps keep few."""
+SIGN_FLIP_SUMS = 1 << 20
+"""The most distinct sums counted beyond `SIGN_FLIP_EXACT` cases; past it (gains of many unrelated sizes on
+more than 40 cases) the normal limit of the same sum."""
 
 
 def sign_flip_chance(gains: Sequence[float], read_at: float, size: float) -> float:
@@ -1555,17 +1558,40 @@ def sign_flip_chance(gains: Sequence[float], read_at: float, size: float) -> flo
     observed} / 2^n`) when that is beyond the line, the share at or below it
     (`#{T <= observed} / 2^n`) when it is short of it, and 0.5 with the mean
     on the line to the last bits of numbers of `size`. With every gain the
-    same: 1 - 2^-n, 2^-n. The 2^n sums are counted by halves (2^(n/2) sums
-    each, sorted); above `SIGN_FLIP_EXACT` cases, T's normal limit, mean 0
-    and variance the sum of x_i^2."""
+    same: 1 - 2^-n, 2^-n. Up to `SIGN_FLIP_EXACT` cases the 2^n sums are
+    counted by halves (2^(n/2) each, sorted); beyond, T's distribution is
+    built case by case over its distinct sums (each kept to the last bits),
+    exact too: values in whole steps have few. Only gains of many unrelated
+    sizes on more than 40 cases (over `SIGN_FLIP_SUMS` sums) take T's normal
+    limit, mean 0 and variance the sum of x_i^2."""
     x = [g - read_at for g in gains]
     n, observed = len(x), sum(x)
     if abs(observed / n) <= _TIE * size:
         return 0.5
     slack = _TIE * max(size, max(abs(v) for v in x)) * n
+
+    def share(sums: Mapping[float, int] | Sequence[float]) -> float:
+        counted = sums.items() if isinstance(sums, Mapping) else ((t, 1) for t in sums)
+        if observed > 0:
+            return 1.0 - sum(k for t, k in counted if t >= observed - slack) / 2 ** n
+        return sum(k for t, k in counted if t <= observed + slack) / 2 ** n
+
     if n > SIGN_FLIP_EXACT:
-        sd = math.sqrt(sum(v * v for v in x))
-        return NormalDist().cdf(observed / sd)
+        grain = slack / n or 1.0
+        found: dict[int, int] = {0: 1}
+        for v in x:
+            step = round(abs(v) / grain)
+            moved: dict[int, int] = {}
+            for t, k in found.items():
+                moved[t + step] = moved.get(t + step, 0) + k
+                moved[t - step] = moved.get(t - step, 0) + k
+            found = moved
+            if len(found) > SIGN_FLIP_SUMS:
+                break
+        else:
+            return share({t * grain: k for t, k in found.items()})
+        if n > 40:
+            return NormalDist().cdf(observed / math.sqrt(sum(v * v for v in x)))
 
     def sums(half: Sequence[float]) -> list[float]:
         found = [0.0]
@@ -1604,14 +1630,14 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
     their mean (`posterior_mean_t`). Its numbers (`mean_difference`, `ci95`,
     `range90`, `worst`, `gain_chance`) are those of the gains themselves, and
     `bound` is the posterior's `1 - level` quantile, what "gains at least"
-    says, and `range_at_level` the central range from it (none when the
-    gains tie); the role moves only the point at which the posterior is read
-    for its `chance` (`_read_at`): above 0 when it must gain, above minus
-    the allowance when it may lose. A measure read by its signs (`by_signs`,
-    `_by_signs`: gains that tie, all or two of them, or values in whole
-    steps of a `quantum` whose per-case differences lie within one step) has
-    no posterior chance but the exact `sign_flip_chance`, and a `bound` no
-    higher than its smallest gain. With fewer than two instances there is
+    says, and `range_at_level` the central range from it; the role moves
+    only the point at which the posterior is read for its `chance`
+    (`_read_at`): above 0 when it must gain, above minus the allowance when
+    it may lose. A measure read by its signs (`by_signs`, `_by_signs`: gains
+    that tie, all or two of them, or values in whole steps of a `quantum`
+    whose per-case differences lie within one step) has no posterior chance
+    but the exact `sign_flip_chance`, and no `bound` and no
+    `range_at_level`: its sentence says what its cases did. With fewer than two instances there is
     none. A measure that is only reported has a row without a `chance` and
     no part in the answer.
 
@@ -1637,14 +1663,12 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
         chance = gain_chance = bound = spread = None
         if len(gains) >= 2:
             gain_chance = _chance_beyond(gains, 0.0, size, signs)
-            # The bound "gains at least" says, at the level the chance beside it is read at; read by its
-            # signs, no more than the smallest gain of a case. The range at that level ends there.
-            post = posterior_mean_t(gains)
-            low, high = post.bound(level), 2 * post.mu - post.bound(level)
-            if signs:
-                low = min(low, min(gains))
-            bound = pct_from_log(low, direction) if unit == "percent" else low
-            if not tied:
+            # The bound "gains at least" says, at the level the chance beside it is read at, and the range at
+            # that level that ends there. A measure read by its signs has neither: no posterior reads it.
+            if not signs:
+                post = posterior_mean_t(gains)
+                low, high = post.bound(level), 2 * post.mu - post.bound(level)
+                bound = pct_from_log(low, direction) if unit == "percent" else low
                 spread = [bound, pct_from_log(high, direction) if unit == "percent" else high]
             if role != "report":
                 chance = _chance_beyond(gains, read_at, size, signs)
@@ -1693,25 +1717,54 @@ def _on_every_case(row: Mapping[str, Any], unit: str) -> str:
     return f"{'gains' if value > 0 else 'loses'} {amount} on every held-back case"
 
 
+def _by_their_signs(row: Mapping[str, Any], unit: str) -> str:
+    """What a measure read by its signs (`by_signs`) did on its n held-back
+    cases, with no posterior's bound: the amount on every case when they tie
+    (`_on_every_case`), "gains at least x on every held-back case" (x its
+    smallest gain) when every case gained, else its mean, "gains x on average
+    over its n held-back cases"; and that its signs read it."""
+    n, gains = int(row["n"]), [float(case["gain"]) for case in row["per_case"]]
+
+    def amount(value: float) -> str:
+        if row["unit"] == "percent":
+            return f"{abs(value):.1f} %" if f"{abs(value):.1f}" != "0.0" else "less than 0.1 %"
+        return _in_units(float(f"{abs(value):.4g}"), unit)
+
+    if row.get("tied"):
+        return f"{_on_every_case(row, unit)}, read by the signs of its {n} held-back cases"
+    if min(gains) > 0:
+        least = pct_from_log(min(gains), row["direction"]) if row["unit"] == "percent" else min(gains)
+        return f"gains at least {amount(least)} on every held-back case, read by the signs of its {n} held-back cases"
+    mean = float(row["mean_difference"])
+    did = ("is unchanged" if mean == 0 else f"{'gains' if mean > 0 else 'loses'} {amount(mean)}")
+    return f"{did} on average over its {n} held-back cases, read by their signs"
+
+
 def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str], decision: str, read_on: int, *,
                       level: float, worse: float) -> str:
     """A pick's answer in one sentence, without the decision's own word. "Use"
     names every judged measure, those that must gain first; its "at least" is
     each one's own bound at `level` (`bound`), the level the chance beside it
     is read at. "Keep" and "worse" name the measure the answer is read on,
-    the one with the smallest chance. A measure whose gains tie (`tied`) is
-    said by what it did on every held-back case (`_on_every_case`), and when
-    the answer is read on it, its chance is the most, or the least, so many
-    held-back cases can show: the sentence says so. `units` are the
-    measures' own."""
+    the one with the smallest chance. A measure read by its signs
+    (`by_signs`) has no bound: it is said by what its held-back cases did
+    (`_by_their_signs`), and when the answer is read on it, the chance says
+    how much so many held-back cases can show by their signs: the most (1 -
+    2^-n), the least (2^-n), or that most when its chance is short of it.
+    `units` are the measures' own."""
     row, unit = judged[read_on], units[read_on]
     if row["chance"] is None:
         return f"{row['says']} could not be compared: fewer than two held-back cases have a result"
     said = chance_pct(row["chance"], level=level, worse=worse)
-    tied = bool(row.get("tied"))
-    if tied and 0.0 < row["chance"] < 1.0 and row["chance"] != 0.5:  # not a line at minus infinity
-        said += f", the {'most' if row['chance'] > 0.5 else 'least'} {row['n']} held-back cases can show"
-    did = f": it {_on_every_case(row, unit)}" if tied else ""
+    signs = bool(row.get("by_signs") or row.get("tied"))
+    if signs and 0.0 < row["chance"] < 1.0 and row["chance"] != 0.5:  # not a line at minus infinity
+        n = int(row["n"])
+        most = 1.0 - 0.5 ** n
+        if row["chance"] in (most, 0.5 ** n):
+            said += f", the {'most' if row['chance'] > 0.5 else 'least'} {n} held-back cases can show by their signs"
+        else:
+            said += f", where {n} held-back cases can show at most {chance_pct(most, level=level, worse=worse)} by their signs"
+    did = f": it {_by_their_signs(row, unit)}" if signs else ""
     must_gain = row["role"] == "must_gain"
     if decision == "worse":
         return (f"loses on {row['says']}{did} (chance of a gain {said})" if must_gain else
@@ -1724,10 +1777,9 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
     parts = []
     for row, unit in sorted(zip(judged, units), key=lambda pair: pair[0]["role"] != "must_gain"):
         allowed = f"the {_allowed_words(row['allowed'], unit)} you allowed" if row["role"] != "must_gain" else ""
-        if row.get("tied"):
-            every = _on_every_case(row, unit)
-            parts.append(f"{row['says']} {every}" + (f", no more than {allowed}" if allowed and every.startswith("loses")
-                                                    else ""))
+        if row.get("by_signs") or row.get("tied"):
+            parts.append(f"{row['says']} loses no more than {allowed} (it {_by_their_signs(row, unit)})" if allowed
+                         else f"{row['says']} {_by_their_signs(row, unit)}")
             continue
         if allowed:
             parts.append(f"{row['says']} loses no more than {allowed}")

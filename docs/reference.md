@@ -2189,7 +2189,8 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   `mean_difference`, `ci95`, `range90`, `worst` and `gain_chance` are those of the
   measure's own gains, and `bound` is the value its mean gain is above with the
   comparison's own level as chance (in percent when it is compared in percent), and
-  `range_at_level` the central range from it (`[bound, high]`; `null` when `tied`).
+  `range_at_level` the central range from it (`[bound, high]`); both are `null` for a
+  measure read `by_signs`.
   Its `chance` is the same posterior read above 0 when the
   measure must gain, and above minus the allowance when it may lose; a reported
   measure has none. `quantum` is the step the measure's values are whole numbers of
@@ -3339,30 +3340,44 @@ nearest tenth), and the chance beside it is the smallest of the judged measures'
 own chances (each of a gain, or of no larger loss than allowed): each passes with
 at least this chance.
 
-**Values in whole steps of some unit** (a count of late deliveries or of vehicles,
-money in cents, a time in whole minutes) break the normal model the posterior of a
-few cases rests on: per-case gains then tie, or nearly tie, and a posterior would
-read four cases that all improved by one or two steps as 99 %. So a measure of a
-pick is read **by its signs** (`by_signs`) when two of its per-case gains are the
-same to the last bits, or when its values are whole steps of a quantum (`quantum`:
-the smallest number of decimals, at most six, that makes every value of it in the
-comparison whole, both sides, every held-back case and run; then the greatest
-common divisor of their differences) and its per-case differences in its own units
-lie within one step of each other. Its chance is then the exact sign-flip chance of
-its per-case gains about the line (0, or minus the allowance), valid for any null
-symmetric around that line, never a posterior's: of the 2^n ways to give the n
-cases' distances from the line their signs, the share whose sum stays short of the
-one observed when that is beyond the line, the share at or below it when it is
-short, and 0.5 on the line. All 2^n are counted up to 30 held-back cases (by halves,
-2^(n/2) sums each); beyond 30, their normal limit. A measure whose values have no
-quantum and whose gains do not tie is read by the posterior as before. On n cases
-the signs can show at most 1 − 2^−n (93.75 % on four, 98.4 % on six, 99.2 % on
-seven), so a *use* on such a measure needs seven held-back cases at 99 % and eight
-at 99.4 %; its "gains at least" is no higher than its smallest per-case gain. A
-measure that moved by exactly the same amount on every held-back case (`tied`) is
-said by that amount: "gains 2.0 % on every held-back case", "is unchanged on every
-held-back case", and, when the answer is read on it, "(chance 94 %, the most 4
-held-back cases can show)". The page shows it without a range.
+**Values in whole steps of some unit** (a count of late deliveries, of vehicles used,
+of stops) break the normal model the posterior of a few cases rests on: per-case
+gains then tie, or nearly tie, and a posterior would read four cases that all
+improved by one or two steps as 99 %. So a measure of a pick is read **by its
+signs** (`by_signs`) when two of its per-case gains are the same to the last bits,
+or when its values are whole steps of a quantum (`quantum`: the smallest number of
+decimals, at most six, that makes every value of it in the comparison whole, both
+sides, every held-back case and run; then the greatest common divisor of their
+differences) and its per-case differences in its own units lie within one step of
+each other. Money in cents or a time in whole minutes is in whole steps too, but
+its per-case changes are usually many steps apart, and then it is read by the
+posterior. Values with no decimal step -- a share of counts over different totals,
+counts scaled by an odd factor, a measure in whole steps with one value off them
+(an averaged fallback, a sentinel) -- have no `quantum`, and are read by the
+posterior unless two of their cases tie. Like any rule built on a mean and its
+spread, this one is not monotone case by case: a point that gains more on one case
+can read less sure (+3 on every case is read by its signs, 94 % on four cases,
+while +1, +2, +3, +1 is read by the posterior, over 99 %).
+
+Read by its signs, a measure's chance is the exact sign-flip chance of its per-case
+gains about the line (0, or minus the allowance), valid for any null symmetric
+around that line, never a posterior's: of the 2^n ways to give the n cases'
+distances from the line their signs, the share whose sum stays short of the one
+observed when that is beyond the line, the share at or below it when it is short,
+and 0.5 on the line. All 2^n are counted, by halves up to 30 held-back cases and
+over their distinct sums beyond (exact: values in whole steps have few); only
+gains of many unrelated sizes on more than 40 cases take the normal limit. On n
+cases the signs can show at most 1 − 2^−n (93.75 % on four, 98.4 % on six, 99.2 %
+on seven), so a *use* on such a measure needs seven held-back cases at 99 % and
+eight at 99.4 %. It has no posterior bound and no range (`bound` and
+`range_at_level` `null`); its sentence says what its held-back cases did and that
+their signs read it: "gains 2.0 % on every held-back case" when they tie, "gains at
+least 25.0 % on every held-back case" (the smallest gain) when every case gained,
+else "gains 10.0 % on average over its 4 held-back cases", then "read by the signs
+of its 4 held-back cases", and, when the answer is read on it, how much they can
+show: "(chance 94 %, the most 4 held-back cases can show by their signs)", or
+"(chance 69 %, where 4 held-back cases can show at most 94 % by their signs)". The
+page draws no range for it and says the same.
 
 **A may-lose measure left exactly unchanged** on every held-back case (an
 unchanged vehicle count, an identical cost) is such a measure: it holds the whole
@@ -3455,6 +3470,27 @@ third pick is read once, so it finds it less often, and a may-lose allowance clo
 to the loss the point truly has lowers it further. Picks on two or three held-back
 cases are allowed and keep their false *use* under 10 %, but they rarely find a
 real gain of this size.
+
+A judged measure in whole steps finds a real gain far less often (one pick of two
+measures, the other allowed any loss, a count starting at 3 to 8 on each held-back
+case, every run of a case the same, 99 %, 10 000 picks a cell, seed 3404; the
+statisticians' third review):
+
+| A count's true gain per case | held-back cases | a pick reads *use* |
+|---|--:|--:|
+| 0, +1 or +2 (a third each) | 4 | 0.00 % ± 0.00 |
+| 0, +1 or +2 (a third each) | 6 | 5.26 % ± 0.22 |
+| 0, +1 or +2 (a third each) | 8 | 19.76 % ± 0.40 |
+| +1, +2 or +3 (a third each) | 4 | 15.22 % ± 0.36 |
+| +1, +2 or +3 (a third each) | 6 | 25.46 % ± 0.44 |
+| +1, +2 or +3 (a third each) | 8 | 100.00 % ± 0.00 |
+| −1 to +3 (a fifth each) | 4 | 2.09 % ± 0.14 |
+| −1 to +3 (a fifth each) | 6 | 3.93 % ± 0.19 |
+| −1 to +3 (a fifth each) | 8 | 7.65 % ± 0.27 |
+
+So hold back **eight cases or more** when a judged measure is a count; a count that
+is only a side effect (vehicles used, say) can be reported instead (`study pick
+--report MEASURE`), shown and not judged.
 
 ### Code studies
 

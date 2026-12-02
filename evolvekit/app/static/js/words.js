@@ -91,12 +91,15 @@
   /** The caption under a pick's range: `pickChance`, or, on a keep that failed more runs than the
       starting point, that the chance does not decide; then the range at the pick's own level when it has
       one (`EK.shownRange`: a measure compared in percent), whose low end is the sentence's "at least"; for
-      a measure that moved the same on every held-back case (`tied`), that, and no range. */
+      a measure read by the signs of its held-back cases (`by_signs`), that, and no range: the amount when
+      every case moved the same (`tied`). */
   EK.pickCaption = function (f) {
     var r = EK.shownRange(Object.assign({}, f, { mean: f.mean != null ? f.mean : 0 }));
     var said = f.decision === "keep" && f.failed_more ? "The chance does not decide: it failed " + f.failed_more + " run" + (f.failed_more === 1 ? "" : "s") + " the starting point finished" : EK.pickChance(f);
-    var same = f.tied && f.mean != null ? "The same on every held-back case: " + EK.better(f.mean, 1) : "";
-    return [said, r ? EK.rangeWords(r[1], r[2], r[3], r[4]) : same].filter(Boolean).join(" · ");
+    var cases = f.n ? " of its " + EK.plural(f.n, "held-back case") : "";
+    var signs = f.tied && f.mean != null ? "The same on every held-back case: " + EK.better(f.mean, 1) + ", read by the signs" + cases
+      : f.by_signs ? "Read by the signs" + cases + ": no range" : "";
+    return [said, r ? EK.rangeWords(r[1], r[2], r[3], r[4]) : signs].filter(Boolean).join(" · ");
   };
 
   /** What a start of a scheduled study says (POST /start's `scheduled` answer): "Scheduled: next window

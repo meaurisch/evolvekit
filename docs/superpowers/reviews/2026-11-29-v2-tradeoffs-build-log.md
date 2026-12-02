@@ -649,3 +649,60 @@ moved the same on every held-back case (J2); `study pick --report MEASURE` and t
 measure without judging it, and the plan notes a may-lose measure the search shows exactly unchanged
 (J3); a measure whose gains tie is said by what it did on every held-back case (K2); the reference and
 the skill name the class "values in whole steps of some unit" (K3).
+
+### Project 3 / statistician 3: what a measure read by its signs shows, and the power of counts (2026-12-02)
+
+The statistician's round 3 (`.superpowers`, not tracked; scripts in the session's scratchpad `stat3/`):
+null rates stay inside the claim (share worlds with no decimal step, seed 3303, at most 4.77 ± 0.21 %,
+rate + 2 SE 5.20 %), and three findings, ruled as follows.
+
+- **L1, documented, not changed.** The signs gate is not monotone case by case (+3 on every case reads
+  keep, 94 %; +1, +2, +3, +1 reads use) and depends on how the values are written (shares or scaled
+  counts have no decimal step). The reference says which measures are read by signs, that values with no
+  decimal step are read by the posterior unless two cases tie, and that a point that gains more on one
+  case can read less sure.
+- **L2.** A measure read by its signs has no posterior bound and no range: `bound` and `range_at_level`
+  are null in `comparison.json`, `bound_pct`, `range_pct` and `range_name` null in the verdict, with
+  `by_signs` true. Its sentence says what its cases did ("gains at least x on every held-back case", the
+  smallest gain, or "gains x on average over its n held-back cases") and "read by the signs of its n
+  held-back cases"; the page's caption says the same and draws no range. K1: a keep read by signs says
+  how much its n cases can show by their signs.
+- **K2.** Above 30 held-back cases the sign-flip chance is counted exactly over the distinct sums
+  (statistician 3's 31 cases, sum 17: 0.99368, a keep at 99.4 %, where the normal limit said 0.99524).
+- **L3, the power of a count measure,** copied from the statistician's run (seed 3404, fixed before it
+  ran, 10 000 picks a cell, code at e02ff8f: one pick of two measures, the other allowed any loss, a count
+  starting at 3 to 8 on each held-back case plus a true gain drawn per case, every run the same, 99 %).
+  The decisions it measures are those of this commit too: L2 and K2 change words, bounds and the count
+  above 30 cases, not a chance on eight cases or fewer.
+
+**Power of a count measure**
+
+| A count's true gain per case | held-back cases | a pick reads *use* |
+|---|--:|--:|
+| 0, +1 or +2 (a third each) | 4 | 0.00 % ± 0.00 |
+| 0, +1 or +2 (a third each) | 6 | 5.26 % ± 0.22 |
+| 0, +1 or +2 (a third each) | 8 | 19.76 % ± 0.40 |
+| +1, +2 or +3 (a third each) | 4 | 15.22 % ± 0.36 |
+| +1, +2 or +3 (a third each) | 6 | 25.46 % ± 0.44 |
+| +1, +2 or +3 (a third each) | 8 | 100.00 % ± 0.00 |
+| −1 to +3 (a fifth each) | 4 | 2.09 % ± 0.14 |
+| −1 to +3 (a fifth each) | 6 | 3.93 % ± 0.19 |
+| −1 to +3 (a fifth each) | 8 | 7.65 % ± 0.27 |
+
+For comparison, the same picks with the whole-steps gate off (b0783f8's rule, exact ties still by signs),
+a rule whose false *use* on such measures reached 14 %:
+
+| A count's true gain per case | held-back cases | rate with the whole-steps gate off |
+|---|--:|--:|
+| 0, +1 or +2 (a third each) | 4 | 13.05 ± 0.34 |
+| 0, +1 or +2 (a third each) | 6 | 29.46 ± 0.46 |
+| 0, +1 or +2 (a third each) | 8 | 58.44 ± 0.49 |
+| +1, +2 or +3 (a third each) | 4 | 53.60 ± 0.50 |
+| +1, +2 or +3 (a third each) | 6 | 98.40 ± 0.13 |
+| +1, +2 or +3 (a third each) | 8 | 100.00 |
+| −1 to +3 (a fifth each) | 4 | 6.78 ± 0.25 |
+| −1 to +3 (a fifth each) | 6 | 10.79 ± 0.31 |
+| −1 to +3 (a fifth each) | 8 | 16.14 ± 0.37 |
+
+The reference copies the first table into "What three picks cost" and advises eight or more held-back
+cases when a judged measure is a count, or `--report` for a count that is only a side effect.

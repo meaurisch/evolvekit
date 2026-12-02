@@ -1294,9 +1294,27 @@ def test_a_pick_s_range_starts_at_its_sentence_s_at_least():
     assert f"96.67 % range from {at_least} % better to " in out["caption"], (words["line"], out["caption"])
     assert out["shown"][1:4] == [*words["range_pct"], "96.67 % range"]
     assert tied["tied"] is True and tied["range_pct"] is None and out["tiedShown"] is None
-    assert out["tied"] == "Smallest chance among the judged measures: 94 % · The same on every held-back case: 2.0 % better"
+    assert out["tied"] == ("Smallest chance among the judged measures: 94 % · The same on every held-back case: 2.0 % "
+                           "better, read by the signs of its 4 held-back cases")
     assert out["one"] == [2, 1, 3, "90 % range", 1], "a one-measure check keeps its 90 % range"
     assert "var r = EK.shownRange(f) || [f.mean, null, null];" in COMPARE_PAGE
+
+
+def test_a_pick_read_by_its_signs_draws_no_range_and_says_so_as_its_line_does():
+    """Statistician 3, L2: a measure read by the signs of its held-back cases has no posterior bound or range
+    (`bound_pct`, `range_pct` and `range_name` null, `by_signs` true); the page draws none and its caption says
+    what the line says: read by the signs of its 8 held-back cases."""
+    from test_confirm_measures import measure
+    from test_verdict import _pick_words
+
+    words, _ = _pick_words([measure("rate")], given={"rate": [(4.0, 5.0)] * 7 + [(4.0, 13.0)]}, level=0.99)
+    assert words["decision"] == "use" and words["by_signs"] is True and words["tied"] is False
+    assert (words["bound_pct"], words["range_pct"], words["range_name"]) == (None, None, None)
+    out = _node(f"""var f = {json.dumps(words)};
+      process.stdout.write(JSON.stringify({{ caption: EK.pickCaption(f), shown: EK.shownRange(f) }}));""")
+    assert out["shown"] is None and "range" not in out["caption"].replace("no range", "")
+    assert out["caption"] == "Smallest chance among the judged measures: over 99 % · Read by the signs of its 8 held-back cases: no range"
+    assert "read by the signs of its 8 held-back cases" in words["line"]
 
 
 def test_a_range_written_before_a1_keeps_its_own_name_and_digits():

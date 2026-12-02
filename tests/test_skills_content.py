@@ -714,6 +714,19 @@ def test_every_figure_of_the_level_of_a_pick_is_the_build_log_s_on_its_own_row()
         assert not re.search(r"69 %", _text(page)), page.name
 
 
+def test_the_power_of_a_count_measure_is_the_build_log_s_on_its_own_row():
+    """Statistician 3, L3: the manual's rows of a count measure's power are the build log's, cell by cell, and it
+    advises eight held-back cases or `--report`."""
+    level = _manual("#### The level of a pick")
+    log = _text(BUILD_LOG).split("### Project 3 / statistician 3", 1)[1]
+    head = "| A count's true gain per case | held-back cases | a pick reads *use* |"
+    shown = _rows(level.split(head, 1)[1].join([head, ""]))
+    assert len(shown) == 9 and shown == _log_table(log, "Power of a count measure")
+    assert ["+1, +2 or +3 (a third each)", "8", "100.00 % ± 0.00"] in shown
+    flat = " ".join(level.split())
+    assert "hold back **eight cases or more** when a judged measure is a count" in flat and "--report MEASURE" in flat
+
+
 def test_no_page_names_the_level_of_a_pick_but_the_manual_s_explanation():
     for page in PICK_PAGES:
         text = _text(page)

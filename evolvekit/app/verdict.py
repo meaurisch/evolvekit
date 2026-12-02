@@ -338,10 +338,12 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
         "range90": list(row["range90"]) if percent and row.get("range90") else None,
         "worst_pct": _number(row.get("worst")) if percent else None,
         # The range a pick's page draws: at its own level, its low end the sentence's "at least" (statistician 2,
-        # J2); none for a measure whose gains tie, which moved the same on every held-back case.
+        # J2); none for a measure read by its signs, whose sentence says what its held-back cases did.
         "bound_pct": _number(row.get("bound")) if percent else None,
         "range_pct": list(row["range_at_level"]) if percent and row.get("range_at_level") else None,
-        "range_name": f"{level_pct(2 * level - 1)} range", "tied": bool(row.get("tied")),
+        # A measure read by the signs of its held-back cases has no posterior bound and no range (L2).
+        "range_name": None if row.get("by_signs") else f"{level_pct(2 * level - 1)} range",
+        "tied": bool(row.get("tied")), "by_signs": bool(row.get("by_signs")),
         "chance": chance, "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
         "rule": pick_rule_words(level) + (LEVELS_PICK if pick.get("by") == "levels" else ""),
         "numbers_from": {"measure": measures.get("read_on"), "kpi": row.get("kpi"), "role": row.get("role"),
@@ -745,6 +747,7 @@ def _pick_measures(study: Any, harness: Any, measures: dict[str, Any]) -> list[d
             "range90_pct": list(row["range90"]) if percent and row.get("range90") else None,
             "worst_pct": _number(row.get("worst")) if percent else None,
             "bound_pct": _number(row.get("bound")) if percent else None, "tied": bool(row.get("tied")),
+            "by_signs": bool(row.get("by_signs")),
             "chance": chance,
             "chance_words": chance_pct(chance, level=level, worse=worse_at) if chance is not None else "",
             "gain_chance": _number(row.get("gain_chance")), "judged": row.get("role") != "report",
