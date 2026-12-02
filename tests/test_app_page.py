@@ -3507,6 +3507,28 @@ def test_a_side_of_compare_that_is_a_pick_heads_with_the_pick_s_own_words():
     assert out["one"] == "4.20 % better on tour length (lower)", "a one-measure side keeps master's headline"
 
 
+def test_a_starting_trade_off_that_checks_its_own_first_pick_says_the_final_check():
+    """Task 4 of plan v2-1d: a study with `pick: bend` or `pick: levels` plans its first pick's check as a final check
+    (`progress._Now.plans_check`: a planned check on the timeline). Its starting line says it as a one-measure study's
+    says its final check; one that waits for a pick (`pick: wait`, the default) plans none and says none."""
+    out = _study("""
+      var goal = {says: "cost and speed", first: "cost", direction: "lower", tradeoff: true};
+      var round0 = {round: 0, start_s: 0, end_s: 600, state: "running", runs_done: null, runs_planned: null};
+      var check = {check: true, start_s: 3000, end_s: 3600, state: "planned", runs_done: null, runs_planned: null};
+      function then(o) {
+        study({status: Object.assign({phase: "starting", goal: goal, rounds: {done: 0, planned: 4}, now: "Getting ready."}, o)});
+        return S.strip().reads[0].sub;
+      }
+      process.stdout.write(JSON.stringify({
+        bend: then({timeline: [round0, check]}), wait: then({timeline: [round0]}),
+        unplanned: then({timeline: [round0, check], rounds: {done: 0}}), none: then({timeline: []}),
+        one: then({goal: {kpi: "length", says: "tour length", direction: "lower"}, timeline: [round0, check]}) }));""")
+    assert out["bend"] == "Then the search, 4 rounds, and the final check"
+    assert out["wait"] == "Then the search, 4 rounds" and out["none"] == "Then the search, 4 rounds"
+    assert out["unplanned"] == "Then the search and the final check"
+    assert out["one"] == "Then 4 rounds and the final check", "a one-measure study's line as on master"
+
+
 def test_compare_says_that_a_trade_off_has_no_checked_point():
     out = _node(*(_page_function(COMPARE_PAGE, name) for name in ("sideKind", "checked", "answer", "overlap", "goalText",
                                                                   "verdictHead")), """
