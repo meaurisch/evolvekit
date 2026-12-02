@@ -127,6 +127,13 @@ def test_the_document_is_the_standing_pick_s(two_picks):
     held = document["held_back"]  # master's counts of the rows (stage 3a): of the measure the answer is read on
     assert {key: held[key] for key in ("cases", "runs_per_case")} == {"cases": 3, "runs_per_case": 3}
     assert sum(held[key] for key in ("better", "worse", "same", "failed")) == 3
+    rows = document["by_case"]
+    for outcome in ("better", "worse", "same", "failed"):
+        assert held[outcome] == sum(row["outcome"] == outcome for row in rows), outcome
+    # The rows are of the measure read on (items picked, about 0.15 % more), not of the first (total, about 5.8 % less).
+    assert read["kpi"] == document["numbers_from"]["kpi"] == "picked_count"
+    assert sum(row["change_pct"] for row in rows) / len(rows) == pytest.approx(read["mean_pct"], abs=0.01)
+    assert all(row["best"] > row["start"] for row in rows), "more items picked: higher is the measure's gain"
     assert document["changed"], "the settings of pick 1 against the starting point's"
     assert "why_keep" not in document
     strict(document)
