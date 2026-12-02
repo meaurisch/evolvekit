@@ -39,7 +39,7 @@ from evolvekit.evaluate.tradeoff import (GIVES_UP, Goal, Level, Measure, Measure
 from evolvekit.events import read_events
 from evolvekit.harness import HarnessError, picks
 from evolvekit.harness.compile import CONFIG
-from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, run_study_of, study_harness
+from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, read_job, run_study_of, study_harness
 from evolvekit.harness.manifest import Harness
 from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, finite_within, moved_by_data, resolve_kpi
 from evolvekit.leaderboard import read_reevaluations, read_rows
@@ -547,6 +547,10 @@ def _run_dir(root: Path, run: str) -> Path:
     except AppError as exc:
         raise HarnessError(str(exc)) from None
     study, job = _study(root, run_dir), jobs.phase(run_dir)
+    if job.get("phase") == "starting" and jobs.launched_here(run_dir):
+        # This process is the launch under way (`job.py --pick`): its own start is no sign that the run goes.
+        # "starting" stands only for a run without a job or one whose job ended, so job.json says the rest.
+        job = read_job(run_dir) or {}
     if job.get("bakeoff") or (run_dir / BAKEOFF).is_file():
         raise HarnessError(f"run {run} compared branches without a search, so it has no combinations to rank again")
     if study.code is not None:

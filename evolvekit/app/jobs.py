@@ -455,21 +455,31 @@ def put_back_launch(run_dir: Path, *, wait_s: float = PUT_BACK_WAIT_S) -> bool:
     """The `launch.json` this process's launch replaced, put back: by a process that refused before it
     began, launched with `restore` (its environment has `LAUNCH_TOKEN`). It waits up to `wait_s` for the
     launcher to record the launch, and touches only a record of its own token. Whether it put it back."""
+    if not launched_here(run_dir, wait_s=wait_s):
+        return False
+    previous = os.environ.get(LAUNCH_PREVIOUS, "")
+    if previous:
+        _atomic_write(run_dir / LAUNCH, previous)
+    else:
+        (run_dir / LAUNCH).unlink(missing_ok=True)
+    return True
+
+
+def launched_here(run_dir: Path, *, wait_s: float = PUT_BACK_WAIT_S) -> bool:
+    """Whether the run's `launch.json` is this process's own launch: one launched with `restore` (its environment
+    has `LAUNCH_TOKEN`) and recorded with that token. It waits up to `wait_s` while the launcher has not recorded
+    it yet (its pending marker, or nothing readable); a launch recorded without the token is another's."""
     import time
 
     token = os.environ.get(LAUNCH_TOKEN)
     if not token:
         return False
-    previous = os.environ.get(LAUNCH_PREVIOUS, "")
     deadline = time.monotonic() + wait_s
     while True:
-        if (_read(run_dir / LAUNCH) or {}).get("token") == token:
-            if previous:
-                _atomic_write(run_dir / LAUNCH, previous)
-            else:
-                (run_dir / LAUNCH).unlink(missing_ok=True)
+        launch = _read(run_dir / LAUNCH) or {}
+        if launch.get("token") == token:
             return True
-        if time.monotonic() >= deadline:
+        if (launch and not launch.get("pending")) or time.monotonic() >= deadline:
             return False
         time.sleep(0.05)
 
