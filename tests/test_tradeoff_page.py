@@ -71,6 +71,7 @@ DRAW = """
     tradeoffStudy(o && o.three ? ["total", "picked", "wait"] : ["total", "picked"]);
     S.st.tradeoff = doc;
     if (o && o.ui) S.st.tradeoffUi = o.ui;
+    if (o && o.kpis) S.st.h.kpis = o.kpis;
     var view = String(S.viewHtml("tradeoff"));
     return {view: view, points: (S.plotPoints.filter(function (g) { return g.el === "tradeoff"; })[0] || {points: []}).points};
   }
@@ -326,3 +327,53 @@ def test_a_document_without_points_on_the_curve_draws_no_line():
     out = _render({"flat": doc})["flat"]["view"]
     assert "tc-curve" not in out and SENTENCE in _words(out)
     _clean(out, "flat")
+
+
+def _kept() -> dict[str, Any]:
+    """Two measures in the goal, and a third the study keeps outside it ("wait"): every point with full-case data
+    carries its gain too."""
+    doc = _two()
+    for i, p in enumerate(doc["points"]):
+        if p["full_data"]:
+            p["gain_pct"]["wait"] = [0.0, -3.0, 2.0, 0.5, 1.0][i]
+            p["noise_pct"]["wait"] = 0.8
+            p["values"]["wait"] = 50 + i
+    return doc
+
+
+def test_a_measure_outside_the_goal_has_its_column_named_by_the_harness_and_sorts():
+    kpis = {"wait": {"label": "Waiting time"}}
+    out = _render({"kept": _kept(), "sorted": _kept()}, kept={"kpis": kpis},
+                  sorted={"kpis": kpis, "ui": {"sort": {"kpi": "wait", "best": True}}})
+    view = out["kept"]["view"]
+    head = _between(_between(view, 'class="tc-table"', "</table>"), "<thead", "</thead>")
+    assert 'data-arg="wait"' in head and "Waiting time" in _words(head), "its column, sortable, in the harness's words"
+    assert "wait" not in _words(head), "never the key"
+    assert "Total cost" in _words(head) and _words(head).index("Total cost") < _words(head).index("Waiting time"), \
+        "the goal's measures first"
+    body = _between(_between(view, 'class="tc-table"', "</table>"), "<tbody", "</tbody>")
+    assert "+2.0 %" in _words(body) and "−3.0 %" in _words(body)
+    assert "tradeoff-axes" not in view and "tc-colour" not in view, "the chart's axes stay the goal's"
+    rows = _between(_between(out["sorted"]["view"], 'class="tc-table"', "</table>"), "<tbody", "</tbody>")
+    assert re.findall(r"n=(\d+)", rows) == ["3", "4", "2"], "by waiting time, the best first"
+    _clean(view, "kept")
+
+
+def test_on_a_phone_the_points_are_cards_and_nothing_scrolls_sideways():
+    kpis = {"wait": {"label": "Waiting time"}}
+    out = _render({"kept": _kept(), "off": _kept()}, phone=True, kept={"kpis": kpis}, off={"kpis": kpis, "ui": {"off": True}})
+    view = out["kept"]["view"]
+    assert "<table" not in view and "tc-scroll" not in view, "cards in place of the table (app spec 6.11)"
+    assert view.count('<li class="tc-card') == 3 + 1, "the three on the curve, and the one without full-case data apart"
+    first = view.split('<li class="tc-card')[1]
+    assert "view=combinations&amp;n=2" in first and "round 1" in _words(first)
+    assert all(w in _words(first) for w in ("Total cost +4.0 %", "Items picked −2.0 %", "Waiting time −3.0 %", "a: 2",
+                                             "lowest total cost"))
+    assert "Show the points off the curve" in _words(view)
+    sorts = re.findall(r'data-act="tradeoff-sort" data-arg="(\w+)"', view)
+    assert sorts == ["total", "picked", "wait"], "sorted by any measure from buttons that wrap"
+    apart = _between(view, "Without full-case data")
+    assert "tc-card" in apart and "a: 9" in _words(apart) and "tradeoff-sort" not in apart
+    assert out["off"]["view"].count('<li class="tc-card') == 5 + 1
+    for name, o in out.items():
+        _clean(o["view"], name)

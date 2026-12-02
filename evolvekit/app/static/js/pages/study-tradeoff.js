@@ -19,6 +19,22 @@
   function ui() { return S.st.tradeoffUi || (S.st.tradeoffUi = {}); }
   function measures(d) { return ((d.goal || {}).measures || []).filter(function (m) { return m && m.kpi; }); }
   function saysOf(m) { return m.says || m.kpi; }
+  /** Every measure the points carry a gain of, `{kpi, says}`: the goal's first, in its order, then each other the study
+      keeps (design 8.1: the table shows and sorts by any of them), named as the harness labels it (`S.st.h.kpis`), else as
+      the document's levels say it; its key only where neither names it. */
+  function columns(d) {
+    var out = measures(d).slice(), seen = {}, levels = {}, labels = (S.st.h || {}).kpis || {};
+    out.forEach(function (m) { seen[m.kpi] = true; });
+    (((d.goal || {}).levels) || []).forEach(function (v) { if (v && v.kpi && v.says) levels[v.kpi] = v.says; });
+    (d.points || []).forEach(function (p) {
+      Object.keys((p && p.gain_pct) || {}).forEach(function (k) {
+        if (seen[k]) return;
+        seen[k] = true;
+        out.push({ kpi: k, says: (labels[k] || {}).label || levels[k] || k });
+      });
+    });
+    return out;
+  }
   function gainOf(p, kpi) { var v = (p.gain_pct || {})[kpi]; return typeof v === "number" && isFinite(v) ? v : null; }
   function startOf(d) { return (d.start || {}).id; }
   function pointOf(d, id) { return (d.points || []).filter(function (p) { return p.id === id; })[0]; }
@@ -107,7 +123,7 @@
     var d = S.st.tradeoff || {}, p = pointOf(d, dot.id) || { id: dot.id }, start = p.id === startOf(d);
     var values = start && d.start && d.start.values ? d.start.values : p.values || {};
     var head = start ? "Starting point" : "Combination " + nameOf(d, p) + (p.round != null ? " · round " + p.round : "");
-    var said = measures(d).map(function (m) {
+    var said = columns(d).map(function (m) {
       var v = values[m.kpi], noise = (p.noise_pct || {})[m.kpi], unit = m.compared === "absolute" && m.unit && m.unit !== "%" ? " " + m.unit : "";
       var range = typeof noise === "number" && isFinite(noise) ? " ± " + Math.abs(noise).toFixed(1) + " %" : "";
       return EK.capital(saysOf(m)) + " " + (v == null ? "–" : EK.value(v) + unit) + " (" + EK.gainWords(gainOf(p, m.kpi)) + range + ")";
@@ -123,7 +139,7 @@
 
   // ------------------------------------------------------------------ the table
   function sortOf(d) {
-    var keys = measures(d).map(function (m) { return m.kpi; }), s = ui().sort;
+    var keys = columns(d).map(function (m) { return m.kpi; }), s = ui().sort;
     return s && keys.indexOf(s.kpi) >= 0 ? s : { kpi: axesOf(d).x || keys[0], best: true };
   }
   /** The rows by the measure sorted on, the best first (or last); a point without its figure after the others. */
@@ -140,35 +156,57 @@
     return EK.link(name, { href: S.linkTo({ view: "combinations", n: p.n }), cls: "in-line",
       attrs: { "data-act": "tradeoff-row", "data-arg": p.id, "aria-label": "Open " + (p.id === startOf(d) ? "the starting point" : "combination " + p.n) + " in Combinations" } });
   }
+  /** The table of the points, or on a phone a card each (app spec 6.11: nothing there scrolls sideways). */
   function table(d) {
-    var all = (d.points || []).filter(function (p) { return p && p.id != null; }), s = sortOf(d), keys = measures(d);
+    var all = (d.points || []).filter(function (p) { return p && p.id != null; }), s = sortOf(d), keys = columns(d), phone = EK.isPhone();
     var on = all.filter(function (p) { return p.full_data && p.on_curve; }), off = all.filter(function (p) { return p.full_data && !p.on_curve; });
     var rows = sorted(on, s).concat(ui().off ? sorted(off, s) : []), suggested = suggestedOf(d), picked = picksOf(d);
+    var toggle = off.length ? EK.button(ui().off ? "Hide the points off the curve" : "Show the points off the curve (" + off.length + ")", { kind: "secondary", size: "s", act: "tradeoff-off",
+      attrs: { "aria-expanded": ui().off ? "true" : "false" } }) : "";
+    var intro = html`<p class="type-small ink-2">Each measure in % against the starting point, + when better, as the search found it (not checked).</p>`;
+    function arrow(m) { return s.kpi === m.kpi ? (s.best ? " ↓" : " ↑") : ""; }
+    if (phone) {
+      var sorts = html`<div class="actions tc-sort" role="group" aria-label="Sort by">${keys.map(function (m) {
+        return EK.button(EK.capital(saysOf(m)) + arrow(m), { kind: s.kpi === m.kpi ? "primary" : "secondary", size: "s", act: "tradeoff-sort", arg: m.kpi,
+          attrs: { "aria-pressed": s.kpi === m.kpi ? "true" : "false" } });
+      })}</div>`;
+      var cards = rows.map(function (p) {
+        var top = [html`<b>${numberCell(d, p)}</b>`, p.round != null ? "round " + p.round : "", (picked[p.id] || []).join(" · ")].filter(function (x) { return String(x); });
+        var note = noteOf(d, p, suggested);
+        return html`<li${EK.attrs({ class: "tc-card" + (p.on_curve ? "" : " is-off") })}><p class="tc-card-top">${EK.join(top, " · ")}</p>
+          <ul class="tc-gains">${keys.map(function (m) { return html`<li>${EK.capital(saysOf(m))} <span class="num">${EK.gainWords(gainOf(p, m.kpi))}</span></li>`; })}</ul>
+          <p class="type-small ink-2">${differs(d, p)}</p>${note ? html`<p class="type-small">${note}</p>` : ""}</li>`;
+      });
+      return html`${intro}${sorts}<ul class="tc-cards">${cards.length ? cards : html`<li class="type-small">No point is on the curve.</li>`}</ul>
+        ${toggle ? html`<div class="actions">${toggle}</div>` : ""}${apart(d, all, true)}`;
+    }
     var heads = keys.map(function (m) {
       var it = s.kpi === m.kpi, way = it ? (s.best ? "descending" : "ascending") : null;
-      return html`<th scope="col"${EK.attrs({ "aria-sort": way })}><button type="button" class="th-sort" data-act="tradeoff-sort" data-arg="${m.kpi}">${EK.capital(saysOf(m))}${it ? (s.best ? " ↓" : " ↑") : ""}</button></th>`;
+      return html`<th scope="col"${EK.attrs({ "aria-sort": way })}><button type="button" class="th-sort" data-act="tradeoff-sort" data-arg="${m.kpi}">${EK.capital(saysOf(m))}${arrow(m)}</button></th>`;
     });
     var body = rows.map(function (p) {
       return html`<tr${EK.attrs({ class: p.on_curve ? null : "is-off" })}><th scope="row">${numberCell(d, p)}</th><td>${p.round != null ? p.round : "–"}</td>
         <td class="tc-settings">${differs(d, p)}</td>${keys.map(function (m) { return html`<td class="num">${EK.gainWords(gainOf(p, m.kpi))}</td>`; })}
         <td>${noteOf(d, p, suggested) || "–"}</td><td>${(picked[p.id] || []).join(" · ") || "–"}</td></tr>`;
     });
-    var toggle = off.length ? EK.button(ui().off ? "Hide the points off the curve" : "Show the points off the curve (" + off.length + ")", { kind: "secondary", size: "s", act: "tradeoff-off",
-      attrs: { "aria-expanded": ui().off ? "true" : "false" } }) : "";
-    return html`<p class="type-small ink-2">Each measure in % against the starting point, + when better, as the search found it (not checked).</p>
+    return html`${intro}
       <div class="tc-scroll"><table class="tc-table"><thead><tr><th scope="col">No.</th><th scope="col">Round</th><th scope="col">Differs from the starting point</th>${heads}<th scope="col">Note</th><th scope="col">Picked</th></tr></thead>
       <tbody>${body.length ? body : html`<tr><td colspan="${keys.length + 5}">No point is on the curve.</td></tr>`}</tbody></table></div>
-      ${toggle ? html`<div class="actions">${toggle}</div>` : ""}${apart(d, all)}`;
+      ${toggle ? html`<div class="actions">${toggle}</div>` : ""}${apart(d, all, false)}`;
   }
-  /** The points without full-case data, apart: their cases or time limit were others, so they are not compared. */
-  function apart(d, all) {
+  /** The points without full-case data, apart: their cases or time limit were others, so they are not compared; on a
+      phone a card each. */
+  function apart(d, all, phone) {
     var rest = all.filter(function (p) { return !p.full_data; });
     if (!rest.length) return "";
     var shown = ui().partial ? rest : rest.slice(0, APART);
+    var list = phone ? html`<ul class="tc-cards">${shown.map(function (p) {
+      return html`<li class="tc-card"><p class="tc-card-top"><b>${numberCell(d, p)}</b>${p.round != null ? " · round " + p.round : ""}</p><p class="type-small ink-2">${differs(d, p)}</p></li>`;
+    })}</ul>` : html`<div class="tc-scroll"><table class="tc-apart"><thead><tr><th scope="col">No.</th><th scope="col">Round</th><th scope="col">Differs from the starting point</th></tr></thead>
+      <tbody>${shown.map(function (p) { return html`<tr><th scope="row">${numberCell(d, p)}</th><td>${p.round != null ? p.round : "–"}</td><td class="tc-settings">${differs(d, p)}</td></tr>`; })}</tbody></table></div>`;
     return html`<h3 class="type-heading tc-apart-head">Without full-case data</h3>
       <p class="type-small ink-2">${EK.plural(rest.length, "combination")} ran on other cases or with another time limit, so ${rest.length === 1 ? "it is" : "they are"} not compared.</p>
-      <div class="tc-scroll"><table class="tc-apart"><thead><tr><th scope="col">No.</th><th scope="col">Round</th><th scope="col">Differs from the starting point</th></tr></thead>
-      <tbody>${shown.map(function (p) { return html`<tr><th scope="row">${numberCell(d, p)}</th><td>${p.round != null ? p.round : "–"}</td><td class="tc-settings">${differs(d, p)}</td></tr>`; })}</tbody></table></div>
+      ${list}
       ${rest.length > shown.length ? html`<p>${EK.link("Show all " + rest.length, { act: "tradeoff-partial" })}</p>` : ""}`;
   }
 
@@ -182,7 +220,7 @@
         var d = S.st.tradeoff || {}, kpi = el.getAttribute("data-arg"), s = sortOf(d);
         ui().sort = { kpi: kpi, best: s.kpi === kpi ? !s.best : true };
         again();
-        var m = measures(d).filter(function (x) { return x.kpi === kpi; })[0];
+        var m = columns(d).filter(function (x) { return x.kpi === kpi; })[0];
         S.sayTable("Sorted by " + (m ? saysOf(m) : kpi) + (ui().sort.best ? ", the best first" : ", the best last"));
       },
       "tradeoff-off": function () { ui().off = !ui().off; again(); },
