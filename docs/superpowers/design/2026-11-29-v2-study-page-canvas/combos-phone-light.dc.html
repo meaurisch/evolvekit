@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combinations on a phone, light</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#A84400}a:hover{color:#1A1218}
+.ek{--page:#FDFBFC;--panel:#F5EEF2;--ink1:#1A1218;--ink2:#5E525A;--ink3:#73666E;--rule:#E2D7DD;--edge:#8C7F87;--accent:#FF8A3D;--aink:#A84400;--aline:#C65300;--band:#FFE8D9;--good:#1D6B40;--warn:#7A5400;--warn-t:#FDF0CF;--crit:#B02A2A;--crit-t:#FBE6DF;--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:390px;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums;position:relative}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek p{margin:0}
+.ek button,.ek select{font-family:inherit}
+.bar{display:flex;align-items:center;gap:16px;padding:6px 16px;border-bottom:1px solid var(--rule);min-height:56px}
+.logo{font:400 19px/24px var(--serif)}
+.nav{font:600 15px/20px var(--sans);color:var(--ink1);text-decoration:none;border-bottom:2px solid var(--aline);padding:4px 0}
+.sp{flex:1}
+.menu{width:44px;height:44px;display:grid;place-items:center;border:0;background:none;color:var(--ink1)}
+.main{padding:12px 16px 110px;display:flex;flex-direction:column;gap:12px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.lnk{color:var(--aink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;font:600 15px/20px var(--sans);min-height:44px;padding:0 16px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);white-space:nowrap}
+.btn.p{background:var(--ink1);color:#FFFFFF}
+.cstrip{background:var(--accent);color:#1A1218;border-radius:12px;padding:10px 10px 10px 12px;display:flex;align-items:center;gap:10px}
+.cstrip .kick{color:#1A1218}
+.cstrip .btn{border-color:#1A1218;color:#1A1218;min-height:40px;padding:0 12px;font-size:14px}
+.vmark{width:28px;height:28px;border-radius:99px;background:#1A1218;display:grid;place-items:center;flex:none}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--rule);overflow:hidden;margin:0 -16px;padding:0 16px}
+.tab{font:600 15px/20px var(--sans);color:var(--ink2);padding:12px 0 10px;border:0;border-bottom:3px solid transparent;background:none;display:inline-flex;gap:5px;align-items:baseline;white-space:nowrap;flex:none}
+.tab.on{color:var(--ink1);border-bottom-color:var(--aline)}
+.tab small{font:500 12px/16px var(--mono);color:var(--ink3)}
+.chips{display:flex;gap:6px;overflow:hidden;margin:0 -16px;padding:0 16px}
+.chip{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);min-height:40px;padding:0 13px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink1);white-space:nowrap;flex:none}
+.chip[aria-pressed=true]{background:var(--ink1);color:var(--page);border-color:var(--ink1)}
+.chip b{font:500 12px/16px var(--mono)}
+.row{display:flex;align-items:center;gap:8px}
+.sel{display:inline-flex;align-items:center;gap:6px;font:600 14px/20px var(--sans);min-height:40px;padding:0 12px;border:1.5px solid var(--edge);border-radius:6px;background:transparent;color:var(--ink1)}
+.sw{display:inline-flex;align-items:center;gap:8px;font:600 13px/18px var(--sans)}
+.sw .k{width:34px;height:20px;border-radius:99px;background:var(--rule);position:relative}
+.sw .k i{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:99px;background:var(--page);box-shadow:0 0 0 1px var(--edge)}
+.g{display:inline-block;width:10px;height:10px;border-radius:99px;flex:none}
+.g.full{background:var(--ink1)}
+.g.quick{border:1.5px solid var(--ink2)}
+.g.failed{background:var(--crit);border-radius:2px;transform:rotate(45deg);width:9px;height:9px}
+.g.out{border:1.5px dashed var(--warn);border-radius:2px}
+.card{border:1px solid var(--rule);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;background:var(--page)}
+.card.on{border-color:var(--ink1);box-shadow:inset 0 0 0 1px var(--ink1)}
+.top{display:flex;align-items:center;gap:10px}
+.ck{width:22px;height:22px;accent-color:#1A1218;margin:0}
+.no{font:400 22px/26px var(--serif)}
+.pill{display:inline-flex;align-items:center;gap:6px;font:700 12px/18px var(--sans);padding:1px 9px;border-radius:99px;white-space:nowrap}
+.st{display:inline-flex;align-items:center;gap:6px;font:600 13px/18px var(--sans)}
+.goal{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center}
+.gt{position:relative;height:12px}
+.gt .z{position:absolute;left:50%;top:-3px;bottom:-3px;width:1.5px;background:var(--ink2)}
+.gt i{position:absolute;top:2px;height:8px;border-radius:2px}
+.gv{font:600 13px/18px var(--mono)}
+.good{color:var(--good)}.bad{color:var(--crit)}
+.chg{display:flex;flex-wrap:wrap;gap:6px}
+.chg span{font:400 12px/16px var(--sans);background:var(--band);border-radius:4px;padding:3px 7px;box-shadow:inset 0 -2px 0 var(--aline)}
+.chg b{font:600 12px/16px var(--mono)}
+.chg s{text-decoration:none;color:var(--ink3);font:500 12px/16px var(--mono)}
+.why{font:400 13px/18px var(--sans);padding:6px 10px;border-radius:6px}
+.tray{position:absolute;left:0;right:0;bottom:0;background:var(--ink1);color:var(--page);padding:12px 16px;display:flex;align-items:center;gap:12px}
+.tray .btn{border-color:var(--page);color:var(--page)}
+.tray .btn.p{background:var(--accent);color:#1A1218;border-color:var(--accent)}
+</style>
+</helmet>
+<div class="ek">
+<header class="bar">
+<span class="logo">evolvekit</span><a class="nav" href="#" aria-current="page">Study</a><span class="sp"></span>
+<button class="menu" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button>
+</header>
+<main class="main">
+<section class="cstrip" aria-label="The answer, short form">
+<span class="vmark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FF8A3D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+<div style="flex:1;min-width:0"><span class="kick">Use it · final check</span><div style="font:600 14px/18px var(--sans)">3.1 % lower · about 97 %</div></div>
+<a class="btn" href="#">The answer</a>
+</section>
+
+<nav class="tabs" aria-label="Study views">
+<button class="tab">Overview</button>
+<button class="tab on" aria-current="page">Combinations <small>163</small></button>
+<button class="tab">Settings <small>6</small></button>
+<button class="tab">Cases</button>
+</nav>
+
+<div class="chips" role="group" aria-label="Show by state">
+<button class="chip" aria-pressed="true">All <b>163</b></button>
+<button class="chip" aria-pressed="false"><i class="g full"></i>Full <b>87</b></button>
+<button class="chip" aria-pressed="false"><i class="g quick"></i>Quick <b>58</b></button>
+<button class="chip" aria-pressed="false"><i class="g failed"></i>Failed <b>7</b></button>
+<button class="chip" aria-pressed="false"><i class="g out"></i>Left out <b>11</b></button>
+</div>
+<div class="row"><button class="sel">Sort: No. ↑</button><button class="sel" aria-label="Filter">Filter</button><span class="sp"></span><span class="sw"><span class="k" aria-hidden="true"><i></i></span>Only changes</span></div>
+
+<article class="card on">
+<div class="top"><input class="ck" type="checkbox" checked aria-label="Pick 87"><span class="no">87</span><span class="sp"></span><span class="pill" style="background:var(--accent);color:#1A1218">Final check: use it</span></div>
+<div class="goal"><span class="gt"><span class="z"></span><i style="left:50%;width:47.5%;background:var(--good)"></i></span><span class="gv good">3.8 % lower</span></div>
+<span class="xs">Round 9 · longest leg 39.9 km · late stops 2.4</span>
+<div class="chg"><span>Candidate moves <s>8</s> → <b>6</b></span><span>Stalled moves <s>2,000</s> → <b>4,624</b></span><span>Accept worse <s>0.000</s> → <b>0.032</b></span><span>Starting tour <s>random</s> → <b>nearest</b></span></div>
+</article>
+
+<article class="card on">
+<div class="top"><input class="ck" type="checkbox" checked aria-label="Pick 19"><span class="no">19</span><span class="sp"></span><span class="st"><i class="g full"></i>Full look</span></div>
+<div class="goal"><span class="gt"><span class="z"></span><i style="left:50%;width:43.75%;background:var(--good)"></i></span><span class="gv good">3.5 % lower</span></div>
+<span class="xs">Round 2 · longest leg 37.3 km · late stops 2.1</span>
+<div class="chg"><span>Candidate moves <s>8</s> → <b>11</b></span><span>Accept worse <s>0.000</s> → <b>0.046</b></span><span>Starting tour <s>random</s> → <b>sweep</b></span></div>
+</article>
+
+<span class="xs">Picked stay on top · then by number</span>
+<article class="card">
+<div class="top"><input class="ck" type="checkbox" aria-label="Pick 1"><span class="no">1</span><span class="sp"></span><span class="st" style="color:var(--warn)"><i class="g out"></i>Left out</span></div>
+<div class="why" style="background:var(--warn-t);color:var(--warn)">Breaks the rule “late stops at most 5”.</div>
+<div class="chg"><span>Neighbourhood <s>20</s> → <b>39</b></span></div>
+</article>
+
+<article class="card">
+<div class="top"><input class="ck" type="checkbox" aria-label="Pick 3"><span class="no">3</span><span class="sp"></span><span class="st" style="color:var(--ink2)"><i class="g quick"></i>Quick look only</span></div>
+<div class="goal"><span class="gt"><span class="z"></span><i style="left:50%;width:7.5%;box-shadow:inset 0 0 0 1.5px var(--good)"></i></span><span class="gv good">0.6 % lower</span></div>
+<div class="why" style="background:var(--panel);color:var(--ink2)">Stopped after a quick look on 3 cases.</div>
+<div class="chg"><span>Accept worse <s>0.000</s> → <b>0.005</b></span><span>Neighbourhood <s>20</s> → <b>25</b></span></div>
+</article>
+
+<article class="card">
+<div class="top"><input class="ck" type="checkbox" aria-label="Pick 7"><span class="no">7</span><span class="sp"></span><span class="st" style="color:var(--crit)"><i class="g failed"></i>Failed</span></div>
+<div class="why" style="background:var(--crit-t);color:var(--crit)">2 of 12 runs out of time: Fri-06, Wed-11.</div>
+<div class="chg"><span>Starting tour <s>random</s> → <b>sweep</b></span></div>
+</article>
+
+<button class="btn" style="width:100%">Show 25 more · 5 of 163</button>
+</main>
+<div class="tray" role="region" aria-label="Picked combinations"><span style="font:600 14px/20px var(--sans)">2 picked · 87, 19</span><span class="sp"></span><button class="btn">Clear</button><button class="btn p">Compare</button></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1300}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

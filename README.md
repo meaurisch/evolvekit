@@ -49,10 +49,10 @@ the time and money limits you set.
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/app/study-dark.png">
-    <img src="docs/app/study-light.png" width="860" alt="A finished study in the app: the verdict, its likely range, and every combination tried">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/app/overview-use-dark.png">
+    <img src="docs/app/overview-use-light.png" width="860" alt="A finished study in the app: the verdict, its likely range, what changes, and the held-back cases">
   </picture>
-  <br><sub>A finished study: the verdict, its likely range, and every combination the search tried.</sub>
+  <br><sub>A finished study: the verdict, its likely range, what changes, and the held-back cases.</sub>
 </p>
 
 ## What it can do
@@ -123,7 +123,7 @@ covers every page.
 
 | Start a study | Home: every study and its answer | On a phone |
 |---|---|---|
-| ![Start a study: application, kind of study, cases](docs/app/start-light.png) | ![Home: every study with its verdict](docs/app/home-light.png) | ![The study page at phone width](docs/app/study-phone-dark.png) |
+| ![Start a study: application, kind of study, cases](docs/app/start-light.png) | ![Home: every study with its verdict](docs/app/home-light.png) | ![The study page at phone width](docs/app/phone-use-dark.png) |
 
 ### With your coding agent
 

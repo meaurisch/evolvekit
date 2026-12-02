@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Combinations: 20 settings, 500 combinations, dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0;background:#1A1219}
+a{color:#FF8A3D}a:hover{color:#F7EEF3}
+.ek{--page:#1A1219;--panel:#261B24;--raised:#2E212B;--ink1:#F7EEF3;--ink2:#BFAEB9;--ink3:#A8969F;--rule:#3F2F3B;--edge:#86737F;--accent:#FF8A3D;--aink:#FF8A3D;--aline:#FF8A3D;--band:#4A2B22;--good:#7CD39C;--warn:#F1C55A;--warn-t:#3A2D14;--crit:#FF8F80;--crit-t:#4A1F1C;--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:100%;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek p{margin:0}
+.ek button,.ek input{font-family:inherit}
+.bar{display:flex;align-items:center;gap:28px;padding:14px 32px;border-bottom:1px solid var(--rule)}
+.logo{font:400 21px/24px var(--serif);margin-right:8px}
+.nav{font:600 15px/20px var(--sans);color:var(--ink2);text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+.nav.on{color:var(--ink1);border-color:var(--aline)}
+.sp{flex:1}
+.main{max-width:1280px;margin:0 auto;padding:20px 32px 48px;display:flex;flex-direction:column;gap:16px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.lnk{color:var(--aink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 14px/20px var(--sans);min-height:36px;padding:0 14px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);white-space:nowrap}
+.btn.p{background:var(--ink1);color:var(--page)}
+.cstrip{background:var(--accent);color:#1A1219;border-radius:12px;padding:12px 16px 12px 14px;display:flex;align-items:center;gap:16px}
+.cstrip .kick{color:#1A1219}
+.cstrip .btn{border-color:#1A1219;color:#1A1219}.cstrip .btn.p{background:#1A1219;color:#FFFFFF}
+.vmark{width:32px;height:32px;border-radius:99px;background:#1A1219;display:grid;place-items:center;flex:none}
+.miv{position:relative;width:150px;height:26px;flex:none}
+.miv .ax{position:absolute;left:0;right:0;top:12px;height:2px;background:#1A1219;opacity:.4}
+.miv .rg{position:absolute;top:7px;height:12px;border-radius:3px;background:#1A1219}
+.miv .z{position:absolute;top:1px;height:24px;width:2px;background:#1A1219}
+.miv .est{position:absolute;top:13px;width:12px;height:12px;border-radius:99px;background:#FFF;border:2.5px solid #1A1219;transform:translate(-50%,-50%)}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--rule);align-items:flex-end}
+.tab{font:600 15px/20px var(--sans);color:var(--ink2);padding:12px 0 10px;border:0;border-bottom:3px solid transparent;background:none;display:inline-flex;gap:6px;align-items:baseline;white-space:nowrap}
+.tab.on{color:var(--ink1);border-bottom-color:var(--aline)}
+.tab small{font:500 12px/16px var(--mono);color:var(--ink3)}
+.tab.res{color:var(--ink3)}
+.tab em{font-style:normal;font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px dashed var(--edge);border-radius:99px;padding:1px 6px}
+.tool{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.seg{display:inline-flex;border:1.5px solid var(--edge);border-radius:999px;overflow:hidden}
+.seg button{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);min-height:38px;padding:0 14px;border:0;border-left:1px solid var(--rule);background:transparent;color:var(--ink1);white-space:nowrap}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink1);color:var(--page)}
+.seg b{font:500 12px/16px var(--mono);opacity:.85}
+.chip{display:inline-flex;align-items:center;gap:8px;font:600 13px/18px var(--sans);min-height:38px;padding:0 14px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink1);white-space:nowrap}
+.chip.on{background:var(--ink1);color:var(--page);border-color:var(--ink1)}
+.fchip{display:inline-flex;align-items:center;gap:8px;font:600 13px/18px var(--sans);min-height:38px;padding:0 6px 0 14px;border-radius:999px;background:var(--raised);box-shadow:inset 0 0 0 1.5px var(--aline);color:var(--ink1)}
+.fchip button{width:28px;height:28px;border-radius:99px;border:0;background:transparent;color:var(--ink2)}
+.sw{display:inline-flex;align-items:center;gap:8px;font:600 13px/18px var(--sans)}
+.sw .k{width:34px;height:20px;border-radius:99px;background:var(--accent);position:relative}
+.sw .k i{position:absolute;top:2px;right:2px;width:16px;height:16px;border-radius:99px;background:#1A1219}
+.g{display:inline-block;width:10px;height:10px;border-radius:99px;flex:none}
+.g.full{background:var(--ink1)}
+.g.quick{border:1.5px solid var(--ink2)}
+.g.failed{background:var(--crit);border-radius:2px;transform:rotate(45deg);width:9px;height:9px}
+.g.out{border:1.5px dashed var(--warn);border-radius:2px}
+.wrap{position:relative}
+.tw{border:1px solid var(--rule);border-radius:12px;overflow:hidden;position:relative}
+table.ct{border-collapse:separate;border-spacing:0;width:100%;font:400 14px/20px var(--sans);table-layout:fixed}
+.ct th{font:700 11px/14px var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);text-align:left;padding:8px 8px;border-bottom:1.5px solid var(--edge);vertical-align:bottom;background:var(--page);white-space:normal}
+.ct th .td{display:block;font:500 11px/14px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink3);margin-top:3px}
+.ct td{padding:7px 8px;border-bottom:1px solid var(--rule);white-space:nowrap;vertical-align:middle;overflow:hidden;text-overflow:ellipsis}
+.ct .n{text-align:right;font-family:var(--mono);font-size:13px}
+.ct .grp th{border-bottom:0;padding:10px 8px 2px;color:var(--ink3);font-size:10px;letter-spacing:.08em}
+.ct .fz{box-shadow:6px 0 10px -6px rgba(0,0,0,.7),inset -1.5px 0 0 var(--edge)}
+.ct .gs{border-left:1px solid var(--rule)}
+.ct td.c span{display:inline-block;background:var(--band);color:var(--ink1);font-weight:700;padding:0 5px;border-radius:4px;box-shadow:inset 0 -2px 0 var(--aline)}
+.ct td.d{color:var(--rule);text-align:center;font-weight:700}
+.ct tr.q td{color:var(--ink2)}
+.ct tr.o td{color:var(--ink3)}
+.st{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans)}
+.gb{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.gt{position:relative;width:64px;height:12px;flex:none}
+.gt .z{position:absolute;left:50%;top:-3px;bottom:-3px;width:1.5px;background:var(--ink2)}
+.gt i{position:absolute;top:2px;height:8px;border-radius:2px}
+.gt i.u{left:50%;background:var(--good)}
+.gt i.dn{right:50%;background:var(--crit)}
+.gt i.qu{left:50%;box-shadow:inset 0 0 0 1.5px var(--good)}
+.gt i.qd{right:50%;box-shadow:inset 0 0 0 1.5px var(--crit)}
+.gv{font:600 12px/18px var(--mono);width:82px;text-align:right}
+.good{color:var(--good)}.bad{color:var(--crit)}
+.ck{width:18px;height:18px;accent-color:#FF8A3D;margin:0}
+.hs{display:flex;align-items:center;gap:10px;padding:8px 12px;border-top:1px solid var(--rule);background:var(--panel)}
+.hs .tr{position:relative;flex:1;height:6px;border-radius:99px;background:var(--rule)}
+.hs .tr i{position:absolute;top:0;bottom:0;left:0;width:35%;border-radius:99px;background:var(--edge)}
+.pop{position:absolute;top:-6px;right:0;width:310px;background:var(--raised);border-radius:12px;box-shadow:0 0 0 1.5px #F7EEF3,0 8px 24px rgba(0,0,0,.5);padding:14px 16px;display:flex;flex-direction:column;gap:10px;z-index:3}
+.pop label{display:flex;align-items:center;gap:10px;font:400 14px/20px var(--sans);min-height:30px}
+.pop .find{display:flex;align-items:center;gap:8px;border:1.5px solid var(--edge);border-radius:6px;padding:0 10px;min-height:38px}
+.pop .find input{border:0;background:transparent;color:var(--ink1);font:400 14px/20px var(--sans);outline:none;width:100%}
+.pop .list{display:flex;flex-direction:column;border-top:1px solid var(--rule);padding-top:6px}
+.pop .num{font:500 11px/14px var(--mono);color:var(--ink3);width:18px;text-align:right}
+</style>
+</helmet>
+<div class="ek">
+<header class="bar">
+<span class="logo">evolvekit</span>
+<a class="nav" href="#">Home</a><a class="nav" href="#">Start a study</a><a class="nav on" href="#" aria-current="page">Study</a>
+<span class="sp"></span><a class="nav" href="#">Settings</a>
+</header>
+<main class="main">
+<div><div class="kick">Study · Mon 20:00 to Tue 13:42</div><div style="font:400 24px/30px var(--serif)">Delivery tours, spring cases</div></div>
+
+<section class="cstrip" aria-label="The answer, short form">
+<span class="vmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FF8A3D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+<div style="flex:1;min-width:0"><span class="kick">Use it · final check on 5 cases</span><div style="font:400 15px/21px var(--sans)">Probably better: 3.1 % lower tour length, a chance of about 97 %; at least 0.9 % better than your starting point on average over 5 held-back cases.</div></div>
+<div class="miv" role="img" aria-label="Range 0.9 % to 5.3 %, most likely 3.1 %"><span class="ax"></span><span class="rg" style="left:27.14%;width:62.86%"></span><span class="z" style="left:14.29%"></span><span class="est" style="left:58.57%"></span></div>
+<button class="btn p">Save settings file</button>
+</section>
+
+<nav class="tabs" aria-label="Study views">
+<button class="tab">Overview</button>
+<button class="tab on" aria-current="page">Combinations <small>500</small></button>
+<button class="tab">Settings <small>20</small></button>
+<button class="tab">Cases <small>12</small></button>
+<button class="tab">The run</button>
+<button class="tab res">Trade-off <em>reserved</em></button>
+<button class="tab res">AI <em>reserved</em></button>
+</nav>
+
+<div class="tool">
+<div class="seg" role="group" aria-label="Show by state">
+<button aria-pressed="true">All <b>500</b></button>
+<button aria-pressed="false"><i class="g full"></i>Full look <b>267</b></button>
+<button aria-pressed="false"><i class="g quick"></i>Quick look only <b>147</b></button>
+<button aria-pressed="false"><i class="g failed"></i>Failed <b>37</b></button>
+<button aria-pressed="false"><i class="g out"></i>Left out <b>49</b></button>
+</div>
+<span class="sp"></span>
+<button class="chip">+ Filter</button>
+<button class="chip on" aria-expanded="true">Columns · 9 of 22</button>
+<span class="sw"><span class="k" aria-hidden="true"><i></i></span>Only changes</span>
+<button class="chip">Save as .csv</button>
+</div>
+
+<div class="wrap">
+<div class="pop" role="dialog" aria-label="Choose columns">
+<div style="display:flex;align-items:baseline;justify-content:space-between"><span style="font:400 19px/24px var(--serif)">Columns</span><span class="xs">harness order</span></div>
+<label class="find"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><input type="text" placeholder="Find a setting" aria-label="Find a setting"></label>
+<label><input class="ck" type="checkbox"> Only settings changed on this page</label>
+<div class="list">
+<span class="lab" style="padding:4px 0">Measures</span>
+<label><input class="ck" type="checkbox" checked> Longest leg</label>
+<label><input class="ck" type="checkbox" checked> Late stops</label>
+<span class="lab" style="padding:8px 0 4px">Settings</span>
+<label><span class="num">1</span><input class="ck" type="checkbox" checked> Candidate moves per stop</label>
+<label><span class="num">2</span><input class="ck" type="checkbox" checked> Stalled moves before a restart</label>
+<label><span class="num">3</span><input class="ck" type="checkbox" checked> Chance to accept a worse move</label>
+<label><span class="num">4</span><input class="ck" type="checkbox" checked> Starting tour</label>
+<label><span class="num">5</span><input class="ck" type="checkbox" checked> Cooling rate</label>
+<label><span class="num">6</span><input class="ck" type="checkbox" checked> Neighbourhood size</label>
+<label><span class="num">7</span><input class="ck" type="checkbox" checked> Swap weight</label>
+<label><span class="num">8</span><input class="ck" type="checkbox"> Insert weight</label>
+<label><span class="num">9</span><input class="ck" type="checkbox"> Reverse weight</label>
+<span class="xs" style="padding:4px 0 0 28px">11 more below</span>
+</div>
+<div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn">Show all</button><button class="btn p">Done</button></div>
+</div>
+
+<div class="tw">
+<table class="ct">
+<colgroup><col style="width:36px"><col style="width:48px"><col style="width:122px"><col style="width:140px"><col style="width:160px"><col style="width:64px"><col style="width:56px"><col><col><col><col><col><col><col></colgroup>
+<thead>
+<tr class="grp"><th colspan="5" class="fz">Stays in place</th><th colspan="2" class="gs">Measures · learned-from</th><th colspan="7" class="gs">Settings 1 to 7 of 20 · · = as today</th></tr>
+<tr>
+<th><span class="xs" style="text-transform:none;letter-spacing:0">Pick</span></th>
+<th>No. ↑</th>
+<th>State</th>
+<th>Why it stopped</th>
+<th class="fz" style="text-align:right">Tour length<span class="td">today 412.6 km</span></th>
+<th class="gs" style="text-align:right">Long­est leg<span class="td">38.2</span></th>
+<th style="text-align:right">Late stops<span class="td">2.4</span></th>
+<th class="gs" style="text-align:right">Cand. moves<span class="td">8</span></th>
+<th style="text-align:right">Stalled moves<span class="td">2,000</span></th>
+<th style="text-align:right">Accept worse<span class="td">0.000</span></th>
+<th>Starting tour<span class="td">random</span></th>
+<th style="text-align:right">Cooling rate<span class="td">0.950</span></th>
+<th style="text-align:right">Neigh­bour­hood<span class="td">20</span></th>
+<th style="text-align:right">Swap weight<span class="td">1.00</span></th>
+</tr>
+</thead>
+<tbody>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 1"></td><td class="n"><a class="lnk" href="#">1</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="u" style="width:21.25%"></i></span><span class="gv good">1.7 % lower</span></div></td><td class="n gs">40.9</td><td class="n">0.7</td><td class="d gs">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="n c"><span>24</span></td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 2"></td><td class="n"><a class="lnk" href="#">2</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="u" style="width:15%"></i></span><span class="gv good">1.2 % lower</span></div></td><td class="n gs">38.2</td><td class="n">2.3</td><td class="d gs">·</td><td class="d">·</td><td class="n c"><span>0.011</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 3"></td><td class="n"><a class="lnk" href="#">3</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="u" style="width:10%"></i></span><span class="gv good">0.8 % lower</span></div></td><td class="n gs">36.1</td><td class="n">1.8</td><td class="n gs c"><span>11</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr class="q"><td><input class="ck" type="checkbox" aria-label="Pick 4"></td><td class="n"><a class="lnk" href="#">4</a></td><td><span class="st"><i class="g quick"></i>Quick look</span></td><td class="sm">No gain on 3 cases</td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="qd" style="width:37.5%"></i></span><span class="gv bad">3.0 % higher</span></div></td><td class="n gs">37.5</td><td class="n">3.9</td><td class="d gs">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr class="q"><td><input class="ck" type="checkbox" aria-label="Pick 5"></td><td class="n"><a class="lnk" href="#">5</a></td><td><span class="st"><i class="g quick"></i>Quick look</span></td><td class="sm">No gain on 3 cases</td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="qd" style="width:18.75%"></i></span><span class="gv bad">1.5 % higher</span></div></td><td class="n gs">36.0</td><td class="n">3.4</td><td class="d gs">·</td><td class="d">·</td><td class="d">·</td><td class="c"><span>nearest</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 6"></td><td class="n"><a class="lnk" href="#">6</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="u" style="width:10%"></i></span><span class="gv good">0.8 % lower</span></div></td><td class="n gs">37.5</td><td class="n">4.4</td><td class="n gs c"><span>21</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 7"></td><td class="n"><a class="lnk" href="#">7</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="dn" style="width:15%"></i></span><span class="gv bad">1.2 % higher</span></div></td><td class="n gs">37.7</td><td class="n">3.3</td><td class="d gs">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 8"></td><td class="n"><a class="lnk" href="#">8</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="u" style="width:20%"></i></span><span class="gv good">1.6 % lower</span></div></td><td class="n gs">41.8</td><td class="n">0.5</td><td class="d gs">·</td><td class="d">·</td><td class="d">·</td><td class="c"><span>nearest</span></td><td class="n c"><span>0.954</span></td><td class="d">·</td><td class="d">·</td></tr>
+<tr class="o"><td><input class="ck" type="checkbox" aria-label="Pick 9"></td><td class="n"><a class="lnk" href="#">9</a></td><td><span class="st"><i class="g out"></i>Left out</span></td><td class="sm">Same values as 1</td><td class="fz" style="text-align:right">—</td><td class="n gs">—</td><td class="n">—</td><td class="d gs">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="n c"><span>0.96</span></td></tr>
+<tr class="q"><td><input class="ck" type="checkbox" aria-label="Pick 10"></td><td class="n"><a class="lnk" href="#">10</a></td><td><span class="st"><i class="g quick"></i>Quick look</span></td><td class="sm">No gain on 3 cases</td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="qu" style="width:12.5%"></i></span><span class="gv good">1.0 % lower</span></div></td><td class="n gs">37.1</td><td class="n">2.8</td><td class="n gs c"><span>20</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 11"></td><td class="n"><a class="lnk" href="#">11</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="u" style="width:17.5%"></i></span><span class="gv good">1.4 % lower</span></div></td><td class="n gs">38.7</td><td class="n">2.8</td><td class="d gs">·</td><td class="d">·</td><td class="n c"><span>0.034</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="n c"><span>0.71</span></td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 12"></td><td class="n"><a class="lnk" href="#">12</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="dn" style="width:31.25%"></i></span><span class="gv bad">2.5 % higher</span></div></td><td class="n gs">35.8</td><td class="n">0.6</td><td class="d gs">·</td><td class="n c"><span>7,776</span></td><td class="d">·</td><td class="c"><span>nearest</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 13"></td><td class="n"><a class="lnk" href="#">13</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="dn" style="width:6.25%"></i></span><span class="gv bad">0.5 % higher</span></div></td><td class="n gs">41.4</td><td class="n">2.1</td><td class="d gs">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+<tr><td><input class="ck" type="checkbox" aria-label="Pick 14"></td><td class="n"><a class="lnk" href="#">14</a></td><td><span class="st"><i class="g full"></i>Full look</span></td><td></td><td class="fz"><div class="gb"><span class="gt"><span class="z"></span><i class="u" style="width:3.75%"></i></span><span class="gv good">0.3 % lower</span></div></td><td class="n gs">38.3</td><td class="n">2.9</td><td class="d gs">·</td><td class="d">·</td><td class="n c"><span>0.016</span></td><td class="c"><span>nearest</span></td><td class="d">·</td><td class="d">·</td><td class="d">·</td></tr>
+</tbody>
+</table>
+<div class="hs"><span class="xs">Columns</span><span class="tr" aria-hidden="true"><i></i></span><span class="xs" style="color:var(--ink1)">13 more settings →</span></div>
+</div>
+</div>
+<div class="tool sm"><span>1 to 25 of 500 · page 1 of 20</span><span class="sp"></span><button class="chip">Previous</button><button class="chip">Next</button></div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

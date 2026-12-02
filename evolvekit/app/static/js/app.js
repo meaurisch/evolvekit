@@ -130,6 +130,7 @@
     EK.clearTimers();
     EK.hideUndo();
     EK.closeMenus();
+    EK.alone(null);
     EK.onStudyChanged = null;
     EK.hoverEscape = null;
     document.title = "evolvekit";  // a page that names the tab (the Study page) does so as it draws

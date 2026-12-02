@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from evolvekit import resources
-from evolvekit.app import AppError, assistant, compare, jobs, scheduler, tries, work
+from evolvekit.app import AppError, assistant, combinations, compare, jobs, scheduler, tries, work
 from evolvekit.app import verdict as verdict_doc
 from evolvekit.app.detach import no_window_flags
 from evolvekit.app.detect import detect as detect_applications
@@ -854,21 +854,34 @@ def tries_of(req: Request) -> dict[str, Any]:
     return {"run": run, **tries.digest(run_dir)}
 
 
+def combinations_of(req: Request) -> dict[str, Any]:
+    """Every combination of a run as one row, for the Study page's Combinations table (`combinations.document`)."""
+    root, _, _ = req.home.load(req.params["slug"])
+    return combinations.document(root, _run(req, root), _group(req))  # a per-group run: one group's (`?group=`)
+
+
 def try_of(req: Request) -> dict[str, Any]:
     """One combination of a run in full: what it set, every run of it, and what a
     failed run printed (the last lines of its output) and was started with; in a
-    code study its `diff` against the starting point (`None` in any other run)."""
-    from evolvekit.status import candidate_detail
+    code study its `diff` against the starting point (`None` in any other run);
+    `by_case`, its row's cells with each case's change (`combinations.by_case`,
+    `[]` when the run's study cannot be read). One of the round in progress has
+    no row yet: its runs, from the events."""
+    from evolvekit.status import candidate_detail, candidate_events
 
     root, _, _ = req.home.load(req.params["slug"])
     _, run_dir = _run_folder(req, root)  # a per-group run: one group's combination (`?group=`)
-    detail = candidate_detail(run_dir, req.params["combination"])
+    detail = candidate_detail(run_dir, req.params["combination"]) or candidate_events(run_dir, req.params["combination"])
     if not detail:
         raise AppError(f"there is no combination {req.params['combination']!r} in this run", 404)
     keep = ("id", "generation", "operator", "parent_id", "rejected", "reject_reason", "last_failure", "gated",
             "stages_reached", "kpis", "parameters", "evaluations")
     diff = str(detail.get("block") or "") if tries.tree_run(run_dir) else None
-    return {**{key: detail.get(key) for key in keep}, "diff": diff}
+    try:
+        by_case = combinations.by_case(root, run_dir, jobs.phase(run_dir), req.params["combination"])
+    except (OSError, HarnessError):
+        by_case = []
+    return {**{key: detail.get(key) for key in keep}, "diff": diff, "by_case": by_case}
 
 
 def results(req: Request) -> dict[str, Any]:
@@ -883,7 +896,7 @@ def download(req: Request) -> FileResponse:
     if export == "study":  # the study itself, as one zip: no run needed
         return FileResponse(req.home.export_study(slug), "application/zip", f"{slug}.zip")
     body, content_type, filename = jobs.download(root, _run(req, root), export, req.server.status_document,
-                                                 group=_group(req))
+                                                 group=_group(req), combination=req.query.get("combination"))
     # The report opens in the browser with ?view=1; everything else is a file to save.
     inline = export == "report" and req.query.get("view") == "1"
     return FileResponse(body, content_type, None if inline else filename)
@@ -957,6 +970,7 @@ ROUTES = [
     route("GET", "/api/studies/{slug}/verdict")(verdict),
     route("GET", "/api/studies/{slug}/tries")(tries_of),
     route("GET", "/api/studies/{slug}/tries/{combination}")(try_of),
+    route("GET", "/api/studies/{slug}/combinations")(combinations_of),
     route("GET", "/api/studies/{slug}/download/{export}")(download),
     route("POST", "/api/studies/{slug}/next")(next_study),
 ]

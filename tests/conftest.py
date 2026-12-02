@@ -63,3 +63,35 @@ def minimal_raw(tmp_path: Path) -> dict:
             "strong": {"provider": "fake", "model": "b", "options": {"responses": ["x"]}},
         },
     }
+
+
+@pytest.fixture(scope="session")
+def made_up_library(tmp_path_factory):
+    """`(library, documents, stderr)`: every made-up study but `big` (`made_up_studies.py`), the documents the app gave
+    of each right after it was written, and what it printed to stderr meanwhile. Its children have ended: the files
+    are for reading. It takes about 35 s (55 s on a busy machine), once, when a test first asks for it: mark that test `slow`."""
+    import contextlib
+    import io
+
+    import made_up_studies
+
+    said = io.StringIO()
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("EVOLVEKIT_NO_DOTENV", "1")
+        patch.setattr("evolvekit.app.progress._said", set())  # a fault is printed once per process
+        # A run every two minutes: nothing a test reads of a running study moves.
+        library = made_up_studies.Library(tmp_path_factory.mktemp("made up") / "home", minutes=10, pace_s=120)
+        try:
+            library.write([state for state in made_up_studies.STATES if state != "big"])
+            with contextlib.redirect_stderr(said):
+                found = made_up_studies.documents(library)
+        finally:
+            library.close()
+    return library, found, said.getvalue()
+
+
+@pytest.fixture(scope="session")
+def study_documents(made_up_library):
+    """`{state: {"study", "harness", "runs", "status", "tries", "results", "combinations", "verdict"}}` of every made-up
+    study but `big`, as the JSON API gives them (`made_up_studies.documents`). Do not change them: they are the session's."""
+    return made_up_library[1]

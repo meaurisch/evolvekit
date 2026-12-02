@@ -3,17 +3,19 @@
 After the bake-off said keep, Home and `study status` read "not proven · Keep
 today's code" while run 1's AI change said use and had been pushed. When the
 latest run's decision is not `use` and an earlier run of the same study
-decided `use`, Home's card, `study status` and the Study page header add one
+decided `use`, Home's card, `study status` and the Study page, under its strip, add one
 line, "An earlier run (<id>) says use: <its verdict line>"; and a run `study
 pr` made a branch for says "Branch <name> pushed to <remote>" (or "made, not
 pushed") on its Study page and in `study status`."""
 
 from __future__ import annotations
 
+import html
 import json
+import re
 from pathlib import Path
 
-from test_app_page import STUDY_PAGE, _node, _page_function
+from test_app_page import _node, _study
 from test_app_results import finished_run, study_with_runs
 
 from evolvekit.app import jobs
@@ -90,13 +92,18 @@ def test_home_and_the_study_page_say_the_earlier_use(tmp_path):
       EK.pepper = EK.pepper || function () {{ return ""; }};  // the butterfly's drawing is another script's
       var c = EK.cardOf({json.dumps({"slug": "tours", "name": "Tours", **card})});
       process.stdout.write(JSON.stringify({{note: c.note, html: String(EK.studyCard(c))}}));""")
-    assert out["note"] == says and "card-note" in out["html"] and "An earlier run" in out["html"]
+    assert out["note"] == says and "home-note" in out["html"] and "An earlier run" in out["html"]
     runs = [{"id": FIRST, "branch": {"line": "Branch b pushed to origin"}}, {"id": SECOND}]
-    lines = _node(_page_function(STUDY_PAGE, "headLines"), f"""
+    page = _study(f"""
       var earlier = {json.dumps(card["earlier"])}, runs = {json.dumps(runs)};
-      process.stdout.write(JSON.stringify({{latest: headLines(runs, "{SECOND}", earlier),
-        first: headLines(runs, "{FIRST}", earlier), none: headLines(runs, "{SECOND}", null)}}));""")
-    assert lines["latest"] == [says], "the latest run's page names the earlier use"
-    assert lines["first"] == ["Branch b pushed to origin"], "that run's own page says its branch, not itself"
-    assert lines["none"] == []
-    assert "headLines(" in _page_function(STUDY_PAGE, "header")
+      function at(run, says) {{ study(); S.st.run = run; S.st.doc.runs = runs; S.st.doc.state = {{earlier: says}};
+        return {{head: String(S.header()), under: String(S.earlierHtml())}}; }}
+      process.stdout.write(JSON.stringify({{latest: at("{SECOND}", earlier), first: at("{FIRST}", earlier), none: at("{SECOND}", null)}}));""")
+
+    def words(markup):
+        return html.unescape(re.sub(r"<[^>]*>", "", markup)).strip()
+
+    assert words(page["latest"]["under"]) == says, "the latest run's page names the earlier use"
+    assert "ink-3" in page["latest"]["under"] and "An earlier run" not in page["latest"]["head"], "under the strip and muted, never over the verdict"
+    assert "Branch b pushed to origin" in words(page["first"]["head"]) and page["first"]["under"] == "", "that run's own page says its branch, not itself"
+    assert page["none"]["under"] == "" and "Branch" not in page["none"]["head"]
