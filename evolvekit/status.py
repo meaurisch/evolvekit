@@ -1454,7 +1454,9 @@ class _Run:
     def _with_picks(self, found: dict[str, Any]) -> dict[str, Any]:
         """`found` with `picks`, the picks of the study the run is in (its `picks.json`, two folders up,
         `harness.picks`): `{"allowed", "used": [{"n", "id", "decision", "comparison"}]}`; `null` when the
-        file cannot be read, and absent while it lists none."""
+        file cannot be read, and absent while it lists none. Every entry, also one that spent none of the
+        held-back cases the study holds now: this document reads no case, so how many picks count and are left
+        is the verdict's (`picks.counting`), never `allowed` minus this list."""
         from evolvekit.confirm import PICKS_ALLOWED
         from evolvekit.harness import picks
 

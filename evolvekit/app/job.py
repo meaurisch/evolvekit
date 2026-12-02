@@ -56,6 +56,15 @@ def _pick(root: Path, run: str, args: argparse.Namespace, log) -> dict:
     return check_pick(root, run, plan, by="person", log=log)
 
 
+def _written(run_dir: Path) -> bytes | None:
+    """The run's `job.json` as it is: a session that began has written it. Not `picks.json`, which another
+    session may write meanwhile (a pick declared first, the race a put-back launch is for)."""
+    try:
+        return (run_dir / JOB).read_bytes()
+    except OSError:
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evolvekit.app.job")
     parser.add_argument("study")
@@ -81,6 +90,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.more and args.hours is None:
         parser.error("--continue needs --hours")
+    before = _written(run_dir)
     try:
         # A scheduled session keeps the computer awake through its window (and a final check past
         # it), from its span file; every kind of session, and the request ends with the run (D46).
@@ -99,11 +109,13 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     run = resume_study if args.resume else run_study
                     job = run(root, args.run, models=models, log=log)
-    except PickRefused as exc:  # it never began: the run is as it was, and so is what it says
+    except PickRefused as exc:
         print(f"error: {exc}", file=sys.stderr, flush=True)
+        if _written(run_dir) != before:  # refused once its check had begun: the launch was a session of the run
+            return 1
         from evolvekit.app.jobs import put_back_launch  # here: a run that goes well has no use for it
 
-        try:
+        try:  # it never began: the run is as it was, and so is what it says
             put_back_launch(run_dir)  # nor is a launch that did nothing a session of it
         except OSError as more:  # held by a reader on Windows: the launch stays recorded, the refusal is said
             print(f"{run_dir.name}/launch.json could not be put back: {more}", file=sys.stderr, flush=True)

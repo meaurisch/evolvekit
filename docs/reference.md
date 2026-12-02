@@ -213,7 +213,10 @@ progress.tradeoff: {available, why,
   then;
 * `picks`: every pick in the study's `picks.json` (two folders up from the
   run), whichever run it was of ([picks of a trade-off](#picks-of-a-trade-off));
-  absent while it lists none, `null` when it cannot be read.
+  absent while it lists none, `null` when it cannot be read. The engine's
+  document reads no held-back case, so it lists also the picks that spent none
+  of the held-back cases the study holds now: how many count and how many are
+  left is the verdict's `picks` (`used`, `left`), not `allowed` minus this list.
 
 When `work/balance.json` is held open by another program for more than half a
 second, what shows a run goes on without its scores and says so (`errors` has
@@ -3255,10 +3258,22 @@ before a point is picked. Nothing is spent or written.
   `seeds`, `comparison`, `pick`, `picks` (the entries of the run's finished ones),
   `tradeoff`, and `unfinished` (a pick's number) while one is. A check that was
   stopped before any was finished: `{"stopped": true, "pick", "tradeoff"}`. The
-  exports are the standing pick's.
+  exports are the standing pick's. A resume or a continuation of a run whose pick
+  is finished that is stopped, aborted or fails keeps that `final`: its pick's
+  answer stays the run's on every page and in what evolvekit learned (which
+  counts such a run as finished); a torn `picks.json` makes an export say
+  so (the ledger's sentence), never "no combination has been chosen yet".
+- **Which number says a pick.** Every sentence for people names a pick by its
+  place among the study's picks that count (`ordinal`): "pick 1 of 3", "Use the
+  settings of pick 1", the card's "(pick 1)", the report's list, "finish pick 1's
+  check first". `n`, its number in `picks.json`, is the key everywhere else: its
+  folder `confirm/pick-<n>`, `job.json`'s `final.pick` and `unfinished`, the
+  verdict's `pick`, `picks.used[].n`, `--finish N`, and the sentences about
+  `picks.json` itself. The two differ only once the study's held-back cases
+  changed and earlier picks stopped counting.
 - **What the documents say** ([app.md](app.md#for-developers) has every key): the
   verdict document of a run that trades measures has `picks` (`{"allowed", "used":
-  [{"n", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds",
+  [{"n", "ordinal", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds",
   "reads", "at"}], "left"}` of the picks that count, `null` when `picks.json` cannot
   be read) and `pick` (its standing pick's `n`, or `null`); once a pick of it is
   finished it is that pick's check, with `measures` (per measure `kpi`, `label`,
@@ -3270,7 +3285,11 @@ before a point is picked. Nothing is spent or written.
   line "Use: …", "Keep: …" or "Worse: …". A run's `status` has `picks` and
   `can_pick` (whether a point of it can be picked now), and `can_check` while a pick
   of it is not finished; a finished card has `picks_left` and, once one is checked,
-  `pick`. `results`' `final` has `roles`, `pick` and `picks`. The time such a run
+  `pick`. `results`' `final` has `roles`, `pick` and `picks`; a side of `compare`
+  whose answer is a pick's check also has `final.chance_words`, `numbers_from` and
+  `failed_more`. The Study and Compare pages caption a pick's chance with
+  `chance_words` ("Smallest chance among the judged measures: 98.9 %"), never with
+  a one-measure check's 95 % words. The time such a run
   took is its search plus the active seconds of its picks' checks.
 
 #### The level of a pick
@@ -3319,10 +3338,10 @@ first pick may be read twice. Four settings (runs noisier than cases, pure run
 noise, cases noisier than runs, no repeated runs) and two choosers:
 
 - *search only*: each pick a combination the search tried, chosen without the
-  held-back results, a different measure must gain each time;
+  held-back results, the measures in turn must gain;
 - *informed*: before picks 2 and 3 it reads every earlier check's stored results.
   It picks a checked combination again with another measure to gain when that
-  measure's stored chance is within 0.1 points of the chance a pick needs (read on
+  measure's stored chance is no more than 0.1 points short of the chance a pick needs (read on
   the stored runs, as such a pick is); else, in one of its two forms, a combination
   like the checked one whose stored chance on some measure is highest, when that is
   90 % or more, to gain on that measure; else a new combination to gain on the
@@ -3351,7 +3370,10 @@ between or beyond two checked points): where cases differ more than runs, 18 to
 34 % of such studies read a false *use*. Nor is it claimed for any strategy that
 reads the held-back cases' own numbers, case by case, to choose. Held-back cases
 that share content are refused (above): read as different cases they gave 22 to
-30 %.
+30 %. Picks of one study made in other runs of it read the starting point's
+held-back runs afresh (each run keeps its own); that was measured too, at both
+levels and for both choosers, and holds (worst 8.79 % ± 0.28 at 99 %, 8.49 % ±
+0.28 at 99.4 %).
 
 **What three picks cost.** A first pick of two measures, one truly gaining 3 %, the
 other allowed any loss, runs noisier than cases, 3 runs per case and 6 at its

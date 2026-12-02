@@ -704,6 +704,20 @@ def test_a_plan_over_held_back_cases_that_share_content_is_never_declared(root):
     assert snapshot(root) == before
 
 
+def test_a_plan_over_too_few_different_held_back_cases_is_never_declared(root):
+    """The final review: `declare` asks again what `plan_pick` asks, also of a plan made by hand: too few held-back
+    cases of other content is that sentence, before the one of cases that share content."""
+    plan = plan_pick(root, "r1", some_point(root))
+    for n in (3, 4):
+        shutil.copy(root / "cases" / "s2.json", root / "cases" / f"s{n}.json")
+    plan = replace(plan, cases=picks._cases(root, load_study(root)))  # noqa: SLF001  (made by hand: plan_pick refuses it)
+    before = snapshot(root)
+    with pytest.raises(PickRefused) as said, picks.study_lock(root):
+        picks.declare(root, root / "runs" / "r1", plan, by="person")
+    assert str(said.value) == "a point is checked on at least two held-back cases, and this study holds back one"
+    assert snapshot(root) == before
+
+
 def test_a_held_back_case_whose_file_is_gone_is_refused(root):
     (root / "cases" / "s3.json").unlink()
     assert refused(root, some_point(root)) == "held-back case cases/s3.json cannot be read, so no point can be checked"

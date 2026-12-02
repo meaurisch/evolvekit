@@ -77,6 +77,26 @@
     return s.chance != null ? EK.capital(EK.chanceWords(s.chance, s.posterior)) + " · " + range : range;
   };
 
+  /** Whether a `final` is a pick's check: its `numbers_from` names the role of the measure the answer is
+      read on (goals in order name a level instead). */
+  EK.isPick = function (f) { return !!(f && f.numbers_from && "role" in f.numbers_from); };
+
+  /** A pick's chance (`EK.isPick`): the smallest of its judged
+      measures' chances in the server's own words (`chance_words`, at the comparison's own level), never
+      a level or a rounding made here; "" without them. */
+  EK.pickChance = function (f) {
+    return f && f.chance_words ? "Smallest chance among the judged measures: " + f.chance_words : "";
+  };
+
+  /** The caption under a pick's range: `pickChance`, or, on a keep that failed more runs than the
+      starting point, that the chance does not decide; then the range when it has one (a measure compared
+      in percent). */
+  EK.pickCaption = function (f) {
+    var r = EK.shownRange({ mean: 0, range90: f.range90, ci95: f.ci95 });
+    var said = f.decision === "keep" && f.failed_more ? "The chance does not decide: it failed " + f.failed_more + " run" + (f.failed_more === 1 ? "" : "s") + " the starting point finished" : EK.pickChance(f);
+    return [said, r ? EK.rangeWords(r[1], r[2], r[3], r[4]) : ""].filter(Boolean).join(" · ");
+  };
+
   /** What a start of a scheduled study says (POST /start's `scheduled` answer): "Scheduled: next window
       Sat 00:00", "Scheduled: its window is open now, until Sun 23:59", or after a finished campaign
       "Scheduled a new campaign: the last one finished · next window Sat 00:00". */

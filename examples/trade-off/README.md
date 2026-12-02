@@ -75,7 +75,7 @@ python -m evolvekit study pick deliveries ID --wait
 ```
 
 `--show` prints which pick it is ("pick 1 of 3") and each measure's role,
-pre-filled from the search's numbers: at least one must gain, and another may
+pre-filled from the search's numbers: at least one must gain, and any other may
 lose up to an amount. `--gain` and `--may-lose cost=3%` change them before the check starts;
 after that they are fixed. The check runs the point against the starting point
 on the held-back cases, and `--wait` says its answer: *Use*, *Keep* or *Worse*,

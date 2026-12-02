@@ -307,6 +307,28 @@ def test_a_first_point_equal_to_the_start_within_the_tolerances_is_kept_and_spen
     assert verdict["line"] == "The best point equals the starting point within the tolerances."
 
 
+def test_a_first_point_without_a_value_on_a_level_is_said_so_and_spends_no_pick(levels_root, monkeypatch):
+    """M4 of the final review: a missing value is not "equal to the start within the tolerances"."""
+    from evolvekit.app.verdict import build_verdict
+    from evolvekit.harness import picks, rerank
+
+    _unpicked(levels_root)
+    own = rerank.document_of
+
+    def without(found, goal, **how):
+        document = own(found, goal, **how)
+        next(p for p in document["points"] if p["rank"] == 1)["values"]["picked_count"] = None
+        return document
+
+    monkeypatch.setattr(rerank, "document_of", without)
+    job = execute.final_check(levels_root, "r1", **QUIET)
+    said = "the first point in the order of the goal's levels has no value of items picked, so the search picked none"
+    assert job["phase"] == "done" and job["final"] == {"skipped": said, "tradeoff": "tradeoff.json"}
+    assert picks.entries(levels_root) == [] and not (levels_root / "runs" / "r1" / "confirm").exists()
+    verdict = build_verdict(levels_root, "r1")
+    assert verdict["line"] == said[0].upper() + said[1:] + "." and "within the tolerances" not in verdict["advice"]
+
+
 def test_a_first_point_that_is_the_starting_point_checks_nothing(levels_root, monkeypatch):
     from evolvekit.harness import picks, rerank
 

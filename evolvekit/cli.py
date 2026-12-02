@@ -1620,7 +1620,9 @@ def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.
         else:
             print(own["line"])
             if stays:
-                print(f"The run's answer stays pick {document['pick']}'s: {document['line']}")
+                standing = next((u for u in (document.get("picks") or {}).get("used") or [] if u.get("n") == document["pick"]),
+                                {})
+                print(f"The run's answer stays pick {standing.get('ordinal') or document['pick']}'s: {document['line']}")
             if document.get("advice"):
                 print(document["advice"])
     elif as_json:

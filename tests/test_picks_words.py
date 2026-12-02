@@ -29,7 +29,7 @@ from test_picks_run import (KEEP, USE, World, execute_stop, pick, points, root, 
 SLUG = "toy-depot"
 MEASURE_KEYS = {"kpi", "label", "unit", "direction", "role", "allowed", "allowed_pct", "mean_pct", "ci95_pct", "range90_pct",
                 "worst_pct", "chance", "chance_words", "gain_chance", "judged", "read_on", "compared_in", "difference"}
-USED_KEYS = {"n", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}
+USED_KEYS = {"n", "ordinal", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}
 PICK = ("Pick a point of the trade-off to check it on the held-back cases (evolvekit study pick toy-depot <id>), or keep "
         "today's settings.")
 
@@ -380,3 +380,93 @@ def test_the_progress_of_a_pick_whose_start_runs_are_shared_reaches_its_planned_
     assert sum(1 for e in finished if e.get("cached") and e.get("candidate_id") == "baseline") == 9
     counts = [s["done"] for s in seen]
     assert counts == sorted(counts) and counts[-1] >= 16, counts
+
+
+# -- the final review ----------------------------------------------------------------------------------
+
+
+def _learned(root):  # noqa: F811
+    from evolvekit.app.store import Home
+    from evolvekit.harness import memory
+    from evolvekit.harness.manifest import load_harness
+
+    return memory.learned(Home(root.parents[1]), load_harness(root / "harness").id)
+
+
+@pytest.mark.parametrize("call", ["continue", "resume"])
+@pytest.mark.parametrize("how", ["stopped", "aborted", "failed"])
+def test_a_checked_pick_stays_the_answer_when_its_run_taken_up_again_ends_early(root, world, monkeypatch, call, how):  # noqa: F811
+    """I1 of the final review: a "use" pick, then a continuation (or a resume) of its run that is stopped, aborted or
+    fails. The verdict, the status, the downloads and the memory still say the pick."""
+    from types import SimpleNamespace
+
+    from evolvekit.harness import execute
+    from evolvekit.harness.execute import resume_study
+
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    run = root / "runs" / "r1"
+    before, values, learned = build_verdict(root, "r1"), execute._best_values(run), _learned(root)
+    assert (before["decision"], before["pick"]) == ("use", 1) and [s["decision"] for s in learned["studies"]] == ["use"]
+
+    def search(self, generations=None):
+        if how == "failed":
+            raise RuntimeError("the application fell over")
+        return SimpleNamespace(stop_reason="stopped on request" if how == "stopped" else "every run failed",
+                               generations=0, aborted=how == "aborted", best_id=None, best=None)
+
+    monkeypatch.setattr("evolvekit.search.driver.Driver.run", search)
+    monkeypatch.setattr(execute, "_best_id", lambda summary, traded: None)
+    go = {"continue": lambda: continue_study(root, "r1", hours=0.001, log=lambda _m: None),
+          "resume": lambda: resume_study(root, "r1", log=lambda _m: None)}[call]
+    if how == "failed":
+        with pytest.raises(RuntimeError):
+            go()
+    else:
+        go()
+    job = read_job(run)
+    assert job["phase"] == ("stopped" if how == "stopped" else "failed")
+    assert (job["final"]["pick"], job["final"]["decision"]) == (1, "use")
+    after = build_verdict(root, "r1")
+    assert {k: after[k] for k in ("decision", "pick", "line", "advice", "chance_words", "rule")} == {
+        k: before[k] for k in ("decision", "pick", "line", "advice", "chance_words", "rule")}
+    status = jobs.status(root, "r1", build_status)
+    assert "No point has been checked" not in status["best"]["line"]
+    assert execute._best_values(run) == values
+    assert [(s["decision"], s["line"]) for s in _learned(root)["studies"]] == [
+        (s["decision"], s["line"]) for s in learned["studies"]]
+
+
+def test_a_side_of_compare_that_is_a_pick_has_the_verdict_s_chance_words(two_picks):
+    """I2 of the final review: Compare captions a pick's chance with the verdict's `chance_words` (at the
+    comparison's own level); the page never makes a level of its own."""
+    from evolvekit.app import compare
+    from evolvekit.app.store import Home
+
+    root = two_picks  # noqa: F811
+    document = build_verdict(root, "r1")
+    side = compare.compare(Home(root.parents[1]), f"{SLUG}/r1", f"{SLUG}/r1", build_status)["a"]["final"]
+    assert side["chance_words"] == document["chance_words"] and side["chance_words"]
+    assert side["numbers_from"] == document["numbers_from"] and "role" in side["numbers_from"]
+
+
+def test_a_pick_is_said_by_its_place_among_the_picks_that_count(root, world, capsys):  # noqa: F811
+    """M1 of the final review: once a study's held-back cases changed, a pick's number in `picks.json` (`n`, the key
+    and its folder) and its place among the picks that count (`ordinal`, "pick 1 of 3") differ. Every sentence for
+    people says the place. Made up here: the one pick's place is set to 2."""
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    ledger = json.loads((root / "picks.json").read_text(encoding="utf-8"))
+    ledger["entries"][0]["ordinal"] = 2
+    (root / "picks.json").write_text(json.dumps(ledger), encoding="utf-8")
+    path = root / ledger["entries"][0]["comparison"]
+    comparison = json.loads(path.read_text(encoding="utf-8"))
+    comparison["pick"]["ordinal"] = 2
+    path.write_text(json.dumps(comparison), encoding="utf-8")
+    document = build_verdict(root, "r1")
+    assert document["pick"] == 1 and document["picks"]["used"][0]["ordinal"] == 2, "n stays the key"
+    assert document["advice"].startswith("Use the settings of pick 2:")
+    card = jobs.state_line(root, load_study(root), build_status)
+    assert card["line"] == "finished · probably better on the terms you set (pick 2)" and card["pick"] == 1
+    text = report.render_report(document, jobs.results(root, "r1", build_status), root=root)
+    assert f"- Pick 2 ({ledger['entries'][0]['id']}, run r1): " in text and "- Pick 1 (" not in text

@@ -217,8 +217,9 @@ def test_the_exports_hold_the_standing_pick_s_values(root, monkeypatch):
     assert exported() == values, "a later keep never hides an earlier use"
     assert read_job(root / "runs" / "r1")["final"]["pick"] == 1
     (root / "picks.json").write_text("{", encoding="utf-8")
-    with pytest.raises(execute.HarnessError, match="no combination has been chosen yet"):
+    with pytest.raises(execute.HarnessError) as said:  # the ledger's sentence, as the next study's
         execute._best_values(root / "runs" / "r1")
+    assert str(said.value).startswith("runs/r1: toy-depot/picks.json cannot be read, so no point can be checked: ")
 
 
 def test_the_starting_point_runs_once_for_all_picks(root, world):
@@ -1044,9 +1045,15 @@ def test_the_search_s_own_pick_that_dies_is_finished_by_the_final_check(root, wo
 
 @pytest.mark.parametrize("call", ["final check", "resume", "continue"])
 def test_what_job_json_says_is_read_again_under_the_lock(root, world, monkeypatch, call):
-    """M6, M41: whatever happened between the first look and the lock, the run goes on from what is written then."""
+    """M6, M41: whatever happened between the first look and the lock, the run goes on from what is written then. The
+    final check from a pick whose check was stopped, so that it goes on (M10 of the final review); a resume and a
+    continuation from a finished one, as they are refused while one is not."""
     started(world, USE)
+    if call == "final check":
+        world.on_run = lambda w: execute_stop(root) if len(w.runs) == 3 else None
     pick(root)
+    world.on_run = lambda w: None
+    assert (picks.entries(root)[0]["state"] == "stopped") == (call == "final check")
     own, path = picks.study_lock, root / "runs" / "r1" / "job.json"
 
     def lock(at):
@@ -1056,9 +1063,13 @@ def test_what_job_json_says_is_read_again_under_the_lock(root, world, monkeypatc
 
     monkeypatch.setattr(picks, "study_lock", lock)
     monkeypatch.setattr("evolvekit.search.driver.Driver.run", kill)
-    with pytest.raises(Killed) if call != "final check" else pytest.raises(PickRefused, match="every pick of run r1"):
-        {"final check": lambda: final_check(root, "r1", **QUIET), "resume": lambda: resume_study(root, "r1", **QUIET),
-         "continue": lambda: continue_study(root, "r1", hours=0.001, **QUIET)}[call]()
+    if call == "final check":
+        job = final_check(root, "r1", **QUIET)
+        assert job["phase"] == "done" and job["final"]["pick"] == 1 and picks.entries(root)[0]["state"] == "done"
+    else:
+        with pytest.raises(Killed):
+            {"resume": lambda: resume_study(root, "r1", **QUIET),
+             "continue": lambda: continue_study(root, "r1", hours=0.001, **QUIET)}[call]()
     assert read_job(root / "runs" / "r1")["said_meanwhile"] is True
 
 

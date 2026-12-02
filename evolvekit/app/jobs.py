@@ -48,6 +48,7 @@ from evolvekit.events import HEARTBEAT_INTERVAL_S, read_events, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, STUDY_RUN
 from evolvekit.harness.execute import (
+    ALL_FINISHED,
     FIXED_SEEDS,
     NOT_CHOSEN,
     BAKEOFF,
@@ -926,7 +927,8 @@ def pick(home: Any, root: Path, run: str, id: str, *, gain: Any = (), may_lose: 
 def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None) -> dict[str, Any]:
     """The final check of a run again (`job.py --check`): after a stop or a crash, or with `seeds` runs per
     case. Of a run that trades measures only the check of its pick that is not finished, with the runs per
-    case the study fixed (`seeds`: 400); without one no combination is chosen (409)."""
+    case the study fixed (`seeds`: 400); without one, 409: no combination is chosen yet, or every pick of the
+    run is finished (`execute.ALL_FINISHED`)."""
     from evolvekit.harness import picks
 
     run_dir = run_folder(root, run)
@@ -937,8 +939,8 @@ def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None
             open_ = picks.unfinished(root, run=run)
         except picks.LedgerUnreadable as exc:
             raise AppError(" ".join(str(exc).split()), 409) from None
-        if open_ is None:
-            raise AppError(NOT_CHOSEN, 409)
+        if open_ is None:  # every pick of the run finished, else none made yet
+            raise AppError(ALL_FINISHED.format(run=run) if picks.finished(root, run) else NOT_CHOSEN, 409)
         if seeds is not None:
             raise AppError(FIXED_SEEDS, 400)
     job = phase(run_dir)
@@ -961,8 +963,9 @@ def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None
         with _launch_guard:
             _one_at_a_time(home)
             # A check only runs the application: nothing in it has a use for a key.
+            # A pick's `--check` may refuse before it begins (finished meanwhile): it puts back the launch it replaced.
             _launch(home, root, run_dir, ["--check"] + (["--seeds", str(int(seeds))] if seeds is not None else []),
-                    with_keys=False)
+                    with_keys=False, restore=run_study_of(root, run_dir).trades)
     return {"run": run}
 
 
@@ -2696,7 +2699,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             said, tone = {"use": ("probably better on the terms you set", None),
                           "worse": ("worse on the held-back cases", "bad")}.get(
                 decision, ("not proven on the held-back cases", "warn"))
-            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {said} (pick {final['pick']})", **facts,
+            place = ((comparison or {}).get("pick") or {}).get("ordinal") or final["pick"]  # in words: its place (`ordinal`)
+            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {said} (pick {place})", **facts,
                     **({"tone": tone} if tone else {})}
         elif decision == "use":
             amount = f": {_pct(mean)} {_better_word(goal['direction'])} {goal['says']}" if isinstance(mean, (int, float)) else ""

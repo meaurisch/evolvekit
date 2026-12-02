@@ -1236,6 +1236,39 @@ def test_the_pages_range_is_the_90_range_and_its_low_end_is_the_sentences_at_lea
     assert "range90: f.range90" in STUDY_PAGE and "EK.shownRange(f)" in STUDY_PAGE
 
 
+def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
+    """I2 of the final review: a pick's chance is the smallest of its judged measures' chances at its comparison's
+    own level (99 % or 99.4 %). The Study strip and a side of Compare say the server's `chance_words`, never the
+    one-measure rule's "chance under 95 %" or a rounding made on the page; a one-measure check keeps its words."""
+    from evolvekit.confirm import chance_pct
+
+    said = chance_pct(0.989, level=0.99, worse=0.05)
+    pick = json.dumps({"decision": "keep", "chance": 0.989, "chance_words": said, "range90": [-0.5, 4.2],
+                       "posterior": True, "n": 4, "mean": 1.8,
+                       "numbers_from": {"measure": 1, "kpi": "total", "role": "must_gain", "allowed": None,
+                                        "unit": "percent"}})
+    out = _node(_page_function(COMPARE_PAGE, "sideKind"), _page_function(COMPARE_PAGE, "checked"),
+                _page_function(COMPARE_PAGE, "answer"), f"""
+      var f = {pick};
+      var low = Object.assign({{}}, f, {{ chance: 0.93, chance_words: "93 %" }});
+      var levels = Object.assign({{}}, f, {{ numbers_from: {{ level: 1, kpi: "total", unit: "percent", deciding: true }} }});
+      process.stdout.write(JSON.stringify({{
+        strip: EK.pickCaption(f), low: EK.pickCaption(low),
+        failed: EK.pickCaption(Object.assign({{}}, f, {{ failed_more: 2 }})),
+        none: EK.pickCaption(Object.assign({{}}, f, {{ range90: null }})),
+        compare: answer({{ final: f, what: "settings", goal: {{ tradeoff: true }} }})[2],
+        levels: EK.isPick(levels), one: answer({{ final: levels, what: "settings", goal: {{}} }})[2] }}));""")
+    assert said == "98.9 %"
+    assert out["strip"] == "Smallest chance among the judged measures: 98.9 % · 90 % range from 0.5 % worse to 4.2 % better"
+    assert out["low"].startswith("Smallest chance among the judged measures: 93 % · ") and "95 %" not in out["low"]
+    assert out["failed"].startswith("The chance does not decide: it failed 2 runs the starting point finished · ")
+    assert out["none"] == "Smallest chance among the judged measures: 98.9 %", "a measure in its own units has no range"
+    assert out["compare"] == "Smallest chance among the judged measures: 98.9 % · 4 held-back cases"
+    assert out["levels"] is False and out["one"] == "Chance about 99 % · 4 held-back cases", "goals in order keep their words"
+    body = _strip_branches(STUDY_PAGE)
+    assert body.count("EK.isPick(f) ? EK.pickCaption(f) : ") == 3, "the use, keep and worse strips"
+
+
 def test_a_range_written_before_a1_keeps_its_own_name_and_digits():
     """Decision 15: a comparison written before A1 has only `ci95`: its 95 % range, in its own two decimals."""
     out = _node("""process.stdout.write(JSON.stringify({

@@ -253,7 +253,7 @@
         range: EK.shownRange(f) || (f.mean != null ? [f.mean, null, null] : null),  // a pick read on a measure in its own units has no percent
         // The chance in figures and the 90 % range, whose low end is the sentence's "at least" (decision 15);
         // a run written before A1 keeps its own caption.
-        caption: f.range90 ? EK.rangeCaption({ decision: "use", chance: f.chance, range90: f.range90, posterior: f.posterior }) : "Likely range, on the final check", rule: true,
+        caption: EK.isPick(f) ? EK.pickCaption(f) : f.range90 ? EK.rangeCaption({ decision: "use", chance: f.chance, range90: f.range90, posterior: f.posterior }) : "Likely range, on the final check", rule: true,
         acts: [hasExport("settings_json") ? { text: "Save settings file", act: "save-settings" } : null, { text: "Copy", kind: "secondary", act: "copy-summary", label: "Copy a summary" }].filter(Boolean) });
     } else if (d === "keep") {
       // "No difference in any run" (`state: same`): the verdict's line, and no band, range or chance.
@@ -261,11 +261,11 @@
       Object.assign(x, { mark: "keep", kickerTone: "", kicker: "Keep · final check on " + EK.plural(f.n || heldCount(), "held-back case"), head: verdictHead(f),
         sub: verdictSub(f), right: "range",
         range: !same ? EK.shownRange(f) : null,
-        caption: same ? "" : isBakeoff() && !f.ci95 ? "Each branch’s answer is on the page that shows them side by side" : EK.rangeCaption({ decision: "keep", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior, failed_more: f.failed_more }), rule: true,
+        caption: same ? "" : isBakeoff() && !f.ci95 ? "Each branch’s answer is on the page that shows them side by side" : EK.isPick(f) ? EK.pickCaption(f) : EK.rangeCaption({ decision: "keep", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior, failed_more: f.failed_more }), rule: true,
         acts: [f.recheck ? { text: "Check with more runs", kind: "secondary", act: "recheck" } : null].filter(Boolean) });
     } else if (d === "worse") {
       Object.assign(x, { mark: "worse", kickerTone: "", kicker: "Worse · final check on " + EK.plural(f.n || heldCount(), "case"), head: verdictHead(f),
-        sub: verdictSub(f), right: "range", range: EK.shownRange(f), caption: EK.rangeCaption({ decision: "worse", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior }), rule: true,
+        sub: verdictSub(f), right: "range", range: EK.shownRange(f), caption: EK.isPick(f) ? EK.pickCaption(f) : EK.rangeCaption({ decision: "worse", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior }), rule: true,
         acts: [{ text: "Start a new study", kind: "secondary", act: "next" }] });
     } else if (d === "single") {
       Object.assign(x, { mark: "none", kickerTone: "", kicker: "Final check done · 1 held-back case", head: verdictHead(f),

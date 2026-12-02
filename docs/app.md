@@ -845,7 +845,9 @@ stage the best's values are the mean of, and whose `progress.tradeoff` is the
 curve of a study that trades measures, with the best gain on each of them and
 how both grew round by round: `available`, `why`, `measures`, `curve`, `ids`,
 `best`, `series`, and `picks` once the study's `picks.json` lists one, `{"allowed", "used": [{"n", "id",
-"decision", "comparison"}]}` of every pick in it (`null` when it cannot be read); `available: false` with a `why` for
+"decision", "comparison"}]}` of every pick in it (`null` when it cannot be read) -- also of those that spent none of
+the held-back cases the study holds now, so `allowed` minus their number is not the picks left: how many count and are
+left is the verdict's `picks` (`used`, `left`), counted by the held-back cases; `available: false` with a `why` for
 any other run. There the
 document's scores are all under one fixed balance, the view, so nothing says
 by how much one combination improved: `improvement.pct` is `null`, `instances`
@@ -895,7 +897,13 @@ be read), and once a pick of it is checked `pick` and the line "finished ·
 probably better on the terms you set (pick 1)", "finished · not proven on the
 held-back cases (pick 1)" or "finished · worse on the held-back cases (pick 1)";
 `results`' `final` has `roles` (the standing pick's, else `null`), `pick` and
-`picks`, and no `recheck`: a pick is not checked again. While a pick is
+`picks`, and no `recheck`: a pick is not checked again. A side of `compare`
+whose answer is a pick's check has, in `final`, also `chance_words`,
+`numbers_from` and `failed_more`, the verdict's; the Study and Compare pages
+caption a pick's chance with `chance_words` ("Smallest chance among the judged
+measures: 98.9 %", at the comparison's own level), never with the 95 % words of a
+one-measure check. A card's "(pick 1)" and every other sentence name a pick by its
+place among the picks that count (`ordinal`); `pick` and `n` are keys. While a pick is
 checked, the tries' `check` is read from its own folder and has no chance: the
 objective alone is none of its answer. `goal`, wherever it is (`status`,
 `results`, a card's facts, a side of `compare`), has `tradeoff: true`, a key no
@@ -991,8 +999,8 @@ names:
 | `levels` | with goals in order of importance: one entry per goal with the same keys (its own `chance` among them), `deciding: true` on the one that decided and `read_on: true` on the one the answer is read on (the deciding one, else the level the comparison could go no further than) |
 | `numbers_from` | with goals in order of importance: `{"level", "kpi", "unit", "deciding"}`, the level whose figures `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` and `chance` are; of a pick's check `{"measure", "kpi", "role", "allowed", "unit"}`, the measure the answer is read on (`measure` its place among `measures`, from 1; `unit` `percent` or `absolute`, as it is compared): the figures are its own (in percent only when it is compared in percent, else `null`), `chance` is the smallest of the judged measures' chances and `chance_words` it in words at the comparison's own level |
 | `measures` | only on the check of a pick: one entry per measure of its goal, the judged ones first in the goal's order, then those only reported: `kpi`, `label`, `unit`, `direction`, `role` (`must_gain`, `may_lose`, `report`), `allowed` (`{"value", "relative"}`, else `null`), `allowed_pct` (what it may lose in percent, when it is compared in percent), `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` (in percent when it is compared in percent, else `null`), `chance` (that it gains, or loses no more than allowed; `null` for a measure only reported, or without two cases with a result), `chance_words`, `gain_chance` (the chance of a gain, for engineers), `judged`, `read_on` (`true` on the one the answer is read on), `compared_in` (`percent` or `absolute`) and `difference` (the mean difference in the unit it is compared in); absent when every run gave exactly the starting point's result |
-| `picks` | only on a run that trades measures: the study's picks that count for its held-back cases, whichever run they were of, `{"allowed": 3, "used": [{"n", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}], "left"}` (`line` the pick's own verdict line, `null` while it is not finished or its comparison cannot be read; `at` when it finished, else when it started); `null` when `picks.json` cannot be read |
-| `pick` | only on a run that trades measures: the `n` of its standing pick (its latest *use*, else its latest finished one), whose check the document is; `null` without one |
+| `picks` | only on a run that trades measures: the study's picks that count for its held-back cases, whichever run they were of, `{"allowed": 3, "used": [{"n", "ordinal", "run", "id", "by", "decision", "line", "roles", "comparison", "seeds", "reads", "at"}], "left"}` (`ordinal` its place among the picks that count, the number every sentence names it by; `n` its number in `picks.json`, the key; `line` the pick's own verdict line, `null` while it is not finished or its comparison cannot be read; `at` when it finished, else when it started); `null` when `picks.json` cannot be read |
+| `pick` | only on a run that trades measures: the `n` of its standing pick (its latest *use*, else its latest finished one), whose check the document is; `null` without one. Its sentences name it by its `ordinal` (its entry in `picks.used`), as every sentence for people does |
 | `limited_by` | `"cases"` when the final check found that only more held-back cases could firm the answer up (the runs' own noise is a small part of what keeps it open), so it added no runs; on a keep, `why_keep` then says so |
 | `learned_from` | `{"cases", "pct"}`: the cases the search learned from, labelled as such |
 | `rule` | the fixed rule, in words; of a pick's check "Use when every judged measure passes: a chance of at least <level> that it gains, or that it loses no more than allowed (one of the three points that may be checked).", at the level its comparison was declared with, and of a pick the search made in the order of the goal's levels with "The order and the tolerances of the goal say which." after it; not on a run that trades measures before a pick of it is checked |

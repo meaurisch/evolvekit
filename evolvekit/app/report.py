@@ -187,7 +187,7 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
     if used:
         # Every pick of the study that counts, whichever run it was of, each in its own check's line.
         out += ["", "## Picks of this study", ""] + [
-            f"- Pick {u.get('n')} ({u.get('id')}, run {u.get('run')}): "
+            f"- Pick {u.get('ordinal') or u.get('n')} ({u.get('id')}, run {u.get('run')}): "
             + str(u.get("line") or ("its check is not finished" if not u.get("decision") else "its check cannot be read"))
             for u in used]
 

@@ -350,7 +350,7 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
                 "advice": f"{keep} for now: nothing in these runs tells the change from today's.{left}"}
     if decision == "use":
         return {**base, "state": "confirmed", "line": line,
-                "advice": f"Use the settings of pick {pick.get('n')}: they are probably better on cases the search never "
+                "advice": f"Use the settings of pick {pick.get('ordinal') or pick.get('n')}: they are probably better on cases the search never "
                           "saw, on the terms you set."}
     if decision == "worse":
         return {**base, "state": "worse", "line": line, "advice": f"{keep}: {new} did worse on cases the search never saw.{left}"}
@@ -825,7 +825,7 @@ def _used(root: Path, entry: dict[str, Any], what: str) -> dict[str, Any]:
     """A pick of the study as the documents list it: its `line` is its check's (`pick_line`), None while
     it is not finished or its comparison cannot be read; `at` is when it finished, else when it started."""
     line = _line_of(Path(root), entry, what) if entry.get("state") == "done" else None
-    return {"n": entry["n"], "run": entry["run"], "id": entry["id"], "by": entry.get("by"),
+    return {"n": entry["n"], "ordinal": entry.get("ordinal") or entry["n"], "run": entry["run"], "id": entry["id"], "by": entry.get("by"),
             "decision": entry.get("decision"), "line": line, "roles": entry["roles"], "comparison": entry.get("comparison"),
             "seeds": entry.get("seeds"), "reads": entry.get("reads"),
             "at": entry.get("finished_at") or entry.get("started_at")}

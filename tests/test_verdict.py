@@ -1389,7 +1389,7 @@ def _pick_words(measures, gains=None, *, given=None, picked=LEFT_2, n=1, by="per
         by_kpi = {m["kpi"]: m["direction"] for m in measures}
         given = {kpi: values(d, by_kpi[kpi]) for kpi, d in gains.items()}
     comparison = compared(measures, given, **kwargs).to_json()
-    comparison["pick"] = {**comparison["pick"], "n": n, "by": by}
+    comparison["pick"] = {**comparison["pick"], "n": n, "ordinal": n, "by": by}  # declared with both
     result = comparison["per_candidate"]["c"]
     job = {"final": {"candidate": "c", "decision": result["decision"], "pick": n, "comparison": "x"}}
     return _final_words(job, comparison, PICK_GOAL, "settings", picked=picked), result

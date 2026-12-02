@@ -1037,7 +1037,7 @@ def _among_picks(root: Path, study: Study, *, unfinished_of: str | None = None) 
     with picks.study_lock(root):
         open_ = picks.unfinished(root, run=unfinished_of) if unfinished_of is not None else None
         if open_ is not None:
-            raise picks.PickRefused(f"finish pick {open_['n']}'s check first")
+            raise picks.PickRefused(f"finish pick {picks.place(open_)}'s check first")
         yield
 
 
@@ -1109,6 +1109,7 @@ def resume_study(
         before = max((int(r.get("generation") or 0) for r in read_jsonl(run_dir / "runs.jsonl")), default=0)
         (run_dir / STOP_REQUEST).unlink(missing_ok=True)
         job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
+    earlier, written = job.state.get("final"), None
     for old in LAST_SESSION:
         job.state.pop(old, None)
     _drop_tradeoff(run_dir, study, log)
@@ -1120,15 +1121,15 @@ def resume_study(
         job.update(search=_searched(job, summary, before + summary.generations, traded=_trades(config)),
                    **_search_end(config))
         if summary.aborted:
-            job.finish("failed", error=summary.stop_reason)
+            job.finish("failed", error=summary.stop_reason, **_kept_pick(root, run_id, study, earlier))
             return job.state
         written = _write_tradeoff(root, run_dir, study, log)
         if summary.stop_reason == "stopped on request":
-            job.finish("stopped")
+            job.finish("stopped", **_kept_pick(root, run_id, study, earlier, written))
             return job.state
         _final_check(study, _check_plan(stored, study), config, run_dir, job, log, tradeoff=written)
     except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended
-        job.finish("failed", error=f"{type(exc).__name__}: {exc}")
+        job.finish("failed", error=f"{type(exc).__name__}: {exc}", **_kept_pick(root, run_id, study, earlier, written))
         raise
     return job.state
 
@@ -1184,6 +1185,7 @@ def continue_study(
         before = max((int(r.get("generation") or 0) for r in read_jsonl(run_dir / "runs.jsonl")), default=0)
         (run_dir / STOP_REQUEST).unlink(missing_ok=True)
         job = Job.resume(run_dir, {**state, "plan": stored, "run_id": run_id, "study": study.name}, "search")
+    earlier, written = job.state.get("final"), None
     for old in LAST_SESSION:
         job.state.pop(old, None)
     _drop_tradeoff(run_dir, study, log)
@@ -1207,15 +1209,15 @@ def continue_study(
             "best_id": _best_id(summary, _trades(config)), "aborted": summary.aborted,
         }, **_search_end(config))
         if summary.aborted:
-            job.finish("failed", error=summary.stop_reason)
+            job.finish("failed", error=summary.stop_reason, **_kept_pick(root, run_id, study, earlier))
             return job.state
         written = _write_tradeoff(root, run_dir, study, log)
         if summary.stop_reason == "stopped on request":
-            job.finish("stopped")
+            job.finish("stopped", **_kept_pick(root, run_id, study, earlier, written))
             return job.state
         _final_check(study, _check_plan(stored, study), config, run_dir, job, log, tradeoff=written)
     except Exception as exc:  # noqa: BLE001 - job.json must say how the job ended
-        job.finish("failed", error=f"{type(exc).__name__}: {exc}")
+        job.finish("failed", error=f"{type(exc).__name__}: {exc}", **_kept_pick(root, run_id, study, earlier, written))
         raise
     return job.state
 
@@ -1473,6 +1475,10 @@ def export_path(run_dir: str | Path, name: str, case: str | None = None) -> Path
 def _best_values(run_dir: Path) -> dict[str, Any]:
     rows = read_rows(run_dir, strict=False)
     if trades(rows):  # nobody chose its first: the point of its standing pick
+        try:
+            picks.entries(run_dir.parent.parent)
+        except picks.LedgerUnreadable as exc:  # not "none chosen": which one is, is not known
+            raise HarnessError(f"runs/{run_dir.name}: {' '.join(str(exc).split())}") from None
         standing = picks.answer(run_dir.parent.parent, run_dir.name) or {}
         chosen = next((row for row in rows if str(row.get("id")) == standing.get("id")), None)
         if chosen is None:
@@ -1636,6 +1642,25 @@ def _picked(root: Path, run_id: str, written: dict[str, Any]) -> dict[str, Any] 
             "picks": picks.finished(root, run_id), **written, **({"unfinished": open_["n"]} if open_ is not None else {})}
 
 
+def _kept_pick(root: Path, run_id: str, study: Study, earlier: Any, written: Path | None = None) -> dict[str, Any]:
+    """`job.finish`'s `final` of a run that trades measures, taken up again (resumed, continued), whose session ends
+    otherwise than by its final check (stopped, aborted, failed): its standing pick (`_picked`), so that a checked
+    pick's answer stays the run's on every page; what the run said before (`earlier`) when the ledger cannot be read
+    and that was a pick's. Nothing for a run without a finished pick, nor for one with one goal."""
+    if not study.trades:
+        return {}
+    try:
+        final = _picked(root, run_id, {"tradeoff": written.name} if written else {})
+        if final is None and isinstance(earlier, dict) and earlier.get("pick") is not None:
+            try:
+                picks.entries(root)
+            except picks.LedgerUnreadable:  # `job.json` is the word on a checked pick while the ledger is torn
+                final = earlier
+    except Exception:  # noqa: BLE001 - how the session ended is written whatever the ledger says
+        return {}
+    return {"final": final} if final is not None else {}
+
+
 def _first_pick(study: Study, run_dir: Path, job: Job, search: dict[str, Any], written: dict[str, Any],
                 log: Callable[[str], None]) -> bool:
     """The search's own first pick (`study.pick` "bend" or "levels"), checked in its job as a pick by hand is
@@ -1716,7 +1741,7 @@ def _check_pick(root: Path, run_id: str, plan: picks.PickPlan | None, *, by: str
         stored = stored_check(run_dir, planned)
         if plan is None and (stored is None or stored.looks < 2):  # what is read for good is not asked again
             picks.same_check(root, run_dir, entry["id"], entry["settings"], entry["cases"],
-                             fix=f"put it back to finish the check of pick {entry['n']}", n=entry["n"])
+                             fix=f"put it back to finish the check of pick {picks.place(entry)}", n=entry["n"])
     except picks.PickRefused:
         raise
     except (OSError, ValueError, HarnessError) as exc:  # nothing is written yet: no pick is spent

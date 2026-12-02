@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 __all__ = ["EQUAL", "LedgerUnreadable", "MIN_CASES", "PICKS", "PickNotFound", "PickPlan", "PickRefused", "Role",
            "SECOND_READ", "STAYED", "allowance", "allowances", "answer", "counting", "declare", "draft", "entries", "entry_plan", "family",
-           "finished", "finishes", "first_pick", "same_check", "plan_pick", "prefill", "roles_of_levels", "searched",
+           "finished", "finishes", "first_pick", "same_check", "place", "plan_pick", "prefill", "roles_of_levels", "searched",
            "study_lock", "unfinished", "update", "used"]
 
 PICKS = "picks.json"
@@ -68,6 +68,14 @@ NO_GAIN = "no gain was beyond the noise in the search"
 
 _WORDS = {1: "one", 2: "two", 3: "three", 4: "four"}
 _DIRECTION = {"lower": "minimize", "higher": "maximize"}
+
+
+def place(entry: Mapping[str, Any]) -> int:
+    """How a pick is said in words for people: its place among the study's picks that count (`ordinal`, the
+    "1" of "pick 1 of 3"). `n`, its number in `picks.json`, is the key: of its folder `confirm/pick-<n>`, of
+    `job.json`'s `final.pick`, of the verdict's `pick` and of `--finish N`. The two differ only once the
+    study's held-back cases changed and earlier picks stopped counting."""
+    return int(entry.get("ordinal") or entry["n"])
 
 
 class PickRefused(HarnessError):
@@ -334,11 +342,20 @@ def _different(cases: Sequence[Mapping[str, Any]]) -> int:
     return len({case["digest"] or case["name"] for case in cases})
 
 
+def _enough(cases: Sequence[Mapping[str, Any]]) -> None:
+    """Refuse fewer than `MIN_CASES` held-back cases of other content than the rest."""
+    different = _different(cases)
+    if different < MIN_CASES:
+        raise PickRefused(f"a point is checked on at least {_WORDS[MIN_CASES]} held-back cases, and this study holds back "
+                          f"{_WORDS.get(different, different) if different else 'none'}")
+
+
 def _one_of_each(cases: Sequence[Mapping[str, Any]]) -> None:
     """Refuse held-back cases of which two or more share their content: the
     check would count that content once per file, while the level a pick is
     judged at counts it once (`_different`). Measured, such a study says a
-    false "use" in 22 to 30 % of studies (decision 22 of plan v2-1c)."""
+    false "use" in 22 to 30 % of studies with the informed chooser, and in 9.5
+    to 15 % with the search-only one (decision 22 of plan v2-1c)."""
     groups: dict[str, list[str]] = {}
     for case in cases:
         groups.setdefault(case["digest"] or case["name"], []).append(case["name"])
@@ -462,6 +479,18 @@ EQUAL = "the best point equals the starting point within the tolerances"
 NO_BEND = "the trade-off has no bend, so the search picked no point by itself"
 
 
+def _no_value(point: Mapping[str, Any], goal: tradeoff.Goal, start_row: Mapping[str, Any]) -> str | None:
+    """The words of the first level on which `point` or the starting point (`start_row`) has no value; None when
+    both have one on every level."""
+    values, base = point.get("values") or {}, start_row.get("values") or {}
+    for level in goal.levels:
+        if tradeoff._number(values.get(level.kpi)) is None or tradeoff._number(base.get(level.kpi)) is None:  # noqa: SLF001
+            said = next((_says(m) for m in goal.measures if m.kpi == level.kpi), level.kpi)
+            first = said.split(" ", 1)[0]  # inside a sentence: "Items picked" -> "items picked"; "KPI" stays
+            return said[0].lower() + said[1:] if first[:1].isupper() and first[1:] == first[1:].lower() else said
+    return None
+
+
 def first_pick(root: Path, run_id: str) -> PickPlan | str:
     """The first pick the search of run `run_id` makes by itself, as its study's `pick` says (its own copy,
     `execute.run_study_of`): the bend of its trade-off (`bend`), or the first point in the order of its levels
@@ -498,6 +527,10 @@ def first_pick(root: Path, run_id: str) -> PickPlan | str:
         point = ranked[0]["id"]
         if point == start:
             return STAYED
+        missing = _no_value(ranked[0], goal, document["start"])
+        if missing is not None:  # no value is not "equal within the tolerances"
+            raise PickRefused(f"the first point in the order of the goal's levels has no value of {missing}, so the search "
+                              "picked none")
         if roles_of_levels(ranked[0], goal, document["start"], per_case=found.per_case) is None:
             return EQUAL
     try:
@@ -518,10 +551,7 @@ def _plan(root: Path, run_dir: Path, point: str, *, gain: Sequence[str], may_los
     if not study.trades:
         raise PickRefused("this run has one goal, so its final check is the check")
     cases = _cases(root, study)
-    different = _different(cases)
-    if different < MIN_CASES:
-        raise PickRefused(f"a point is checked on at least {_WORDS[MIN_CASES]} held-back cases, and this study holds back "
-                          f"{_WORDS.get(different, different) if different else 'none'}")
+    _enough(cases)
     for case in cases:
         if case["digest"] is None:
             raise PickRefused(f"held-back case {case['name']} cannot be read, so no point can be checked")
@@ -567,7 +597,7 @@ def _room(root: Path, run_id: str, before: Sequence[Mapping[str, Any]]) -> None:
     open_ = _unfinished(root, before)
     if open_ is not None:
         where = "" if open_["run"] == run_id else f" of run {open_['run']}"
-        raise PickRefused(f"pick {open_['n']} ({open_['id']}){where} is not finished: finish its check first")
+        raise PickRefused(f"pick {place(open_)} ({open_['id']}){where} is not finished: finish its check first")
     if len(before) >= PICKS_ALLOWED:
         raise PickRefused(f"the {_WORDS[PICKS_ALLOWED]} picks of this study are used; a new study that holds back other "
                           "cases can check more")
@@ -671,12 +701,12 @@ def _reread_of(root: Path, run_id: str, point: str, settings: Mapping[str, Any],
         if entry["settings"] != settings:
             continue
         if entry["run"] != run_id:
-            raise PickRefused(f"pick {entry['n']} checked these settings in run {entry['run']}")
+            raise PickRefused(f"pick {place(entry)} checked these settings in run {entry['run']}")
         if entry["id"] != point:
-            raise PickRefused(f"pick {entry['n']} checked these settings as {entry['id']}")
+            raise PickRefused(f"pick {place(entry)} checked these settings as {entry['id']}")
         theirs = {kpi: Role.from_json(raw) for kpi, raw in entry["roles"].items()}
         if theirs == roles and all(ways.get(kpi, way) == way for kpi, way in _directions(entry).items()):
-            raise PickRefused(f"pick {entry['n']} checked that point with these roles")
+            raise PickRefused(f"pick {place(entry)} checked that point with these roles")
         same.append(entry)
     wanted = [kpi for kpi, role in roles.items() if role.role != "report"]
     return next((entry["n"] for entry in same
@@ -1017,6 +1047,7 @@ def draft(root: Path, run_dir: Path, plan: PickPlan, *, by: str) -> dict[str, An
         if [case["name"] for case in plan.cases] != list(study.test):
             raise PickRefused("the held-back cases are not those of this pick; plan it again")
         same_check(root, run_dir, plan.id, plan.settings, plan.cases, fix="plan this pick again")
+        _enough(plan.cases)  # asked again, as `_plan` asks it: a plan may be made by hand
         _one_of_each(plan.cases)
         found = entries(root)
         before = [entry for entry in found if _counts(entry, plan.cases)]

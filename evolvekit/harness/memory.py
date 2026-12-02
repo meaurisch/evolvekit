@@ -128,8 +128,17 @@ def _words(root: Path, run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
     return kept
 
 
+def _pick_stands(job: dict[str, Any]) -> bool:
+    """Whether a run that is not `done` still has a checked pick as its answer: a resume or a continuation of it that
+    was stopped, aborted or failed keeps its standing pick as `final` (`execute._kept_pick`), and that answer stands."""
+    final = job.get("final") or {}
+    return (job.get("phase") in ("stopped", "failed") and final.get("pick") is not None and bool(final.get("comparison"))
+            and not final.get("stopped"))
+
+
 def finished_studies(home: Any, harness_id: str) -> list[Finished]:
-    """Each study on `harness_id` (archived ones too, the trash not): its newest `done` run, oldest first."""
+    """Each study on `harness_id` (archived ones too, the trash not): its newest `done` run, or newest run whose
+    checked pick stands (`_pick_stands`), oldest first."""
     from evolvekit.app import jobs
     from evolvekit.app import verdict as verdict_doc
 
@@ -148,7 +157,7 @@ def finished_studies(home: Any, harness_id: str) -> list[Finished]:
             continue
         for run_dir in reversed(jobs._run_dirs(root)):
             job = jobs.phase(run_dir)
-            if job.get("phase") != "done":
+            if job.get("phase") != "done" and not _pick_stands(job):
                 continue
             try:
                 study = run_study_of(root, run_dir)

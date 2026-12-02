@@ -792,7 +792,7 @@ def test_a_pick_whose_check_was_not_finished_is_the_final_check_s(toy, world, mo
     entry, = picks.entries(toy)
     assert (entry["state"], entry["decision"]) == ("done", "use")
     assert jobs.status(toy, "r1", build_status)["can_check"] is False
-    with pytest.raises(jobs.AppError, match="no combination has been chosen yet") as said:
+    with pytest.raises(jobs.AppError, match="every pick of run r1 is finished, so no check of it is waiting") as said:
         jobs.resume_final_check(home_of(toy), toy, "r1")
     assert said.value.status == 409
 
@@ -970,3 +970,54 @@ def test_a_launch_that_cannot_be_put_back_leaves_the_refusal_said(toy, monkeypat
     assert err.splitlines()[0] == f"error: pick 1 ({other}) is not finished: finish its check first"
     assert "Traceback" not in err and "r1/launch.json could not be put back" in err
     assert ledger_and_job(toy) == before
+
+
+# -- the final review ----------------------------------------------------------------------------------------------
+
+
+def test_the_final_check_of_a_run_whose_picks_are_finished_says_so(toy, world, monkeypatch):  # noqa: F811
+    """M2: "no combination has been chosen yet" is said before any pick; once every pick of the run is finished, the
+    sentence that says so."""
+    from evolvekit.harness.execute import ALL_FINISHED, NOT_CHOSEN, final_check
+
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    with pytest.raises(jobs.AppError) as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert (said.value.status, str(said.value)) == (409, NOT_CHOSEN)
+    set_to(world, USE)
+    declared(toy, points(toy)[0])
+    final_check(toy, "r1", log=lambda _m: None)  # the pick is finished
+    with pytest.raises(jobs.AppError) as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert (said.value.status, str(said.value)) == (409, ALL_FINISHED.format(run="r1"))
+
+
+def test_the_final_check_of_a_pick_is_launched_to_put_back_its_launch_when_refused(toy, monkeypatch):
+    """M3b: a `--check` child that refuses before it begins (the pick was finished meanwhile) leaves `launch.json` as
+    it was, as a pick's own launch does."""
+    found = []
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **how: found.append(how) or 4242)
+    declared(toy, points(toy)[0])
+    jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert found == [{"with_keys": False, "restore": True}]
+
+
+def test_a_refusal_once_the_check_has_begun_leaves_its_launch_recorded(toy, monkeypatch, capsys):
+    """M5: `launch.json` is put back only for a refusal before anything ran; one after the check began (its job
+    written) leaves the launch, a session of the run, recorded."""
+    from evolvekit.harness.execute import Job, read_job
+
+    put_back = []
+    monkeypatch.setattr(jobs, "put_back_launch", lambda run_dir: put_back.append(run_dir) or True)
+
+    def began_then_refused(root, run, plan, **how):
+        run_dir = root / "runs" / run
+        Job.resume(run_dir, read_job(run_dir), "check").finish("failed", error="PickRefused: the lock was taken away")
+        raise picks.PickRefused("the lock of this study was taken away")
+
+    monkeypatch.setattr(job_process, "check_pick", began_then_refused)
+    assert job_process.main([str(toy), "r1", "--pick", points(toy)[0], "--gain=total"]) == 1
+    assert put_back == [] and capsys.readouterr().err.startswith("error: the lock of this study was taken away")
+    monkeypatch.setattr(job_process, "check_pick", lambda *a, **k: (_ for _ in ()).throw(picks.PickRefused("refused")))
+    assert job_process.main([str(toy), "r1", "--pick", points(toy)[0], "--gain=total"]) == 1
+    assert put_back == [toy / "runs" / "r1"], "refused before anything ran: put back"
