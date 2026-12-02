@@ -23,14 +23,19 @@ import math
 import random
 from pathlib import Path
 from statistics import fmean, variance
+from types import SimpleNamespace
 
 import pytest
 
 from evolvekit.candidate import Candidate
-from evolvekit.config import ArchiveConfig, DescriptorConfig, PromoteRule, StageConfig, StopConfig, build_config
+from evolvekit.config import (
+    ArchiveConfig, DescriptorConfig, MeasureConfig, PromoteRule, ScoreConfig, StageConfig, StopConfig, build_config,
+)
+from evolvekit.evaluate.balance import Balance, BalanceBook
 from evolvekit.evaluate.fanout import Job, _Board
 from evolvekit.evaluate.noise import Noise, record_check
 from evolvekit.evaluate.signature import Behaviour, BehaviourIndex, twin_margins, within
+from evolvekit.evaluate.tradeoff import Measure, balance_score
 from evolvekit.evaluate.types import EvalResult, StageOutcome
 from evolvekit.stats import t_quantile, t_scale
 
@@ -631,6 +636,206 @@ def test_an_infinite_df_is_todays_rule_in_every_margin():
     assert margins["cost"] == pytest.approx(2.0)
     policy.noise_df = archive.noise_df = 2.0
     assert policy.epsilon_now() > 1.0 and archive.margin > 2.0
+
+
+# -- the round's score: how near its estimated sd is to the top's true one --------------
+
+
+def _pool(rng: random.Random, kind: str, widths) -> list[tuple[float, ...]]:
+    """The true log gains of 30 candidates on two or three measures. "arc": on and up to
+    half-way under an outward curve from the start's end of each measure to the others',
+    nobody below the start. "mid": the start is the middle of the curve, ten on it and
+    twenty anywhere inside. "below": six as in "arc", and 24 below the start on every
+    measure."""
+    pool, d = [], len(widths)
+    for c in range(30):
+        if d == 2:
+            angle = rng.uniform(0, math.pi / 2)
+            away = (math.cos(angle), math.sin(angle))
+        else:  # evenly on the sphere's corner
+            parts = [abs(rng.gauss(0, 1)) for _ in widths]
+            away = tuple(part / math.hypot(*parts) for part in parts)
+        reach, shift = rng.uniform(0.5, 1), 0.0
+        if kind == "mid":
+            reach, shift = (1.0 if c < 10 else rng.random() ** (1 / d)), math.sqrt(1 / d)
+        place = tuple(reach * part - shift for part in away)
+        if kind == "below" and c >= 6:
+            place = tuple(-rng.random() for _ in widths)
+        pool.append(tuple(width * part for width, part in zip(widths, place)))
+    rng.shuffle(pool)  # the best are not the first seen
+    return pool
+
+
+def _together(rng: random.Random, d: int, rho: float) -> list[float]:
+    """`d` normal draws of sd 1, each two of them correlated at `rho` (3: at least -0.5)."""
+    if d == 2:
+        z = rng.gauss(0, 1)
+        return [z, rho * z + math.sqrt(1 - rho**2) * rng.gauss(0, 1)]
+    draws = [rng.gauss(0, 1) for _ in range(d)]
+    mean = fmean(draws)
+    return [math.sqrt(1 - rho) * (z - mean) + math.sqrt(1 + (d - 1) * rho) * mean for z in draws]
+
+
+class _Top:
+    """What a pool says of the noise of the round's score: `ratio`, the estimated over
+    the true sd; `left` and `taken`, the share of the pairs of equal combinations of
+    which one falls below the other's promotion band, or takes its cell."""
+
+    def __init__(self, ratio: float, left: float, taken: float) -> None:
+        self.ratio, self.left, self.taken = ratio, left, taken
+
+
+def _top_ratio(tmp_path, rng: random.Random, kind: str, widths, weights, rho: float,
+               *, sigma=0.02, seeds=3, draws=40) -> _Top:
+    """The estimated over the true sd of the score of a mean of `seeds` runs, for one
+    pool: the noise and the ranges are the product's; the truth is fresh means of the 8
+    candidates that score best (the root mean square of their sds). The pairs of equal
+    ones are two of those means of one candidate; the band and the margin of a cell
+    are the cascade's and the archive's, read from the same noise."""
+    from evolvekit.evaluate import Cascade
+    from evolvekit.search.archive import Archive
+
+    two = tuple(Measure(kpi, "higher", positive=True) for kpi in "abc"[:len(widths)])
+    score = ScoreConfig(objective="a", direction="maximize", weights={"a": 1.0},
+                        measures=tuple(MeasureConfig(m.kpi, "maximize", positive=True) for m in two))
+    kpis_of = [m.kpi for m in two]
+
+    def draw(sd: float) -> list[float]:
+        return [sd * z for z in _together(rng, len(two), rho)]
+
+    book, noise = BalanceBook(tmp_path / "balance.json", two, 1, "full"), Noise()
+    book.save = lambda: True  # a file per pool is most of the time
+    noise.book = book
+    noise.set_repeatable("full", False)
+    book.set_start("full", dict.fromkeys(kpis_of, 100.0))
+    pool, rows = _pool(rng, kind, widths), []
+    for c, gains in enumerate(pool):
+        runs = [[100.0 * math.exp(g) * (1 + e) for g, e in zip(gains, draw(sigma))] for _ in range(seeds)]
+        named = {m.kpi: list(column) for m, column in zip(two, zip(*runs))}
+        kpis = {kpi: fmean(values) for kpi, values in named.items()}
+        noise.observe("full", f"c{c}", StageOutcome(
+            stage_id="full", ok=True, kpis=kpis, kpi_var={kpi: variance(values) for kpi, values in named.items()},
+            seed_runs=named, seed_list=tuple(range(seeds)), runs=seeds))
+        rows.append({"id": f"c{c}", "generation": 1, "stages_reached": ["full"], "kpis": kpis,
+                     "stage_measures": {"full": kpis}, "replicates": seeds})
+    drawn = book.open_round(2, rows, noise=noise)
+    assert not (tmp_path / "balance.json").exists()
+    book.current = Balance(2, dict(zip(kpis_of, weights)), drawn.ranges, drawn.front)
+    top = sorted(range(30), key=lambda c: book.score("full", rows[c]["kpis"]), reverse=True)[:8]
+    cascade = SimpleNamespace(config=SimpleNamespace(evaluate=SimpleNamespace(score=score)), noise=noise)
+    band = Cascade._noise_margin(cascade, "full", seeds)
+    archive = Archive.from_config(ArchiveConfig(descriptors=(DescriptorConfig("complexity", 4, 0.0, 40.0),)))
+    archive.noise_sd, archive.noise_df = noise.score_sd("full", score, seeds), noise.score_df("full", score)
+
+    truth, left, taken = [], [], []
+    for c in top:
+        means = ([g + math.log1p(e) for g, e in zip(pool[c], draw(sigma / math.sqrt(seeds)))] for _ in range(draws))
+        scores = [balance_score(dict(zip(kpis_of, gain)), drawn.ranges, book.current.weights, two) for gain in means]
+        truth.append(variance(scores))
+        gaps = [abs(one - other) for one, other in zip(scores[::2], scores[1::2])]
+        left += [gap > band for gap in gaps]  # one of the two, with the other: half a pair each
+        taken += [gap > archive.margin for gap in gaps]
+    ratio = archive.noise_sd / math.sqrt(fmean(truth))
+    return _Top(ratio, fmean(left) / 2, fmean(taken) / 2)
+
+
+@pytest.mark.parametrize("kind", ["arc", "mid", "below"])
+@pytest.mark.parametrize("weights", [(0.95, 0.05), (0.5, 0.5), (0.2, 0.8)])
+def test_the_balanced_scores_sd_from_3_runs_is_0_65_to_1_2_of_the_top_8s(tmp_path, kind, weights):
+    """Also with losers in the pool (all of it read: 0.46 to 0.6 in "below"). Measured over
+    100 pools a cell (SE 0.013 to 0.054): 0.74 to 0.97 in "arc", 0.77 to 0.99 in "mid" and
+    0.78 to 0.97 in "below". The least are at equal weights where the measures' noise is
+    correlated at -0.7 and a run's is half of all there is to gain. One pool scatters by
+    0.12 to 0.2 (16 df: 0.18), by up to 0.54 at 0.95, where one or two steep candidates
+    are most of the estimate; hence 100 pools there and 30 elsewhere."""
+    for widths in ((0.3, 0.3), (0.04, 0.04), (0.3, 0.04)):
+        for rho in (0.0, -0.7) if kind == "arc" else (-0.7,):
+            rng = random.Random(f"{kind}/{widths}/{weights}/{rho}")
+            pools = 100 if max(weights) > 0.9 else 30
+            ratios = [_top_ratio(tmp_path, rng, kind, widths, weights, rho).ratio for _ in range(pools)]
+            mean, se = fmean(ratios), math.sqrt(variance(ratios) / pools)
+            print(f"estimated / true sd of the top 8's score, pool {kind}, gains {widths}, balance {weights}, "
+                  f"correlation {rho}: {mean:.3f} (SE {se:.3f})")
+            assert 0.65 <= mean <= 1.2
+
+
+SPANS = {2: ((0.3, 0.3), (0.04, 0.04), (0.3, 0.04)), 3: ((0.3, 0.3, 0.3), (0.04, 0.04, 0.04), (0.3, 0.04, 0.04))}
+BALANCES = {2: ((0.95, 0.05), (0.5, 0.5), (0.2, 0.8)), 3: ((0.9, 0.05, 0.05), (1 / 3, 1 / 3, 1 / 3), (0.1, 0.3, 0.6))}
+NEGATIVE = {2: -0.7, 3: -0.4}
+"""The correlation of the noise of two measures; with three none is below -0.5."""
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("d", [2, 3])
+def test_how_often_an_equal_combination_is_left_out_of_the_band_or_takes_a_cell_under_a_balance(tmp_path, d):
+    """What the manual says of the promotion band and the elite margin of a trade-off
+    (`docs/reference.md`, *The noise of the round's score*); a score that is one number
+    has 7.9 % and 24 %. 54 cells: the pools "arc", "mid" and "below", gains that span 30 %
+    or 4 % (or one 30 % and the others 4 %), three balances, and 2 % of noise per run,
+    normal, independent between the measures or correlated at -0.7 (three: -0.4); 3 runs a
+    candidate, 60 pools a cell (SE up to 0.08 on the ratio, 0.8 points on the band and 1.3
+    on the cell). Measured, two measures: ratio 0.734 (SE 0.036) to 1.135 (SE 0.081), left
+    out 5.2 % (SE 0.4) to 13.1 % (SE 0.5), takes a cell 7.9 % (SE 0.7) to 28.4 % (SE 0.5).
+    Three: 0.624 (SE 0.019) to 1.037 (SE 0.066), 5.3 % (SE 0.5) to 16.1 % (SE 0.5) and
+    11.7 % (SE 0.6) to 29.9 % (SE 0.4)."""
+    pools, found = 60, []
+    bounds = {2: {"ratio": (0.65, 1.31), "left": (0.04, 0.15), "taken": (0.06, 0.31)},
+              3: {"ratio": (0.57, 1.18), "left": (0.04, 0.18), "taken": (0.10, 0.32)}}[d]
+    for kind in ("arc", "mid", "below"):
+        for widths in SPANS[d]:
+            for weights in BALANCES[d]:
+                for rho in (0.0, NEGATIVE[d]):
+                    rng = random.Random(f"equal/{kind}/{widths}/{weights}/{rho}")
+                    tops = [_top_ratio(tmp_path, rng, kind, widths, weights, rho, draws=30) for _ in range(pools)]
+                    cell = {}
+                    for name in ("ratio", "left", "taken"):
+                        values = [getattr(top, name) for top in tops]
+                        cell[name] = fmean(values), math.sqrt(variance(values) / pools)
+                        assert bounds[name][0] <= cell[name][0] <= bounds[name][1], (name, kind, widths, weights, rho)
+                    found.append(cell)
+                    print(f"{kind}, gains {widths}, balance {tuple(round(w, 2) for w in weights)}, correlation {rho}: "
+                          f"sd {cell['ratio'][0]:.2f} (SE {cell['ratio'][1]:.2f}) of the true one, left out "
+                          f"{cell['left'][0]:.1%} (SE {cell['left'][1]:.1%}), takes a cell {cell['taken'][0]:.1%} "
+                          f"(SE {cell['taken'][1]:.1%})")
+    for name in ("ratio", "left", "taken"):
+        low, high = (pick(found, key=lambda cell: cell[name][0])[name] for pick in (min, max))
+        print(f"{d} measures, {name}: {low[0]:.3f} (SE {low[1]:.3f}) to {high[0]:.3f} (SE {high[1]:.3f})")
+
+
+@pytest.mark.parametrize("same", [1, 3, 5, 8])
+def test_the_balanced_scores_variance_is_0_8_to_1_2_of_the_truth_with_identical_best_rows(tmp_path, same):
+    """A repeatable stage, seed effects, 30 candidates of which the best `same` are one
+    combination and its exact twins, on one branch: the score is linear in the runs. All
+    of them read as rows of their own: 0.62 at 5, and 0 at 8. One estimate has 14 df, so
+    400 have an SE of 1.9 %."""
+    two, ratios = (Measure("a", "higher"), Measure("b", "higher")), []
+    score = ScoreConfig(objective="a", direction="maximize", weights={"a": 1.0},
+                        measures=tuple(MeasureConfig(m.kpi, "maximize") for m in two))
+    book = BalanceBook(tmp_path / "balance.json", two, 1, "full")
+    book.set_start("full", {"a": 0.0, "b": 0.0})
+    book.current = Balance(1, {"a": 0.5, "b": 0.5}, {"a": (0.0, 1.0), "b": (0.0, 1.0)})
+    rng, sigma = random.Random(same), 0.01
+    for _ in range(400):
+        noise = Noise()
+        noise.book = book
+        noise.set_repeatable("full", True)
+        shared = [(rng.gauss(0, 0.05), rng.gauss(0, 0.05)) for _ in range(3)]
+        rows = []
+        for _ in range(30):
+            place = rng.uniform(1, 2)
+            rows.append([(place + g + rng.gauss(0, sigma), 9.0 + h + rng.gauss(0, sigma)) for g, h in shared])
+        rows.sort(key=lambda row: fmean(2.05 * a + 0.05 * b for a, b in row), reverse=True)
+        rows[:same] = [rows[0]] * same
+        for c, row in enumerate(rows):
+            named = {"a": [a for a, _ in row], "b": [b for _, b in row]}
+            noise.observe("full", f"c{c:02}", StageOutcome(
+                stage_id="full", ok=True, kpis={kpi: fmean(values) for kpi, values in named.items()},
+                kpi_var={kpi: variance(values) for kpi, values in named.items()}, seed_runs=named, seed_list=(0, 1, 2), runs=3))
+        assert noise.score_df("full", score) == 14
+        ratios.append(noise.score_sd("full", score, 1) ** 2 / (sigma**2 * (2.05**2 + 0.05**2)))
+    mean, se = fmean(ratios), math.sqrt(variance(ratios) / len(ratios))
+    print(f"variance of the balanced score over the true one, {same} identical best rows of 30: {mean:.3f} (SE {se:.3f})")
+    assert 0.8 <= mean <= 1.2
 
 
 # -- 17d: a stage whose repeatability is not measured compares twins exactly ---------

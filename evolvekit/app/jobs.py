@@ -16,17 +16,21 @@ import html
 import io
 import json
 import math
+import os
 import re
 import shutil
 import socket
 import sqlite3
 import tempfile
 import threading
+import uuid
 import zipfile
+import contextlib
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import fmean
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from evolvekit import resources
 from evolvekit.config import MODEL_FREE_OPERATORS
@@ -35,14 +39,19 @@ from evolvekit.app.prices import price_of
 from evolvekit.app.store import safe_relative
 from evolvekit.app import verdict as verdict_doc
 from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py; callers read them here too
-    _better_word, _chance_of, _chance_words, _decision_of, _final_words, _pct,
+    NOT_CHECKED, _better_word, _chance_of, _chance_words, _decision_of, _final_words, _pct,
 )
-from evolvekit.confirm import BASELINE, read_on_row
+from evolvekit.confirm import BASELINE, PICKS_ALLOWED, read_on_row
+from evolvekit.evaluate.balance import HELD_OPEN
 from evolvekit.evaluate.process import scrubbed_environment
+from evolvekit.evaluate.tradeoff import GIVES_UP
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, GROUPS, STUDY_RUN
 from evolvekit.harness.execute import (
+    ALL_FINISHED,
+    FIXED_SEEDS,
+    NOT_CHOSEN,
     BAKEOFF,
     JOB,
     PER_GROUP_ALONE,
@@ -67,7 +76,9 @@ from evolvekit.stopping import STOP_REQUEST
 
 __all__ = ["active_run", "branch_of", "can_continue", "can_resume", "continue_run", "download", "earlier_use",
            "latest_run", "launch_queued",
-           "check_refs", "next_study", "phase", "report_html", "results", "resume_final_check", "run_alive", "run_line",
+           "check_refs", "next_study", "phase", "pick", "pick_plan", "report_html", "results", "resume_final_check",
+           "run_alive",
+           "run_folder", "run_line",
            "running", "runs",
            "start", "state_line", "status", "stop"]
 
@@ -172,7 +183,9 @@ def _run_dirs(root: Path) -> list[Path]:
     return sorted(found, key=lambda p: (started(p), p.name))
 
 
-def _run_dir(root: Path, run: str) -> Path:
+def run_folder(root: Path, run: str) -> Path:
+    """The folder of the study's run `run`: the one check of a run's name. An
+    `AppError` (404) when there is no such run."""
     if not isinstance(run, str) or not _RUN.match(run) or not (root / "runs" / run).is_dir():
         raise AppError(f"there is no run {run!r} in this study", 404)
     return root / "runs" / run
@@ -225,6 +238,11 @@ def phase(run_dir: Path) -> dict[str, Any]:
         # one that wrote the job is up, and has not written its first word yet.
         return {"phase": "starting", "started_at": job.get("started_at"), "plan": job.get("plan")}
     return job
+
+
+def going(run_dir: Path, job: dict[str, Any]) -> bool:
+    """Whether a process other than this one has the run, as its `job.json` (`job`) says."""
+    return job.get("pid") != os.getpid() and phase(run_dir).get("phase") in ("search", "check")
 
 
 def runs(root: Path) -> list[dict[str, Any]]:
@@ -376,7 +394,8 @@ def _cap_holds(home: Any, study: Study) -> None:
                    "so the cap cannot hold: add its price under Settings › Models, or turn AI help off", 409)
 
 
-def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys: bool, claimed: bool = False) -> int:
+def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys: bool, claimed: bool = False,
+            restore: bool = False) -> int:
     """Start the run so that nothing that ends the app ends the run, through
     `detach.spawn_detached`: nobody's child, detached from any console, in a
     process group (or session) of its own, outside the app's job object where
@@ -388,7 +407,11 @@ def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys
 
     `claimed`: the caller already wrote the pending marker (the claim on a
     queued run), so it is not written again -- each truncation of
-    `launch.json` is a moment a reader sees nothing."""
+    `launch.json` is a moment a reader sees nothing.
+
+    `restore`: a launch the process may refuse before it begins (a pick): it is told the `launch.json` it
+    replaced and the token of its own (`LAUNCH_TOKEN`, `LAUNCH_PREVIOUS`), and puts that one back when it
+    refuses (`put_back_launch`), so a launch that did nothing counts no session and makes no run the latest."""
     env = {**scrubbed_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
     if with_keys:
         env.update(home.job_environment())
@@ -397,6 +420,9 @@ def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys
         previous: str | None = (run_dir / LAUNCH).read_text(encoding="utf-8")
     except OSError:
         previous = None
+    token = uuid.uuid4().hex if restore else None
+    if token is not None:
+        env.update({LAUNCH_TOKEN: token, LAUNCH_PREVIOUS: previous or ""})
     # The pending marker: between here and the real launch below, any process
     # that asks (the app's ticker, `study wait`) sees the run as starting.
     if not claimed:
@@ -413,8 +439,49 @@ def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys
         else:
             (run_dir / LAUNCH).write_text(previous, encoding="utf-8")
         raise
-    _record_launch(run_dir, pid, argv, previous)
+    _record_launch(run_dir, pid, argv, previous, token=token)
     return pid
+
+
+LAUNCH_TOKEN = "EVOLVEKIT_LAUNCH_TOKEN"
+"""The environment's word for a launch that may put back the `launch.json` it replaced (`_launch(restore=True)`)."""
+LAUNCH_PREVIOUS = "EVOLVEKIT_LAUNCH_PREVIOUS"
+"""The `launch.json` text that launch replaced; empty when there was none."""
+PUT_BACK_WAIT_S = 10.0
+"""How long a refused process waits for its launcher to record its launch before it puts the earlier one back."""
+
+
+def put_back_launch(run_dir: Path, *, wait_s: float = PUT_BACK_WAIT_S) -> bool:
+    """The `launch.json` this process's launch replaced, put back: by a process that refused before it
+    began, launched with `restore` (its environment has `LAUNCH_TOKEN`). It waits up to `wait_s` for the
+    launcher to record the launch, and touches only a record of its own token. Whether it put it back."""
+    if not launched_here(run_dir, wait_s=wait_s):
+        return False
+    previous = os.environ.get(LAUNCH_PREVIOUS, "")
+    if previous:
+        _atomic_write(run_dir / LAUNCH, previous)
+    else:
+        (run_dir / LAUNCH).unlink(missing_ok=True)
+    return True
+
+
+def launched_here(run_dir: Path, *, wait_s: float = PUT_BACK_WAIT_S) -> bool:
+    """Whether the run's `launch.json` is this process's own launch: one launched with `restore` (its environment
+    has `LAUNCH_TOKEN`) and recorded with that token. It waits up to `wait_s` while the launcher has not recorded
+    it yet (its pending marker, or nothing readable); a launch recorded without the token is another's."""
+    import time
+
+    token = os.environ.get(LAUNCH_TOKEN)
+    if not token:
+        return False
+    deadline = time.monotonic() + wait_s
+    while True:
+        launch = _read(run_dir / LAUNCH) or {}
+        if launch.get("token") == token:
+            return True
+        if (launch and not launch.get("pending")) or time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
 
 
 def _mark_pending(run_dir: Path, *, exclusive: bool = False) -> bool:
@@ -439,7 +506,8 @@ def _spawn(env: dict[str, str], argv: list[str], root: Path, run_dir: Path) -> i
         raise AppError(f"the run could not be started: {exc}", 500) from None
 
 
-def _record_launch(run_dir: Path, pid: int, argv: list[str], previous: str | None = None) -> None:
+def _record_launch(run_dir: Path, pid: int, argv: list[str], previous: str | None = None, *,
+                   token: str | None = None) -> None:
     """The real launch over the pending marker, in one step (a temp file
     replaced): a reader sees the marker or the launch, never nothing.
 
@@ -449,7 +517,8 @@ def _record_launch(run_dir: Path, pid: int, argv: list[str], previous: str | Non
     claim's marker)."""
     _atomic_write(run_dir / LAUNCH, json.dumps({"pid": pid, "started_at": _now().isoformat(timespec="seconds"),
                                                "host": socket.gethostname(), "argv": argv[1:],
-                                               "launch": _launch_number(previous)}, indent=2))
+                                               "launch": _launch_number(previous),
+                                               **({"token": token} if token else {})}, indent=2))
 
 
 def _launch_number(previous: str | None) -> int:
@@ -476,13 +545,28 @@ def _wants_keys(root: Path, run_dir: Path) -> bool:
         return False
 
 
+def _pick_open(run_dir: Path) -> bool:
+    """Whether the run has a pick whose check is not finished (`picks.unfinished`): it is finished first.
+    A study without `picks.json` has none; one that cannot be read may have one (fails closed)."""
+    from evolvekit.harness import picks
+
+    root = run_dir.parent.parent
+    if not (root / picks.PICKS).is_file():
+        return False
+    try:
+        return picks.unfinished(root, run=run_dir.name) is not None
+    except picks.LedgerUnreadable:
+        return True  # not known: the run may have one, so it neither resumes nor goes on
+
+
 def can_resume(run_dir: Path, job: dict[str, Any]) -> bool:
     """Whether a run can go on where it stopped: it ended (stopped, or its
     process died) with a search on record that has rounds of its plan left.
     A run that never searched, or searched to the end, starts again instead;
-    a check that stopped is `resume_final_check`'s. A per-group run is never
+    a check that stopped is `resume_final_check`'s, and so is a pick whose
+    check is not finished (`_pick_open`). A per-group run is never
     resumed: it starts again (decision D37)."""
-    if is_per_group(run_dir, job):
+    if is_per_group(run_dir, job) or _pick_open(run_dir):
         return False
     if (job.get("phase") not in ("failed", "stopped") or not (run_dir / "runs.jsonl").is_file()
             or job.get("bakeoff")):  # a bake-off has no search: its check is checked again instead
@@ -499,8 +583,11 @@ def can_continue(run_dir: Path, job: dict[str, Any]) -> bool:
     failed outside its final check with every round of its plan done (a
     continuation whose process died, say) goes on too: its search is on
     record, and going on keeps the archive and the history one run. A
-    per-group run never goes on (decision D37)."""
+    per-group run never goes on (decision D37), nor a run with a pick whose
+    check is not finished (`_pick_open`): that check is finished first."""
     if job.get("bakeoff") or is_per_group(run_dir, job):  # a bake-off has no search to go on with
+        return False
+    if _pick_open(run_dir):
         return False
     search = job.get("search") or {}
     if not search or search.get("aborted") or search.get("generations") is None:
@@ -518,7 +605,7 @@ def continue_run(home: Any, root: Path, run: str, hours: float | None = None) ->
     """A finished run searched on for `hours` more (the study's hours when not
     said), then checked again (`job.py --continue --hours H`). Launched at
     once, so not while any study's run has the computer."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is already running", 409)
     if is_per_group(run_dir):
@@ -621,11 +708,12 @@ def bakeoff_refs_of(run_dir: Path, job: dict[str, Any]) -> list[str] | None:
 
 
 def in_check(run_dir: Path, state: str | None) -> bool:
-    """Whether a run in the phase `state` is in its final check, or launched for one and not yet saying so (`--check`)."""
+    """Whether a run in the phase `state` is in its final check, or launched for one and not yet saying so
+    (`--check`, or the check of a pick: `--pick`)."""
     if state == "check":
         return True
     argv = (_read(run_dir / LAUNCH) or {}).get("argv")
-    return state == "starting" and isinstance(argv, list) and "--check" in argv
+    return state == "starting" and isinstance(argv, list) and ("--check" in argv or "--pick" in argv)
 
 
 def _launch_args(run_dir: Path) -> list[str]:
@@ -650,7 +738,7 @@ def start(home: Any, root: Path, *, resume: str | None = None, bakeoff: list[str
     if bakeoff is not None:
         return _start_bakeoff(home, root, bakeoff)
     if resume is not None:
-        run_dir = _run_dir(root, resume)
+        run_dir = run_folder(root, resume)
         if not can_resume(run_dir, phase(run_dir)):
             raise AppError("this run cannot be continued: start the study again", 409)
         with _launch_guard:
@@ -737,7 +825,7 @@ def launch_queued(home: Any) -> str | None:
 
 
 def stop(root: Path, run: str) -> dict[str, Any]:
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     state = phase(run_dir).get("phase")
     if state == "queued":
         # It never started: nothing to keep. The dequeue claims the run as a
@@ -760,10 +848,125 @@ def stop(root: Path, run: str) -> dict[str, Any]:
     return {"stopping": True, "run": run}
 
 
+class RefusedPick(AppError):
+    """A pick its plan refuses (`picks.plan_pick`), in its sentence: 404 when the run or the point is not
+    there, else 409. `study pick` exits 2 on it, and 1 on a refusal of the launch."""
+
+
+def _refused(exc: Exception) -> RefusedPick:
+    from evolvekit.harness import picks
+
+    return RefusedPick(" ".join(str(exc).split()), 404 if isinstance(exc, picks.PickNotFound) else 409)
+
+
+def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
+              goal: Path | None = None, report: Any = ()) -> dict[str, Any]:
+    """What a pick of the point `id` of run `run` would check (`PickPlan.to_json()`), and `pick`: the number
+    it is to be declared with in the study's ledger (`n`), its place among the picks that count for its
+    held-back cases (`ordinal`, "pick 1 of 3"), `allowed` and `finishes` -- true when it finishes the run's
+    pick whose check is not finished (`picks.finishes`), whose plan is then the one it was declared with
+    (`picks.entry_plan`). Nothing is recorded; `RefusedPick` says why not."""
+    from evolvekit.harness import picks
+
+    try:
+        run_folder(root, run)
+    except AppError as exc:
+        raise RefusedPick(str(exc), 404) from None
+    try:
+        entry = picks.finishes(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal, report=list(report))
+        if entry is not None:
+            try:
+                plan = picks.entry_plan(root, entry)
+            except (ValueError, KeyError, TypeError) as exc:
+                raise picks.PickRefused(f"pick {entry['n']} cannot be read: {exc}") from None
+            return {**plan.to_json(), "pick": {"n": entry["n"], "ordinal": entry.get("ordinal") or entry["n"],
+                                               "allowed": PICKS_ALLOWED, "finishes": True}}
+        plan = picks.plan_pick(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal, report=list(report))
+        every = picks.entries(root)
+    except picks.PickRefused as exc:
+        raise _refused(exc) from None
+    return {**plan.to_json(), "pick": {"n": 1 + max((e["n"] for e in every), default=0),
+                                       "ordinal": 1 + len(picks.counting(root, plan.cases, read=every)),
+                                       "allowed": PICKS_ALLOWED, "finishes": False}}
+
+
+PICK_CLAIM = "picks.launching"
+"""In the study folder while a pick is being launched, from before `running` is asked to the run's pending
+`launch.json`: made exclusively, so of two sessions that launch at once the second is refused."""
+
+LAUNCHING = "another check of this study is being started; wait for it (evolvekit study wait {study})"
+
+
+@contextmanager
+def _pick_claim(root: Path) -> Iterator[None]:
+    """The study's claim on the launch of a pick (`PICK_CLAIM`); refused (409) while another session holds
+    it. One left by a session that died is taken over once it is older than `LAUNCH_SLACK_S`."""
+    path = root / PICK_CLAIM
+    for _attempt in range(2):
+        try:
+            with open(path, "x", encoding="utf-8") as out:
+                out.write(json.dumps({"pid": os.getpid(), "at": _now().isoformat(timespec="seconds")}))
+            break
+        except FileExistsError:
+            try:
+                age = _now().timestamp() - path.stat().st_mtime
+            except OSError:
+                continue  # let go of meanwhile: try once more
+            if age < LAUNCH_SLACK_S:
+                raise AppError(LAUNCHING.format(study=root.name), 409) from None
+            path.unlink(missing_ok=True)
+    else:
+        raise AppError(LAUNCHING.format(study=root.name), 409)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def pick(home: Any, root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
+         goal: Path | None = None, report: Any = ()) -> dict[str, Any]:
+    """Check the point `id` of run `run` on the held-back cases: planned (`pick_plan`, `RefusedPick`), then,
+    under the study's claim (`_pick_claim`: a second session is refused here), launched at once:
+    `job.py --pick ID [roles]`, or `--pick ID --finish N` for the run's pick whose check is not finished. The
+    process plans it again under the study's lock, so whatever changed since is refused there: `job.json` and
+    `picks.json` stay as they were, and so does `launch.json` (`_launch(restore=True)`). `{"run", "pick": n}`,
+    n the number it is to be declared with (`pick_plan`); `study pick --wait` checks that it was."""
+    run_dir = run_folder(root, run)
+    planned = pick_plan(root, run, id, gain=gain, may_lose=may_lose, goal=goal, report=report)
+    said = planned["pick"]
+    extra = ["--pick", id, "--finish", str(said["n"])] if said["finishes"] else [
+        "--pick", id, *(f"--gain={kpi}" for kpi in gain), *(f"--may-lose={kpi}={text}" for kpi, text in (may_lose or {}).items()),
+        *(f"--report={kpi}" for kpi in report),
+        *([f"--goal={Path(goal).resolve()}"] if goal is not None else [])]
+    with _pick_claim(root):
+        if running(root):
+            raise AppError("the study is already running", 409)
+        with _launch_guard:
+            _one_at_a_time(home)
+            # A pick only runs the application: nothing in it has a use for a key.
+            _launch(home, root, run_dir, extra, with_keys=False, restore=True)
+    return {"run": run, "pick": said["n"]}
+
+
 def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None) -> dict[str, Any]:
-    run_dir = _run_dir(root, run)
+    """The final check of a run again (`job.py --check`): after a stop or a crash, or with `seeds` runs per
+    case. Of a run that trades measures only the check of its pick that is not finished, with the runs per
+    case the study fixed (`seeds`: 400); without one, 409: no combination is chosen yet, or every pick of the
+    run is finished (`execute.ALL_FINISHED`)."""
+    from evolvekit.harness import picks
+
+    run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is running", 409)
+    if run_study_of(root, run_dir).trades:
+        try:
+            open_ = picks.unfinished(root, run=run)
+        except picks.LedgerUnreadable as exc:
+            raise AppError(" ".join(str(exc).split()), 409) from None
+        if open_ is None:  # every pick of the run finished, else none made yet
+            raise AppError(ALL_FINISHED.format(run=run) if picks.finished(root, run) else NOT_CHOSEN, 409)
+        if seeds is not None:
+            raise AppError(FIXED_SEEDS, 400)
     job = phase(run_dir)
     if is_per_group(run_dir, job):
         raise AppError(PER_GROUP_ALONE, 409)
@@ -777,11 +980,16 @@ def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None
         # An answer read twice (the check, then its extension or a recheck): a third read is outside
         # the false-"use" rate the rule was measured at (decision 13b).
         raise AppError(READ_TWICE, 409)
-    with _launch_guard:
-        _one_at_a_time(home)
-        # A check only runs the application: nothing in it has a use for a key.
-        _launch(home, root, run_dir, ["--check"] + (["--seeds", str(int(seeds))] if seeds is not None else []),
-                with_keys=False)
+    # The check of a pick is launched under the study's claim, as `pick` launches one: never two at once.
+    with _pick_claim(root) if run_study_of(root, run_dir).trades else contextlib.nullcontext():
+        if running(root):
+            raise AppError("the study is running", 409)
+        with _launch_guard:
+            _one_at_a_time(home)
+            # A check only runs the application: nothing in it has a use for a key.
+            # A pick's `--check` may refuse before it begins (finished meanwhile): it puts back the launch it replaced.
+            _launch(home, root, run_dir, ["--check"] + (["--seeds", str(int(seeds))] if seeds is not None else []),
+                    with_keys=False, restore=run_study_of(root, run_dir).trades)
     return {"run": run}
 
 
@@ -803,6 +1011,25 @@ def _duration(seconds: float | None) -> str:
 
 
 def _goal(study: Study, harness: Harness) -> dict[str, Any]:
+    """The goal a run's numbers are in, and its words. Of a trade-off the first
+    measure (`kpi`, `direction`, `first` its words), with `says` and `label`
+    the words of all of them, and `tradeoff`: no `direction` goes with those.
+    Of goals in order searched as a trade-off (`study.fold`) they are said in
+    their order: "deliveries per hour, then cost"."""
+    if study.trades:
+        words = []
+        for measure in study.traded:
+            try:
+                words.append(_in_sentence(resolve_kpi(study, harness, measure.kpi).get("says") or measure.kpi))
+            except KeyError:
+                words.append(measure.kpi)
+        if study.measures:
+            says = ", ".join(words[:-1]) + (" and " if words[:-1] else "") + words[-1]
+        else:
+            says = ", then ".join(words)
+        first = study.traded[0]
+        return {"kpi": first.kpi, "says": says, "label": says[:1].upper() + says[1:], "direction": first.direction,
+                "first": words[0], "tradeoff": True}
     level = study.goal[0] if study.goal else None
     if level is None:
         return {"kpi": "", "says": "the goal", "direction": "lower"}
@@ -811,6 +1038,13 @@ def _goal(study: Study, harness: Harness) -> dict[str, Any]:
     except KeyError:
         says = level.kpi
     return {"kpi": level.kpi, "says": _in_sentence(says), "label": says, "direction": level.direction}
+
+
+def _card_goal(goal: dict[str, Any]) -> dict[str, Any]:
+    """The goal as a card has it: its words and, unless it is a trade-off
+    (`tradeoff`), the way that goes with them."""
+    return {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction"),
+            **({"tradeoff": True} if goal.get("tradeoff") else {})}
 
 
 def _in_sentence(label: str) -> str:
@@ -859,10 +1093,11 @@ def _baseline(study: Study, harness: Harness, seed: dict[str, Any] | None) -> st
 def _rows(run_dir: Path) -> list[dict[str, Any]]:
     """`runs.jsonl`, pooled with the best's re-evaluations (`leaderboard.read_rows`):
     the best and its figure are the pooled ones. The veto is left to the readers
-    that rank (`rank` applies it), as before."""
+    that rank (`rank` applies it), as before. Of a run that trades measures,
+    under its view, and without scores while that cannot be read."""
     from evolvekit.leaderboard import read_rows
 
-    return read_rows(run_dir, veto=False)
+    return read_rows(run_dir, veto=False, strict=False)
 
 
 def _plan(run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
@@ -938,6 +1173,65 @@ def _closest(run_dir: Path, finished: bool = False, rows: list[dict[str, Any]] |
     so_far = "" if finished else " so far"
     return (f" {len(tried)} tried{so_far}; the closest came within {gap:.1f} % of it." if gap > 0.05
             else f" {len(tried)} tried{so_far}; the closest matched it.")
+
+
+def _on_the_trade_off(progress: dict[str, Any]) -> int:
+    """How many combinations the search found on the curve (the status document's
+    `progress.tradeoff`): the starting point is none of them."""
+    start = (progress.get("baseline") or {}).get("id")
+    return sum(1 for i in (progress.get("tradeoff") or {}).get("ids") or [] if i != start)
+
+
+def _tradeoff_says(count: int) -> str:
+    return f"{count} combination{'s' if count != 1 else ''} on the trade-off"
+
+
+def _tradeoff_line(progress: dict[str, Any], start_words: str, learned: str, finished: bool, final: dict[str, Any], *,
+                   checked: bool = False) -> str:
+    """What the search of a run that trades measures found, from the status
+    document's `progress`: how many combinations there are on the curve and how
+    far each measure goes along it, on the cases learned from. It claims no
+    more; that no point has been checked it says until one is (`checked`: a
+    pick of the run is finished, and the verdict speaks for it)."""
+    tradeoff = progress.get("tradeoff") or {}
+    unchecked = "" if checked else " No point has been checked."
+    if verdict_doc._not_run(final):
+        return f"Nothing on the trade-off: {final.get('skipped') or 'the search did not run'}."
+    if not tradeoff.get("available"):
+        why = tradeoff.get("why")
+        return f"Nothing on the trade-off: {why}." if finished and why else f"Nothing on the trade-off{'' if finished else ' yet'}."
+    count = _on_the_trade_off(progress)
+    if not count:
+        return (f"The search found no combination on the trade-off besides {start_words}.{unchecked}"
+                if finished else "Nothing on the trade-off yet.")
+    reached, without = [], []
+    for m in tradeoff.get("measures") or []:
+        end, way = (tradeoff.get("best") or {}).get(m["kpi"]) or {}, _better_word(m["direction"])
+        gain, pct, says = end.get("gain"), end.get("gain_pct"), _in_sentence(str(m["says"]))
+        if not isinstance(gain, (int, float)) or not gain > 0:
+            without.append(f"{way} on {says}")
+        elif pct is None:
+            size, unit = _number(gain), f" {m['unit']}" if m.get("unit") else ""
+            reached.append(f"{says} less than 0.0001{unit} {way}" if "e" in size else f"{says} up to {size}{unit} {way}")
+        else:
+            reached.append(f"{says} up to {pct:.1f} % {way}" if pct >= 0.05 else f"{says} less than 0.1 % {way}")
+    none = f"none is {' or '.join(without)}" if without else ""
+    far = f"{', '.join(reached)} than {start_words}, {learned}" if reached else f"{none} than {start_words}, {learned}"
+    found = f"{'The search found' if finished else 'So far'} {count} combination{'s' if count != 1 else ''}"
+    return (f"{found} no other beats on every measure: {far}" + (f"; {none}" if reached and none else "")
+            + f".{unchecked}")
+
+
+def _gated_line(rows: list[dict[str, Any]]) -> str:
+    """The combinations that do not count, in a sentence for those that broke a
+    rule (a guardrail) and one for those that gave up more of a traded measure than the
+    study allows (`at_worst`)."""
+    gated = [str(r["gated"]) for r in rows if r.get("gated")]
+    gave = [reason for reason in gated if reason.startswith(GIVES_UP)]
+    on = list(dict.fromkeys(_in_sentence(reason.split(" on ", 1)[-1]) for reason in gave))
+    said = [(len(gated) - len(gave), "broke a rule"), (len(gave), f"gave up too much on {' or '.join(on)}")]
+    return " ".join(f"{n} combination{'s' if n != 1 else ''} {did} and {'do' if n != 1 else 'does'} not count."
+                    for n, did in said if n)
 
 
 def _resumed_search(job: dict[str, Any]) -> bool:
@@ -1028,7 +1322,7 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     from one group's folder (`group`, else the current one while it runs,
     else the first: `_group_folder`), with the run's own phase, a `group`
     (`_group_words`), and no check again, resume or continuation (D37)."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     job = phase(run_dir)
     from evolvekit.app.progress import process_gone
 
@@ -1110,6 +1404,11 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     used = ((ended or _now()) - started).total_seconds() if started else None
     if _resumed_search(job):
         used = tries.reading_of(run_dir).active_s  # the search time of every session, not a week since the start
+    picked = verdict_doc.pick_state(root, run_dir, study, job, _what(study)) if study.trades else None
+    if picked is not None and job.get("search_finished_at"):
+        # A trade-off: its search and the active seconds of its picks' checks, not the days between (decision 16).
+        used = verdict_doc.traded_elapsed(run_dir, job, _started(job, run_dir))
+    checking = _checking(job, picked)
 
     generation = (health.get("generation") or {})
     done_rounds = generation.get("last_finished")
@@ -1131,7 +1430,16 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     # The verdict's own test for "there is a final check": the comparison it reads must exist.
     checked = (job.get("phase") == "done" and bool(final_state) and not (final_state.get("skipped") or final_state.get("stopped"))
                and verdict_doc._check_of(run_dir, final_state)[0] is not None)
-    if pct is None or verdict in ("none", None) or (pct or 0) <= 0:
+    # Of a trade-off: whether a pick of the run is checked is `job.json`'s word (`final.pick` and its comparison),
+    # whatever picks.json says, so the verdict and these lines never disagree.
+    pick_checked = (final_state.get("pick") is not None
+                    and verdict_doc._check_of(run_dir, final_state)[0] is not None) if goal.get("tradeoff") else False
+    if HELD_OPEN in (document.get("errors") or []):
+        best_line = HELD_OPEN[:1].upper() + HELD_OPEN[1:] + "."
+    elif goal.get("tradeoff"):
+        best_line = _tradeoff_line(progress, start_words, learned, finished, final_state,
+                                   checked=pick_checked)
+    elif pct is None or verdict in ("none", None) or (pct or 0) <= 0:
         best_line = (f"No combination beat {start_words}." if finished
                      else f"No combination has beaten {start_words} yet.") + _closest(run_dir, finished, rows)
     elif not finished:
@@ -1145,8 +1453,9 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                      + ("The final check's verdict is the answer on the cases the search never saw." if checked
                         else "It was not checked on cases the search never saw."))
     levels = (progress.get("levels") or {})
-    series = [[s.get("elapsed_s"), s.get("improvement_pct")] for s in progress.get("series") or []
-              if s.get("elapsed_s") is not None]
+    # Of a trade-off there is no one figure to draw.
+    series = [] if goal.get("tradeoff") else [[s.get("elapsed_s"), s.get("improvement_pct")]
+                                              for s in progress.get("series") or [] if s.get("elapsed_s") is not None]
 
     stage = health.get("stage") or {}
     written = writing(run_dir, job) if not stage else None
@@ -1186,10 +1495,15 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "starting": "Starting.",
         "search": ("Searching on, with more time." if _continued(job)
                    else "Searching again, from where it stopped." if job.get("resumed_at")
+                   else "Searching along the trade-off." if goal.get("tradeoff")
                    else "Searching for better " + ("code" if study.code is not None else _what(study)) + "."),
         "check": ("Checking each branch against the starting point on the held-back cases." if job.get("bakeoff")
-                  else "Checking the best on the cases the search never saw."),
-        "done": "Finished.",
+                  else f"Checking pick {checking.get('ordinal') or checking['n']} of {PICKS_ALLOWED} on the held-back cases."
+                  if checking is not None else "Checking the best on the cases the search never saw."),
+        # Whether a pick of a trade-off is checked is `job.json`'s word (`final.pick`), whatever picks.json says.
+        "done": ("Finished." if not goal.get("tradeoff") or pick_checked
+                 else "Finished: pick a point to check it on the held-back cases." if picked and picked["can_pick"]
+                 else "Finished: no point has been checked."),
         "stopped": ("Stopped before the branches were compared." if bakeoff_refs else
                     _stopped_says(str((job.get("search") or {}).get("stop_reason") or ""))),
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
@@ -1200,12 +1514,17 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                                   rounds=rounds, ended=ended, gone=gone, now=now)
     # One end (`progress.end_of`): what is left until it, and its clock time.
     left, finish_at = progress_now.left_of(now_keys["eta"])
-    if gone and now_keys["now_s"] is not None:
+    if checking is not None and not finished and _pick_left(checking, plan, job)[0] is not None:
+        left, finish_at = _pick_left(checking, plan, job)  # a pick's own time, from its session's start
+    traded = picked is not None and bool(job.get("search_finished_at"))  # its time is `traded_elapsed`'s (decision 16)
+    if gone and now_keys["now_s"] is not None and not traded:
         used = now_keys["now_s"]  # what it ran, as `ran` says it: not the time until somebody looked
     unknown = now_keys["life"]["note"] in ("silent", "gone")
     host = health.get("host") or {}
     busy = host.get("available") and any(s.get("flagged") or s.get("busier_throughout") for s in host.get("stages") or [])
-    return {
+    # A trade-off's pick whose check is not finished, with no process of the run: its check is finished first.
+    open_pick = bool(picked and picked["unfinished"]) and job.get("phase") not in ACTIVE and not going(run_dir, job)
+    out = {
         "run": run,
         "phase": job.get("phase"),
         "sentence": sentences.get(str(job.get("phase")), ""),
@@ -1231,7 +1550,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         # What the run's AI spent so far, of its cap (`verdict.ai_spent`); None for a run without AI.
         "spent": verdict_doc.ai_spent(run_dir, study, job),
         # What to hear before and while the study runs, besides the plan: too few held-back cases for a firm answer.
-        "notes": plan_notes(len(study.test)),
+        "notes": plan_notes(len(study.test), traded=study.trades, pick=study.pick),
         # After the first round: how many of the planned rounds the pace so far buys, when fewer (`pace`).
         "pace": pace(progress.get("series") or [], plan, job),
         "now": now_line,
@@ -1244,20 +1563,53 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
                                        float((_read(run_dir / STUDY_RUN) or {}).get("time_limit_s") or study.limits.time_per_case_s)),
         "gated": gated,
-        "gated_line": (f"{gated} combination{'s' if gated != 1 else ''} broke a rule and {'do' if gated != 1 else 'does'} not count."
-                       if gated else ""),
+        "gated_line": _gated_line(rows),
         "busy_line": ("Other programs kept this computer busy during the study. A run with a time limit then finds a "
                       "little less than it would alone, so close heavy programs while a study runs." if busy else ""),
         "final": job.get("final"),
         "bakeoff": job.get("bakeoff"),
         "bakeoff_refs": bakeoff_refs,
         # A run stopped before its search began has a `search` but no runs, and nothing to check.
-        "can_check": (bool(job.get("search")) and job.get("phase") in ("stopped", "failed") and bool(study.test)
-                      and (run_dir / "runs.jsonl").is_file()),
-        "can_resume": can_resume(run_dir, job),
-        "can_continue": can_continue(run_dir, job),
+        # Nor has a trade-off, but the check of a pick of it that is not finished.
+        "can_check": open_pick or (bool(job.get("search")) and job.get("phase") in ("stopped", "failed") and bool(study.test)
+                                   and not study.trades and (run_dir / "runs.jsonl").is_file()),
+        "can_resume": not open_pick and can_resume(run_dir, job),
+        "can_continue": not open_pick and can_continue(run_dir, job),
         "dashboard": f"/studies/{root.name}/runs/{run}/dashboard/",
     }
+    if picked is not None:  # a trade-off: the study's picks, and whether a point of this run can be picked now
+        out.update({"picks": picked["picks"], "can_pick": picked["can_pick"]})
+    return out
+
+
+def _checking(job: dict[str, Any], picked: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The run's pick whose check goes now (`job.check.pick`): its entry of `picks.json`, or only `{"n"}`
+    when picks.json cannot be read; else None."""
+    n = (job.get("check") or {}).get("pick")
+    if job.get("phase") != "check" or isinstance(n, bool) or not isinstance(n, int):
+        return None
+    entry = (picked or {}).get("unfinished")
+    return entry if entry is not None and entry["n"] == n else {"n": n}
+
+
+def _pick_left(entry: dict[str, Any], plan: dict[str, Any], job: dict[str, Any]) -> tuple[float | None, str | None]:
+    """The time left of a pick's check that goes, and the clock time it ends: twice the plan's final check
+    (`final_check_s`) from the start of the pick's session -- its start, or the run's latest resume when that
+    is later (`traded_elapsed` counts the same session) -- as its two reads may take (decision 15)."""
+    moments = [m for m in (_moment(entry.get("started_at")), _moment(job.get("resumed_at"))) if m is not None]
+    planned = plan.get("final_check_s")
+    if not entry.get("started_at") or not moments or isinstance(planned, bool) or not isinstance(planned, (int, float)):
+        return None, None
+    try:
+        start = max(moments)
+    except TypeError:  # a time without its zone beside one with it
+        return None, None
+    finish = start + timedelta(seconds=2 * float(planned))
+    try:
+        left = max(0.0, (finish - _now()).total_seconds())
+    except TypeError:  # a start without its zone
+        return None, None
+    return left, finish.astimezone().strftime("%H:%M")
 
 
 # ---------------------------------------------------------------------------
@@ -1486,7 +1838,9 @@ def _summary_text(data: dict[str, Any]) -> str:
     lines += [
         f"Set-up: {_number(context['time_per_case_s'])} s per case, {_duration(context['hours'] * 3600)} in total; "
         f"the search learned from {len(learned)} case{'s' if len(learned) != 1 else ''}"
-        + (f" and was checked on {len(held)} held-back case{'s' if len(held) != 1 else ''}" if held else "") + "."
+        + ("" if not held else f"; {len(held)} held-back case{'s were' if len(held) != 1 else ' was'} not run"
+           if (data.get("goal") or {}).get("tradeoff") and not final.get("roles") else
+           f" and was checked on {len(held)} held-back case{'s' if len(held) != 1 else ''}") + "."
         + (f" Compared with {context['compared_with']}." if context.get("compared_with") else ""),
         f"Search{of}: {data['headline']}",
         f"Final check{of}: {final['line']}",
@@ -1534,7 +1888,7 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
     first: `_group_folder`), with `per_group`: the group shown, the run's
     order, its own decision, line, advice and rule, and each group's name,
     cases, decision and line (the verdict document's)."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     job = phase(run_dir)
     if not is_per_group(run_dir, job):
         return _results_at(root, run, run_dir, job, document_of)
@@ -1596,6 +1950,14 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     goal = _goal(study, harness)
     seed, best = _seed_and_best(run_dir, document)
+    picked = verdict_doc.pick_state(root, run_dir, study, job, _what(study)) if study.trades else None
+    # The standing pick is `job.json`'s (`final.pick`, with its comparison), whether or not picks.json can be read.
+    final_of = job.get("final") or {}
+    picked_id = (str(final_of.get("candidate") or "") if final_of.get("pick") is not None and final_of.get("comparison")
+                 and (run_dir / str(final_of["comparison"])).is_file() else "")
+    if goal.get("tradeoff"):
+        # The first at equal weights is nobody's answer: of a trade-off the best is its standing pick, else none.
+        best = next((r for r in _rows(run_dir) if picked_id and str(r.get("id")) == picked_id), None)
     if best is None and job.get("bakeoff"):  # no search, so no status document: the branch the check chose
         best = verdict_doc._best_of(job, _rows(run_dir))
     # One search figure on every surface: `verdict._learned_pct` (the change of the plain averages on the
@@ -1615,6 +1977,15 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         # Stopped before its first round (persona p5, J1): no search figure, and no "found nothing better".
         reason = str((job.get("final") or {}).get("skipped") or "the search did not run")
         headline = reason[0].upper() + reason[1:] + "."
+    elif goal.get("tradeoff") and best is not None:
+        # A pick of it was checked: the search's line is what the curve holds, and the verdict speaks for the pick.
+        runs = study.limits.runs_per_case
+        headline = _tradeoff_line(document.get("progress") or {}, f"the starting point ({_baseline(study, harness, seed)})",
+                                  f"on the {len(study.training)} case{'s' if len(study.training) != 1 else ''} the search "
+                                  f"learned from ({'one run' if runs == 1 else f'{runs} runs'} each)", True,
+                                  job.get("final") or {}, checked=True)
+    elif goal.get("tradeoff"):
+        headline = NOT_CHECKED
     elif best is None or seed is None:
         headline = "The search has no finished result yet."
     elif best.get("id") == seed.get("id") or not pct or pct <= 0:
@@ -1627,22 +1998,28 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     baseline = _baseline(study, harness, seed)
     facts = verdict_doc._run_facts(run_dir, job)
     started, used_s = facts["started"], facts["used_s"]
-    final = _final_words(job, comparison, goal, what, baseline)
+    final = _final_words(job, comparison, goal, what, baseline, picked=picked)
     if final.get("rule"):
         final["rule_note"] = verdict_doc.rule_note_of(run_dir, job, study, goal)
+    # No check of a pick again (decision 19): its second read is inside its check.
     final["recheck"] = (_recheck(final, plan, comparison, used_s,
                                 limited=(job.get("check") or {}).get("limited_by") == "cases")
-                        if job.get("phase") == "done" and not job.get("bakeoff") else None)
-    if (job.get("phase") == "done" and not job.get("bakeoff") and final.get("state") in ("unclear", "worse")
-            and _read_twice(comparison)):
+                        if job.get("phase") == "done" and not job.get("bakeoff") and not study.trades else None)
+    if (job.get("phase") == "done" and not job.get("bakeoff") and not study.trades
+            and final.get("state") in ("unclear", "worse") and _read_twice(comparison)):
         final["read_twice"] = READ_TWICE
     if final.get("state") in ("unclear", "worse", "single"):
         final["next"] = ("For a firmer answer: bring more cases (other days or weeks) and start a new study from "
                          "this result that holds more of them back.")
+    if picked is not None:  # a trade-off: the roles of its standing pick, and the study's picks
+        # Its roles are its comparison's, what it was judged by: readable also when picks.json is not.
+        final.update({"roles": verdict_doc.roles_of(comparison) if best is not None else None, "picks": picked["picks"],
+                      "pick": final_state.get("pick") if best is not None else None})
     candidate = str(final_state.get("candidate") or "")
     held_start, held_best = _means(_paired(check_runs, BASELINE, candidate)) if candidate else ({}, {})
     seed_id, best_id = str((seed or {}).get("id") or ""), str((best or {}).get("id") or "")
-    by_case = verdict_doc._by_case(run_dir, goal, seed_id, best_id, candidate, check_runs)
+    by_case = verdict_doc._by_case(run_dir, verdict_doc.read_on_goal(goal, comparison, candidate), seed_id, best_id,
+                                   candidate, check_runs)
 
     kpis = []
     for name in study.kpis:
@@ -1665,10 +2042,14 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
     rules = [c.says for c in study.constraints] + [combinations.guardrail_text(study, harness, g) for g in study.guardrails]
 
-    changed = verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best))
+    # Of a trade-off its standing pick's, else none: the starting point's settings are not what its search found.
+    changed = ([] if study.trades and best is None
+               else verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best)))
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
+    if study.trades and best is None:
+        kinds = set()  # no combination is the study's answer before a pick of it is checked
     downloads = [{"name": name, "label": export.label} for name, export in harness.exports.items() if export.applies_to in kinds]
     downloads.append({"name": "report", "label": "The report as a file (report.html)"})
     compiled = _read(run_dir / STUDY_RUN) or {}
@@ -1685,7 +2066,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     # The headline, the advice, the decision and its numbers are the verdict
     # document's, so the page and `build_verdict` cannot say two things.
     verdict = verdict_doc._document(root, run_dir, study, harness, job, final, comparison, by_case["held"], changed,
-                                    facts, learned_pct, baseline=baseline, check_runs=check_runs)
+                                    facts, learned_pct, baseline=baseline, check_runs=check_runs, picked=picked)
     final["line"], final["advice"] = verdict["line"], verdict["advice"]
     if verdict.get("why_keep"):  # why a keep whose held-back cases all improved is still keep (persona p4, H2)
         final["why_keep"] = verdict["why_keep"]
@@ -1727,7 +2108,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     # why keep when the search showed a gain, the check, what stayed as it was, and the level the figures are of
     data.update({key: verdict[key] for key in ("found", "near", "held_back", "measures", "why_not_search", "check", "unchanged",
                                                "numbers_from") if key in verdict})
-    compared = {m["name"]: m for m in verdict.get("measures") or []}
+    # A pick's `measures` are judged ones (`kpi`, `role`, ...): no row of `kpis` takes an outcome from them.
+    compared = {m["name"]: m for m in verdict.get("measures") or [] if "name" in m}
     for row in kpis:
         if row["name"] in compared:
             row.update({key: compared[row["name"]][key] for key in ("change_pct", "outcome")})
@@ -1744,7 +2126,20 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
 # ---------------------------------------------------------------------------
 
 
-def _best_values(run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
+def _chosen(study: Study) -> None:
+    """Refuses a study that trades measures: no one combination is its answer."""
+    if study.trades:
+        raise AppError(NOT_CHOSEN, 409)
+
+
+def _best_values(root: Path, run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
+    from evolvekit.harness import picks
+
+    study = run_study_of(root, run_dir)
+    standing = picks.answer(root, run_dir.name) if study.trades else None
+    if standing is not None:  # a trade-off: the settings of its standing pick (decision 17)
+        return dict(standing["settings"])
+    _chosen(study)
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     _, best = _seed_and_best(run_dir, document)
     if best is None:
@@ -1802,7 +2197,7 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     (`combinations.to_csv`), of a live run too, and of a per-group run's group,
     whose name the file then carries, as one combination's settings file does.
     `settings_json` is the best's, or the one of `combination`."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     slug = root.name
     if export == "combinations":
         from evolvekit.app import combinations  # it reads runs through this module
@@ -1842,13 +2237,13 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
                             if d["name"] not in ("report", "requests", *per_group)), None)
             if primary:
                 try:
-                    attached = (harness.exports[primary].label, _export(root, run_dir, primary, _best_values(run_dir, document_of)).decode("utf-8", "replace"))
+                    attached = (harness.exports[primary].label, _export(root, run_dir, primary, _best_values(root, run_dir, document_of)).decode("utf-8", "replace"))
                 except AppError:
                     attached = None
         return report_html(data, attached).encode("utf-8"), "text/html; charset=utf-8", f"{slug}-report.html"
     if export not in harness.exports:
         raise AppError(f"the harness offers no download {export!r}", 404)
-    values = _best_values(run_dir, document_of)
+    values = _best_values(root, run_dir, document_of)
     if export == "requests":
         study = run_study_of(root, run_dir)
         buffer = io.BytesIO()
@@ -1894,13 +2289,23 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
         return ("<div class='card wrap'><table><thead><tr><th>Case</th><th class='n'>Start</th><th class='n'>Best</th>"
                 f"<th class='n'>Change</th></tr></thead><tbody>{body}</tbody></table></div>")
 
+    # A trade-off has no one combination that could be listed, or whose changes could be, and no final check --
+    # until a pick of it is checked (`final.roles`): then it is reported as the check of that point.
+    traded = bool(goal.get("tradeoff")) and not final.get("roles")
     kpi_rows = "".join(
         f"<tr><td>{esc(k['says'])}{' (' + esc(k['unit']) + ')' if k['unit'] else ''}"
         f"<div class='help'>{esc(k.get('help') or '')} {'Lower' if k['direction'] == 'lower' else 'Higher'} is better.</div></td>"
-        f"<td class='n'>{_number(k['training']['start'])}</td><td class='n'>{_number(k['training']['best'])}</td>"
-        f"<td class='n'>{_number(k['test']['start'])}</td><td class='n'>{_number(k['test']['best'])}</td></tr>"
+        f"<td class='n'>{_number(k['training']['start'])}</td>"
+        + ("" if traded else f"<td class='n'>{_number(k['training']['best'])}</td>"
+           f"<td class='n'>{_number(k['test']['start'])}</td><td class='n'>{_number(k['test']['best'])}</td>") + "</tr>"
         for k in data["kpis"]
     )
+    kpi_head = (
+        '<tr><th rowspan="2">Measure</th><th class="n group">Cases the search learned from</th></tr>\n'
+        '<tr><th class="n">Start</th></tr>' if traded else
+        '<tr><th rowspan="2">Measure</th><th class="n group" colspan="2">Cases the search learned from</th>'
+        '<th class="n group" colspan="2">Held-back cases</th></tr>\n'
+        '<tr><th class="n">Start</th><th class="n">Best</th><th class="n">Start</th><th class="n">Best</th></tr>')
     changed_rows = "".join(
         f"<tr><td>{esc(c['label'])} <code>{esc(c['name'])}</code><div class='help'>{esc(c['help'])}</div></td><td>{esc(c['old_text'])}</td>"
         f"<td>{'<b>' if c['changed'] else ''}{esc(c['new_text'])}{'</b>' if c['changed'] else ''}</td></tr>"
@@ -1967,9 +2372,15 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
                       + (f"<h3>Which cases get which settings</h3><div class='card'><ul>{rule}</ul></div>" if rule else "")
                       + f"<h2>The group {esc(kinds['group'])}</h2><p class='help'>Everything below is the group "
                       f"{esc(kinds['group'])}'s alone: its search, its final check and its figures.</p>")
+    changed_html = "" if traded else (
+        f"<h2>What changed{esc(of)}</h2>\n<div class=\"card wrap\"><table><thead><tr><th>What</th><th>Before</th><th>Now</th></tr>"
+        f"</thead><tbody>{changed_rows}</tbody></table></div>")
     # The verdict's line leads the page: the final check's card says it again only for one group of a run per
     # kind of case (whose own line it is), or when there is no account of the runs to give instead.
     final_words = esc(final["line"]) if kinds or not check_note else ""
+    check_html = "" if traded else (
+        f"<h2>The final check{esc(of)}</h2>\n"
+        f"<div class=\"card final\" data-state=\"{esc(str(final.get('state')))}\">{final_words}{check_note}</div>")
     # The file's own name only when the verdict says use it; else what it is (persona p5, J5).
     use_it = (str(kinds.get("decision")) == "use" if kinds
               else final.get("state") == "confirmed" and final.get("decision", "use") == "use")
@@ -2012,18 +2423,15 @@ pre {{ white-space:pre-wrap; word-break:break-word; margin:0; font:13px/1.5 ui-m
 {kinds_html}
 <div class="facts">{facts_html}</div>
 {f"<h2>The search{esc(of)}</h2>{search_html}" if search_html else ""}
-<h2>The final check{esc(of)}</h2>
-<div class="card final" data-state="{esc(str(final.get('state')))}">{final_words}{check_note}</div>
+{check_html}
 {by_case}
 <h2>Every measure{esc(of)}</h2>
-<div class="card wrap"><table><thead><tr><th rowspan="2">Measure</th><th class="n group" colspan="2">Cases the search learned from</th><th class="n group" colspan="2">Held-back cases</th></tr>
-<tr><th class="n">Start</th><th class="n">Best</th><th class="n">Start</th><th class="n">Best</th></tr></thead>
+<div class="card wrap"><table><thead>{kpi_head}</thead>
 <tbody>{kpi_rows}</tbody></table></div>
-<h2>What changed{esc(of)}</h2>
-<div class="card wrap"><table><thead><tr><th>What</th><th>Before</th><th>Now</th></tr></thead><tbody>{changed_rows}</tbody></table></div>
+{changed_html}
 {rules_html}
 {attached_html}
-<p class="meta">The search learned from: {esc(learned)}. Held back for the final check: {esc(held)}.</p>
+<p class="meta">The search learned from: {esc(learned)}. {"Held back, and not run" if traded else "Held back for the final check"}: {esc(held)}.</p>
 </main></body></html>
 """
 
@@ -2096,7 +2504,8 @@ def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], st
                     reading: Any = None) -> dict[str, int] | None:
     """How far the final check is: runs finished of runs planned (the
     starting point and the best, on every held-back case, `seeds` times each),
-    counted from the check's own event log since its last stage began: one
+    counted from the check's own event log since its last stage began
+    (`confirm/<label>/`: a pick's check has its own label, `check.label`): one
     run of one combination on one case counts once, however often it was tried,
     and a result kept from an earlier read when the stage takes it again.
     `reading` is that log's (`tries.reading_of`) when the caller has it."""
@@ -2106,9 +2515,15 @@ def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], st
     cases = len(study.test) if study is not None else 0
     if not cases or not seeds:
         return None
-    done = (reading or tries.reading_of(run_dir / "confirm" / "final")).stage_done
+    done = (reading or tries.reading_of(run_dir / "confirm" / _check_label(job))).stage_done
     planned = (1 + len(job.get("bakeoff") or [None])) * cases * seeds  # the starting point and each candidate
     return {"done": min(done, planned), "planned": planned}  # never more than the runs it is on now
+
+
+def _check_label(job: dict[str, Any]) -> str:
+    """The folder under `confirm/` of the run's check: `final`, or a pick's own (`pick-<n>`)."""
+    label = str((job.get("check") or {}).get("label") or "final")
+    return label if _RUN.match(label) else "final"
 
 
 def _rounds_by_hand(plan: dict[str, Any], study: Study | None) -> bool:
@@ -2248,13 +2663,13 @@ def _stamp(path: Path | None) -> tuple[int, int] | None:
 
 def _finished_key(run_dir: Path, job: dict[str, Any]) -> tuple[Any, ...]:
     """What a finished run's card is made of: its job (as `phase` read it), and as file stamps its final
-    check's comparison and runs and the copy of the study it kept. A check run again, or a job rewritten,
-    is a new key."""
+    check's comparison and runs, the copy of the study it kept and the study's `picks.json` (a pick in
+    another run changes how many are left). A check run again, or a job rewritten, is a new key."""
     final = job.get("final") or {}
     comparison = run_dir / str(final["comparison"]) if final.get("comparison") else None
     return (str(run_dir), json.dumps(job, sort_keys=True, default=str), _stamp(comparison),
             _stamp(comparison.parent / "results.json") if comparison is not None else None,
-            _stamp(run_dir / "study.yaml"), _stamp(run_dir / PR_RECORD))
+            _stamp(run_dir / "study.yaml"), _stamp(run_dir / PR_RECORD), _stamp(run_dir.parent.parent / "picks.json"))
 
 
 def run_line(root: Path, study: Study | None, run_dir: Path, document_of: DocumentOf | None = None, *,
@@ -2298,7 +2713,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     run gave exactly the starting point's result -- for a bake-off, every
     branch's; `branch`, what `study pr` made for it (`branch_of`); `check_stopped` for a final check
     stopped before it decided.
-    `best_pct` is `verdict.best_so_far`'s figure, `best_says` that figure in words."""
+    `best_pct` is `verdict.best_so_far`'s figure, `best_says` that figure in words; a run that trades
+    measures has neither, and `tradeoff_says` in their place, how many combinations its trade-off has."""
     state = job.get("phase")
     try:
         study = run_study_of(root, run_dir)
@@ -2312,7 +2728,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     document = (document_of(run_dir) or {}) if wants and document_of is not None and (run_dir / "events.jsonl").exists() else {}
     last = ((document.get("health") or {}).get("generation") or {}).get("last_finished")
     facts: dict[str, Any] = {"phase": state, "what": _kind_of(study),
-                             "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
+                             "goal": _card_goal(goal),
                              "rounds": {"done": max(0, int(last)) if isinstance(last, int) else 0,
                                         "planned": int(plan.get("rounds") or 0)}}
     # The best so far as `study status`, the status document and the app's strip all say it.
@@ -2321,6 +2737,17 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
         facts["best_pct"] = pct
         if _best_says(pct, goal):
             facts["best_says"] = _best_says(pct, goal)
+    on = _on_the_trade_off(document.get("progress") or {}) if goal.get("tradeoff") else 0
+    if on:
+        facts["tradeoff_says"] = _tradeoff_says(on)
+    picked = None
+    if goal.get("tradeoff") and study is not None:
+        try:
+            picked = verdict_doc.pick_state(root, run_dir, study, job, _what(study))
+        except Exception:  # noqa: BLE001 - a card must render even for a damaged study
+            picked = None
+        # The study's picks left, whichever run spent them; None when picks.json cannot be read.
+        facts["picks_left"] = ((picked or {}).get("picks") or {}).get("left")
     if state == "queued":
         waiting = _waiting_for(root)
         return {"kind": "queued", "run": run_dir.name, "line": "queued" + (f" · after {waiting}" if waiting else ""),
@@ -2341,9 +2768,14 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             # campaign's window still ends it).
             left, finish_at = _session_left(root, run_dir, job, started, hours, now=now,
                                             timed=not (_rounds_by_hand(plan, study) and not _continued(job)))
+        checking = _checking(job, picked)
+        if checking is not None and _pick_left(checking, plan, job)[0] is not None:  # a pick's own time
+            left, finish_at = _pick_left(checking, plan, job)
         planned = facts["rounds"]["planned"]
         where = ""
-        if state == "check":
+        if checking is not None:
+            where = f" · checking pick {checking.get('ordinal') or checking['n']} of {PICKS_ALLOWED}"
+        elif state == "check":
             where = " · comparing branches" if bakeoff_refs_of(run_dir, job) else " · final check"
         elif isinstance(last, int):
             current = max(1, last + 1)
@@ -2359,6 +2791,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             if pct is not None and pct > 0:
                 # Not "better": nothing claims that before the final check does.
                 line += f" · {_best_says(pct, goal)} so far, not checked yet"
+            elif on:
+                line += f" · {_tradeoff_says(on)} so far, not checked yet"
         facts.update({"left_s": left, "hours": hours, "continued": _continued(job) or bool(job.get("resumed_at")),
                       "finish_at": finish_at,
                       # Which: more time asked for ("Continued: 10 min more"), or a restart after a stop or a
@@ -2381,7 +2815,9 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             facts["branch"] = branch  # what `study pr` made for this run
         if final.get("skipped"):
             reason = str(final["skipped"]).split(":")[0].split(",")[0]  # "the starting point stayed the best"
-            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {reason}", **facts, "decision": "skipped"}
+            # A trade-off whose first point equals the start (`picks.EQUAL`) has a decision of its own: keep.
+            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {reason}", **facts,
+                    "decision": str(final.get("decision") or "skipped")}
             if verdict_doc._not_run(final):
                 # "finished · the search did not run": the card offers Continue, never "nothing better" (J1),
                 # and Home continues it as the Study page does (`continue_h`: the study's hours; fix round 1, M4).
@@ -2403,10 +2839,11 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                       # The range a person is shown (decision 15); None for a comparison written before A1.
                       "range90": verdict_doc.range90_of(summary, str((comparison or {}).get("direction") or "minimize")),
                       "n": int(summary.get("n") or 0)})
-        row = read_on_row(own["levels"]) if isinstance(own.get("levels"), dict) else None
+        row = (read_on_row(own["levels"]) if isinstance(own.get("levels"), dict) else
+               read_on_row(own["measures"]) if isinstance(own.get("measures"), dict) else None)
         if row is not None:
-            # Goals in order of importance: the figures are the level the answer is read on, as the
-            # verdict document's (`numbers_from`); in a goal's own units there is no percent to draw.
+            # Goals in order of importance, and a pick: the figures are the level or the measure the answer is
+            # read on, as the verdict document's (`numbers_from`); in a goal's own units there is no percent.
             percent = row.get("unit") == "percent"
             mean = row.get("mean_difference") if percent else None
             facts.update({"mean": mean if isinstance(mean, (int, float)) else None,
@@ -2415,10 +2852,22 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                           "chance": row.get("chance"), "n": int(row.get("n") or 0)})
             if row.get("kpi") != goal.get("kpi"):
                 mean = None  # "N % lower <the goal>" would name another measure than the one read
+        if final.get("pick") is not None:
+            facts["pick"] = final["pick"]  # a trade-off: its standing pick, whose check this card says
         if same:
             facts.update({"decision": "keep", "mean": None, "ci95": None, "range90": None, "chance": None, "same": True})
             card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · no difference in any run",
                     **facts}
+        elif final.get("pick") is not None:
+            # A pick is judged on several measures: no one figure says it, its line does (`verdict.pick_line`).
+            said, tone = {"use": ("probably better on the terms you set", None),
+                          "worse": ("worse on the held-back cases", "bad")}.get(
+                decision, ("not proven on the held-back cases", "warn"))
+            place = ((comparison or {}).get("pick") or {}).get("ordinal") or final["pick"]  # in words: its place (`ordinal`)
+            left = facts.get("picks_left")
+            more = f" · {left} pick{'s' if left != 1 else ''} left" if isinstance(left, int) and left > 0 else ""
+            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {said} (pick {place}){more}", **facts,
+                    **({"tone": tone} if tone else {})}
         elif decision == "use":
             amount = f": {_pct(mean)} {_better_word(goal['direction'])} {goal['says']}" if isinstance(mean, (int, float)) else ""
             card = {"kind": "finished", "run": run_dir.name, "line": "finished · probably better" + amount, **facts}
@@ -2469,7 +2918,7 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
     except Exception:  # noqa: BLE001 - a card must render even for a damaged study
         pinned, goal = study, {"says": "the goal", "direction": "lower"}
     card = {"kind": "finished", "run": run_dir.name, "line": line, "phase": state, "what": _kind_of(pinned),
-            "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
+            "goal": _card_goal(goal),
             "rounds": {"done": 0, "planned": 0}, "decision": decision, "mean": None, "ci95": None, "range90": None,
             "chance": None, "n": kept.get("cases") or 0, "group": words, "per_group": True}
     if tone:
@@ -2550,16 +2999,30 @@ def _card_verdict(document: dict[str, Any]) -> dict[str, Any]:
 
 def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
     """A new study that starts where this result ends: the same harness,
-    cases and choices, with the best settings as its starting settings."""
+    cases and choices, with the best settings as its starting settings: of a
+    trade-off, those of its standing pick (decision 17 of plan v2-1c)."""
     import copy
 
+    from evolvekit.harness import picks
     from evolvekit.status import build_status
 
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
+    own = run_study_of(root, run_dir)
+    standing = None
+    if own.trades:
+        try:
+            standing = picks.answer(root, run, read=picks.entries(root))
+        except picks.LedgerUnreadable as exc:  # which pick stands is not known: no settings are guessed
+            raise AppError(" ".join(str(exc).split()), 409) from None
+    if standing is not None:
+        values = dict(standing["settings"])
+    else:
+        _chosen(own)
+        _, best = _seed_and_best(run_dir, build_status(run_dir))
+        if best is None:
+            raise AppError("the run has no result to start from", 409)
+        values = dict(best.get("params") or {})
     study = load_study(root)
-    _, best = _seed_and_best(run_dir, build_status(run_dir))
-    if best is None:
-        raise AppError("the run has no result to start from", 409)
     slug = home.create_study(study.harness_id, study.template or None, name or f"{study.name} (next)")
     new_root = home.study_root(slug)
     fresh = copy.deepcopy(study)
@@ -2571,7 +3034,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
             for path in source.iterdir():
                 if path.is_file():
                     (new_root / sub / path.name).write_bytes(path.read_bytes())
-    tuned = {k: v for k, v in (best.get("params") or {}).items() if k in study.tuned_settings()}
+    tuned = {k: v for k, v in values.items() if k in study.tuned_settings()}
     if tuned:
         harness = load_harness(new_root / "harness")
         settings_input = next((n for n, s in harness.inputs.items() if s.provides == "settings"), None)
@@ -2592,7 +3055,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
                 if key in fresh.settings and fresh.settings[key].mode == "tune":
                     fresh.settings[key].start = value
     for key, change in fresh.data.items():  # a data change starts where the result left it
-        value = (best.get("params") or {}).get(key)
+        value = values.get(key)
         if isinstance(value, (int, float)) and change.low <= value <= change.high:
             change.start = float(value)
     fresh.step = 4

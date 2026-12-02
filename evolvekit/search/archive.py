@@ -205,6 +205,12 @@ class Axis:
             parameter=parameter,
         )
 
+    def reset(self) -> None:
+        """Forget what an auto axis has seen; a fixed range is the config's."""
+        if self.auto:
+            self.lo = self.hi = None
+            self.edges = []
+
     def observe(self, value: float) -> bool:
         """Record the range an auto axis has seen. Returns True when it moved."""
         if not self.auto:
@@ -333,6 +339,10 @@ class Archive:
     """Each of those members' values on the auto axes when the edges were cut:
     what `update` compares with, since a re-evaluation changes the member's
     KPIs in place on the object the grid holds."""
+    front: list[str] = field(default_factory=list)
+    """With `evaluate.score.measures`: the ids of the round's trade-off curve
+    that compete, set by the driver when the round opens. They are parents
+    beside the elites (`parents`). Empty in any other run."""
 
     # -- construction ----------------------------------------------------
 
@@ -474,6 +484,19 @@ class Archive:
             )
         return Placement(coord=coord, inserted=True)
 
+    def rebuild(self, candidates: Iterable[Candidate]) -> None:
+        """Every score has moved (a round of `evaluate.score.measures` opened):
+        the cells, members and axis edges are built again from `candidates`, in
+        their order, as `from_records` builds them from the rows. The lineage,
+        the pressure and the novelty counts are no matter of scores and stay."""
+        for axis in self.axes:
+            axis.reset()
+        self.cells, self.members = {}, {}
+        self.rebinned_at, self.fitted, self.fitted_values = 0, [], {}
+        for candidate in candidates:
+            candidate.cell = None
+            self.add(candidate)
+
     def update(self, candidate: Candidate) -> None:
         """A member's fitness changed (its runs pooled with a re-evaluation):
         every member is placed again with the elite rule (`_rebin`), as on a
@@ -560,6 +583,14 @@ class Archive:
         ]
         return sorted(found, key=lambda c: (-(c.fitness or 0.0), c.id))
 
+    def parents(self) -> list[Candidate]:
+        """The elites, then the members of the round's curve (`front`) that are
+        no elite: a combination beaten in its cell under this round's balance
+        may be the curve's best under another."""
+        found = self.elites()
+        taken = {c.id for c in found}
+        return found + [self.members[i] for i in self.front if i in self.members and i not in taken]
+
     def top(self, k: int | None = None) -> list[Candidate]:
         limit = self.top_k if k is None else k
         ranked = sorted(
@@ -610,8 +641,9 @@ class Archive:
         return weights
 
     def sample_parents(self, count: int, rng: random.Random) -> list[Candidate]:
-        """`count` parents drawn from the elites, with replacement."""
-        pool = self.elites()
+        """`count` parents drawn from `parents()` (the elites when there is no
+        front), with replacement."""
+        pool = self.parents()
         if not pool:
             return []
         weights = self.weights(pool)
@@ -620,15 +652,17 @@ class Archive:
     def sample_inspirations(
         self, parent: Candidate, count: int, rng: random.Random
     ) -> list[Candidate]:
-        """Up to `count` elites from cells *other* than the parent's."""
+        """Up to `count` of `parents()` from cells *other* than the parent's,
+        or on the front."""
         if count <= 0:
             return []
         parent_coord = tuple(parent.cell) if parent.cell else None
+        on_front = set(self.front)
         pool = [
             c
-            for c in self.elites()
+            for c in self.parents()
             if c.id != parent.id
-            and (parent_coord is None or tuple(c.cell or ()) != parent_coord)
+            and (parent_coord is None or tuple(c.cell or ()) != parent_coord or c.id in on_front)
         ]
         if not pool:
             return []

@@ -6,7 +6,8 @@ Every key is read from what the run already says: its status document
 (`evolvekit/status.py`), the cached reading of its event log (`tries.reading_of`,
 one pass, shared with the digest and the combinations), the combinations
 document (`combinations.core`) and, during the final check, the check's own
-folder `confirm/final/`, which has its own lock, heartbeat and events. The
+folder `confirm/final/` (of a pick of a trade-off its own, `confirm/pick-<n>/`:
+`job.json`'s `check.label`), which has its own lock, heartbeat and events. The
 check's status document and reading are the same functions over that folder.
 
 **Seconds** (`timeline`, `time.now_s`, `life.last_s`, `best.found`,
@@ -19,7 +20,8 @@ of an earlier check that had its answer or that more search followed
 (`last_check`). A run whose process died, or that was resumed and has not
 written an event yet, is counted up to its last event.
 
-**`eta`** is the run's one end time (`end_of`), the final check counted, and how sure it is. `time.left_s`,
+**`eta`** is the run's one end time (`end_of`), the final check counted, and how sure it is (a study that trades
+measures plans no check after its search but the search's own first pick's: `_Now.plans_check`). `time.left_s`,
 `time.left` and `time.finish_at` of the status route and of Home's card are that same end. `_Now._ahead` simulates
 the search from here: the round in progress, at least as long as its stage still needs, then rounds as long as the
 median of the finished ones (`m`; before the first, the plan's), none of which the search's own time rule would not
@@ -84,6 +86,8 @@ from evolvekit.app import combinations, jobs, scheduler, tries, verdict
 from evolvekit.confirm import BASELINE
 from evolvekit.harness import HarnessError
 from evolvekit.harness.execute import GROUPS, hours_end, read_job
+from evolvekit.harness.picks import LedgerUnreadable
+from evolvekit.harness.picks import entries as picks_of_study
 from evolvekit.harness.plan import CHECK_SEEDS, converged
 from evolvekit.status import heartbeat_stale, life_note, round_spread_s
 from evolvekit.stopping import STOP_REQUEST
@@ -264,7 +268,7 @@ class _Now:
         self.bakeoff = jobs.bakeoff_refs_of(run_dir, job) is not None
         checking = self.live and (self.bakeoff or jobs.in_check(run_dir, self.phase))
         self.searching = self.live and not checking
-        final = run_dir / "confirm" / "final"
+        final = run_dir / "confirm" / jobs._check_label(job)  # noqa: SLF001 - a pick's check has its own folder
         has_check = (final / "events.jsonl").is_file()
         # The check is what runs now (or is launched: a bake-off, a check run again), or what the run was in when it ended short of its answer.
         self.in_check = checking or self._ended_in_check()
@@ -283,6 +287,23 @@ class _Now:
         self.search_s = 0.0 if self.bakeoff else self.reading.active_s if elapsed is None else elapsed
         self.now_s = self.search_s + (self._check_s() if self.checked else 0.0)
         self.note = self._note()
+
+    @cached_property
+    def plans_check(self) -> bool:
+        """Whether a final check is planned after the search: of a study with held-back cases. A study that trades
+        measures ends after its search, its check being of a point someone picks; only the search's own first pick
+        (`pick` bend or levels, `execute._first_pick`) is checked in its job, as a final check is, and only by a
+        run with no pick of its own yet: one continued after picks picks nothing itself."""
+        if not self.study.test:
+            return False
+        if not getattr(self.study, "trades", False):
+            return True
+        if getattr(self.study, "pick", "") not in ("bend", "levels"):
+            return False
+        try:
+            return not any(entry.get("run") == self.run_dir.name for entry in picks_of_study(self.root))
+        except (LedgerUnreadable, OSError):
+            return False  # the engine's pick is refused, and nothing is checked
 
     @cached_property
     def table(self) -> dict[str, Any] | None:
@@ -545,6 +566,8 @@ class _Now:
             return None
         length = _num(self.plan.get("final_check_s"))
         if not self.checked:
+            if not self.plans_check:  # a trade-off that waits for a pick: no check follows its search
+                return None
             end = None if length is None else search_end + length + self._added_s(search_end + length) / 2
             return {"check": True, "start_s": search_end, "end_s": end, "state": "planned", "runs_done": None,
                     "runs_planned": None}
@@ -630,7 +653,7 @@ class _Now:
             spread = added / 2 + CHECK_OFF * (read - self.now_s)
         else:
             ahead = self._ahead
-            check_s = (_num(self.plan.get("final_check_s")) or 0.0) if self.study.test else 0.0
+            check_s = (_num(self.plan.get("final_check_s")) or 0.0) if self.plans_check else 0.0
             search_s = ahead.over
             if ahead.cut:
                 ends = self._at(search_s)

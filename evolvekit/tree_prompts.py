@@ -287,7 +287,7 @@ def tree_messages(
                    f"(this parent is {current - best_score:+.6g} against it).\n")
     user = (
         f"{shown}\n"
-        f"## How it scored\n{_score_breakdown(result, parent)}\n"
+        f"## How it scored\n{_score_breakdown(result, parent, kept=config.evaluate.kept_kpis)}\n"
         f"{_feedback_section(result, parent)}{context}{_refusal_section(refusals)}"
         f"{_inspiration_section(inspirations, prefix)}{_scratchpad_section(scratchpad)}{_ledger_section(ledger)}\n"
         f"## Your task\n{instruction}\n\n{fmt}"

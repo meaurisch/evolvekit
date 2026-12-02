@@ -13,13 +13,16 @@
   function checked(s) { var f = s.final || {}; return !(f.state === "missing" || f.state === "skipped" || f.state === "stopped"); }
   function answer(s) {
     var f = s.final || {}, kind = sideKind(s);
+    if (!checked(s) && (s.goal || {}).tradeoff) return [kind, "No point of the trade-off has been checked", EK.keepWords({ what: s.what }) + " for now."];
     if (!checked(s)) {
       return [kind, (s.improvement_pct != null ? EK.capital(EK.better(s.improvement_pct)) : "A number") + ", not checked", "On its own study cases"];
     }
     // No run told the change from today's: the verdict's own line, and no figure.
     if (f.state === "same") return [kind, f.line, EK.keepWords({ what: s.what }) + "."];
     var w = EK.answerWords({ decision: f.decision, mean: f.mean, ci95: f.ci95, chance: f.chance, what: s.what, goal: s.goal });
-    var sub = (EK.capital(EK.chanceWords(f.chance, f.posterior)) || "") + (f.n ? (f.chance != null ? " · " : "") + EK.plural(f.n, "held-back case") : "");
+    // A pick's chance in the server's own words (`chance_words`, at its comparison's own level), never the 95 % rule's.
+    var chance = EK.isPick(f) ? EK.pickChance(f) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
+    var sub = chance + (f.n ? (chance ? " · " : "") + EK.plural(f.n, "held-back case") : "");
     return [kind, w.head, sub];
   }
   function overlap(a, b) { return a && b && a[0] <= b[1] && b[0] <= a[1]; }
@@ -42,15 +45,19 @@
   function verdictHead(d) {
     var A = d.a, B = d.b, ka = sideKind(A), kb = sideKind(B);
     if (!d.same_goal) return ["Compare · different goals", "Different goals: no winner", "Each gain is against its own starting point."];
-    if (checked(A) && !checked(B)) return ["Compare · one side unchecked", "Only A has a final check", "B’s number may not hold on new cases."];
-    if (!checked(A) && checked(B)) return ["Compare · one side unchecked", "Only B has a final check", "A’s number may not hold on new cases."];
-    if (!checked(A) && !checked(B)) return ["Compare · not checked", "Neither has a final check", "Both numbers are on their own cases."];
+    if (checked(A) && !checked(B)) return ["Compare · one side unchecked", "Only A has a final check", (B.goal || {}).tradeoff ? "No point of B’s trade-off has been checked." : "B’s number may not hold on new cases."];
+    if (!checked(A) && checked(B)) return ["Compare · one side unchecked", "Only B has a final check", (A.goal || {}).tradeoff ? "No point of A’s trade-off has been checked." : "A’s number may not hold on new cases."];
+    if (!checked(A) && !checked(B)) return ["Compare · not checked", "Neither has a final check", (A.goal || {}).tradeoff && (B.goal || {}).tradeoff ? "No point of either trade-off has been checked."
+      : (A.goal || {}).tradeoff || (B.goal || {}).tradeoff ? "The other number is on its own cases." : "Both numbers are on their own cases."];
     var both = ka === kb ? (ka === "use" ? "both say use it" : ka === "keep" ? "both say keep" : "both say the same") : null;
     var ra = EK.shownRange(A.final), rb = EK.shownRange(B.final), fa = ra && ra.slice(1, 3), fb = rb && rb.slice(1, 3);
     if (both && overlap(fa, fb)) return ["Compare · same goal", "About the same: " + both, "Their ranges overlap."];
     if (fa && fb && !overlap(fa, fb)) return ["Compare · same goal", (fa[0] > fb[1] ? "A" : "B") + " did better", "Their ranges do not overlap."];
     return ["Compare · same goal", "A says " + (ka === "use" ? "use it" : ka) + ", B says " + (kb === "use" ? "use it" : kb), "Read each range below."];
   }
+
+  /** The goal and its way; a trade-off's measures each have their own. */
+  function goalText(g) { return EK.capital(g.says) + (g.tradeoff ? ": a trade-off" : ", " + g.direction); }
 
   function changes(s) {
     var ch = (s.changes || []).filter(function (c) { return c.changed; });
@@ -164,7 +171,7 @@
       EK.mount(main, html`<div class="page"><div class="page-inner">${EK.titleBlock(head[0], head[1], head[2])}
         <div class="compare-head wide-only"><span></span>${title(A, "A")}${title(B, "B")}</div>
         <div class="phone-only">${title(A, "A")}${title(B, "B")}</div>
-        ${EK.compareRow("Goal", html`<p class="type-small">${EK.capital(A.goal.says)}, ${A.goal.direction}</p>`, html`<p class="type-small">${EK.capital(B.goal.says)}, ${B.goal.direction}</p>`,
+        ${EK.compareRow("Goal", html`<p class="type-small">${goalText(A.goal)}</p>`, html`<p class="type-small">${goalText(B.goal)}</p>`,
           !d.same_goal ? EK.notice("warning", "Different goals: the numbers do not compare.") : "")}
         ${EK.compareRow("Answer", EK.verdictLine(aa[0], aa[1], aa[2]), EK.verdictLine(ab[0], ab[1], ab[2]))}
         ${EK.compareRow(rangeLabel(A, B), range(A), range(B))}

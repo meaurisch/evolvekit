@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-from evolvekit.harness.plan import Plan, make_plan
+from evolvekit.harness.plan import Plan, make_plan, plan_notes
 
 
 def _plan(**kwargs):
@@ -560,3 +560,276 @@ def test_a_search_gaining_a_quarter_noise_sd_a_round_is_called_converged_in_over
     rate, se = _settled_rate(0.25)
     print(f"0.25 sd a round called settled: {rate:.2%} +- {se:.2%}")
     assert rate > 0.70
+
+
+# -- a trade-off study settles when its curve stops growing ---------------------
+
+def _curve(g, changed, *, big_steps=0, legacy=False, flat=None):
+    """A round of a study that trades measures: no best, and whether it added to the curve."""
+    from evolvekit.harness.plan import RoundRecord
+
+    return RoundRecord(g, 10.0, 1.0, 8, None, None, 1.0, None, None, legacy, big_steps=big_steps, curve_changed=changed,
+                       flat_generations=flat)
+
+
+def _curves(*flags):
+    return [_curve(g, flag) for g, flag in enumerate(flags)]
+
+
+def test_a_trade_off_s_round_is_flat_when_it_adds_nothing_to_the_curve():
+    from evolvekit.harness.plan import converged
+
+    got = converged(_curves(True, True, False, False, False), planned_rounds=6)
+    assert got.converged and (got.flat_rounds, got.window) == (3, 3)
+    assert got.reason == "converged: no round added to the trade-off for 3 rounds"
+    growing = converged(_curves(True, True, True, True, True, True), planned_rounds=6)
+    assert not growing.converged and growing.flat_rounds == 0 and growing.reason == "", "no best is no flat round"
+    broken = converged(_curves(True, False, False, True, False), planned_rounds=6)
+    assert not broken.converged and broken.flat_rounds == 1
+    assert converged(_curves(True, False, False, False), planned_rounds=6).converged, "nothing but the starting point"
+    assert not converged(_curves(True), planned_rounds=6).converged
+
+
+@pytest.mark.parametrize("measures, planned, window", [(2, 6, 3), (2, 12, 4), (3, 6, 4), (3, 12, 4), (2, 30, 10), (3, 30, 10)])
+def test_the_window_holds_a_full_turn_of_the_first_balances(measures, planned, window):
+    from types import SimpleNamespace
+
+    from evolvekit.harness.execute import _min_rounds
+    from evolvekit.harness.plan import converged
+
+    config = SimpleNamespace(evaluate=SimpleNamespace(score=SimpleNamespace(measures=("m",) * measures)))
+    least = _min_rounds(config)
+    assert least == measures + 1
+    flat = _curves(True, *[False] * window)
+    assert converged(flat, planned_rounds=planned, min_rounds=least).window == window
+    assert converged(flat, planned_rounds=planned, min_rounds=least).converged
+    assert not converged(flat[:-1], planned_rounds=planned, min_rounds=least).converged
+
+
+def test_a_study_of_one_measure_keeps_its_window():
+    from types import SimpleNamespace
+
+    from evolvekit.harness.execute import _min_rounds
+    from evolvekit.harness.plan import CONVERGE_MIN_ROUNDS, converged
+
+    assert _min_rounds(SimpleNamespace(evaluate=SimpleNamespace(score=SimpleNamespace(measures=())))) == 3
+    assert _min_rounds(SimpleNamespace()) == CONVERGE_MIN_ROUNDS == 3
+    assert _rec(1, 0.5).curve_changed is None, "a round of one measure says nothing of a curve"
+    flat = [_rec(0, 0.0)] + [_rec(g, 0.5) for g in range(1, 4)]
+    assert converged(flat, planned_rounds=6, min_rounds=3) == converged(flat, planned_rounds=6)
+
+
+def test_a_round_that_does_not_say_whether_the_curve_grew_is_not_flat():
+    """Nothing is called flat from missing data: such a round starts the count again."""
+    from evolvekit.harness.plan import converged
+
+    assert converged(_curves(True, False, None, False, False), planned_rounds=6).flat_rounds == 2
+    assert not converged(_curves(True, False, False, None), planned_rounds=6).converged
+    flat = _curves(True, False, False, False, False)
+    assert converged(flat, planned_rounds=6).converged
+    old = [*flat[:3], _curve(3, False, legacy=True), flat[4]]
+    assert not converged(old, planned_rounds=6).converged, "a round from before A4 among the last `window`"
+    earlier = [_curve(0, None, legacy=True), _curve(1, None, legacy=True), *flat[2:]]
+    assert converged(earlier, planned_rounds=6).converged, "only the last `window` rounds are read"
+
+
+def test_a_settled_trade_off_waits_for_its_big_steps():
+    from evolvekit.harness.plan import converged
+
+    flat = _curves(True, True, False, False, False)
+    assert not converged(flat, planned_rounds=6, min_big_steps=1).converged
+    tried = [*flat[:3], _curve(3, False, big_steps=1), flat[4]]
+    assert converged(tried, planned_rounds=6, min_big_steps=1).converged
+    before = [flat[0], _curve(1, True, big_steps=1), *flat[2:]]
+    assert not converged(before, planned_rounds=6, min_big_steps=1).converged, "it came before the curve last grew"
+
+
+def _lost(lost, *flags):
+    """The records of a run whose rounds had these flags, without the round `lost`; each says the driver's own flat count."""
+    records, flat = [], 0
+    for g, flag in enumerate(flags):
+        flat = 0 if flag else flat + 1
+        records.append(_curve(g, flag, flat=flat))
+    return [r for r in records if r.generation != lost]
+
+
+def _settles_at(records):
+    from evolvekit.harness.plan import converged
+
+    asked = range(1, records[-1].generation + 1)
+    return next((g for g in asked if any(r.generation == g for r in records)
+                 and converged([r for r in records if r.generation <= g], planned_rounds=6).converged), None)
+
+
+def test_a_lost_round_never_makes_a_trade_off_settle_early():
+    """A run killed between a round's rows and its `generation_finished` has no record of the round."""
+    from evolvekit.harness.plan import converged
+
+    got = converged(_lost(4, True, True, False, False, True, False), planned_rounds=6)
+    assert not got.converged and got.flat_rounds == 1, "round 4 added to the curve: one flat round, not three"
+    silent = [_curve(g, flag) for g, flag in ((0, True), (1, True), (2, False), (3, False), (5, False))]
+    got = converged(silent, planned_rounds=6)
+    assert not got.converged and got.flat_rounds == 0, "a record that says no count: the round after the gap is not flat"
+    assert converged([*silent, _curve(6, False), _curve(7, False)], planned_rounds=6).flat_rounds == 2
+    assert not converged(_lost(1, True, True, False, False), planned_rounds=6).converged
+    # A count a record cannot have earned is not believed.
+    high = [_curve(0, True), _curve(1, True), _curve(3, False, flat=9)]
+    assert converged(high, planned_rounds=6).flat_rounds == 2
+
+
+@pytest.mark.parametrize("lost", [1, 2, 3, 4, 5, 6, 7])
+def test_a_lost_round_settles_a_trade_off_at_most_one_round_later(lost):
+    flags = (True, True, False, True, False, False, False, False, False)
+    assert _settles_at(_lost(None, *flags)) == 6
+    assert _settles_at(_lost(lost, *flags)) == (7 if lost == 6 else 6)
+
+
+def test_the_big_steps_of_a_round_before_a_gap_that_grew_the_curve_do_not_count():
+    from evolvekit.harness.plan import converged
+
+    flat = [_curve(0, True), _curve(1, False, big_steps=1, flat=1), _curve(3, False, flat=3), _curve(4, False, flat=4)]
+    assert converged(flat, planned_rounds=6, min_big_steps=1).converged, "nothing grew in round 2"
+    grew = [_curve(0, True), _curve(1, False, big_steps=1, flat=1), *[_curve(g, False, flat=g - 2) for g in (3, 4, 5)]]
+    assert converged(grew, planned_rounds=6).converged and not converged(grew, planned_rounds=6, min_big_steps=1).converged
+
+
+def test_a_study_of_one_measure_counts_over_a_lost_round_as_before():
+    from evolvekit.harness.plan import converged
+
+    assert converged([_rec(0, 0.0), _rec(1, 0.5), _rec(3, 0.5), _rec(4, 0.5)], planned_rounds=6).flat_rounds == 3
+
+
+def _traded(generation, changed):
+    return {"type": "generation_finished", "session": "s", "ts": f"2026-11-30T10:{generation:02d}:00+00:00",
+            "generation": generation, "duration_s": 60.0, "breed_s": 5.0, "adopted": False, "children": 4,
+            "round_best": None, "best_fitness": None, "noise_sd": 0.5, "big_steps": 0, "balance_round": generation,
+            "curve": 3, "curve_changed": changed}
+
+
+def test_a_round_s_record_says_whether_the_curve_grew():
+    from evolvekit.harness.plan import round_records
+
+    events = [_traded(0, True), _traded(1, False), _traded(2, None), _traded(3, 1), _traded(1, True)]
+    records = round_records(events)
+    assert [r.curve_changed for r in records] == [True, True, None, None], "the last event of a round counts"
+    assert not any(r.legacy for r in records) and [r.best for r in records] == [None] * 4
+    assert [r.curve_changed for r in round_records([_finished(1, "01:40")])] == [None]
+
+
+def test_the_round_hook_ends_a_trade_off_that_has_settled_and_no_other(tmp_path):
+    from dataclasses import replace
+
+    from evolvekit.harness.execute import Job, _round_hook, read_job
+
+    plan = replace(Plan.fixed(children=4, generations=8), search_s=3600.0)  # 6 rounds planned
+
+    def asked(name, flags, **kw):
+        (tmp_path / name).mkdir()
+        _events(tmp_path / name / "events.jsonl", [_traded(g, flag) for g, flag in enumerate(flags)])
+        job = Job(tmp_path / name, run_id="r", study="s", plan={"rounds": 6, "search_s": 3600.0})
+        return _round_hook(tmp_path / name, job, plan, log=lambda _m: None, **kw)(len(flags) - 1), job
+
+    said, _ = asked("growing", [True] * 6, min_rounds=3)
+    assert said is None, "a round without a best is no flat round"
+    said, _ = asked("two", [True, True, False, False, False], min_rounds=3)
+    assert said == "converged: no round added to the trade-off for 3 rounds"
+    search = read_job(tmp_path / "two")["search"]
+    assert (search["converged"], search["flat_rounds"], search["window"]) == (True, 3, 3)
+    said, job = asked("three", [True, True, False, False, False], min_rounds=4)
+    assert said is None and "search" not in job.state
+    said, job = asked("three-more", [True, False, False, False, False], min_rounds=4)
+    assert said == "converged: no round added to the trade-off for 4 rounds" and job.state["search"]["window"] == 4
+    # The study's config says that it trades measures, whatever its records say.
+    said, job = asked("unsaid", [None] * 6, min_rounds=3, traded=True)
+    assert said is None and "search" not in job.state
+
+
+def test_the_round_hook_says_nothing_of_a_trade_off_whose_last_round_is_not_on_record(tmp_path):
+    """Round 5 was recorded, and its event was not: whether it added to the curve is not known."""
+    from dataclasses import replace
+
+    from evolvekit.harness.execute import Job, _round_hook
+
+    plan = replace(Plan.fixed(children=4, generations=8), search_s=3600.0)
+    _events(tmp_path / "events.jsonl", [_traded(g, flag) for g, flag in enumerate([True, True, False, False, False])])
+    job = Job(tmp_path, run_id="r", study="s", plan={})
+    hook = _round_hook(tmp_path, job, plan, traded=True, log=lambda _m: None)
+    assert hook(5) is None and "search" not in job.state
+    assert hook(4) == "converged: no round added to the trade-off for 3 rounds"
+
+
+def _on_an_outward_curve(radius, depth=0.0):
+    """Two measures: a random point of a quarter circle around the starting point, or up to about `depth` inside it."""
+    def truth(rng, number):
+        angle = rng.uniform(0, math.pi / 2)
+        reach = radius * (1 - (abs(rng.gauss(0, depth)) if depth else 0.0))
+        return reach * math.cos(angle), reach * math.sin(angle)
+
+    return truth
+
+
+@pytest.mark.slow
+def test_how_often_a_trade_off_study_is_called_settled(monkeypatch, tmp_path):
+    """The rates `docs/reference.md` gives (its other cells are this simulation's too), each printed with its SE: 1000
+    made-up studies a cell (the reference's: 2000) through the book and `converged` (`test_balance.settled_share`). 8 combinations a round with
+    full data and a known noise, but where a cell says otherwise; beside a cell, what its bounds were set from (2000 studies)."""
+    from test_balance import settled_share
+
+    two, three, trials = ("a", "b"), ("a", "b", "c"), 1000
+    cells = [
+        # what, its arguments, the least and the most the share may be
+        ("flat, two measures, 6 rounds", dict(kpis=two, rounds=6, drift=(0, 0)), 0.90, 1.0),  # 97.2 % (8000 studies)
+        ("flat, three measures, 6 rounds", dict(kpis=three, rounds=6, drift=(0,) * 3), 0.70, 0.83),  # 76.5 %
+        ("flat, three measures, 12 rounds", dict(kpis=three, rounds=12, drift=(0,) * 3), 0.95, 1.0),  # 100 %
+        ("+1 sd a round on both, 6 rounds", dict(kpis=two, rounds=6, drift=(1, 1)), 0.0, 0.06),  # 0.4 %
+        ("+0.5 sd a round on both, 6 rounds", dict(kpis=two, rounds=6, drift=(0.5, 0.5)), 0.25, 0.45),  # 33.8 %
+        ("+1 sd a round on one of two, 12 rounds", dict(kpis=two, rounds=12, drift=(1, 0)), 0.0, 0.08),  # 1.2 %
+        ("flat, two measures, 6 rounds, 2 degrees of freedom", dict(kpis=two, rounds=6, drift=(0, 0), df=2), 0.83, 0.92),  # 87.4 %
+        ("+1 sd a round on one of two, 12 rounds, 2 degrees of freedom",
+         dict(kpis=two, rounds=12, drift=(1, 0), df=2), 0.01, 0.08),  # 4.9 % (21 500 studies)
+        ("+1 sd a round on one of two, 6 rounds, 2 degrees of freedom, 2 a round",
+         dict(kpis=two, rounds=6, drift=(1, 0), df=2, each=2), 0.20, 0.32),  # 26.0 %
+        ("random points of a curve of 10 sd, two measures, 12 rounds",
+         dict(kpis=two, rounds=12, drift="arc10", truth=_on_an_outward_curve(10)), 0.95, 1.0),  # 98.9 %
+        ("no noise, at most 20 % or so inside a smooth curve, two measures, 6 rounds, 2 a round",
+         dict(kpis=two, rounds=6, drift="depth 0.2", truth=_on_an_outward_curve(1, 0.2), sd=0.0, each=2), 0.0, 0.05),  # 1.1 %
+    ]
+    for what, how, least, most in cells:
+        share = settled_share(monkeypatch, tmp_path, trials=trials, **how)
+        print(f"{what}: called settled {share:.2%} +- {math.sqrt(share * (1 - share) / trials):.2%}")
+        assert least <= share <= most, what
+
+
+def test_the_plan_of_a_trade_off_keeps_the_check_s_time_and_promises_none():
+    now = datetime(2026, 11, 8, 5, 38)
+    one, traded = make_plan(**{**GATE, "test": 1}), make_plan(**{**GATE, "test": 1}, traded=True)
+    assert "a final check on 1 held-back case with " in one.summary(now) and one.summary(now).endswith(THIN.replace("2 held-back cases", "1 held-back case"))
+    said = traded.summary(now)
+    assert "kept for checking a point you pick on 1 held-back case (no point is checked yet); done around" in said
+    assert make_plan(**{**GATE, "test": 1}, traded=True, pick="wait").summary(now) == said
+    assert "final check" not in said and "unlikely" not in said and traded.notes == [] == traded.to_json()["notes"]
+    assert {**one.to_json(), "notes": []} == traded.to_json(), "the numbers are the same, and no key is new"
+    assert "no point can be checked (no case is held back)" in make_plan(**{**GATE, "test": 0}, traded=True).summary(now)
+    assert plan_notes(1) and plan_notes(1, traded=True) == []
+
+
+@pytest.mark.parametrize("pick", ["bend", "levels"])
+def test_the_plan_of_a_trade_off_whose_search_picks_first_says_its_final_check(pick):
+    """Task 6: a search that picks its first point itself checks it at the end, and hears the notes a check hears."""
+    now = datetime(2026, 11, 8, 5, 38)
+    one, picked = make_plan(**{**GATE, "test": 1}), make_plan(**{**GATE, "test": 1}, traded=True, pick=pick)
+    said = picked.summary(now)
+    assert f"a final check of the point picked on 1 held-back case with {one.check_seeds} runs each (≈ " in said, said
+    assert "kept for" not in said and "no point is checked yet" not in said
+    assert picked.notes == one.notes == plan_notes(1, traded=True, pick=pick) != []
+    assert picked.to_json() == one.to_json(), "the numbers are the same, and no key is new"
+    assert "no point can be checked (no case is held back)" in make_plan(**{**GATE, "test": 0}, traded=True,
+                                                                         pick=pick).summary(now)
+
+
+def test_a_blocked_plan_of_a_trade_off_holds_back_cases_for_a_point():
+    blocked = {"training": 1, "test": 40, "runs_per_case": 1, "time_limit_s": 60, "hours": 0.5, "workers": 1}
+    one, traded = make_plan(**blocked), make_plan(**blocked, traded=True)
+    assert any(way.endswith("for the final check.") for way in one.ways_out)
+    assert [way.replace("for the final check.", "to check a point on.") for way in one.ways_out] == list(traded.ways_out)
+    assert "final check" not in traded.summary()

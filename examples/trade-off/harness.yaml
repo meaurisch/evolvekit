@@ -1,0 +1,146 @@
+# The trade-off harness: a made-up delivery planner whose measures pull against
+# each other, to see a study that ends with a curve instead of one answer. The
+# planner is part of the harness (kit/planner.py). See README.md.
+harness: 1
+id: trade-off
+version: 1.0.0
+title: Deliveries (trade-off)
+summary: A made-up delivery planner where a faster day costs more, to try a trade-off study on in seconds.
+
+application:
+  kind: python
+  label: Any Python
+  help: The planner comes with the harness, so any Python will do, for example the one that runs evolvekit.
+
+cases:
+  label: day of deliveries
+  formats: [.json]
+  describe: >
+    A JSON file with the day's orders, `"orders": [{"x": ..., "y": ..., "size": ..., "ready_min": ...}, ...]`:
+    kilometres east and north of the depot, the size, and the minute of the day it is ready.
+
+time_limit: {accepts: false, default_s: 30}
+seeds: true
+
+settings:
+  vehicles:
+    type: int
+    low: 2
+    high: 20
+    default: 5
+    label: Vehicles
+    group: Fleet
+    help: How many vehicles drive the day.
+    explain: >
+      More vehicles finish the day sooner, so there are more deliveries per hour, and every vehicle
+      costs a fixed amount, driven or not.
+    recommended: 1
+  batch:
+    type: float
+    low: 1.0
+    high: 10.0
+    default: 3.0
+    label: Load per trip
+    group: Trips
+    help: The most one trip takes along, in order sizes.
+    explain: >
+      Fuller trips drive fewer kilometres. The orders that were ready first wait for the last one of
+      their trip, and the last drop of a full trip is late.
+    recommended: 2
+  detour:
+    type: float
+    low: 0.0
+    high: 1.0
+    default: 0.25
+    label: Detour allowed
+    group: Trips
+    help: How far from the trip's first order another one may lie, from 0 (only the same direction) to 1 (anywhere).
+    explain: >
+      A share of a half turn around the depot. A small value makes short, pointed trips that stay
+      half empty; a large one fills trips and makes each of them longer.
+    recommended: 3
+  buffer_min:
+    type: float
+    low: 0.0
+    high: 30.0
+    default: 4.0
+    label: Time to load
+    group: Trips
+    help: The minutes a vehicle stands at the depot before a trip.
+    explain: >
+      A van that is loaded in a hurry is slow to unload at every stop. A few minutes save time on the
+      whole trip; many only let everyone wait.
+    recommended: 4
+
+tables:
+  orders:
+    source: request
+    describe: One row per order of the day.
+    columns:
+      order_id: {type: int, describe: "The order's number within the case, from 1"}
+      x: {type: float, unit: km, private: true, describe: East of the depot}
+      y: {type: float, unit: km, private: true, describe: North of the depot}
+      size: {type: float, describe: How much of a trip's load it takes}
+      ready_min: {type: float, unit: min, describe: When it can leave the depot}
+  trips:
+    source: solution
+    describe: One row per trip.
+    columns:
+      trip_id: {type: int, describe: "The trip's number, from 1"}
+      vehicle: {type: int, describe: "The vehicle that drives it, from 1"}
+      start_min: {type: float, unit: min, describe: When it leaves the depot}
+      end_min: {type: float, unit: min, describe: When it is back}
+      km: {type: float, unit: km, describe: How far it drives}
+  drops:
+    source: solution
+    describe: One row per order, as it is dropped.
+    columns:
+      order_id: {type: int, describe: The order dropped}
+      trip_id: {type: int, describe: The trip it rides on}
+      waited_min: {type: float, unit: min, describe: From ready to dropped}
+  summary:
+    source: solution
+    describe: One row about the whole day.
+    columns:
+      deliveries: {type: int, describe: Orders dropped}
+      day_hours: {type: float, unit: h, describe: From the start of the day until the last vehicle is back}
+      km: {type: float, unit: km, describe: How far all vehicles drive}
+      cost: {type: float, unit: EUR, describe: "What the day costs: vehicles, kilometres and hours on the road"}
+
+kpis:
+  deliveries_per_hour:
+    label: Deliveries per hour
+    direction: higher
+    positive: true
+    help: Orders dropped per hour of the day, until the last vehicle is back.
+    sql: "SELECT deliveries / day_hours FROM summary"
+  cost:
+    label: Cost
+    unit: EUR
+    direction: lower
+    positive: true
+    help: "What the day costs: vehicles, kilometres and hours on the road."
+    sql: "SELECT cost FROM summary"
+  waiting_h:
+    label: Waiting
+    unit: h
+    direction: lower
+    help: The hours orders wait beyond one hour each, added up.
+    sql: "SELECT TOTAL(MAX(waited_min - 60, 0)) / 60 FROM drops"
+  km:
+    label: Kilometres
+    unit: km
+    direction: lower
+    positive: true
+    help: How far all vehicles drive.
+    sql: "SELECT km FROM summary"
+
+exports:
+  settings_json: {label: Planner settings (JSON), for: settings}
+
+defaults:
+  time_per_case_s: 30
+  retries: 0
+  budget_hours: 0.1
+  test_share: 0.3
+  runs_per_case: 1

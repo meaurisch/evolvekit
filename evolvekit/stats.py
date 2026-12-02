@@ -270,6 +270,14 @@ class Posterior:
             return self.mu - _t90(self.df) * self.scale
         raise ValueError(f"tail must be 0.025 or 0.05, got {tail}")
 
+    def bound(self, level: float) -> float:
+        """The value the true mean gain is above with probability `level`,
+        any level in (0, 1): its `1 - level` quantile, `mu - t_df(level) *
+        scale` (`t_quantile`). `quantile_low(0.05)` is `bound(0.95)`."""
+        if self.scale == 0:
+            return self.mu
+        return self.mu - t_quantile(level, self.df) * self.scale
+
     def interval95(self) -> tuple[float, float]:
         """The central 95 % credible interval of the true mean gain."""
         half = _t95(self.df) * self.scale

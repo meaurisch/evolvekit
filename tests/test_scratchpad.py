@@ -48,6 +48,15 @@ def test_notes_are_trimmed_to_the_line_budget_and_cached(tmp_path):
     assert Scratchpad(tmp_path, every=1).text.endswith(f"line {SCRATCHPAD_LIMIT - 1}\n")
 
 
+def test_notes_kept_with_a_heading_keep_it_first_and_the_line_budget(tmp_path):
+    pad = Scratchpad(tmp_path, every=1)
+    stored = pad.store("\n".join(f"line {i}" for i in range(200)), generation=5, heading="Written in round 5")
+    assert stored.splitlines()[:2] == ["Written in round 5", "line 0"] and len(stored.splitlines()) == SCRATCHPAD_LIMIT
+    assert pad.path.read_text(encoding="utf-8").startswith("<!-- refreshed at generation 5 -->\nWritten in round 5\nline 0\n")
+    pad.store("a\nb", generation=6)
+    assert pad.path.read_text(encoding="utf-8") == "<!-- refreshed at generation 6 -->\na\nb\n"
+
+
 def test_the_digest_never_contains_source_code(tmp_path):
     config = load_config(EXAMPLE_CONFIG)
     messages = build_scratchpad_messages(config, ["c1 score -5.0 -- +2/-1 lines"])

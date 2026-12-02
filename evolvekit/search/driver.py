@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from evolvekit import __version__
 from evolvekit.budget import AI_USED_UP, BudgetGuard, StopDecision, StopPolicy
@@ -43,6 +43,7 @@ from evolvekit.candidate import (
 from evolvekit.config import TYPED_SPACE_OPERATORS, Config
 from evolvekit.deltas import change_summary
 from evolvekit.economics import GenerationPoint, series
+from evolvekit.evaluate.balance import BALANCE_FILE, Balance, rescored, viewed
 from evolvekit.evaluate.cascade import Cascade, finished_final_stage, holdout_veto, race_warnings
 from evolvekit.evaluate.scoring import ranking_score
 from evolvekit.evaluate.signature import Behaviour, BehaviourIndex
@@ -233,6 +234,10 @@ class Driver:
             time_left=self.run_stop.left_s,
             log=self.log,
         )
+        self.book = self.cascade.book
+        """With `evaluate.score.measures`: the run's balances (`evaluate/balance.py`),
+        a round's opened by `_open_round` and closed by `_close_round`. `None`,
+        and nothing of it happens, in any other run."""
         self.rng = _random_stream(config.search.seed, len(self.ledger.runs()))
         self._lhs: dict[str, dict] = self._read_lhs()
         """The run's Latin hypercubes (`work/lhs.json`), one per space: what
@@ -301,7 +306,7 @@ class Driver:
         self._provider_halt: str | None = None
         self._dead_ends: list[str] = []
         self._told: set[str] = set()
-        """The run-log notes said once per run (`_agent_patch`, `_calling`)."""
+        """The run-log notes said once per run (`_agent_patch`, `_calling`, `_note_unsaved`)."""
         self._ai_out: str | None = None
         """Why no more AI changes are written (`_ai_room`): the search ends after its round."""
         self._big_step_reason: str | None = None
@@ -366,6 +371,10 @@ class Driver:
                 for stage in config.evaluate.stages
             ],
         }
+        if config.evaluate.score.measures:  # only for a trade-off, so any other run's identity reads as it always did
+            # Not the words: a run goes on when only they changed.
+            identity["measures"] = [{k: v for k, v in measure.describe().items() if k != "says"}
+                                    for measure in config.evaluate.score.measures]
         if tree_problem is not None:
             # Only for a tree, so a skeleton run's identity reads as it always did.
             # `build` and `app` change what a command runs, so what a score means; so does
@@ -397,8 +406,8 @@ class Driver:
         if recorded is None:
             return  # a run directory from before this was recorded
         now = _comparable(self._problem_identity())
-        changed = [key for key in ("objective", "direction", "skeleton_sha", "parameters", "levels", "gates", "stages",
-                                   "tree")
+        changed = [key for key in ("objective", "direction", "skeleton_sha", "parameters", "levels", "measures", "gates",
+                                   "stages", "tree")
                    if recorded.get(key) != now.get(key)]
         if not changed:
             return
@@ -419,6 +428,8 @@ class Driver:
              "direction": f"the direction is now {now['direction']!r}",
              "gates": "the gates changed (evaluate.gates), so earlier candidates were judged by other rules",
              "levels": "the levels changed (evaluate.score.levels), so earlier scores rank by other rules",
+             "measures": "the measures changed (evaluate.score.measures), so earlier combinations were scored by "
+                         "other rules",
              "tree": "the source's starting commit, its open files, its build, its program or its Python "
                      "changed"}[key]
             for key in changed if key != "stages"
@@ -453,6 +464,8 @@ class Driver:
             ),
             "gates": [gate.describe() for gate in config.evaluate.gates],
             "levels": [level.describe() for level in config.evaluate.score.levels],
+            **({"measures": [measure.describe() for measure in config.evaluate.score.measures]}
+               if config.evaluate.score.measures else {}),
             "failure_score": config.evaluate.failure_score,
             "stages": [
                 {
@@ -584,14 +597,19 @@ class Driver:
         the rows as written, with the best's re-evaluations as of the round
         each was made in (`economics.series`, the series `status` reads).
         """
+        rows = self.ledger.runs()
+        if self.book is not None:
+            # A row's score is of its round's balance: the series reads them all
+            # under the view. No epsilon: the noise is the round's score's.
+            rows = viewed(rows, self.book)
         return series(
-            self._replayed_rows(self.ledger.runs(), []),
+            self._replayed_rows(rows, []),
             self.ledger.usage(),
             window=self.config.stop.economics_window,
             # Each round against its own bar, as the stop policy judged it --
             # also when `_restore_stop_policy` replays the series before the
             # policy has a best (`epsilon_now` would then miss `1e-9·|best|`).
-            epsilon=self.stop_policy.epsilon_at,
+            epsilon=self.stop_policy.epsilon_at if self.book is None else 0.0,
             reevaluations=self._reevaluations,
             holdout_penalty=self.config.evaluate.holdout_penalty,
         )
@@ -622,6 +640,118 @@ class Driver:
             for stage in self.config.evaluate.stages
             if stage.kind == "command"
         }
+
+    # -- a round of a trade-off (`evaluate.score.measures`) ----------------
+
+    def _book_rows(self) -> list[dict[str, Any]]:
+        """The run's combinations as the book reads them: the fields of their rows."""
+        return [vars(c) for c in self.archive]
+
+    def _rescore(self, balance: Balance | None) -> None:
+        """Every candidate in memory, and the result its prompts quote, scored
+        under `balance`. A failed one keeps its failure score. One the balance
+        cannot score has no score in it, and so is in no comparison (no cell,
+        no parent, no observation): the score on its row is of another round.
+        A later balance may score it again."""
+        if self.book is None or balance is None:
+            return
+        for candidate in self.archive:
+            if not candidate.stage_measures and (candidate.rejected or candidate.last_failure):
+                continue  # never run: its score was never of a balance
+            failed = bool(candidate.last_failure)
+            scores, score = rescored(
+                candidate.stage_measures, failed=failed, stages=candidate.stages_reached, book=self.book, balance=balance
+            )
+            for each in (candidate, self.results.get(candidate.id)):
+                if each is None:
+                    continue
+                each.stage_scores = scores
+                if not failed:
+                    each.score = each.public_score = each.ranking_score = score  # type: ignore[assignment]
+
+    def _open_round(self, generation: int) -> None:
+        """The balance of round `generation` (as written, when an earlier
+        session drew it), the whole pool scored under it, the curve's members
+        among the parents, and the grid built again. Draws nothing from the
+        run's random stream."""
+        book = self.book
+        if book is None:
+            return
+        redrawn = book.round(generation) is None and self._pending_generation() == generation
+        balance = book.open_round(generation, self._book_rows(), noise=self.cascade.noise)
+        if redrawn:  # its children, which wait in `pending.json`, were bred under one that was lost
+            self.log(f"gen {generation:<2} the round's balance was not on record and was drawn again")
+        self._note_unsaved()
+        self._rescore(balance)
+        competing = {c.id for c in self.archive if _competes(c)}
+        self.grid.front = [i for i in balance.front if i in competing]
+        self._refresh_noise()
+        self.grid.rebuild(self.archive)
+        count = len(balance.front)
+        self.log(f"gen {generation:<2} balance: {self._balance_words(balance)}; "
+                 f"{count} combination{'' if count == 1 else 's'} on the curve")
+
+    def _close_round(self, generation: int) -> bool | None:
+        """Whether the round added to the trade-off (`BalanceBook.close_round`).
+        `None` for any other run, and while the starting point has not got
+        through: there is nothing to add to."""
+        book = self.book
+        seed = self._recorded_seed()
+        if book is None or seed is None or self._seed_failed(seed):
+            return None
+        changed = book.close_round(generation, self._book_rows(), noise=self.cascade.noise)
+        self._note_unsaved()
+        return changed
+
+    def _balance_words(self, balance: Balance) -> str:
+        return ", ".join(f"{100 * balance.weights[m.kpi]:.0f} % {m.says or m.kpi}" for m in self.book.measures)  # type: ignore[union-attr]
+
+    def _balance_note(self) -> str | None:
+        """What a model is told of the scores it is shown; `None` without a balance."""
+        balance = None if self.book is None else self.book.current
+        return None if balance is None else f"This round's balance: {self._balance_words(balance)}."
+
+    def _notes_heading(self, generation: int) -> str | None:
+        """The first line of the notes a later round's prompt shows beside scores of its own balance."""
+        balance = None if self.book is None else self.book.current
+        if balance is None:
+            return None
+        return f"Written in round {generation}, balance {self._balance_words(balance)}; scores of other rounds do not compare"
+
+    def _note_unsaved(self) -> None:
+        """Said once: the book could not be written (`BalanceBook.unsaved`)."""
+        note = "balance unsaved"
+        if self.book is not None and self.book.unsaved and note not in self._told:
+            self._told.add(note)
+            self.log(f"warning: work/{BALANCE_FILE} is held open by another program and was not written; the search goes "
+                     "on and writes it with the next round")
+
+    def _resume_balance(self, last_generation: int) -> None:
+        """On resume: the book as the last recorded round left it, rebuilt from
+        the run's record when it was lost (`BalanceBook.restore`, Decision 31),
+        its balance the current one, and every score under it -- what the
+        round's step and screening check, when they are replayed, compare."""
+        book, seed = self.book, self._recorded_seed()
+        if book is None or seed is None or self._seed_failed(seed):
+            return
+        rows = self._book_rows()
+        book.note(rows)
+        lost, redrawn = book.start is None, last_generation >= 1 and book.round(last_generation) is None
+        if lost or redrawn:
+            flags = _generation_flags(read_events(self.ledger.run_dir))
+            book.restore(seed.stage_measures, flags, rows, last_generation, noise=self.cascade.noise)
+            if lost:
+                drawn = ", and the round's balance was drawn again" if redrawn else ""
+                said = ("was not on record: the starting point's values and which rounds added to the curve were read "
+                        f"back from the run's record{drawn}")
+            else:  # it was held open when the last rounds would have been written
+                said = ("ends before this round: the round's balance was drawn again, and which rounds added to the "
+                        "curve was read back from the run's record")
+            self.log(f"gen {last_generation:<2} work/{BALANCE_FILE} {said}")
+            self._note_unsaved()
+        book.current = book.round(last_generation)
+        self._refresh_noise()
+        self._rescore(book.current)
 
     # -- resume ----------------------------------------------------------
 
@@ -693,8 +823,13 @@ class Driver:
                 self._counter = max(self._counter, int(suffix))
         self._resumed_generation = last_generation
         self._restore_budget(rows)
-        self._replay_missing_step()
-        self._replay_missing_screen_checks(last_generation)
+        self._resume_balance(last_generation)
+        if self.book is None or self.book.changed(last_generation) is None:
+            # A round of a trade-off is closed after both, and its check is of
+            # the view as of then: one that is closed has made them.
+            self._replay_missing_step()
+            self._replay_missing_screen_checks(last_generation)
+        self._close_round(last_generation)
         return last_generation
 
     def _settle_competes(self, row: dict, seed_private: float | None = None) -> dict:
@@ -792,13 +927,14 @@ class Driver:
                     # The search built candidates into the shared interpreter:
                     # it is pointed back at the engineer's checkout (decision 31).
                     restore_build(self.config.problem, log=self.log)
-            best = summary.best
+            # An event carries no score of a trade-off: each is of one balance.
+            best = summary.best if self.book is None else None
             self.events.emit(
                 "run_finished",
                 stop_reason=summary.stop_reason,
                 generations=summary.generations,
                 candidates=summary.candidates,
-                seed_score=summary.seed_score,
+                seed_score=summary.seed_score if self.book is None else None,
                 best_id=best.id if best else None,
                 best_score=best.score if best else None,
                 best_fitness=best.fitness if best else None,
@@ -860,6 +996,8 @@ class Driver:
                 self.log(f"gen 0  not started: {halt}")
                 return self._finalise(summary)
             began = self._generation_started(0, children=0)
+            if self.book is not None:
+                self.book.new_start()
             if self._evaluate_and_record([seed], generation=0):
                 summary.stop_reason = self.run_stop.reason or "stopped"
                 self.log(
@@ -867,17 +1005,20 @@ class Driver:
                     "run is resumed"
                 )
                 return self._finalise(summary)
-            self._generation_finished(0, began, [seed], breed_s=0.0, adopted=False,
+            grew = self._close_round(0)
+            self._generation_finished(0, began, [seed], breed_s=0.0, adopted=False, curve_changed=grew,
                                       round_best=self.best.fitness if self.best is not None else None)
             summary.seed_score = seed.score
             summary.candidates += 1
-            self.log(f"gen 0  seed        score={_fmt(seed.score)}")
+            self.log(f"gen 0  seed        score={_fmt(seed.score)}" if self.book is None
+                     else "gen 0  the starting point is recorded")
 
             # A seed that cannot get through the cascade means the harness is
             # broken, not the heuristic. Stop here, before the first LLM call,
             # so a misconfigured evaluator never costs money.
             if self._seed_failed(seed):
-                detail = (seed.reject_reason or seed.last_failure or "scored failure_score").strip()
+                unsaid = "scored failure_score" if self.book is None else "it did not reach the full cases"
+                detail = (seed.reject_reason or seed.last_failure or unsaid).strip()
                 first_line = detail.splitlines()[0] if detail else "unknown failure"
                 summary.stop_reason = (
                     "seed failed evaluation — fix the harness before spending: "
@@ -937,6 +1078,7 @@ class Driver:
                 summary.stop_reason = halt
                 break
 
+            self._open_round(generation)
             self._maybe_refresh_scratchpad(generation)
             self._refresh_noise()
 
@@ -978,6 +1120,7 @@ class Driver:
             # The local step's size, from this round's local steps as they
             # measured (before a re-evaluation pools the best in place).
             self._adapt_step(generation, children)
+            grew = self._close_round(generation)
             self._pending_path.unlink(missing_ok=True)
             summary.generations = offset
             # The round is judged by what its own candidates measured; a
@@ -990,14 +1133,15 @@ class Driver:
             # flat count and the epsilon `status` reads.
             points = self._economics()
             point = points[-1] if points else None
-            decision = self.stop_policy.update(measured, point)
+            decision = (self.stop_policy.update(measured, point) if self.book is None
+                        else self.stop_policy.update_curve(grew is not False, point))
             best = self.best
             if rebased and best is not None:
                 self.stop_policy.rebase(best.fitness)
             # The breadth moves before the event, which says where it ended.
             change = self.breadth.update(decision.stagnant_generations == 0) if self.breadth is not None else None
             self._generation_finished(generation, began, children, breed_s=breed_s, adopted=adopted,
-                                      round_best=measured)
+                                      round_best=measured, curve_changed=grew)
 
             if self._provider_is_dead():
                 summary.stop_reason = (
@@ -1008,15 +1152,18 @@ class Driver:
                 self.log(f"ABORT: {summary.stop_reason}")
                 break
 
+            stands = (f"best={_fmt(best.fitness if best else None)}" if self.book is None
+                      else f"curve={self._curve_size()}")
             self.log(
-                f"gen {generation:<2} {len(children)} child(ren)  "
-                f"best={_fmt(best.fitness if best else None)}  "
+                f"gen {generation:<2} {len(children)} child(ren)  {stands}  "
                 f"cells={len(self.grid.cells)}  "
                 f"spent=${self.budget.state.usd:.4f}"
             )
             if change is not None:
                 self.log(f"        {change}")
-            if point is not None:
+            if point is not None and self.book is not None:  # a gain would be one of two rounds' balances
+                self.log(f"        economics  cum=${point.cumulative_usd:.4f}")
+            elif point is not None:
                 self.log(
                     f"        economics  cum=${point.cumulative_usd:.4f}  "
                     f"since-improvement=${point.usd_since_improvement:.4f}  "
@@ -1122,12 +1269,14 @@ class Driver:
         return next((c for c in reversed(self.archive) if c.operator == SEED_OPERATOR), None)
 
     def _seed_failed(self, seed: Candidate) -> bool:
-        return bool(
-            seed.rejected
-            or seed.last_failure
-            or seed.gated
-            or seed.score == self.config.evaluate.failure_score
-        )
+        """With `evaluate.score.measures` the starting point scores 0 by
+        definition: not its score says that it failed, but that its values on
+        the full cases, which every gain is against, are not known."""
+        failed = bool(seed.rejected or seed.last_failure or seed.gated)
+        if self.book is None:
+            return failed or seed.score == self.config.evaluate.failure_score
+        known = seed.stage_measures.get(self.config.final_stage.id) or {}
+        return failed or any(m.kpi not in known for m in self.book.measures)
 
     def _forget_behaviour(self, candidate_id: str) -> None:
         """Drop a candidate's behaviour signatures, so that the seed evaluated
@@ -1176,6 +1325,14 @@ class Driver:
                 )
         return children
 
+    def _pending_generation(self) -> int | None:
+        """The round `pending.json` holds children of, or `None`."""
+        try:
+            found = json.loads(self._pending_path.read_text(encoding="utf-8")).get("generation")
+        except (OSError, ValueError, AttributeError):
+            return None
+        return found if isinstance(found, int) else None
+
     def _read_pending(self, generation: int) -> list[Candidate] | None:
         try:
             payload = json.loads(self._pending_path.read_text(encoding="utf-8"))
@@ -1207,7 +1364,14 @@ class Driver:
         return children
 
     def _finalise(self, summary: RunSummary) -> RunSummary:
+        self._finalise_balance()
         summary.best = self.best
+        if self.book is not None:
+            # Without a view (the starting point did not get through) there is
+            # no scale to name a best on.
+            seed = self._recorded_seed() if self.book.view is not None else None
+            summary.seed_score = None if seed is None else seed.score
+            summary.best = None if seed is None else summary.best
         if self.repo is not None:
             self._remove_trees()
         summary.rejected = sum(1 for c in self.archive if c.rejected)
@@ -1229,6 +1393,22 @@ class Driver:
         summary.children_per_generation = self.children_per_generation
         self._snapshot_archive()
         return summary
+
+    def _finalise_balance(self) -> None:
+        """What the run ends with is read under the view, the one balance of
+        everything outside the search."""
+        book = self.book
+        if book is None:
+            return
+        if book.unsaved:
+            book.save()
+        if book.view is None:
+            return
+        book.current = book.view  # its front too, so that the margin is read where the curve is
+        self._rescore(book.view)
+        self.grid.front = []
+        self._refresh_noise()
+        self.grid.rebuild(self.archive)
 
     def _remove_trees(self) -> None:
         """Every tree of the run, the best's included: the safety net behind
@@ -1319,6 +1499,13 @@ class Driver:
                     point.generation, tried=True, applied=point.generation in applied,
                     plateau=plateau,
                 )
+            if self.book is not None:
+                # A generation with a bill and no rows (killed while it was bred or
+                # run) was never closed, and is no round yet: live it counted as none.
+                changed = self.book.changed(point.generation)
+                if changed is not None:
+                    decision = self.stop_policy.update_curve(changed, point)
+                continue
             # As live: the round by its own candidates, then the bar moved to
             # the pooled best where the best was re-evaluated at its end.
             decision = self.stop_policy.update(point.measured_best, point)
@@ -1358,16 +1545,24 @@ class Driver:
 
     def _generation_finished(
         self, generation: int, began: float, children: Sequence[Candidate], *,
-        breed_s: float, adopted: bool, round_best: float | None,
+        breed_s: float, adopted: bool, round_best: float | None, curve_changed: bool | None = None,
     ) -> None:
-        """`round_best`: the best as the round measured it, before a
-        re-evaluation pooled it (`best_fitness` is after); `breed_s`: the
-        round's writing time, 0 for an adopted round; `adopted`: its children
+        """`curve_changed`: whether the round added to the trade-off; with
+        `evaluate.score.measures` every best is null, since a number of one
+        round's balance is none of another's. `round_best`: the best as the
+        round measured it, before a re-evaluation pooled it (`best_fitness` is
+        after); `breed_s`: the round's writing time, 0 for an adopted round; `adopted`: its children
         were written by an earlier session (`pending.json`). `tpe_ratio`: the
         largest log density ratio among the round's TPE proposals (None
         without one); `big_steps`: its children planned as big steps -- what a
         settled search waits for (`plan.converged`, `stop.min_big_steps`)."""
         best = self.best
+        epsilon: float | None = self.stop_policy.epsilon_now()
+        traded: dict[str, Any] = {}
+        if self.book is not None:
+            best = round_best = epsilon = None
+            traded = {"balance_round": self._balance_round(), "curve_changed": curve_changed,
+                      "curve": self._curve_size()}
         duration = round(time.perf_counter() - began, 3)
         self._durations[generation] = duration
         self.events.emit(
@@ -1380,7 +1575,7 @@ class Driver:
             best_fitness=best.fitness if best else None,
             spent_usd=self.budget.state.usd,
             flat_generations=self.stop_policy.stagnant,
-            stop_epsilon=self.stop_policy.epsilon_now(),
+            stop_epsilon=epsilon,
             round_best=round_best,
             breed_s=breed_s,
             adopted=adopted,
@@ -1388,8 +1583,20 @@ class Driver:
             tpe_ratio=max(self._tpe_ratios) if self._tpe_ratios else None,
             big_steps=sum(1 for c in children if str(c.operator).startswith("big_step")),
             breadth_at_ceiling=(self.breadth.current >= self.breadth.config.max) if self.breadth is not None else None,
+            **traded,
         )
         self._snapshot_archive()
+
+    def _curve_size(self) -> int | None:
+        """The combinations on the curve as of the last closed round (the view's)."""
+        view = None if self.book is None else self.book.view
+        return None if view is None else len(view.front)
+
+    def _balance_round(self) -> int:
+        """The round whose balance the scores in memory are under; 0 before the
+        first, and at the run's end (the view)."""
+        current = None if self.book is None else self.book.current
+        return 0 if current is None else current.round
 
     def _snapshot_archive(self) -> None:
         """`archive.json`, refreshed. It used to be written once, when a session
@@ -1397,6 +1604,8 @@ class Driver:
         run that was killed."""
         payload = self.grid.to_dict()
         payload["economics_window"] = self.config.stop.economics_window
+        if self.book is not None:
+            payload["balance_round"] = self._balance_round()
         try:
             self.ledger.write_archive(payload)
         except OSError as exc:
@@ -1503,7 +1712,7 @@ class Driver:
             self._count_big_step(generation, tried=True, applied=False, plateau=plateau)
             self._big_step_reason = big_step_reason(
                 scheduled=scheduled, every=every, stagnant=self.stop_policy.stagnant,
-                previous=self._previous_big_step(),
+                previous=self._previous_big_step(), traded=self.book is not None,
             )
         return plan
 
@@ -1932,7 +2141,7 @@ class Driver:
             self._dead_ends.append(entry)
 
     def _compose_hint(self, parent: Candidate) -> str | None:
-        parts: list[str] = []
+        parts = [note] if (note := self._balance_note()) else []
         if self._dead_ends:
             recent = self._dead_ends[-self.DEAD_END_LIMIT :]
             parts.append(
@@ -2124,7 +2333,7 @@ class Driver:
         # handing back the same program three times; asking twice is worth the
         # cheap call, asking a third time is how v1 built its token bill.
         # A big step's re-prompt still says why it is due, as its first attempt did.
-        retry_hint = "\n\n".join(part for part in (reason, verdict.retry_hint) if part)
+        retry_hint = "\n\n".join(part for part in (reason, self._balance_note(), verdict.retry_hint) if part)
         retry = self._invoke(operator, parent, inspirations, role, retry_hint, candidate_id, ledger)
         attempts += 1
         self._bill(retry, candidate_id, generation, operator, role)
@@ -2353,6 +2562,8 @@ class Driver:
             provider=self._calling("small"),
             entries=entries,
             generation=generation,
+            note=self._balance_note(),
+            heading=self._notes_heading(generation),
         )
         trace_id = f"scratchpad-g{generation:03d}"
         if completion is not None:
@@ -2429,6 +2640,9 @@ class Driver:
             candidate.kpi_cv = result.kpi_cv
             candidate.penalty_total = result.penalty_total
             candidate.stage_scores = result.stage_scores
+            candidate.stage_measures = result.stage_measures
+            if self.book is not None:
+                candidate.balance_round = generation
             candidate.stages_reached = result.stages_reached
             candidate.public_score = result.public_score
             candidate.private_score = result.private_score
@@ -2476,7 +2690,7 @@ class Driver:
         for stage_id, control in self.screens.items():
             if control.off or (only is not None and stage_id not in only):
                 continue
-            pairs = screen_pairs(self.archive, stage_id, control.later)
+            pairs = screen_pairs(self.archive, stage_id, control.later, self._viewed_scores)
             control.cap = self.children_per_generation
             said = control.after_round(generation, pairs)
             self._apply_screens()
@@ -2486,6 +2700,16 @@ class Driver:
             last = control.history[-1]
             self.events.emit("screening_changed", stage=stage_id, k=control.k, off=control.off,
                              rho=last["rho"], n=last["n"])
+
+    def _viewed_scores(self, candidate: Candidate) -> Mapping[str, float]:
+        """The stage scores a screening check reads: the round's, and with
+        `evaluate.score.measures` the view's, since one arm's balance may rank
+        a good screen badly."""
+        book = self.book
+        if book is None or book.view is None:
+            return candidate.stage_scores
+        return rescored(candidate.stage_measures, failed=False, stages=candidate.stages_reached, book=book,
+                        balance=book.view)[0]
 
     def _replay_missing_screen_checks(self, last_generation: int) -> None:
         """On resume: the latest recorded round's screening check, for each
@@ -2564,7 +2788,10 @@ def adapting_stages(config: Config) -> list[tuple]:
     ]
 
 
-def screen_pairs(candidates: Sequence[Candidate], stage_id: str, later: str) -> list[tuple[float, float]]:
+def screen_pairs(
+    candidates: Sequence[Candidate], stage_id: str, later: str,
+    scores: Callable[[Candidate], Mapping[str, float]] = lambda candidate: candidate.stage_scores,
+) -> list[tuple[float, float]]:
     """`(score at stage_id, score at later)` over every candidate scored at
     `stage_id`, not rejected and not failed. One raced out at `later` was
     judged behind there: it ranks last at `later` (one value below every
@@ -2573,12 +2800,15 @@ def screen_pairs(candidates: Sequence[Candidate], stage_id: str, later: str) -> 
     finished: list[tuple[float, float]] = []
     behind: list[float] = []
     for c in candidates:
-        if c.rejected or c.last_failure or stage_id not in c.stage_scores:
+        if c.rejected or c.last_failure:
             continue
-        if later in c.stage_scores:
-            finished.append((float(c.stage_scores[stage_id]), float(c.stage_scores[later])))
+        own = scores(c)
+        if stage_id not in own:
+            continue
+        if later in own:
+            finished.append((float(own[stage_id]), float(own[later])))
         elif c.raced_out:
-            behind.append(float(c.stage_scores[stage_id]))
+            behind.append(float(own[stage_id]))
     if not behind:
         return finished
     floor = min((b for _, b in finished), default=0.0) - 1.0
@@ -2615,6 +2845,17 @@ def _generation_durations(events: Sequence[dict]) -> dict[int, float]:
                 and isinstance(value, (int, float)) and not isinstance(value, bool):
             durations[event["generation"]] = float(value)
     return durations
+
+
+def _generation_flags(events: Sequence[dict]) -> dict[int, bool]:
+    """`generation -> curve_changed` from every `generation_finished` event of a
+    run that trades measures; the last one counts when a generation was
+    finished twice."""
+    return {
+        event["generation"]: event["curve_changed"] for event in events
+        if event.get("type") == "generation_finished" and isinstance(event.get("generation"), int)
+        and isinstance(event.get("curve_changed"), bool)
+    }
 
 
 def _generation_plateaus(events: Sequence[dict]) -> dict[int, bool]:

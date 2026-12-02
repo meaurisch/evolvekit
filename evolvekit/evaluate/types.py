@@ -103,6 +103,10 @@ class EvalResult:
     penalty_total: float = 0.0
     penalty_terms: dict[str, float] = field(default_factory=dict)
     stage_scores: dict[str, float] = field(default_factory=dict)
+    stage_measures: dict[str, dict[str, float]] = field(default_factory=dict)
+    """With `evaluate.score.measures`: per command stage reached, the values of
+    the traded measures there (`kpis` keeps only the deepest stage's). What a
+    score of another round's balance is computed from. Empty in any other run."""
     stages_reached: list[str] = field(default_factory=list)
     outcomes: list[StageOutcome] = field(default_factory=list)
     public_score: float | None = None
@@ -120,7 +124,8 @@ class EvalResult:
     behaviour_values: dict[str, dict] = field(default_factory=dict)
     """Per command stage reached, what the noise twin rule compares:
     `{"kpis": {...}, "vectors": {...}, "score": float}`, the compared numbers
-    rounded to `signature_digits` and the stage score (`signature.Behaviour`)."""
+    rounded to `signature_digits` and the stage score (`signature.Behaviour`);
+    with `evaluate.score.measures` the traded measures too (`"measures"`)."""
     behaviour_twin_id: str | None = None
     """The earlier candidate this one behaved identically to, if any. Set
     together with `rejected`: a twin keeps its KPIs and its score for the
@@ -131,8 +136,10 @@ class EvalResult:
     """Why the final stage was not finished, when that was the stage's `race`
     rule and not a failure."""
     gated: str | None = None
-    """The gate this candidate broke (`evaluate.gates`), as `"missed = 2 > 0"`.
-    It keeps its score, is not promoted and does not compete; nothing failed."""
+    """The gate this candidate broke (`evaluate.gates`), as `"missed = 2 > 0"`,
+    or the traded measure it loses too much on (`at_worst`), as `"gives up more
+    than 10 % on cost"`. It keeps its score, is not promoted and does not
+    compete; nothing failed."""
     veto: str | None = None
     """Why a candidate that finished the final stage does not compete, when
     that is its hold-out: `"holdout below the seed's <value>"`

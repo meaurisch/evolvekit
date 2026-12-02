@@ -118,14 +118,22 @@
       sub: n ? (per != null ? "About " + per + " tries each. Others keep today’s values." : "Recommended first.") : "Pick what may change.", action: n ? "Change" : "Pick settings", act: "tune" };
   }
   function goalSummary() {
-    var lv = levels();
+    var lv = levels(), ms = (study().goal || {}).measures || [];
+    var train = (study().cases || {}).training || [], held = ((study().cases || {}).test || []).length;
+    var on = "On the " + EK.plural(train.length, "study case") + (held ? "; " + held + " more held back for the final check." : ".");
+    if (ms.length) {
+      var names = ms.map(function (m) {
+        var s = kpiLabel(m.kpi), w = s.split(" ")[0];
+        return w.slice(1) === w.slice(1).toLowerCase() ? s.charAt(0).toLowerCase() + s.slice(1) : s;
+      }), last = names.pop();
+      return { kicker: "Goal", value: "A trade-off between " + (names.length ? names.join(", ") + " and " : "") + last, act: "goal",
+        sub: "On the " + EK.plural(train.length, "study case") + (held ? "; " + held + " more held back, and not run." : ".") };
+    }
     if (!lv.length) return { kicker: "Goal", value: "No goal yet", sub: "Pick the measure to improve.", state: "missing", action: "Pick a goal", act: "goal" };
     var head = kpiLabel(lv[0].kpi) + ", " + (kpiDirection(lv[0].kpi) === "higher" ? "higher" : "lower");
     if (lv.length > 1) head += "; then " + kpiLabel(lv[1].kpi).toLowerCase();
-    var train = (study().cases || {}).training || [], held = ((study().cases || {}).test || []).length;
     return { kicker: "Goal", value: head, act: "goal",
-      sub: lv.length > 1 ? "The second breaks ties within " + (lv[0].equal_within || "1 %") + "."
-        : "On the " + EK.plural(train.length, "study case") + (held ? "; " + held + " more held back for the final check." : ".") };
+      sub: lv.length > 1 ? "The second breaks ties within " + (lv[0].equal_within || "1 %") + "." : on };
   }
   function timeSummary() {
     var lim = study().limits || {}, hours = (study().budget || {}).hours;
@@ -211,12 +219,18 @@
     // search; done around Sun 12:00"), never "done around" from now (persona p4, H1).
     var when = p.window ? EK.capital(p.window.line) : EK.hours(p.hours) + " in total · done around " + done;
     var phone = EK.isPhone();
+    // A trade-off's check is kept time, and no point is checked yet, unless its search picks the first point
+    // itself (the plan's `pick`, "bend" or "levels"): the words of the engine's `Plan.summary`.
+    var check = ((study().goal || {}).measures || []).length && p.pick !== "bend" && p.pick !== "levels"
+      ? { some: "Kept for a check", yet: " (no point is checked yet)", none: "No point can be checked",
+          then: checkH ? ", then " + EK.hours(checkH) + " kept for a check (no point is checked yet)" : ", and no point can be checked" }
+      : { some: "Final check", yet: "", none: "No final check", then: ", then the final check, " + EK.hours(checkH) };
     var bar = EK.planBar({ state: thin ? "thin" : "fits", rounds: p.rounds || 1, searchH: searchH || 1, checkH: checkH,
       head: thin ? "Thin plan: " + p.combinations + " combinations for " + EK.plural(tunables, "setting") : when,
       barText: thin && tunables ? "about " + Math.max(1, Math.floor(p.combinations / tunables)) + " tries per setting" : "",
       left: phone ? "Search · " + p.rounds + " rounds" : "Search · " + EK.plural(p.rounds || 0, "round") + " · " + p.combinations + " combinations · " + EK.hours(searchH),
-      right: checkH ? (phone ? "Final check" : "Final check · " + (p.test_cases || 0) + " held back · " + EK.hours(checkH)) : "No final check",
-      aria: "Plan: " + p.rounds + " rounds of search, " + EK.hours(searchH) + ", then the final check, " + EK.hours(checkH) + "; " + (p.window ? p.window.line : "done around " + done) });
+      right: checkH ? check.some + (phone ? "" : " · " + (p.test_cases || 0) + " held back · " + EK.hours(checkH)) + check.yet : check.none,
+      aria: "Plan: " + p.rounds + " rounds of search, " + EK.hours(searchH) + check.then + "; " + (p.window ? p.window.line : "done around " + done) });
     var fixes = (p.fixes || []).map(function (f, i) {
       var text = f.kind === "fewer" ? "Tune the top " + f.keep.length : "Allow " + EK.hours(f.hours);
       return EK.button(text, { kind: i === 0 ? "secondary" : "quiet", act: "fix", arg: i, describedby: "fix-" + i });
@@ -669,7 +683,10 @@
       done: function () {
         if (!draft.levels.length) { EK.closeDrawer(); return; }
         var lv = draft.levels.map(function (l, i) { var o = { kpi: l.kpi, direction: l.direction }; if (i < draft.levels.length - 1) o.equal_within = l.equal_within || "1 %"; return o; });
-        save({ kpis: draft.kpis, goal: { levels: lv } }, main).then(function () { EK.closeDrawer(); });
+        // Who picks first goes with the goal it was said for: a goal of levels keeps only `pick: levels`, and only
+        // with two levels or more.
+        var pick = study().pick === "levels" && lv.length > 1 ? "levels" : null;
+        save({ kpis: draft.kpis, goal: { levels: lv }, pick: pick }, main).then(function () { EK.closeDrawer(); });
       }
     };
     var name = st.h.title || st.h.application.label;
