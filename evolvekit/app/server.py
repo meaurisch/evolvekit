@@ -89,6 +89,7 @@ this old, whether or not a file changed: a process that dies writes nothing
 more, and the page must still turn to `gone`. As long as a live run's own
 heartbeat, which is a file that changes: shorter than that, every poll of an
 open page would build again what a long run takes a second to."""
+
 RunStamp = tuple[tuple[int, int] | None, ...]
 """`(size, mtime_ns)` of each of `STATUS_FILES`, or `None` where the file is missing."""
 

@@ -2221,6 +2221,7 @@ def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], st
     and a result kept from an earlier read when the stage takes it again.
     `reading` is that log's (`tries.reading_of`) when the caller has it."""
     from evolvekit.app import tries
+
     seeds = int((job.get("check") or {}).get("seeds") or plan.get("check_seeds") or 0)
     cases = len(study.test) if study is not None else 0
     if not cases or not seeds:

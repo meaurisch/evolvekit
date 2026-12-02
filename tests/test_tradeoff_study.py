@@ -201,6 +201,7 @@ def test_the_verdict_document_is_skipped_and_claims_nothing(root, capsys):
     assert (document["decision"], document["line"], document["advice"]) == ("skipped", LINE, ADVICE)
     assert document["reason"] == SKIPPED and document["tradeoff"] == "runs/r1/tradeoff.json"
     assert "mean_pct" not in document and "rule" not in document
+    assert not {"found", "near", "why_not_search"} & set(document), "no point of a trade-off is the search's best"
     assert document["files"] == [] and document["changed"] == []
     text = report.render_report(document, jobs.results(root, "r1", build_status), root=root)
     for word in ("nothing better", "nothing was held back", "stayed the best", "Probably", "95 %", "What changed",
@@ -235,6 +236,7 @@ def test_the_run_s_status_says_what_is_on_the_trade_off(root):
         "point (Toy's own defaults), on the 2 cases the search learned from (one run each). No point has been checked.")
     assert said["goal"]["tradeoff"] is True and said["can_check"] is False
     assert said["final"]["tradeoff"] == "tradeoff.json"
+    assert said["rule"] is None and said["rule_note"] is None, "no rule decides a trade-off: no point of it is checked"
 
 
 def test_the_results_the_report_and_the_summary_do_not_say_a_case_was_checked(root):
