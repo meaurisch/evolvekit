@@ -767,7 +767,8 @@ hand), `status` (its `best` is the best so far as `study status` says it:
 `id`; `spent` is the AI's spend of its cap, `pace` after the first round the
 rounds the pace so far buys when fewer than planned, `writing` how many of a
 round's changes the AI has written, and `notes` what to hear besides the plan,
-each with its `line` or sentences as the strip shows them), `runs` (every run
+each with its `line` or sentences as the strip shows them; what is happening
+now, what is kept and how it ran, below), `runs` (every run
 as it is now and the newest, `{runs, latest, poll_s, earlier, campaign}` (`campaign` the scheduled study's campaign as it is now, else `null`, so the open page follows a campaign that finishes): the open Study page asks
 it again after `poll_s` seconds, 5 while a run is live and 10 when none is, so a
 run started elsewhere, such as a bake-off from the terminal, or a run that
@@ -775,10 +776,27 @@ ended shows without a reload; a run's `branch` is what `study pr` made for it,
 and `earlier` the newest earlier run that said use when the latest does not),
 `results`, `tries` (every try of a run, digested for the
 Study page's three views: `evolvekit/app/tries.py`; in a code study each
-carries `diff_stat`, and `tries/{combination}` its `diff`), `download/{export}`
+carries `diff_stat`, and `tries/{combination}` its `diff`; each also carries
+`change_pct`, the change of the plain averages that the strip shows, positive
+when better (a full look's on every study case, a quick look's on the cases it
+was run on, `null` without a result), beside `pct`, the mean of each case's
+change; `best_line` is the best so far in that figure, one `{h, s, id, n, round,
+change_pct}` per finished round, whose last point is the strip's; beside the
+wall hours (`start_h`, `end_h`, `since_h`, `restarts`, `h`) the same moments are
+in the timeline's active seconds, the time between sessions left out: `end_s`
+of a combination, `start_s` of a round and of a running try, `restarts_s`, and
+`best_line`'s `s`; `null` where the events do not say),
+`tries/{combination}` (one combination in full: what it set and every run of it
+with what a failed one printed; `by_case` is `[{case, outcome, change_pct}]` per
+study case in the study's order, its row's cells in `combinations` with by how
+many percent the goal's value is better than the starting point's there, `null`
+where it did not run; a combination of the round in progress, which has no row
+yet, is answered from its events: its runs, no parameters),
+`combinations` (every combination of a run as one row, below), `download/{export}`
 (`download/report?view=1` opens the report in the browser; `download/study`
-is the study as a zip) and `next`. On a run per kind of case, `status`,
-`tries`, `tries/{combination}`, `results` and `download/{export}` take
+is the study as a zip; `download/combinations` the combinations as a file, of a
+live run too) and `next`. On a run per kind of case, `status`, `tries`,
+`tries/{combination}`, `combinations`, `results` and `download/{export}` take
 `?group=<name>` and read that group's folder (without it, the group the run
 is on while it goes, else the first; a 404 for a group the run does not
 have); `status` then has a `group` (`name`, `index`, `count`, `order`,
@@ -803,6 +821,77 @@ outside its folder); `POST …/cases/{name}/restore` brings a removed case
 back; `GET /api/compare?a=<name>[/<run>]&b=<name>[/<run>]` is two runs side
 by side. A run is `python -m evolvekit.app.job STUDY RUN`, started so that it
 outlives the app.
+
+**`status`** also says what is happening now, what is kept and how it ran
+(`evolvekit/app/progress.py`), so that a page calculates nothing. Every key is
+there on every run; one that cannot be filled is `null` (a list: empty).
+Seconds are *active* seconds since the run's first event: the time between
+sessions is left out, and the final check's seconds follow the search's (an
+earlier check that had its answer, or that more search followed, left out).
+Clocks are local, with an English weekday.
+
+| Key | Holds |
+|---|---|
+| `rounds.current` | the round in progress while it searches (0 is the starting point), else `null` |
+| `time.started`, `time.ended` | when the run started and ended in words, *Mon 20:00*, with the date when it is more than six days ago (*Mon 24 Nov 20:00*); `ended` is `null` while it is live |
+| `stopping` | `true` while a stop request is out for a live run: it was asked to stop and has not ended yet (on a run per kind of case, the run's) |
+| `time.now_s`, `time.started_at`, `time.ended_at` | where *now* is on the timeline (on a run that ended, its end); when the run started and ended (ISO; `ended_at` is `null` while it is live, and the last report of a run whose process died) |
+| `stage` | `{kind, runs_done, runs_planned, combinations, cases, typical_run_s, workers}`; `kind` is `round` (the open stage of the round) or `check` (the final check: the combinations compared, the starting point not counted; a run counts once, however often it was tried), `null` when neither runs |
+| `life` | `{note, state, last_event_at, quiet_s, heartbeat_interval_s, typical_run_s, longest, over_limit_s, over_limit_of_s, words, last_s, silent_s, ended}`, of the search, or of the final check while it runs. `note` is `ok`, `quiet`, `silent` or `gone` (`status.life_note`, `docs/reference.md`): `gone` when the run's process is, `ok` on a run that was stopped, finished, or failed with a message of its own. `words` is the life line: *last run done 40 s ago*, *quiet for 6 min*, *last report 02:56* (*last report Tue 02:56* on another day), empty before a session's first run. `last_s` is the last report on the timeline; `silent_s` the seconds since it, only while `silent`; `ended` its weekday and time (*Tue 02:56*), only when `gone`. The last report is the last heartbeat or event; of a run far past its limit whose process still beats, the last event. On a run per kind of case `note` is the run's, while `words`, `ended` and `last_s` are those of the group shown |
+| `eta` | the run's one end, the final check counted: `{at, words, spread_s, at_s, from_s, to_s, basis, basis_words}`. `at` is the moment (ISO), `words` its weekday and time (*Tue 13:50*). `spread_s`, give or take, is the half-width in seconds of the range the end is expected in; `null` until two rounds have finished (the starting point not counted), and then a page says *about*. `at_s`, `from_s` and `to_s` are the end and that range on the timeline's seconds (never beginning before now; `from_s` and `to_s` are `null` without a range). `basis` is what it is based on, in words `basis_words`: `plan` (no round has finished: the plan's own round and final check), `rounds` (the measured rounds), `check` (during the final check: its runs left at a typical run), `window` (a campaign's window ends before the search does; no range). The search is expected to run on as its own time rule lets it, with rounds as long as the median so far, and to settle at the earliest when its rule could (not when a person set the rounds, nor in a continuation); the final check may add runs while its answer is open and the study's hours pay for them. `at` counts the rounds halfway between the fewest and the most the search may run, then the check's first read and half of what it may add: the range reaches from the fewest rounds and no run added to the most and all of them, and further by how much the rounds' and the check's lengths vary. `progress.py` gives the formula and how often it held, which `benchmarks/eta_replay.py` checks on recorded runs. On a run per kind of case it is the whole run's end (the planned hours of the kinds not begun are added, and there is no range), so `at_s` lies beyond the last segment of the kind's own timeline, and it is `null` on a kind that has ended while another runs. Every value is `null` on a run that is not live, is `silent` or `gone` (`life.note`), or whose plan says no time |
+| `time.left_s`, `time.left`, `time.finish_at` | what is left until `eta.at`, in seconds and in words, and its local clock time (`13:50`): one calculation, which Home's card and `study status` say too. Without an end `left_s` and `finish_at` are `null` and `left` is `""`; `left` is `null` too while the run is `silent` or `gone` |
+| `time.used_s` | the seconds since the run, or its continuation, started; of a resumed search and of a run whose process died, the seconds it ran |
+| `in_flight` | the runs going, the longest first: `{combination, n, case, running_s, timeout_s}`; `combination` and `n` are `null` for the starting point. The final check's own while it runs |
+| `runs` | `{total, finished, failed, reasons}` of the search; `reasons` is `combinations.reasons`, whose `runs` add up to `failed`: `{key, label, kind, state, words, todo, runs, combinations, ids}`. `key` is stable and fits an address (its kind, such as `time` or `twin`; an error's `error-` and a short code made from its message, so two errors with different messages differ), `label` says it in up to three words (*Out of time*, *Broke a rule*, *Same as another*, *Run stopped*, *Ended with error*, *Could not try* for an error that kept it from being run, *Worked on retry*), and `ids` are its combinations, `{id, n}` in the table's order: the rows of `combinations` whose `reason` is the key, `combinations` of them. `todo` says what a person can do about it, empty where there is nothing to say; of one that could not be tried, *Nothing to do: the search went on without it.* A quick look is no reason |
+| `timeline` | `{round, start_s, end_s, state, runs_done, runs_planned}` per round, 0 the starting point, then `{check: true, start_s, …}`, the final check; `state` is `done`, `running`, `planned` or `cut` (the run ended in it). A running round has its stage's runs, a planned one none (`null`), a cut one no `runs_planned`. `end_s` of a running or planned segment is expected: a round takes the median of the finished ones, else the plan's `round_s`, no round ends after the check begins, and the last segment ends where `eta` says the run does: when a campaign's window ends it first, at the window, in the round that is cut there and with no check after it. Planned rounds are there while the run searches and when its process died: only as many as the end counts on, which the time or a search that settles makes fewer than `rounds.planned`. What is `planned` on a run that is not live begins where it ended, right after the round that was cut: a run that stopped, or failed with a message of its own, has only its check left there. The check is absent when no case is held back, and on a finished run that had nothing to check; a bake-off has it alone. Empty on a queued run and on one that ended before its first event |
+| `best.found` | `{elapsed_s, round, rounds_since, words}`: when the best was found, the finished rounds since, and *found in round 6* or *flat since round 4 (1 h 12 min)*; `null` while the starting point is the best |
+| `best.steps` | `[{s, pct}]`, the best so far per finished round: `tries`' `best_line` on the timeline's seconds |
+| `kept` | `{rounds, combinations}` a stopped, silent or dead run keeps: the finished rounds, and the rows of `combinations` that are `full` or `quick` and that the run recorded (a round that was cut off is not: it is run again); `null` on a bake-off |
+| `ran` | on a run that is not live and searched, `{line, rounds_done, rounds_planned, combinations, used_s, used}`: *All 14 rounds · 163 combinations · 17 h 42 min*, *6 of 14 rounds · …* when it did not run them all; `combinations` are counted as `how_it_ran` counts them (those measured, the starting point among them, where the table also has those that were refused), and `used_s`, in words `used`, is what it ran; else `null` |
+| `spent` | as in the verdict document below |
+
+**`combinations`** (`evolvekit/app/combinations.py`) is `{run, live, bakeoff,
+measures, settings, start, counts, rows}`, read from the run's own files and
+cached on their stamps:
+
+| Key | Holds |
+|---|---|
+| `live`, `bakeoff` | whether the run has a process (on a run per kind of case: whether the shown group's search or check is going); a bake-off has no search, so `rows` is `[]` |
+| `measures` | every measure of the study: `{name, label, unit, direction, goal, help}`, `goal` on the first goal |
+| `settings` | every tuned setting and data change, in the study's order: `{name, label, type, today, today_text, low, high, choices, help}`; `today` is the starting point's value, `today_text` that value as `results` writes `old_text`. `[]` in a code study |
+| `start` | the starting point: `{id, n, measures, quick_measures, settings, cases}`; `quick_measures` are its measures on the quick look's cases (`{}` without a quick look), what a quick row is read against. `id` is `null` before it ran |
+| `counts` | `{all, running, full, quick, failed, out}`: each row has one state, so they add up to `all` |
+| `rows` | one per combination, by number, the starting point left out |
+
+A row has `id`, `n` (the number people see), `round` and:
+
+| Key | Holds |
+|---|---|
+| `state` | the first that holds: `running` (of the round a live search is in, and not yet measured), `out` (never measured, or measured and not counted), `failed` (its runs did not finish; a run that worked on its retry makes nothing failed), `quick` (stopped before every study case, or cut off by a stop with a result), `full` |
+| `why`, `why_kind` | one plain sentence (empty for `full` and `running`) and its kind: `time`, `error`, `rule`, `twin`, `quick`, `stopped` or `null` |
+| `reason` | the `key` of its reason in `status`' `runs.reasons`; `null` for `full`, `running` and `quick` |
+| `came_from`, `came_from_start` | the parent's `{id, n}`; `null` for a child of the starting point, and then `came_from_start` is `true` |
+| `by` | `search` for values drawn without a model, `ai` for a model's, else `null` (also an operator the engine does not know) |
+| `finished_s` | when its last run finished, in the seconds the run had been running (the time between sessions left out); `null` while it runs or when it never ran |
+| `best` | `true` on the combination the strip's best so far names |
+| `checked` | the verdict document's decision (`use`, `keep`, `worse`, `single`) on the combination the final check checked; `null` on every other row, while the check runs, without an answer, and for a kind of case whose *use* the run still holds back |
+| `change_pct` | the goal's change against the starting point on the cases it was run on, positive when better, as in `tries`; `null` while it runs, without a result and for `failed` |
+| `measures` | `{name: value}`, the averages on the same cases; a missing one is left out, never estimated |
+| `on` | on how many cases its `measures` are; `null` without measures, where the run's events do not say, and when they are not all over as many |
+| `today` | on every row but a `full` one: `{name: value}`, the starting point's `measures` on those very cases; one it does not have on each of them is left out |
+| `texts` | `{name: text}`, the values of its data changes in words, as `results` writes `new_text` (*2.82 (×0.939)*); of no other setting |
+| `settings`, `differs` | `{name: value}` of the tuned ones, and the names that are not the starting point's; empty when the run kept none (a repeat, an answer that could not be applied) |
+| `diff_stat` | a code study only: `{added, removed, files}`, `files` a count; `null` when the change is not written yet or could not be applied |
+| `cases` | `{of, lower, higher, same, failed, by_case}` at the furthest stage it reached: `by_case` is `{case, outcome}` per study case in the study's order, `outcome` the goal's value against the starting point's (`lower`, `higher`, `same` below 0.05 %), `failed`, or `null` (not run); the counts count them |
+
+`download/combinations` is `<name>-combinations.csv`: the starting point first
+(its `state` is *starting point*), then every row: `number`, `state`, `why`,
+`round`, `came_from` (a number), one column per measure (`<name> (<unit>)`),
+`change_pct` and one per setting. UTF-8 with a byte order mark and a comma, so
+Excel opens it with a double-click; a switch is `on` or `off`, and text that
+begins with `=`, `+`, `-` or `@` gets a leading `'` so that no spreadsheet runs it.
+`combinations.reasons(document, failures)` counts the rows of `core`'s document
+and the failed runs (`failed_runs`) per reason.
 
 **A study with a schedule.** `GET /api/studies/{name}` then also has:
 
@@ -858,7 +947,18 @@ and returns one document. The Study page (through `results`), `evolvekit
 study verdict`, `study wait` and the report (`study report --markdown`,
 `evolvekit/app/report.py`) all render from it, so they cannot disagree;
 `evolvekit study verdict NAME --json` prints it. Its keys keep the engine's
-names:
+names. `results` carries `measure`, `numbers_from`, `found`, `near`, `measures`,
+`check`, `why_not_search` and `unchanged` under the same names; none of the last
+six has a say in `decision`, `line` or `advice`. Its `by_case.held` rows have the
+`outcome` of the document's `by_case` (not while the run is live), its `rules`
+one sentence per guardrail after the study's rules (*Longest leg at most 5 km*,
+the words the combinations table says it broke), and its `context` the set-up as
+the run itself recorded it in the `study.yaml` it keeps: `application`
+(`{name, version}`), `harness` (`{title, version}`) and `cases`
+(`{training, test}`), each `null` where the run recorded none, never today's
+study's. While a run per kind of case holds a kind's *use* back, its results
+withhold what its document does (`groups`, below), and their `kpis` have no
+`change_pct` or `outcome` and `null` for `test.best`:
 
 | Key | Holds |
 |---|---|
@@ -869,7 +969,7 @@ names:
 | `not_run` | `true` with `skipped` when the search stopped before its first round: `line` is "The search did not run: <why, in plain words>." (such as *there was not enough time left for its first round*), the advice says nothing was searched and to continue it; the page, its Past runs and Home's card say the same and offer *Continue*, never "found nothing better" |
 | `line`, `advice` | the verdict's one sentence, as the Study page shows it, and the sentence after it |
 | `measure` | `{"kpi", "label", "unit", "direction"}` of the measure that decided |
-| `held_back` | `{"cases", "runs_per_case"}` |
+| `held_back` | `{"cases", "runs_per_case"}`, and with an answer `better`, `worse`, `same` and `failed`: how many rows of `by_case` have that `outcome` (absent without rows, and on a bake-off with no branch named). `results` carries it |
 | `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance`, `chance_words` | the paired statistics, in percent of the starting point: the posterior mean, its 95 % credible range (for engineers), `range90_pct` its 90 % range -- the 5 % and 95 % quantiles, the range the page, the card, the report and the assistant show, named "90 % range" (`null` for a final check written before A1, which shows its 95 % range) -- `worst_pct` the 5 % bound the rule reads and `range90_pct`'s low end, the same number (the change is at least this with a 95 % chance), `chance` the chance of a gain; with goals in order of importance, those of the level the answer is read on (`numbers_from`); absent with `pending`, `stopped` and `skipped`, and on a `keep` whose every run gave exactly today's result (its `line` begins "No difference in any run"; the page shows that line and no band) |
 | `levels` | with goals in order of importance: one entry per goal with the same keys (its own `chance` among them), `deciding: true` on the one that decided and `read_on: true` on the one the answer is read on (the deciding one, else the level the comparison could go no further than) |
 | `numbers_from` | with goals in order of importance: `{"level", "kpi", "unit", "deciding"}`, the level whose figures `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct` and `chance` are |
@@ -877,9 +977,15 @@ names:
 | `learned_from` | `{"cases", "pct"}`: the cases the search learned from, labelled as such |
 | `rule` | the fixed rule, in words |
 | `by_case` | one row per held-back case: `name`, `start`, `best`, `change_pct`, `outcome` (`better`, `worse`, `same`, `failed`) |
-| `changed` | the settings and data changes of the best combination: `name`, `label`, `from`, `to` |
+| `changed` | the settings and data changes of the best combination: `name`, `label`, `from`, `to`, and `low`, `high`, `choices`, the range the study declared for it (as `combinations`' `settings` have them; absent on a code change and where none was declared). `results`' `changed` rows have the three too |
+| `unchanged` | the labels of the tuned settings and data changes the best combination left as they were; absent on a code study, before there is a best, and on a bake-off with no branch named |
+| `found` | when the search found its best: `{"round", "of", "rounds_since", "line"}`, `of` the rounds that ran: "The best was found in round 9 of 14. The last 5 rounds found nothing better." (with none since, the first sentence). Absent while the run is live, when the starting point stayed the best, on a bake-off, and when no round ran |
+| `near` | how many other combinations came about as close on the cases the search learned from: `{"count", "within_pct", "floor_pct", "line"}`, "12 other combinations came within 1.0 % of it." `within_pct` is how much one run of a combination varies, the goal's `cv` of the status document's `progress.noise` in percent, to one decimal and at least 0.1; counted are the rows of `combinations` in the state `full`, the best itself left out, whose `change_pct` is at most `within_pct` from the best's, on either side (the search's ranking and the change of the averages can differ, so the best need not have the largest); `floor_pct` is the best's less `within_pct`. Absent while the run is live, when the noise of the goal was not measured (no source, or one run per case that repeats itself), with goals in order of importance, on a bake-off, and when the starting point is the best |
+| `measures` | every measure of the study on the held-back cases, the goal first: `{"name", "label", "unit", "direction", "goal", "start", "best", "change_pct", "outcome"}`; `start` and `best` are the averages over the final check's runs, `change_pct` is by how many percent it is better by `direction` (negative when worse), `outcome` is `better`, `worse` or `same` (less than 0.05 % apart), as `change_pct` says. The goal's `change_pct` is the decision's own figure, `mean_pct`, not the change of the averages; with goals in order of importance each goal's is its level's, `null` when that was compared in the measure's own units. It is `null` too without both values and, for another measure, from a start of 0 (`outcome` then goes by the averages). `direction` is the one the study gives a goal, every one of them, else the measure's own. Only when the answer has figures: absent with `pending`, `stopped`, `skipped`, `none`, a change no run told from today's, and a bake-off with no branch named. The rows of `results`' `kpis` have the same `change_pct` and `outcome`, but their `direction` is always the measure's own: a page reads `measures` |
+| `check` | how much the final check ran: `{"elapsed_s", "runs_per_case", "reads", "line"}`, "5 held-back cases, 6 runs each, read once."; `elapsed_s` is the time of the check that gave this answer (`null` when its events are gone), `reads` how often its answer was read. Absent without a finished check, and on one written before it counted its reads |
+| `why_not_search` | only on a `keep` whose search showed a gain (`learned_from.pct`) larger than the held-back figure (`mean_pct`): one sentence that says which figure is the answer, "The search showed 3.8 % on the cases it learned from, and it picked the best of many tries there; the held-back cases, which it never saw, are the answer: 1.2 %." (a loss reads "0.4 % higher", in the goal's own word). Never on another decision, without a figure, on a bake-off, or with goals in order of importance read on another level than the first |
 | `candidates` | only on a bake-off's run (`study bakeoff`): one entry per branch in the order given, `ref`, `commit`, `decision`, `line`, and with an answer `mean_pct`, `ci95_pct`, `range90_pct`, `worst_pct`, `chance` — each against the starting point by the same rule; `same: true` and no figures on a branch whose every run gave exactly today's result; `by_case`, the branch's held-back rows in the keys of `by_case` (none on a branch at the starting commit) |
-| `groups` | only on a run per kind of case (`per_group: true`): `{name: document}`, each group's own verdict document built from its folder `runs/<id>/groups/<slug>/` (with `group`; a group whose search has not begun is `pending`). The run's own document then has no figures, `levels`, `learned_from` or `changed` of its own: its `decision` is `pending` or `stopped` while a group has no answer, `use` only when every group checked on two or more held-back cases says use, `single` when no group has two, else `keep`. With several groups they are judged together: a group's *use* is read only once every group is checked, Holm's step-down over the groups then decides which of those *use*s stand (until then such a group is `pending`, *Its answer is read once every kind of case is checked.*); `held_back` counts every group's cases, `by_case` holds every group's rows, each with its `group`, `rule` adds the top-level rule, `rule_lines` are the sentences of `rule.md`, and `spent` (with AI) is every group's together |
+| `groups` | only on a run per kind of case (`per_group: true`): `{name: document}`, each group's own verdict document built from its folder `runs/<id>/groups/<slug>/` (with `group`; a group whose search has not begun is `pending`). The run's own document then has no figures, `levels`, `learned_from` or `changed` of its own: its `decision` is `pending` or `stopped` while a group has no answer, `use` only when every group checked on two or more held-back cases says use, `single` when no group has two, else `keep`. With several groups they are judged together: a group's *use* is read only once every group is checked, Holm's step-down over the groups then decides which of those *use*s stand (until then such a group is `pending`, *Its answer is read once every kind of case is checked.*); `held_back` counts every group's cases, `by_case` holds every group's rows, each with its `group`, `rule` adds the top-level rule, `rule_lines` are the sentences of `rule.md`, and `spent` (with AI) is every group's together, its `requests`, `tokens_in`, `tokens_out` and `tokens` added up too. A group whose answer is still held back has, as every `pending` document, no statistics (`mean_pct` to `chance_words`), and no `levels`, `numbers_from`, `near`, `measures`, `why_not_search`, `check` or counts in `held_back`; its `measure` is the first goal, and its rows of `by_case` have no `outcome`, and `null` for `best` and `change_pct`, in its document, in the run's own `by_case` and in its `results`; the run's own `held_back` has the counts over every group's rows once the run is not live and no answer is held back |
 | `files` | the exports in `runs/<id>/downloads/`, relative to the study folder |
 | `started_at`, `finished_at`, `elapsed_s`, `rounds`, `combinations` | how it ran |
 | `planned` | `{"rounds", "combinations"}` the plan promised; not on a bake-off |
@@ -888,7 +994,7 @@ names:
 | `converged` | only when the search ended early because it settled (`search.converged` in `job.json`): `{"rounds", "planned", "saved_s", "spent", "line"}` -- the rounds it ran of the planned, the seconds of search it left (`final.saved.s`; `null` while the final check has not said), whether the final check spent them, and the line: "The time the search saved went to the final check: more runs per held-back case, read once more." when it did, else "The time the search saved (about 20 min) was not spent: …" with the reason (only more held-back cases could firm up this answer, not more runs; the final check's first read already gave the answer; no more runs could be added to the final check). `how_it_ran` then says "…: the search settled (no round gained beyond the noise for 4 rounds in a row), so it ended early." The line is empty when nothing was saved. `results` carries it as `saved_line`, and the Study page's Details, the report's *How it ran* and `study verdict` say it after `how_it_ran`. A fact about the search, never about the result |
 | `against_defaults` | only on a warm-started study (`study new --warm`) whose final check answered: the same held-back runs of the side the verdict names (the new settings on `use`, else the starting point, which is the previous winner) set against the runs of the latest finished study on the harness that started from the harness defaults (a settings study, not warm-started, with no start set by hand and no setting given by the study), paired run by run on the same case content (the case file's sha256) and the same run of the final check (its seed), read once by the same rule (no extension, no Holm). `{"measured": true, "decision", "chance", "range90_pct", "mean_pct", "line", "side", "note", "from": {"study", "name", "run", "cases", "seeds"}}` with the line "On the same held-back cases, against the harness defaults (the new settings): probably better: 5.8 % lower tour length, …" in the final check's own words; or `{"measured": false, "why", "line"}`, "Against the harness defaults: not measured (it held back other cases)." (the reasons: *no finished study on this application started from the harness defaults*, *it held back other cases*, *its final check has no runs on the same cases and runs*, *it ran at another time per case*, *it ran on another version of the harness*, *<that study's name> chose this study's starting point on these same held-back cases, so they cannot tell*, *the other studies could not be read*; nothing in it can cost the answer: any failure is logged and is "not measured"). The comparison is kept in `confirm/final/against_defaults.json`. Information about the same runs, never another answer: it never changes `decision`, `line` or `advice`. Because it reuses the runs the main answer was read on, it is selected on: measured on 10 000 seeded studies with no true difference anywhere, it says use in 6.2 % ± 0.24 overall, 14.9 % ± 1.2 after a main *use* and 5.4 % ± 0.24 otherwise. `against_defaults.json` has `reuses: true` (for engineers) when that study is in the warm study's own chain (it, or a study warm-started from it, chose the starting point on these same held-back cases: the usual path); the line is then not measured, "Against the harness defaults: not measured (Depot summer chose this study's starting point on these same held-back cases, so they cannot tell)." with no number, because on that path, measured on 20 000 seeded pairs with no true difference (the defaults study said use in 8.6 % ± 0.20 of them; the 1711 that did), the comparison would say use in 91.9 % ± 0.66: it would replay the choice. The same holds when the chain's root started from the defaults and held back any of the same cases while the line would be read against a later study from the defaults: a configuration's effect on a case is the same in every study, so that study's runs carry the case effects the root chose on (decision 17). Measured with no true difference, such a line would say use in 76.5 % when the cases vary more than the runs and 9.9 % the other way round (86 % and 17 % when a run repeats exactly at its seed), so it is not measured either, naming the root. `results` carries it, and the Study page (under the advice), the report and `study verdict` say its line |
 | `why_keep` | only on a `keep` whose held-back cases all moved the goal's way while its range still allows a loss: one sentence after `line` that says why it is still keep, "Every held-back case was lower (3.1 % and 8.2 %), but with only 2 cases the range is too wide to rule out a loss: hold back more cases for a firmer answer." (up to three cases' figures, else "Every one of the N held-back cases was lower"); never on `use`, `worse`, a keep with no difference or a goal with levels (the range there is the level the answer is read on, while the held-back rows are the first measure's), and never a gain; on a check limited by its cases (`limited_by`) a keep says that instead. `results` carries it (and its `final`, and the text to paste after its *Final check* line), a finished card's `verdict`, the report and `study verdict` say it after the line |
-| `spent` | only on a run with AI help: what its AI spent, from the run's `usage.jsonl`: `{"usd", "cap_usd", "line"}` with the line "AI: $0.87 of $1.00", or `{"requests", "line"}` ("AI: 14 requests") for a provider that counts requests; a fact, not a claim |
+| `spent` | only on a run with AI help: what its AI spent, from the run's `usage.jsonl`: `{"usd", "cap_usd", "line"}` with the line "AI: $0.87 of $1.00", or `{"requests", "line"}` ("AI: 14 requests") for a provider that counts requests; both also have `requests` (for a provider that counts dollars, the number of AI calls), `tokens_in`, `tokens_out` and `tokens` (their sum), so `usd` tells the two apart; a fact, not a claim |
 
 The page is plain HTML, CSS and JavaScript with no build step, under
 `evolvekit/app/static/`: `app.html` (the shell), `css/tokens.css` (every

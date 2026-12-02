@@ -18,7 +18,7 @@ import yaml
 
 from evolvekit.app import AppError, jobs
 from evolvekit.app.report import render_report
-from evolvekit.app.verdict import build_verdict
+from evolvekit.app.verdict import NUMBERS, build_verdict
 from evolvekit.harness import execute, groups
 from evolvekit.harness.compile import CONFIG, write_run
 from evolvekit.harness.manifest import load_harness
@@ -838,6 +838,18 @@ def _run_phase(run_dir: Path, phase: str) -> None:
     path.write_text(json.dumps(job), encoding="utf-8")
 
 
+@pytest.mark.parametrize("provider, line", [("claude-cli", "AI: $0.50 of $3.00"), ("copilot-cli", "AI: 2 requests")])
+def test_the_ai_spend_of_a_run_per_kind_of_case_is_in_what_its_provider_counts(tmp_path, provider, line):
+    """`requests` is in both kinds of `spent`; a run that pays in dollars still says dollars."""
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("use", 2)})
+    for folder in (run_dir, run_dir / "groups" / "small", run_dir / "groups" / "large"):
+        study = load_study(folder)
+        save_study(replace(study, budget=replace(study.budget, ai_enabled=True, ai_max_usd=3.0)), folder)
+        if folder != run_dir:
+            (folder / "usage.jsonl").write_text(json.dumps({"provider": provider, "usd": 0.25}) + "\n", encoding="utf-8")
+    assert build_verdict(root, "r1")["spent"]["line"] == line
+
+
 def test_while_every_waiting_kind_of_case_is_held_the_run_says_not_every_one_is_read(tmp_path, monkeypatch):
     """M1: no group's check is still going -- they wait for each other -- so the run does not name
     one as unfinished."""
@@ -882,6 +894,111 @@ def test_the_results_of_a_held_group_say_what_the_verdict_says_not_better(tmp_pa
     assert f"Final check (small): {doc['groups']['small']['line']}" in data["summary_text"].splitlines()
     _run_phase(run_dir, "done")
     assert jobs.results(root, "r1", document_of, group="small")["final"]["decision"] == "use", "read once all are done"
+
+
+def _with_more(folder: Path) -> None:
+    """What the verdict's keys beside the answer read: the round of the best, the noise, the reads of the check."""
+    (folder / "runs.jsonl").write_text("".join(
+        json.dumps({**row, "generation": n}) + "\n" for n, row in enumerate(
+            json.loads(line) for line in (folder / "runs.jsonl").read_text(encoding="utf-8").splitlines())), encoding="utf-8")
+    (folder / "events.jsonl").write_text(json.dumps(
+        {"type": "run_started", "ts": "2026-01-01T00:00:00+00:00", "objective": "tour_length", "direction": "minimize",
+         "stages": [{"id": "full", "kind": "command", "final": True, "instances": []}]}) + "\n", encoding="utf-8")
+    (folder / "work").mkdir(exist_ok=True)
+    (folder / "work" / "noise.json").write_text(json.dumps({"schema": 2, "stages": {"full": {"kpis": {"tour_length": {
+        "across": {"a": {"runs": 3, "mean": 100.0, "var": 1.0}}, "runs": {}}}}}}), encoding="utf-8")
+    path = folder / "confirm" / "final" / "comparison.json"
+    path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "looks": 2}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("phase", ["search", "check", "stopped", "failed"])
+def test_a_held_groups_document_gives_no_new_figure(tmp_path, monkeypatch, phase):
+    """A kind of case whose *use* the run holds back, or never read: nothing beside its line says what it is. When
+    its best was found says nothing of it; the other kind's keep is its answer and has every key."""
+    monkeypatch.setattr(jobs, "run_alive", lambda *args, **kwargs: True)  # the run's process lives
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("keep", 2)})
+    for name in ("small", "large"):
+        _with_more(run_dir / "groups" / name)
+    _run_phase(run_dir, phase)
+    doc, page = build_verdict(root, "r1")["groups"], jobs.results(root, "r1", document_of, group="small")
+    assert doc["small"]["decision"] == page["final"]["decision"] == "pending"
+    assert not set(NUMBERS) & set(doc["small"]), "no figure without an answer, as on every pending document"
+    assert doc["small"]["by_case"] and all(
+        "outcome" not in row and row["best"] is row["change_pct"] is None and row["start"] for row in doc["small"]["by_case"])
+    assert all("outcome" in row and row["change_pct"] is not None for row in doc["large"]["by_case"])
+    for held in (doc["small"], page):
+        assert not {"near", "measures", "why_not_search", "check"} & set(held)
+        assert set(held["held_back"]) == {"cases", "runs_per_case"}
+        assert held["found"]["line"] == "The best was found in round 1 of 2. The last round found nothing better."
+    assert all("outcome" not in row for row in page["kpis"])
+    read = jobs.results(root, "r1", document_of, group="large")
+    for key in ("found", "near", "measures", "why_not_search", "check"):
+        assert read[key] == doc["large"][key], key
+    assert read["held_back"] == doc["large"]["held_back"] == {
+        "cases": 2, "runs_per_case": 3, "better": 2, "worse": 0, "same": 0, "failed": 0}
+    _run_phase(run_dir, "done")
+    done = build_verdict(root, "r1")["groups"]["small"]
+    assert done["decision"] == "use" and {"near", "measures", "check", "found"} <= set(done)
+    assert done["check"]["line"] == "2 held-back cases, 3 runs each, read twice."
+    page = jobs.results(root, "r1", document_of, group="small")
+    assert page["near"] == done["near"] and page["held_back"]["better"] == 2
+    assert any(row.get("outcome") == "better" for row in page["kpis"])
+
+
+@pytest.mark.parametrize("phase", ["search", "check", "stopped", "failed"])
+def test_a_held_groups_results_give_no_new_figure(tmp_path, monkeypatch, phase):
+    """Nothing new beside the held answer's own words says which way it went, or which goal decided it."""
+    monkeypatch.setattr(jobs, "run_alive", lambda *args, **kwargs: True)  # the run's process lives
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("keep", 2)})
+    folder = run_dir / "groups" / "small"
+    path = folder / "study.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["goal"] = {"levels": [{"kpi": "tour_length", "direction": "lower", "equal_within": "1%"},
+                               {"kpi": "longest_leg", "direction": "lower"}]}
+    path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    level = {"direction": "minimize", "unit": "percent", "n": 2, "ci95": [1.0, 3.0], "range90": [1.5, 2.5], "worst": 1.5,
+             "chance": 0.99, "state": "better", "clear": True, "mean_difference": 2.0}
+    path = folder / "confirm" / "final" / "comparison.json"
+    comparison = json.loads(path.read_text(encoding="utf-8"))
+    comparison["per_candidate"]["c1"]["levels"] = {
+        "levels": [{**level, "level": 1, "kpi": "tour_length", "state": "equal"}, {**level, "level": 2, "kpi": "longest_leg"}],
+        "deciding": 2, "read_on": 2, "decision": "use", "confirmed": True, "verdict": "better on level 2"}
+    path.write_text(json.dumps(comparison), encoding="utf-8")
+    _run_phase(run_dir, phase)
+    own = build_verdict(root, "r1")["groups"]["small"]
+    page = jobs.results(root, "r1", document_of, group="small")
+    assert not {"levels", "numbers_from"} & set(own) and own["measure"] == page["measure"]
+    assert page["final"]["decision"] == "pending" and page["by_case"]["held"]
+    assert not {"numbers_from", "measures"} & set(page)
+    assert not {"numbers_from", "failed_more", "levels"} & set(page["final"]), "not which goal decided, nor which side failed"
+    assert page["measure"] == {"kpi": "tour_length", "label": "Tour length", "unit": "km", "direction": "lower"}, \
+        "the first goal, not the one that decided"
+    assert all("outcome" not in row and row["best"] is row["change_pct"] is None for row in page["by_case"]["held"])
+    assert not any({"change_pct", "outcome"} & set(row) for row in page["kpis"])
+    assert {row["test"]["best"] for row in page["kpis"]} == {None} and page["kpis"][0]["test"]["start"] == 50.0
+    assert "Longest leg" not in page["summary_text"], "no other measure's change either"
+    read = jobs.results(root, "r1", document_of, group="large")
+    assert {r["outcome"] for r in read["by_case"]["held"]} == {"better"} and read["kpis"][0]["change_pct"] is not None
+    _run_phase(run_dir, "done")
+    page = jobs.results(root, "r1", document_of, group="small")
+    assert page["numbers_from"]["level"] == 2 and page["measure"]["kpi"] == "longest_leg"
+    assert page["kpis"][0]["test"]["best"] is not None and "Longest leg" in page["summary_text"]
+    assert all("outcome" in r for r in page["by_case"]["held"]) and [m["change_pct"] for m in page["measures"][:2]] == [2.0, 2.0]
+
+
+@pytest.mark.parametrize("provider, requests", [("claude-cli", 4), ("copilot-cli", 4.0)])
+def test_what_every_kind_of_case_spent_is_added_up(tmp_path, provider, requests):
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large": ("use", 2)})
+    for folder in (run_dir, run_dir / "groups" / "small", run_dir / "groups" / "large"):
+        study = load_study(folder)
+        save_study(replace(study, budget=replace(study.budget, ai_enabled=True, ai_max_usd=3.0)), folder)
+        if folder != run_dir:
+            row = {"provider": provider, "usd": 0.25, "input_tokens": 100, "output_tokens": 7}
+            (folder / "usage.jsonl").write_text((json.dumps(row) + "\n") * 2, encoding="utf-8")
+    doc = build_verdict(root, "r1")
+    said = {"requests": requests, "tokens_in": 400, "tokens_out": 28, "tokens": 428}
+    assert {key: doc["spent"][key] for key in said} == said
+    assert ("usd" in doc["spent"]) is (provider == "claude-cli")
 
 
 def test_each_group_s_job_json_gets_rounds_left_within_its_own_share(tmp_path, monkeypatch):

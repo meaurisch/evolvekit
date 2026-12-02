@@ -151,7 +151,8 @@ def test_excluded_full_looks_never_displace_the_eligible_best(tmp_path, minimize
 def test_a_running_try_says_how_far_it_got(tmp_path):
     d = digest(a_run(tmp_path, finished=False))
     assert d["done"] is False
-    assert d["running"] == [{"id": "g001-c0005", "stage": "screen", "since_h": pytest.approx(25 / 60, abs=1e-3), "done": 1, "need": 2, "full": False}]
+    assert d["running"] == [{"id": "g001-c0005", "stage": "screen", "since_h": pytest.approx(25 / 60, abs=1e-3),
+                             "start_s": 25 * 60.0, "done": 1, "need": 2, "full": False}]
 
 
 def test_the_final_check_as_far_as_it_got(tmp_path):
@@ -247,3 +248,194 @@ def test_one_combination_in_full_through_the_api(tmp_path):
         assert next(c for c in chart["combinations"] if c["id"] == "g002-c0006")["excluded"]
     finally:
         server.stop()
+
+
+def rounds_run(tmp_path: Path) -> tuple[Path, list[dict]]:
+    """Three rounds: the plain averages and the mean of each case's change say different figures."""
+    run = tmp_path / "runs" / "20260101-000000"
+    looks = {"g000-c0001": (0, (100, 900)), "g001-c0002": (1, (90, 900)), "g001-c0003": (1, (99, 880)),
+             "g002-c0004": (2, (110, 890)), "g003-c0005": (3, (80, 880))}
+    events = [{"type": "run_started", "ts": T0, "objective": "cost", "direction": "minimize", "parameters": []},
+              {"type": "stage_started", "ts": T0, "stage": "full"}]
+    rows = []
+    for i, (cid, (round_, values)) in enumerate(looks.items()):
+        for k, (case, value) in enumerate(zip("ab", values)):
+            events += evaluation(cid, "full", case, value, 2 + 10 * round_ + i + k)
+        share = sum(100 * v / s for v, s in zip(values, (100, 900))) / 2
+        rows.append({"id": cid, "generation": round_, "operator": "human-seed" if not i else "param_local", "params": {},
+                     "kpis": {"cost": share, "cost_raw": sum(values) / 2}, "score": -share, "competes": True,
+                     "stages_reached": ["full"]})
+    events += [{"type": "generation_finished", "ts": at(9 + 10 * r), "generation": r} for r in range(3)]
+    write(run / "events.jsonl", events)
+    write(run / "runs.jsonl", rows[:-1])  # round 3 is still running
+    return run, rows
+
+
+def test_a_try_carries_the_one_figure_of_the_strip(tmp_path):
+    from evolvekit.app.verdict import best_so_far
+
+    run, rows = rounds_run(tmp_path)
+    by = {c["id"]: c for c in digest(run)["combinations"]}
+    assert by["g001-c0002"]["pct"] == pytest.approx(5.0) and by["g001-c0002"]["change_pct"] == pytest.approx(1.0), \
+        "the mean of each case's change stays; the figure beside it is the change of the plain averages"
+    assert by["g000-c0001"]["change_pct"] == 0.0
+    assert by["g003-c0005"]["change_pct"] == pytest.approx(4.0), "not recorded yet: over the cases it was run on"
+    strip = best_so_far(run, {"kpi": "cost", "direction": "lower"}, rows=rows[:-1], job={"phase": "search"})
+    assert by[strip["id"]]["change_pct"] == strip["pct"]
+
+
+def test_a_quick_looks_change_is_against_the_same_cases_and_stage(tmp_path):
+    by = {c["id"]: c for c in digest(a_run(tmp_path))["combinations"]}
+    assert by["g001-c0002"]["change_pct"] == pytest.approx(20.0), "240 of 300 on the quick look's two cases"
+    assert by["g001-c0004"]["change_pct"] is None, "without a result"
+
+
+def test_the_best_line_ends_at_the_strips_figure(tmp_path):
+    from evolvekit.app.verdict import best_so_far
+
+    run, rows = rounds_run(tmp_path)
+    line = digest(run)["best_line"]
+    assert [(p["round"], p["id"], p["n"], p["h"]) for p in line] == [
+        (0, "g000-c0001", 1, pytest.approx(9 / 60, abs=1e-3)), (1, "g001-c0002", 2, pytest.approx(19 / 60, abs=1e-3)),
+        (2, "g001-c0002", 2, pytest.approx(29 / 60, abs=1e-3))], "one point per finished round, none while one runs"
+    assert [p["change_pct"] for p in line] == [0.0, pytest.approx(1.0), pytest.approx(1.0)]
+    strip = best_so_far(run, {"kpi": "cost", "direction": "lower"}, rows=rows[:-1], job={"phase": "search"})
+    assert (line[-1]["id"], line[-1]["change_pct"]) == (strip["id"], strip["pct"])
+    write(run / "runs.jsonl", rows)
+    with (run / "events.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps({"type": "generation_finished", "ts": at(45), "generation": 3}) + "\n")
+    assert digest(run)["best_line"][-1] == {"h": 0.75, "s": 2700.0, "id": "g003-c0005", "n": 5, "round": 3, "change_pct": pytest.approx(4.0)}
+
+
+def test_the_best_line_is_pooled_as_of_now(tmp_path):
+    run, rows = rounds_run(tmp_path)
+    digest(run)
+    write(run / "reevaluations.jsonl", [{"id": "g001-c0002", "score": -103.0, "prior_runs": 1,
+                                         "kpis": {"cost": 103.0, "cost_raw": 515.0}}])
+    line = digest(run)["best_line"]
+    assert [p["id"] for p in line] == ["g000-c0001", "g001-c0003", "g001-c0003"], "the best was run again, and fell behind"
+
+
+# ---------------------------------------------------------------------------
+# the timeline's seconds, and one combination in full
+# ---------------------------------------------------------------------------
+
+
+def test_the_digests_seconds_are_the_timelines(tmp_path, monkeypatch):
+    """Two sessions, a day apart: the chart and the timeline count the same active seconds, no second of the gap."""
+    from evolvekit.app import combinations, jobs, tries
+    from test_app_combinations import A, B, add, cid_of, run_of, stage_started
+    from test_app_progress import Scene, moment
+
+    scene = Scene(tmp_path, monkeypatch)
+    scene.round_2()  # its last event is at minute 27
+    day = 24 * 60
+
+    def late(event: dict, minutes: float) -> dict:
+        return {**event, "ts": moment(day + minutes).isoformat()}
+
+    again = [late({"type": "run_started", "objective": "tour_length", "direction": "minimize"}, 0),
+             late({"type": "generation_started", "generation": 2}, 1),
+             late(stage_started("screen", [cid_of(18, 2)], 0), 1)]
+    for case, begun, ended in ((A, 2, 4), (B, 5, None)):
+        start, end = run_of(cid_of(18, 2), "screen", case, 99, 1)
+        again += [late(start, begun)] + ([late(end, ended)] if ended else [])
+    add(scene.run_dir / "events.jsonl", again)
+    scene.session("s2")
+    scene.job(resumed_at=moment(day).isoformat())
+    scene.beat(day + 5.5, generation=2)
+    status, d = scene.status(day + 5.5), tries.digest(scene.run_dir)
+    assert d["restarts_s"] == [27 * 60] and d["restarts"] == [24.0], "the wall hours stay as they were"
+    starts = {s["round"]: s["start_s"] for s in status["timeline"] if "round" in s}
+    assert {r["round"]: r["start_s"] for r in d["rounds"]} == {0: starts[0], 1: starts[1]} == {0: 0, 1: 600}
+    assert [p["s"] for p in d["best_line"]] == [s["s"] for s in status["best"]["steps"]] == [480, 1260]
+    table = {r["id"]: r["finished_s"] for r in combinations.core(scene.root, scene.run_dir, jobs.phase(scene.run_dir))["rows"]}
+    ended_s = {c["id"]: c["end_s"] for c in d["combinations"] if not c["base"]}
+    assert ended_s[cid_of(18, 2)] == (27 + 4) * 60 and all(table[cid] in (s, None) for cid, s in ended_s.items())
+    running = {r["id"]: r["start_s"] for r in d["running"]}
+    assert running[cid_of(18, 2)] == (27 + 2) * 60 and running[cid_of(17, 2)] == 27 * 60
+    assert max([*ended_s.values(), *running.values(), *d["restarts_s"]]) < status["time"]["now_s"] == 32.5 * 60
+
+
+def test_a_digest_of_a_run_with_nothing_yet_has_the_restarts_too(tmp_path):
+    run = tmp_path / "runs" / "x"
+    run.mkdir(parents=True)
+    assert digest(run)["restarts_s"] == []
+
+
+def test_a_run_from_before_the_rounds_were_written_starts_a_round_with_its_first_run(tmp_path):
+    run = a_run(tmp_path)
+    events = [json.loads(line) for line in (run / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    write(run / "events.jsonl", [e for e in events if e["type"] != "generation_started"])
+    assert [r["start_s"] for r in digest(run)["rounds"]] == [60.0, 11 * 60.0]
+
+
+def test_a_combination_whose_last_run_has_no_time_has_no_second(tmp_path):
+    run = a_run(tmp_path)
+    events = [json.loads(line) for line in (run / "events.jsonl").read_text(encoding="utf-8").splitlines()]
+    for e in events:
+        if e.get("candidate_id") == "g001-c0004":
+            e["ts"] = None
+    write(run / "events.jsonl", events)
+    assert {c["id"]: c["end_s"] for c in digest(run)["combinations"]}["g001-c0004"] is None
+
+
+def detail(root: Path, cid: str) -> dict:
+    """`GET .../tries/{id}`."""
+    from types import SimpleNamespace
+
+    from evolvekit.app import api
+    from test_app_combinations import RUN
+
+    home = SimpleNamespace(load=lambda slug: (root, None, None))
+    return api.try_of(SimpleNamespace(home=home, params={"slug": root.name, "combination": cid}, query={"run": RUN}))
+
+
+def test_a_combination_without_a_row_is_answered_from_its_events(tmp_path, monkeypatch):
+    from evolvekit.app import AppError
+    from test_app_combinations import A, B, C, a_run, a_second_round, a_study, cid_of
+
+    root = a_study(tmp_path)
+    a_run(root, phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
+    said = detail(root, cid_of(15, 2))
+    assert [(e["stage"], e["instance"], e["ok"]) for e in said["evaluations"]] == [
+        ("screen", A, True), ("screen", B, True), ("full", A, True)]
+    assert said["id"] == cid_of(15, 2) and said["generation"] == 2 and said["operator"] == "param_local"
+    assert said["parent_id"] == "g000-c0001" and said["kpis"] == {} and said["parameters"] == [] and said["diff"] is None
+    assert said["rejected"] is False and said["by_case"] == [
+        {"case": A, "outcome": "lower", "change_pct": pytest.approx(10.0)},
+        {"case": B, "outcome": None, "change_pct": None}, {"case": C, "outcome": None, "change_pct": None}]
+    waits = detail(root, cid_of(18, 2))
+    assert waits["evaluations"] == [] and {c["outcome"] for c in waits["by_case"]} == {None}, "drawn, not yet run"
+    refused = detail(root, cid_of(19, 2))
+    assert refused["rejected"] is True and refused["reject_reason"].startswith("duplicate")
+    assert set(said) == set(detail(root, cid_of(3))), "the same keys as of a combination with a row"
+    with pytest.raises(AppError) as none:
+        detail(root, cid_of(99, 2))
+    assert none.value.status == 404
+
+
+def test_one_combinations_cases_are_its_rows_cells_in_the_studys_order(tmp_path):
+    from evolvekit.app import combinations
+    from test_app_combinations import A, B, C, RUN, a_run, a_study, cid_of
+
+    root = a_study(tmp_path)
+    a_run(root)
+    assert detail(root, cid_of(3))["by_case"] == [{"case": A, "outcome": "lower", "change_pct": pytest.approx(1.0)},
+                                                  {"case": B, "outcome": "lower", "change_pct": pytest.approx(2.0)},
+                                                  {"case": C, "outcome": "lower", "change_pct": pytest.approx(3.0)}]
+    failed = detail(root, cid_of(11))["by_case"]
+    assert [c["outcome"] for c in failed] == ["lower", None, "failed"]
+    assert [c["change_pct"] for c in failed] == [pytest.approx(5.0), None, None]
+    for r in combinations.document(root, RUN)["rows"]:
+        cells = [{"case": c["case"], "outcome": c["outcome"]} for c in detail(root, r["id"])["by_case"]]
+        assert cells == r["cases"]["by_case"], r["id"]
+
+
+def test_a_run_whose_study_cannot_be_read_still_gives_its_combination(tmp_path):
+    from test_app_combinations import a_run as run_of_study, a_study, cid_of
+
+    root = a_study(tmp_path)
+    (run_of_study(root) / "study.yaml").write_text("study: 99\n", encoding="utf-8")
+    said = detail(root, cid_of(3))
+    assert said["by_case"] == [] and len(said["evaluations"]) == 5

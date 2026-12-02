@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import http.client
 import json
+import os
 import socket
 import time
 from pathlib import Path
 
 import pytest
 
-from evolvekit.app.server import AppServer
+from evolvekit.app.server import STATUS_FRESH_S, AppServer
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "harnesses" / "demo-tour"
@@ -407,6 +408,38 @@ def test_the_status_document_is_rebuilt_only_when_a_run_file_changed(tmp_path, m
     (run_dir / "runs.jsonl").write_text("{}\n", encoding="utf-8")
     assert server.status_document(run_dir) == {"n": 4} and len(built) == 4
     assert server.status_document(run_dir) == {"n": 4} and len(built) == 4
+
+
+def _live_run_dir(path):
+    from datetime import datetime, timezone
+
+    path.mkdir()
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    event = {"seq": 1, "ts": now, "session": "s1", "pid": os.getpid(), "type": "run_started",
+             "objective": "cost", "direction": "minimize", "stages": [], "generations_planned": 3,
+             "first_generation": 1}
+    (path / "events.jsonl").write_text(json.dumps(event) + "\n", encoding="utf-8")
+    (path / ".lock").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    (path / "heartbeat.json").write_text(
+        json.dumps({"ts": now, "pid": os.getpid(), "interval_s": 5.0, "phase": "evaluating"}), encoding="utf-8")
+
+
+def test_a_dead_runs_status_is_built_again_though_no_file_changed(tmp_path, monkeypatch):
+    server = AppServer(tmp_path / "home", port=0)
+    run_dir = tmp_path / "run"
+    _live_run_dir(run_dir)
+    clock = [1000.0]
+    monkeypatch.setattr("evolvekit.app.server.time.monotonic", lambda: clock[0])
+    first = server.status_document(run_dir)
+    assert first["health"]["state"] == "running" and first["health"]["note"] == "ok"
+    clock[0] += 2.5
+    assert server.status_document(run_dir) is first, "the page's poll: within STATUS_FRESH_S nothing is rebuilt"
+    monkeypatch.setattr("evolvekit.status.lock_owner_alive", lambda lock: False)  # the process died
+    clock[0] += STATUS_FRESH_S
+    second = server.status_document(run_dir)
+    assert second["health"]["state"] == "crashed" and second["health"]["note"] == "gone"
+    clock[0] += 3 * STATUS_FRESH_S
+    assert server.status_document(run_dir) is second, "a run that is over is built once"
 
 
 # ---------------------------------------------------------------------------

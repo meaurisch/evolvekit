@@ -38,7 +38,7 @@ from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py
 )
 from evolvekit.confirm import BASELINE, read_on_row
 from evolvekit.evaluate.process import scrubbed_environment
-from evolvekit.events import HEARTBEAT_INTERVAL_S, read_events, read_heartbeat
+from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, STUDY_RUN
 from evolvekit.harness.execute import (
@@ -62,7 +62,7 @@ from evolvekit.harness.manifest import Harness, load_harness
 from evolvekit.harness.study import Study, load_study, resolve_kpi, save_study, study_problems
 from evolvekit.ledger import _atomic_write, read_jsonl
 from evolvekit.lock import pid_alive, pid_started_at
-from evolvekit.stopping import STOP_REQUEST, active_seconds
+from evolvekit.stopping import STOP_REQUEST
 
 __all__ = ["active_run", "branch_of", "can_continue", "can_resume", "continue_run", "download", "earlier_use",
            "latest_run", "launch_queued",
@@ -616,6 +616,14 @@ def bakeoff_refs_of(run_dir: Path, job: dict[str, Any]) -> list[str] | None:
     return [str(r) for r in refs] if isinstance(refs, list) and refs else None
 
 
+def in_check(run_dir: Path, state: str | None) -> bool:
+    """Whether a run in the phase `state` is in its final check, or launched for one and not yet saying so (`--check`)."""
+    if state == "check":
+        return True
+    argv = (_read(run_dir / LAUNCH) or {}).get("argv")
+    return state == "starting" and isinstance(argv, list) and "--check" in argv
+
+
 def _launch_args(run_dir: Path) -> list[str]:
     """What `job.py` is told for a run launched from the queue: a bake-off compares its branches."""
     return ["--bakeoff"] if (run_dir / BAKEOFF).is_file() else []
@@ -936,7 +944,8 @@ def _resumed_search(job: dict[str, Any]) -> bool:
 
 def _session_left(root: Path, run_dir: Path, job: dict[str, Any], started: datetime | None, hours: float, *,
                   timed: bool = True, now: datetime | None = None) -> tuple[float | None, str | None]:
-    """The seconds of the live session's time left, and the clock time (`"%H:%M"`) it ends.
+    """The seconds of the live session's time left, and the clock time (`"%H:%M"`) it ends, as its hours say it: for
+    a card without a status document (with one, and on the Study page, the end is `progress.end_of`'s).
     From the session's start and its hours (a continuation: from the continuation and the hours
     added); after a resume, the search time left across the run's sessions
     (`scheduler.search_left_s`, as the engine's clock counts it), never from the run's first start;
@@ -1017,12 +1026,15 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     (`_group_words`), and no check again, resume or continuation (D37)."""
     run_dir = _run_dir(root, run)
     job = phase(run_dir)
+    from evolvekit.app.progress import process_gone
+
+    gone = process_gone(run_dir, job)
     if not is_per_group(run_dir, job):
-        return _status_at(root, run, run_dir, job, document_of, now=now)
+        return _status_at(root, run, run_dir, job, document_of, gone=gone, now=now)
     picked = _group_folder(run_dir, job, group)
     folder = picked[1] if picked is not None and (picked[1] / JOB).is_file() else run_dir
     own = phase(folder) if folder != run_dir else job
-    out = _status_at(root, run, folder, own, document_of, now=now)
+    out = _status_at(root, run, folder, own, document_of, gone=gone, now=now)
     words = _group_words(run_dir, job, picked)
     state = job.get("phase")
     if own.get("phase") != state or folder == run_dir:
@@ -1039,14 +1051,47 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     if folder != run_dir:  # the group's own events: its dashboard (server: `runs/<id>/groups/<slug>/dashboard/`)
         out["dashboard"] = f"/studies/{root.name}/runs/{run}/groups/{folder.name}/dashboard/"
     out.update({"phase": state, "error": job.get("error"), "group": {**words, "phase": own.get("phase"), "cases": cases},
-                "can_check": False, "can_resume": False, "can_continue": False})
+                "stopping": _stopping(run_dir, job), "can_check": False, "can_resume": False, "can_continue": False})
     return out
 
 
+def _stopped_says(reason: str) -> str:
+    """A stopped run's sentence: "Stopped on request." when that is how its search ended, else why it did after "Stopped."."""
+    said = f"{reason[:1].upper()}{reason[1:]}." if reason else ""
+    return said if reason.startswith("stopped") else f"Stopped. {said}".rstrip()
+
+
+def _stopping(run_dir: Path, job: dict[str, Any]) -> bool:
+    """Whether a stop request is out for a run that is live. One left from the session before is none for the one that
+    starts: its process removes it when it runs."""
+    if job.get("phase") not in ACTIVE:
+        return False
+    try:
+        asked = (run_dir / STOP_REQUEST).stat().st_mtime
+    except OSError:
+        return False
+    if job.get("phase") != "starting":
+        return True
+    launch = _read(run_dir / LAUNCH) or {}
+    launched = _moment(launch.get("at") or launch.get("started_at"))
+    return launched is None or asked >= _utc(launched).timestamp()
+
+
+def _stage_cases(stage: dict[str, Any], study: Study) -> int:
+    """On how many cases the open stage of a search (the status document's `health.stage`) runs: a quick look
+    runs on a few of the study's."""
+    per_combination = int(stage.get("runs_planned") or 0) // max(1, int(stage.get("candidates") or 1))
+    return max(1, per_combination // max(1, study.limits.runs_per_case)) if per_combination else len(study.training)
+
+
 def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], document_of: DocumentOf, *,
-               now: datetime | None = None) -> dict[str, Any]:
+               gone: bool = False, now: datetime | None = None) -> dict[str, Any]:
     """`status` of the run read from `run_dir` -- the run's folder, or one
-    group's folder of a per-group run -- in the phase `job` says."""
+    group's folder of a per-group run -- in the phase `job` says. `gone`: the
+    run's process is (`progress.process_gone`). What is happening now, what is
+    kept and how it ran are `progress.build`'s."""
+    from evolvekit.app import progress as progress_now, tries
+
     study, harness = run_study_of(root, run_dir), load_harness(root / "harness")
     plan = _plan(run_dir, job)
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
@@ -1058,8 +1103,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     ended = _moment(job.get("finished_at") or job.get("updated_at")) if finished else None
     used = ((ended or _now()) - started).total_seconds() if started else None
     if _resumed_search(job):
-        used = active_seconds(read_events(run_dir))  # the search time of every session, not a week since the start
-    left, finish_at = (None, None) if finished or used is None else _session_left(root, run_dir, job, started, hours, now=now)
+        used = tries.reading_of(run_dir).active_s  # the search time of every session, not a week since the start
 
     generation = (health.get("generation") or {})
     done_rounds = generation.get("last_finished")
@@ -1115,9 +1159,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
             now_line = (f"The final check: {_runs_word(on)} per case so far on the held-back cases; "
                         "it adds runs while time remains and the answer is open.")
     elif stage and isinstance(current, int):
-        # The cases of the stage that is running: a quick look runs on a few of the study's cases.
-        per_combination = int(stage.get("runs_planned") or 0) // max(1, int(stage.get("candidates") or 1))
-        cases = max(1, per_combination // max(1, study.limits.runs_per_case)) if per_combination else len(study.training)
+        cases = _stage_cases(stage, study)
         on = f"on {cases} case{'s' if cases != 1 else ''}"
         runs = f"{stage.get('runs_done')} of {stage.get('runs_planned')} runs done"
         count = stage.get("candidates") or 0
@@ -1143,10 +1185,17 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                   else "Checking the best on the cases the search never saw."),
         "done": "Finished.",
         "stopped": ("Stopped before the branches were compared." if bakeoff_refs else
-                    "Stopped." + (f" {job['search'].get('stop_reason')}." if (job.get("search") or {}).get("stop_reason") else "")),
+                    _stopped_says(str((job.get("search") or {}).get("stop_reason") or ""))),
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
     }
     gated = sum(1 for r in rows if r.get("gated"))
+    now_keys = progress_now.build(root, run_dir, job, study=study, plan=plan, document=document, document_of=document_of,
+                                  rounds=rounds, ended=ended, gone=gone, now=now)
+    # One end (`progress.end_of`): what is left until it, and its clock time.
+    left, finish_at = progress_now.left_of(now_keys["eta"])
+    if gone and now_keys["now_s"] is not None:
+        used = now_keys["now_s"]  # what it ran, as `ran` says it: not the time until somebody looked
+    unknown = now_keys["life"]["note"] in ("silent", "gone")
     host = health.get("host") or {}
     busy = host.get("available") and any(s.get("flagged") or s.get("busier_throughout") for s in host.get("stages") or [])
     return {
@@ -1154,15 +1203,19 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "phase": job.get("phase"),
         "sentence": sentences.get(str(job.get("phase")), ""),
         "error": job.get("error"),
-        "time": {"used_s": used, "left_s": left, "finish_at": finish_at, "used": _duration(used), "left": _duration(left),
-                 "hours": hours},
-        "rounds": rounds,
+        "time": {"used_s": used, "left_s": left, "finish_at": finish_at, "used": _duration(used),
+                 "left": None if unknown else _duration(left),
+                 "hours": hours, **{key: now_keys.pop(key) for key in ("now_s", "started_at", "ended_at", "started", "ended")}},
+        "rounds": {**rounds, "current": now_keys.pop("current")},
         "goal": goal,
         # `says` is the figure in `study status`'s words ("6.1 % lower tour length"), so the page never
         # formats it a second way; `id` is the combination it belongs to.
         "best": {"pct": pct, "id": best_now["id"], "says": _best_says(pct, goal), "verdict": verdict, "line": best_line,
                  "levels": levels.get("levels") if levels.get("available") else None,
-                 "levels_verdict": levels.get("verdict") if levels.get("available") else None},
+                 "levels_verdict": levels.get("verdict") if levels.get("available") else None,
+                 **{key: now_keys.pop(key) for key in ("found", "steps")}},
+        # `stage`, `life`, `eta`, `in_flight`, `runs`, `timeline`, `kept` and `ran` (`progress.build`).
+        **now_keys,
         "series": series,
         # What the run's AI spent so far, of its cap (`verdict.ai_spent`); None for a run without AI.
         "spent": verdict_doc.ai_spent(run_dir, study, job),
@@ -1171,6 +1224,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         # After the first round: how many of the planned rounds the pace so far buys, when fewer (`pace`).
         "pace": pace(progress.get("series") or [], plan, job),
         "now": now_line,
+        # Whether it was asked to stop and has not ended yet.
+        "stopping": _stopping(run_dir, job),
         # While a round's changes are being written: how many of how many (`writing`); else None.
         "writing": written,
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
@@ -1441,7 +1496,7 @@ def _summary_text(data: dict[str, Any]) -> str:
     if side:
         lines.append("Other measures on the held-back cases: " + "; ".join(side) + ".")
     if data.get("rules"):
-        lines.append("Rules every combination kept: " + "; ".join(data["rules"]) + ".")
+        lines.append("Rules a combination had to keep: " + "; ".join(data["rules"]) + ".")
     changed = [c for c in data["changed"] if c["changed"]]
     kept = [c for c in data["changed"] if not c["changed"]]
     if changed:
@@ -1457,9 +1512,6 @@ PER_GROUP_DOWNLOADS = (
     {"name": "rule", "label": f"Which cases get which settings ({RULE_MD})"},
 )
 """The two files of a finished per-group run, beside its group's own downloads."""
-HELD_FIGURES = ("mean", "ci95", "range90", "worst_pct", "chance", "chance_words", "chance_margin", "why_keep", "levels",
-                "read_twice", "next")
-"""What a group's `final` drops while the verdict holds its "use" (`results`): its figures and their words."""
 
 
 def results(root: Path, run: str, document_of: DocumentOf, group: str | None = None) -> dict[str, Any]:
@@ -1482,11 +1534,7 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
     own = (document.get("groups") or {}).get(picked[0]) or {}
     if own.get("decision") == "pending" and data["final"].get("decision") == "use":
         # Held until every kind of case is read (Holm): the page says the document's words, and no figure.
-        data["final"] = {
-            **{k: v for k, v in data["final"].items() if k not in HELD_FIGURES},
-            "decision": "pending", "state": "missing", "confirmed": False,
-            "line": own.get("line") or "", "advice": own.get("advice") or "",
-        }
+        verdict_doc.withhold_results(data, own, run_study_of(root, picked[1]), load_harness(root / "harness"))
     data["final"]["recheck"] = None  # a per-group run is not checked again (D37)
     data["can_continue"] = False
     if job.get("phase") == "done":
@@ -1507,9 +1555,29 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
     return data
 
 
+def _set_up(run_dir: Path, study: Study, harness: Harness) -> dict[str, Any]:
+    """What the run itself recorded of its set-up, in the copy of `study.yaml` it keeps (`study`): `application`
+    (`{name, version}`, None when it recorded none), `harness` (`{title, version}`) and `cases` (`{training, test}`).
+    All None for a run from before runs kept that copy: today's study is not what it ran with. The harness's own words
+    (its title, what it calls the application) are said while its version is the run's, else the name recorded."""
+    if not (run_dir / "study.yaml").is_file():
+        return {"application": None, "harness": None, "cases": None}
+    own = (harness.id, harness.version) == (study.harness_id, study.harness_version)
+    path, version = study.application_path, study.application_version
+    name = (own and harness.application.label) or re.split(r"[\\/]", path)[-1]
+    return {
+        "application": {"name": name or None, "version": version or None} if path or version else None,
+        "harness": ({"title": harness.title if own else study.harness_id, "version": study.harness_version or None}
+                    if study.harness_id else None),
+        "cases": {"training": list(study.training), "test": list(study.test)},
+    }
+
+
 def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], document_of: DocumentOf) -> dict[str, Any]:
     """`results` of the run read from `run_dir` -- the run's folder, or one
     group's folder of a per-group run -- in the phase `job` says."""
+    from evolvekit.app import combinations  # it reads runs through this module
+
     study, harness = run_study_of(root, run_dir), load_harness(root / "harness")
     plan = _plan(run_dir, job)
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
@@ -1580,9 +1648,9 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
             "test": {"start": held_start.get(name), "best": held_best.get(name)},
         })
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
-    rules = [c.says for c in study.constraints]
+    rules = [c.says for c in study.constraints] + [combinations.guardrail_text(study, harness, g) for g in study.guardrails]
 
-    changed = verdict_doc._changed(root, study, harness, seed, best)
+    changed = verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best))
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
@@ -1597,6 +1665,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         "started_at": started.astimezone().strftime("%Y-%m-%d %H:%M") if started else None,
         "took": _duration(used_s) if used_s is not None else None,
         "compared_with": baseline,
+        **_set_up(run_dir, study, harness),
     }
     # The headline, the advice, the decision and its numbers are the verdict
     # document's, so the page and `build_verdict` cannot say two things.
@@ -1606,8 +1675,12 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     if verdict.get("why_keep"):  # why a keep whose held-back cases all improved is still keep (persona p4, H2)
         final["why_keep"] = verdict["why_keep"]
     # The held-back table's change is the document's: the paired mean over the final check's runs.
-    paired = {row["name"]: row["change_pct"] for row in verdict["by_case"]}
-    by_case["held"] = [{**row, "change_pct": paired.get(row["case"], row["change_pct"])} for row in by_case["held"]]
+    # So is the outcome, not while a check runs: until it ends, nothing says better.
+    said = {row["name"]: row for row in verdict["by_case"]}
+    live = job.get("phase") in ACTIVE
+    by_case["held"] = [{**row, "change_pct": said.get(row["case"], row)["change_pct"],
+                        **({"outcome": said[row["case"]]["outcome"]} if row["case"] in said and not live else {})}
+                       for row in by_case["held"]]
     if "decision" in final:
         final["decision"] = verdict["decision"]
     for key, name in (("mean", "mean_pct"), ("ci95", "ci95_pct"), ("range90", "range90_pct"), ("worst_pct", "worst_pct"),
@@ -1626,7 +1699,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         "run": run, "phase": job.get("phase"), "study": study.name, "harness": harness.title,
         "headline": headline, "improvement_pct": pct, "learned_pct": learned_pct, "goal": goal, "final": final, "kpis": kpis,
         "guardrails": guardrails, "rules": rules, "changed": changed, "downloads": downloads, "by_case": by_case,
-        "context": context,
+        "context": context, "measure": verdict["measure"],
         "best_id": (best or {}).get("id"), "is_seed": bool(best and seed and best.get("id") == seed.get("id")),
         "cases": {"training": list(study.training), "test": list(study.test)},
         "can_continue": can_continue(run_dir, job),
@@ -1635,6 +1708,14 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     for key in ("how_it_ran", "time_note", "planned", "spent", "why_keep", "against_defaults"):
         if verdict.get(key):
             data[key] = verdict[key]
+    # beside the answer: when the best was found, what came near, the held-back cases and every measure on them,
+    # why keep when the search showed a gain, the check, what stayed as it was, and the level the figures are of
+    data.update({key: verdict[key] for key in ("found", "near", "held_back", "measures", "why_not_search", "check", "unchanged",
+                                               "numbers_from") if key in verdict})
+    compared = {m["name"]: m for m in verdict.get("measures") or []}
+    for row in kpis:
+        if row["name"] in compared:
+            row.update({key: compared[row["name"]][key] for key in ("change_pct", "outcome")})
     if (verdict.get("converged") or {}).get("line"):
         data["saved_line"] = verdict["converged"]["line"]  # a settled search: where the time it saved went
     if "candidates" in verdict:  # a bake-off: every branch with its own decision and line
@@ -1674,9 +1755,15 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     """`(bytes, content type, file name)` of a download. A per-group run's
     `settings_by_group` and `rule` are the run's own (written now when they
     are missing); its other downloads are one group's (`group`, as `results`
-    reads it)."""
+    reads it). `combinations` is the run's combinations as a file
+    (`combinations.to_csv`), of a live run too, and of a per-group run's group."""
     run_dir = _run_dir(root, run)
     slug = root.name
+    if export == "combinations":
+        from evolvekit.app import combinations  # it reads runs through this module
+
+        body = combinations.to_csv(combinations.document(root, run, group))
+        return body, "text/csv; charset=utf-8", f"{slug}-combinations.csv"
     harness = load_harness(root / "harness")
     job = phase(run_dir)
     per_group = {d["name"] for d in PER_GROUP_DOWNLOADS}
@@ -1807,7 +1894,7 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
                      + (f"<div class='help'>{esc(str(against['note']))}</div>" if against.get("note") else "") + rule_note)
     check_note = (f"<p class='help'>The best and the starting point, each run {'once' if seeds == 1 else f'{seeds} times'} on every "
                   "held-back case: cases the search never saw.</p>") if seeds else ""
-    rules_html = ("<h2>Rules every combination kept</h2><div class='card'><ul>"
+    rules_html = ("<h2>Rules a combination had to keep</h2><div class='card'><ul>"
                   + "".join(f"<li>{esc(rule)}</li>" for rule in data.get("rules") or []) + "</ul></div>") if data.get("rules") else ""
     learned = ", ".join(Path(c).stem for c in data["cases"]["training"])
     held = ", ".join(Path(c).stem for c in data["cases"]["test"]) or "none"
@@ -1929,7 +2016,8 @@ def _state_line(root: Path, study: Study, document_of: DocumentOf | None = None,
                 now: datetime | None = None) -> dict[str, Any]:
     """The home card's state in a few words: "draft · step 4 of 7", "running ·
     round 2 of 6 · 1 h 10 min left · 3.2 % lower real cost so far, not checked yet" (the round only with
-    `document_of`; no time left when the rounds were set by hand), "finished · probably better: 3.1 %
+    `document_of`, and then the time left is the Study page's; without it, the hours', and none when the rounds
+    were set by hand), "finished · probably better: 3.1 %
     lower real cost", "finished · not proven on the held-back cases". A draft
     is `study` as it is today; a run is described by the study it was
     started with (the copy the latest run keeps). Besides the words, the
@@ -1955,21 +2043,23 @@ def _kind_of(study: Study | None) -> str:
     return "both" if settings and data else "data" if data else "settings"
 
 
-def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], study: Study | None) -> dict[str, int] | None:
+def _check_progress(run_dir: Path, job: dict[str, Any], plan: dict[str, Any], study: Study | None,
+                    reading: Any = None) -> dict[str, int] | None:
     """How far the final check is: runs finished of runs planned (the
     starting point and the best, on every held-back case, `seeds` times each),
-    counted from the check's own event log."""
+    counted from the check's own event log since its last stage began: one
+    run of one combination on one case counts once, however often it was tried,
+    and a result kept from an earlier read when the stage takes it again.
+    `reading` is that log's (`tries.reading_of`) when the caller has it."""
+    from evolvekit.app import tries
+
     seeds = int((job.get("check") or {}).get("seeds") or plan.get("check_seeds") or 0)
     cases = len(study.test) if study is not None else 0
     if not cases or not seeds:
         return None
-    done = 0
-    events = run_dir / "confirm" / "final" / "events.jsonl"
-    if events.is_file():
-        with events.open(encoding="utf-8", errors="replace") as handle:
-            done = sum(1 for line in handle if '"eval_finished"' in line)
+    done = (reading or tries.reading_of(run_dir / "confirm" / "final")).stage_done
     planned = (1 + len(job.get("bakeoff") or [None])) * cases * seeds  # the starting point and each candidate
-    return {"done": min(done, planned), "planned": planned}
+    return {"done": min(done, planned), "planned": planned}  # never more than the runs it is on now
 
 
 def _rounds_by_hand(plan: dict[str, Any], study: Study | None) -> bool:
@@ -2145,8 +2235,9 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     `line`, and a `tone` where the news is bad or open. The run is described
     by the study it was started with; `study` (today's) is the fallback for a
     run that kept no copy. Without `document_of`, a running run's line says
-    how much time is left but not how far it got: that reads the run's
-    status document, which a list of runs need not pay for.
+    how much time is left of its hours but not how far it got: that reads the
+    run's status document, which a list of runs need not pay for. With it,
+    `left_s` and `finish_at` are the Study page's one end (`progress.end_of`).
 
     The facts the page draws a card from ride along: `phase`, `rounds`
     (done, planned), `what` (settings, data or both), and by state
@@ -2188,10 +2279,19 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     if state in ACTIVE:
         started, hours = _window(job, run_dir, float(plan.get("hours")
                                                       or (study.budget.hours if study is not None else 0)))
-        # The rounds stop a manual plan, not the hours: the hours' "time left" would be wrong (a
-        # campaign's window still ends it).
-        left, finish_at = _session_left(root, run_dir, job, started, hours, now=now,
-                                        timed=not (_rounds_by_hand(plan, study) and not _continued(job)))
+        if document_of is not None and study is not None:
+            # The end the Study page says, from the same function -- as there, also before the run's first event
+            # and for a bake-off, which has no event log of its own.
+            from evolvekit.app import progress as progress_now
+
+            left, finish_at = progress_now.left_of(progress_now.end_of(
+                root, run_dir, job, study=study, plan=plan, document=document, document_of=document_of,
+                rounds=facts["rounds"], now=now))
+        else:
+            # The rounds stop a manual plan, not the hours: the hours' "time left" would be wrong (a
+            # campaign's window still ends it).
+            left, finish_at = _session_left(root, run_dir, job, started, hours, now=now,
+                                            timed=not (_rounds_by_hand(plan, study) and not _continued(job)))
         planned = facts["rounds"]["planned"]
         where = ""
         if state == "check":
@@ -2239,7 +2339,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                 card.update({"not_run": True, "tone": "warn", "can_continue": can_continue(run_dir, job),
                              "continue_h": float(study.budget.hours) if study is not None else float(plan.get("hours") or 0),
                              "scheduled": bool(study is not None and study.schedule is not None)})
-            return _with_verdict(root, run_dir, document_of, card)
+            return _with_verdict(root, run_dir, document_of, card, job)
         comparison = verdict_doc._check_of(run_dir, final)[0]  # marks a change no run told from today's
         results = (comparison or {}).get("per_candidate") or {}
         own = results.get(final.get("candidate") or "") or {}
@@ -2277,7 +2377,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             card = {"kind": "finished", "tone": "bad", "run": run_dir.name, "line": "finished · worse on the held-back cases", **facts}
         else:
             card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · not proven on the held-back cases", **facts}
-        return _with_verdict(root, run_dir, document_of, card)
+        return _with_verdict(root, run_dir, document_of, card, job)
     if state == "stopped":
         return {"kind": "stopped", "run": run_dir.name, "line": "stopped", **facts,
                 "check_stopped": bool((job.get("final") or {}).get("stopped"))}
@@ -2311,11 +2411,8 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
         return card
     if state != "done":
         return {**_run_line(root, study, run_dir, document_of, job, now=now), "group": words, "per_group": True}
-    try:
-        document = verdict_doc.build_verdict(root, run_dir.name)
-    except Exception:  # noqa: BLE001 - a card must render even for a damaged run
-        document = {}
-    decision = str(document.get("decision") or "pending")
+    kept = _kept_verdict(root, run_dir, job)
+    decision = str((kept.get("verdict") or {}).get("decision") or "pending")
     line, tone = _PER_GROUP_CARD.get(decision, ("finished · not every kind of case has its answer", "warn"))
     try:
         pinned = run_study_of(root, run_dir)
@@ -2325,28 +2422,65 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
     card = {"kind": "finished", "run": run_dir.name, "line": line, "phase": state, "what": _kind_of(pinned),
             "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
             "rounds": {"done": 0, "planned": 0}, "decision": decision, "mean": None, "ci95": None, "range90": None,
-            "chance": None, "n": int((document.get("held_back") or {}).get("cases") or 0), "group": words, "per_group": True}
+            "chance": None, "n": kept.get("cases") or 0, "group": words, "per_group": True}
     if tone:
         card["tone"] = tone
-    return _with_verdict(root, run_dir, document_of, card)
+    return _with_verdict(root, run_dir, document_of, card, job)
 
 
-def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, card: dict[str, Any]) -> dict[str, Any]:
+_CARD_VERDICTS: dict[tuple[Any, ...], dict[str, Any]] = {}
+"""A finished card's `verdict`, by `_card_key`: building one reads the run's whole event log, and Home asks every
+few seconds for every study."""
+
+
+def _card_key(root: Path, run_dir: Path, job: dict[str, Any]) -> tuple[Any, ...]:
+    """What a finished card's verdict is made of: `_finished_key`, and the stamps of the search's rows, of what its AI
+    spent, of the study's own `study.yaml` (a run from before runs kept a copy reads it), and of what `load_harness`
+    reads of the harness that names its measures."""
+    harness = root / "harness"
+    templates = sorted((harness / "templates").glob("*.yaml"))
+    return (*_finished_key(run_dir, job), _stamp(run_dir / "runs.jsonl"), _stamp(run_dir / "usage.jsonl"),
+            _stamp(root / "study.yaml"), _stamp(harness / "harness.yaml"), *((path.name, _stamp(path)) for path in templates))
+
+
+def _kept_verdict(root: Path, run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
+    """What a finished card shows of its verdict document (`_card_verdict`): built once and then kept while the files
+    it is made of stay as they are (`_card_key`). Empty when it cannot be read, and then not kept."""
+    key = _card_key(root, run_dir, job)
+    with _FINISHED_LOCK:
+        kept = _CARD_VERDICTS.get(key)
+    if kept is None:
+        try:
+            kept = _card_verdict(verdict_doc.build_verdict(root, run_dir.name))
+        except Exception:  # noqa: BLE001 - a card must render even for a damaged run
+            return {}
+        with _FINISHED_LOCK:
+            if len(_CARD_VERDICTS) >= _FINISHED_MAX:
+                _CARD_VERDICTS.clear()
+            _CARD_VERDICTS[key] = kept
+    return json.loads(json.dumps(kept))  # a copy: no caller changes the kept one
+
+
+def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, card: dict[str, Any],
+                  job: dict[str, Any]) -> dict[str, Any]:
     """A finished card with the verdict's own words beside it (design 3.4): `verdict` holds the
     document's `decision`, `line` and `advice`, and `says`, the decision in the state line's words
     ("not proven on the held-back cases", "probably better"), and when the document has them its
     `how_it_ran`, `why_keep` and, for a bake-off, `candidates` (each branch's `ref` and `line`). Only with `document_of`, as the card
     asks for it: a list of runs need not pay for a verdict per run; a run whose verdict cannot be
-    read keeps its card without one."""
-    if document_of is None:
-        return card
-    try:
-        document = verdict_doc.build_verdict(root, run_dir.name)
-    except Exception:  # noqa: BLE001 - a card must render even for a damaged run
+    read keeps its card without one. It is the one `_kept_verdict` keeps."""
+    kept = _kept_verdict(root, run_dir, job) if document_of is not None else {}
+    if not kept:
         return card
     says = str(card["line"]).removeprefix("finished · ").split(":")[0]
+    return {**card, "verdict": {**kept["verdict"], "says": says}}
+
+
+def _card_verdict(document: dict[str, Any]) -> dict[str, Any]:
+    """What a finished card keeps of its verdict document: `verdict` (`_with_verdict`) and, for a per-group run's
+    card, how many `cases` it held back."""
     verdict = {"decision": document.get("decision"), "line": document.get("line", ""),
-               "advice": document.get("advice", ""), "says": says}
+               "advice": document.get("advice", "")}
     if document.get("how_it_ran"):
         verdict["how_it_ran"] = document["how_it_ran"]
     if document.get("time_note"):
@@ -2362,7 +2496,7 @@ def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, car
         # A per-group run: each group's own decision and line, by its name.
         verdict["groups"] = [{"name": name, "decision": own.get("decision"), "line": own.get("line", "")}
                              for name, own in document["groups"].items()]
-    return {**card, "verdict": verdict}
+    return {"verdict": verdict, "cases": int((document.get("held_back") or {}).get("cases") or 0)}
 
 
 def next_study(home: Any, root: Path, run: str, name: str = "") -> str:

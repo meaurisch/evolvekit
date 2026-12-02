@@ -32,6 +32,7 @@ import re
 import secrets
 import sys
 import threading
+import time
 import traceback
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -43,6 +44,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from evolvekit.app import AppError
 from evolvekit.app.running import clear_running, write_running
 from evolvekit.app.store import MAX_UPLOAD, Home
+from evolvekit.events import HEARTBEAT_INTERVAL_S
 from evolvekit.resources import package_root
 
 __all__ = ["AppServer", "DEFAULT_PORT", "FileResponse", "PAGE", "Request"]
@@ -80,6 +82,13 @@ STATUS_FILES = ("events.jsonl", "runs.jsonl", "heartbeat.json", "reevaluations.j
 """The files of a run the status document is built from; a change to any
 of them is a reason to build it again."""
 
+STATUS_FRESH_S = HEARTBEAT_INTERVAL_S
+"""A run that is alive (running or stalled) is built again once its document is
+this old, whether or not a file changed: a process that dies writes nothing
+more, and the page must still turn to `gone`. As long as a live run's own
+heartbeat, which is a file that changes: shorter than that, every poll of an
+open page would build again what a long run takes a second to."""
+
 RunStamp = tuple[tuple[int, int] | None, ...]
 """`(size, mtime_ns)` of each of `STATUS_FILES`, or `None` where the file is missing."""
 
@@ -94,6 +103,13 @@ def _run_stamp(run_dir: Path) -> RunStamp:
         else:
             stamp.append((found.st_size, found.st_mtime_ns))
     return tuple(stamp)
+
+
+def _stale(document: Any, built_at: float) -> bool:
+    """Is this document of a live run older than `STATUS_FRESH_S`?"""
+    health = document.get("health") if isinstance(document, dict) else None
+    state = health.get("state") if isinstance(health, dict) else None
+    return state in ("running", "stalled") and time.monotonic() - built_at > STATUS_FRESH_S
 
 
 @dataclass
@@ -360,7 +376,7 @@ class AppServer:
         """The key of this launch: in the address the app opens, and on every
         request the page makes. A new one each time the app starts."""
         self.lock = threading.Lock()
-        self._status_cache: dict[str, tuple[RunStamp, Any]] = {}
+        self._status_cache: dict[str, tuple[RunStamp, Any, float]] = {}
         self._server = self._bind(host, port)
         # The app says it is running, so `study open` can find it: the file
         # carries this launch's key, beside the home's .env (design §3.3).
@@ -395,17 +411,19 @@ class AppServer:
     def status_document(self, run_dir: Path) -> Any:
         """`build_status`, rebuilt only when a file of the run changed: a page
         that polls a run that waits, or one that ended, costs no more than
-        three `stat` calls."""
+        three `stat` calls. A run that is alive is also rebuilt once its
+        document is `STATUS_FRESH_S` old, for the death that leaves no file."""
         from evolvekit.status import build_status
 
         key, stamp = str(run_dir), _run_stamp(run_dir)
         with self.lock:
             cached = self._status_cache.get(key)
-            if cached and cached[0] == stamp:
+            if cached and cached[0] == stamp and not _stale(cached[1], cached[2]):
                 return cached[1]
+        built_at = time.monotonic()
         document = build_status(run_dir)
         with self.lock:
-            self._status_cache[key] = (stamp, document)
+            self._status_cache[key] = (stamp, document, built_at)
         return document
 
     def tick_once(self) -> None:

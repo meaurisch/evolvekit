@@ -248,7 +248,7 @@ def test_a_run_stopped_before_it_began_offers_no_final_check(app):
         "search": {"stop_reason": "stopped on request before the search began", "generations": 0, "aborted": False}}), encoding="utf-8")
     status, answer = call(app, "GET", f"/api/studies/{slug}/status")
     assert status == 200 and answer["phase"] == "stopped" and answer["can_check"] is False, answer
-    assert answer["sentence"] == "Stopped. stopped on request before the search began."
+    assert answer["sentence"] == "Stopped on request before the search began."
     assert answer["can_resume"] is False, "nothing was searched: there is nothing to continue from"
 
 
@@ -516,6 +516,65 @@ def test_a_run_gets_the_api_keys_only_when_ai_help_is_on(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def test_home_reads_a_finished_runs_event_log_once_however_often_it_asks(tmp_path, monkeypatch):
+    from evolvekit.app import tries
+    from evolvekit.harness.study import load_study
+    from evolvekit.status import build_status
+    from test_per_group import _with_more, per_group_run
+    from test_verdict import _searched
+
+    kinds, run_dir = per_group_run(tmp_path / "kinds", {"small": ("use", 2), "large": ("keep", 2)})
+    for name in ("small", "large"):
+        _with_more(run_dir / "groups" / name)
+    studies = [kinds, *(_searched(tmp_path / str(n))[0] for n in range(4))]
+    read: list[str] = []
+    lines = tries._lines
+    monkeypatch.setattr(tries, "_lines", lambda path: read.append(str(path)) or lines(path))
+
+    def home() -> list[dict]:
+        return [jobs.state_line(root, load_study(root), build_status) for root in studies]
+
+    first = home()
+    assert home() == first and all(card["verdict"]["decision"] == "keep" for card in first)
+    logs = [path for path in read if path.endswith("events.jsonl")]
+    assert len(logs) == len(set(logs))
+
+
+def test_a_finished_cards_verdict_follows_its_run(tmp_path):
+    from evolvekit.harness.study import load_study
+    from evolvekit.status import build_status
+    from test_verdict import _edit, _searched
+
+    root, run = _searched(tmp_path)
+    run_dir = root / "runs" / run
+
+    def verdict() -> dict:
+        return jobs.state_line(root, load_study(root), build_status)["verdict"]
+
+    assert "how_it_ran" not in verdict()
+    _edit(run_dir / "job.json", lambda job: job["search"].update(generations=2, stop_reason="stopped on request"))
+    ran = verdict()["how_it_ran"]
+    assert ran.startswith("Ran 2 of the 3 planned rounds (")
+    rows = (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    (run_dir / "runs.jsonl").write_text("".join(rows[:-1]), encoding="utf-8")
+    assert verdict()["how_it_ran"] != ran, "one combination fewer"
+
+
+def test_a_finished_cards_verdict_is_made_again_when_what_names_its_measures_changes(tmp_path):
+    """A run from before runs kept their own study reads the study's, and the harness reads its templates too."""
+    from test_verdict import _searched
+
+    root, run = _searched(tmp_path)
+    run_dir = root / "runs" / run
+    key = jobs._card_key(root, run_dir, jobs.phase(run_dir))
+    for path in (root / "study.yaml", root / "harness" / "harness.yaml", root / "harness" / "templates" / "more.yaml"):
+        path.parent.mkdir(exist_ok=True)
+        with path.open("a", encoding="utf-8") as file:
+            file.write("# more\n")
+        before, key = key, jobs._card_key(root, run_dir, jobs.phase(run_dir))
+        assert key != before, path.name
+
+
 def test_home_card_campaign_line(tmp_path):
     from campaign_helpers import campaign_study, local, write_run
 
@@ -561,10 +620,12 @@ def test_a_resumed_campaign_session_says_its_own_time_left(tmp_path):
     run_dir = write_run(root, "r1", "search", alive=True, max_hours=1.0, used_s=1800)
     job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
     job.update(started_at="2026-11-07T00:00:00+01:00", resumed_at=local("2026-11-14 05:50").isoformat())
+    job["plan"]["final_check_s"] = 120.0
     (run_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
     status = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 05:50"))
     assert status["time"]["left_s"] == pytest.approx(600, abs=5), "the window's 10 min, not 0 from a week-old start"
     card = jobs.state_line(root, load_study(root), now=local("2026-11-14 05:50"))
     assert card["kind"] == "running" and card["left_s"] == pytest.approx(600, abs=5) and "10 min left" in card["line"]
     outside = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 08:00"))
-    assert outside["time"]["left_s"] == pytest.approx(1800, abs=5), "outside a window: the search time left"
+    assert outside["time"]["left_s"] == pytest.approx(1800 + 120, abs=5), \
+        "outside a window: the search time left and, since the page has one end, the final check"
