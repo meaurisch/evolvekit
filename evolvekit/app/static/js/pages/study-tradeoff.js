@@ -59,15 +59,19 @@
   }
   /** How a combination's row names its checked pick (`checked`, the decision the combinations document gives it): "pick
       2", the place the server gives the latest finished pick of this run of it (`picks.used`, by `n`), when that pick's
-      decision is the row's; "" otherwise, and on a study that trades no measures. */
+      decision is the row's; "pick" where the served trade-off cannot name it (none is served, as while the run searches
+      again; a sentence; no such entry) and the goal trades measures, whose checks are picks; "" otherwise ("final
+      check"), and on a study that trades no measures. */
   function pickNameOf(id, checked) {
     var d = S.st && S.st.tradeoff, best = null;
-    if (!d || d.error || !checked) return "";
+    if (!checked) return "";
+    var unnamed = (S.goalOf() || {}).tradeoff ? "pick" : "";
+    if (!d || d.error) return unnamed;
     var run = (d.served || {}).run || S.st.run;
     (((d.picks || {}).used) || []).forEach(function (u) {
       if (u && u.id === id && u.run === run && u.decision && (!best || u.n > best.n)) best = u;
     });
-    return best && best.decision === checked ? "pick " + (best.ordinal || best.n) : "";
+    return best && best.decision === checked ? "pick " + (best.ordinal || best.n) : unnamed;
   }
   /** Whether a point is offered to pick: the server says a point of this run can be picked now (`can_pick`), and this one
       has full-case data, broke no limit, has a gain of every measure and is not the starting point. Off the curve too:

@@ -614,3 +614,28 @@ def test_a_trade_off_s_goal_puts_no_direction_before_all_its_measures():
     assert "lower cost →" in out["cost"]["strip"] and "and cost" not in out["cost"]["strip"], "a pick read on cost"
     assert "goals: lower tour length, then lower longest leg " in out["levels"]
     assert "then longest leg, then" not in out["levels"]
+
+
+def test_a_checked_row_of_a_trade_off_the_tab_cannot_name_is_a_pick_never_the_final_check():
+    """Final review (Task 3 M1): while the served trade-off cannot name the pick (no document, as during a continuation;
+    a sentence; no finished entry of the row in `picks.used`), a trade-off's checked row says "Pick: keep", never
+    "Final check: keep"; a study of one measure keeps "Final check: keep"."""
+    doc = _two()
+    doc["picks"]["used"] = [{"n": 1, "ordinal": 1, "run": "r1", "id": "g1-c2", "decision": "use", "line": None, "roles": {},
+                             "comparison": None}]
+    out = _study(f"var doc = {json.dumps(doc)};", r"""
+      function chip(id, checked) { return String(EK.stateMark("full", {checked: checked, pick: S.pickNameOf(id, checked)})).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(); }
+      study();
+      var one = chip("g1-c2", "keep");
+      S.st.status.goal = {kpi: "total", says: "total cost and items picked", first: "total cost", direction: "lower", tradeoff: true};
+      S.st.tradeoff = null;
+      var none = chip("g1-c2", "keep");
+      S.st.tradeoff = {error: "The trade-off is drawn when the search ends.", status: 404};
+      var error = chip("g1-c2", "keep");
+      S.st.tradeoff = doc;
+      var other = chip("g2-c3", "keep"), named = chip("g1-c2", "use"), unchecked = S.pickNameOf("g1-c2", null);
+      process.stdout.write(JSON.stringify({one: one, none: none, error: error, other: other, named: named, unchecked: unchecked}));""")
+    assert out["one"] == "Final check: keep", "one measure: as on master"
+    for key in ("none", "error", "other"):
+        assert out[key] == "Pick: keep", (key, out[key])
+    assert out["named"] == "Pick 1: use it" and out["unchecked"] == ""
