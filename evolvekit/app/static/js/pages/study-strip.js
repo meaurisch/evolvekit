@@ -277,10 +277,10 @@
     var s = S.st.status, g = s.group;
     return !!g && g.name !== g.current && g.phase !== "done" && !(s.rounds || {}).done && !(s.timeline || []).some(function (t) { return !t.check; });
   }
-  /** The rounds of the plan; null when the timeline has rounds to come beyond them (the time buys more). */
   /** Whether the server plans a check after the search (`timeline`'s planned check): of a trade-off only the search's
       own first pick's (`pick: bend` or `levels`, `progress._Now.plans_check`), none while it waits for a person's pick. */
   function checkPlanned() { return (S.st.status.timeline || []).some(function (t) { return t.check && t.state === "planned"; }); }
+  /** The rounds of the plan; null when the timeline has rounds to come beyond them (the time buys more). */
   function plannedRounds() {
     var s = S.st.status, planned = (s.rounds || {}).planned;
     return planned && !(s.timeline || []).some(function (t) { return !t.check && t.round > planned && (t.state === "planned" || t.state === "running"); }) ? planned : null;
