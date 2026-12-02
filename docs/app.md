@@ -368,7 +368,8 @@ The page is, from the top: the header (when the run ran, what it studies, its go
 its goals in order of importance, *Past runs*, *Set up*), notices, the **status
 strip**, on a run per kind of case a chip per kind, and the tabs: **Overview**,
 **Combinations**, **Settings** (a code study: **Code**), **Cases**, **The run**,
-with two or more goals **Trade-off** and with AI help **AI**. The strip is whole on Overview; on every
+on a study that trades measures (two or three, or two or more goals in order of
+importance) **Trade-off**, and with AI help **AI**. The strip is whole on Overview; on every
 other tab it is one row, with at most one button (*Stop*, or *Save settings file*). The
 tab is in the address, so a link opens the tab it was copied from.
 
@@ -723,11 +724,54 @@ rows are of more than one group.
 continued, ran exactly its planned rounds, and nothing is said of how it ran or
 of saved time. While the run goes the same cards say what ran so far.
 
-### Trade-off and AI
+### Trade-off
 
-Places kept for what is designed next; each says so in one sentence.
-**Trade-off** stands on a study with two or more goals, **AI** on one with AI
-help, and neither on any other.
+Where a person sees the curve and picks a point of it. It stands on a study
+whose goal trades two or three measures (`goal.measures`) or has two or more
+goals in order of importance, and on no other. It draws the run's trade-off
+document (`runs/<id>/tradeoff.json`, written when the search ends) and works out
+nothing itself:
+
+- **The curve's sentence** on top, *Each point is a combination no other beats
+  on every measure. Moving along it trades one measure for another.*, and the
+  document's notes (how many combinations reached the full cases, whether the
+  noise was counted, how the search ended).
+- **One chart** of the points, a measure across and one up, each in % against
+  the starting point, as the search found it (not checked). With three measures
+  a switch picks which two, and the third is the dots' colour. The starting
+  point is a point like any other, named *Starting point*.
+- **The table** of the points on the curve (cards on a phone): its number in the
+  Combinations table, its round, what differs from the starting point, every
+  measure, a note (why it is suggested: *lowest cost*, *the bend*; off the curve,
+  the limit it breaks or what beats it) and *Picked*: this run's picks of it with
+  their answers (*pick 2: Use*). Sorted by any measure; the points off the curve
+  on request; those without full-case data apart, with no figure.
+- **Picking.** *Pick this point*, on a row, a card or a dot, stands only where
+  a point can be picked now (`can_pick`): never on the starting point or a point
+  without full-case data, and where none can be, the tab says why in the
+  server's sentence (`why_not`: too few held-back cases, a pick still being
+  checked, the three picks used, ...). It opens a panel under the table with what
+  the check would ask (*Pick 1 of 3: …*): a role per measure (*must gain*, *may
+  lose up to* a share or an amount, *only shown*), pre-filled as `study pick`
+  fills them. *Check this pick on the held-back cases* starts its check, which
+  the strip then follows. A pick cannot be undone; one refused
+  (another session picked first, say) says why, and the tab shows the picks as
+  they are now.
+- **Other goals.** When `study rerank` re-ranked the run under another goal, a
+  *Goal* list shows those curves too, read-only, under *A pick is checked under
+  the study's own goal; to pick under this one, use evolvekit study pick --goal
+  FILE.*
+
+While the run's first search goes the tab says *The trade-off is drawn when the
+search ends.*; while a pick is checked, or the run searches again, the last
+curve stays. A run without a curve (stopped before its search ended, its file
+torn, an older run) says why in one sentence, and the rest of the page is as
+always.
+
+### AI
+
+A place kept for what is designed next; it says so in one sentence. It stands
+on a study with AI help, and on no other.
 
 ### On a phone
 

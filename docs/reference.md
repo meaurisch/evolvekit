@@ -3352,6 +3352,36 @@ before a point is picked. Nothing is spent or written.
   say its place), never one measure's figure. The time such a run
   took is its search plus the active seconds of its picks' checks.
 
+#### On the Study page: the Trade-off tab
+
+In the app a person sees the curve and picks on the Study page's **Trade-off**
+tab, of a study whose goal trades two or three measures (`goal.measures`) or has
+two or more goals in order of importance ([app.md](app.md#trade-off)).
+It draws the run's trade-off document as `GET /api/studies/<slug>/tradeoff`
+serves it and calculates nothing: on top the curve's sentence, "Each point is a
+combination no other beats on every measure. Moving along it trades one measure
+for another.", and the document's `notes`; one chart of the points, two
+measures across and up (with three, a switch picks the two and the third is the
+dots' colour), the starting point among them as "Starting point"; a table of
+the points on the curve, each measure in percent against the starting point as
+the search found it (not checked), the suggested ones with their `why`, the
+points off the curve on request and those without full-case data apart; and,
+per point, its picks of this run with their decisions ("pick 2: Use"). A point
+is picked from its row, its card on a phone or its dot ("Pick this point"):
+only where the served `can_pick` is `true`, never the starting point nor a
+point without full-case data; otherwise the tab says `why_not` as the server
+words it. The panel under the table shows what `study pick --show` shows
+(`GET …/pick`: "Pick 1 of 3: …", the roles pre-filled, what each measure may
+lose) and *Check this pick on the held-back cases* starts its check (`POST
+…/pick`); a refusal, another session's pick among them, is said in the server's
+sentence and the tab redraws with the ledger's picks. A re-ranked document
+(`study rerank`, `tradeoff.<goal>.json`) can be shown from the tab's *Goal*
+list, read-only: "A pick is checked under the study's own goal; to pick under
+this one, use evolvekit study pick --goal FILE." While no document is written
+(the search runs, the run was stopped before its search ended, the file is torn,
+an older run) the tab says why in one sentence. On Compare, a side whose check
+is a pick heads with its place and decision ("Pick 2 of 3: Use").
+
 #### The level of a pick
 
 A study's one final check says *use* at a chance of 95 %. A pick is one of up to
