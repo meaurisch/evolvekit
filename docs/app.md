@@ -1010,8 +1010,8 @@ pick n of that point is in `picks.json`, as `study pick --wait` checks), `contin
 run searches on for H hours more, at most 48, then checks again; 409 while
 anything runs; on a study with a schedule the time goes to its next window
 instead, see below, and `{"now": true}` continues at once, as a session by
-hand), `status`, `results`, `verdict`, `tries`, `tries/{combination}` and
-`combinations` (what each holds is below), `runs` (every run
+hand), `status`, `results`, `verdict`, `tries`, `tries/{combination}`,
+`combinations` and `tradeoff` (`?run=&goal=`; what each holds is below), `runs` (every run
 as it is now and the newest, `{runs, latest, poll_s, earlier, campaign}`
 (`campaign` the scheduled study's campaign as it is now, else `null`, so the
 open page follows a campaign that finishes): the open Study page asks
@@ -1437,6 +1437,34 @@ nothing in it was checked on the held-back cases. Its keys keep the engine's nam
 | `suggested` | points of the curve worth a look, `{"id", "why"}`: "lowest …" or "best …" per measure, and "the bend". Nothing is chosen by it |
 | `picks` | `allowed` (3), `used`, the picks that count for the study's held-back cases (`n`, `run`, `id`, `roles`, `decision` -- `null` until its check is finished -- and `comparison`, its file relative to the study folder), and `left`; `null` when `picks.json` cannot be read |
 | `notes` | what a reader must know, in sentences: how many combinations reached the full cases and how many are on the curve, whether the noise was counted and for which measure of the goal it is not known, how many have a measure, which are compared per case, and which measure of the goal does not count broken rules; in `tradeoff.json` also that no point was checked (while none of the run was), how many rounds the search ran and how it ended, and how many combinations broke a limit |
+
+**`tradeoff`** (`GET /api/studies/<slug>/tradeoff?run=&goal=`, `jobs.tradeoff`)
+serves the trade-off document of a run (else the latest): `runs/<id>/tradeoff.json`,
+or with `goal` the re-ranked `tradeoff.<goal>.json` (`goal` the name in the file's
+name, or the goal file's name, `cheaper` or `cheaper.yaml`). It is served whenever
+it is on disk, whatever the run does: while a pick is checked the curve stays,
+and while the run searches again after its search ended (more time, a resume) it
+is the last search's. It is the file as written, which never changes, with these
+laid over it, so the page calculates nothing:
+
+| Key | Holds |
+|---|---|
+| `picks` | the study's picks now, from the same function as the verdict document's `picks` (`{allowed, used, left}`, `null` when `picks.json` cannot be read): a pick made since the file was written is in it |
+| `n` | on each of `points` and on `start`: the combination's number in the Combinations table of the same run; `null` for an id the table has no row for |
+| `others` | `[{goal, says}]`: the run's re-ranked documents, `goal` the `<goal>` of `tradeoff.<goal>.json`, `says` the words of its measures ("items picked and total"; `null` for one that cannot be read); `[]` without |
+| `can_pick`, `why_not` | whether a point of this run can be picked now, and the sentence why not, as `POST …/pick` would refuse it (`verdict.pick_state`'s `can_pick` and `why`): held-back cases, the cases' contents, a pick still being checked, the ledger, a run that has not ended. On a re-ranked document `false` and "A pick is checked under the study's own goal; to pick under this one, use evolvekit study pick --goal FILE." |
+| `served` | `{run, goal, written, searching}`: the run, the re-rank's `goal` (`null` for the study's own), when the file was written (its time, ISO), and `searching`, true while the run searches again after its search ended |
+
+Without a document it is a 404 with one sentence: "The trade-off is drawn when
+the search ends." while the run's first search goes; "This run does not trade
+measures." for a run of one measure, from before trade-offs, or of goals in order
+that were not searched as a trade-off, then with the reason when its copy of
+`study.yaml` gives one ("This run does not trade measures: a point is checked on
+at least two held-back cases, and this study holds back one."); of a run that
+trades measures and has ended, the status's `progress.tradeoff.why` as a sentence,
+else "This run has no trade-off to draw."; "There is no trade-off of this run
+under <goal>." for a `goal` with no file. A file that cannot be read is a 409,
+"The trade-off of this run cannot be read: <error>.". Nothing is written.
 
 The page is plain HTML, CSS and JavaScript with no build step, under
 `evolvekit/app/static/`: `app.html` (the shell), `css/tokens.css` (every

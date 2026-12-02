@@ -2953,7 +2953,14 @@ stops `wait` and `watch`, never the run.
   held-back cases (only while no pick of the run is finished), how many rounds the
   search ran and how it ended, and how many combinations broke a limit. Once a
   pick of the run is checked ([below](#picks-of-a-trade-off)), `final` is its
-  standing pick and the run has that point's exports. It is written whenever a search ends, also one that
+  standing pick and the run has that point's exports. The app serves it, as
+  written, at `GET /api/studies/<slug>/tradeoff` (`?run=`, and `?goal=` for a
+  re-ranked one) whenever it is on disk, with the study's picks now (`picks`,
+  as the verdict document has them), each point's and the start's number in the
+  Combinations table (`n`), the run's re-ranked documents (`others`), whether a
+  point can be picked now and why not (`can_pick`, `why_not`; never from a
+  re-ranked one) and `served` (`run`, `goal`, `written`, `searching`); without
+  one it answers in one sentence why ([app.md](app.md#for-developers)). It is written whenever a search ends, also one that
   was stopped, resumed or given more time, but not when it was aborted, its
   starting point has no full-case results or nothing but the starting point ran;
   a search that goes on first removes the one of its earlier end. A document that

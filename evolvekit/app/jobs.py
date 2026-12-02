@@ -57,6 +57,7 @@ from evolvekit.harness.execute import (
     PER_GROUP_ALONE,
     RULE_MD,
     SETTINGS_BY_GROUP,
+    TRADEOFF,
     _run_groups,
     ExportFailed,
     export_path,
@@ -80,7 +81,7 @@ __all__ = ["active_run", "branch_of", "can_continue", "can_resume", "continue_ru
            "run_alive",
            "run_folder", "run_line",
            "running", "runs",
-           "start", "state_line", "status", "stop"]
+           "start", "state_line", "status", "stop", "tradeoff"]
 
 PR_RECORD = "pr.json"
 """What `study pr` made for a run, in its folder: `{"branch", "commit", "remote", "pushed", "url"}`."""
@@ -981,6 +982,141 @@ def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None
             _launch(home, root, run_dir, ["--check"] + (["--seeds", str(int(seeds))] if seeds is not None else []),
                     with_keys=False, restore=run_study_of(root, run_dir).trades)
     return {"run": run}
+
+
+# ---------------------------------------------------------------------------
+# the trade-off of a run, served
+# ---------------------------------------------------------------------------
+
+TRADEOFF_WAITS = "The trade-off is drawn when the search ends."
+"""Why a run that trades measures has no trade-off yet: it is written when its first search ends (design 8.1)."""
+NO_TRADE = "This run does not trade measures."
+"""Of a run that searched no trade-off: before trade-offs, of one measure, or goals in order not folded."""
+NO_TRADEOFF = "This run has no trade-off to draw."
+"""Of a run that trades measures, has ended and has no document, when its status says no reason."""
+TORN_TRADEOFF = "The trade-off of this run cannot be read: {error}."
+NO_SUCH_GOAL = "There is no trade-off of this run under {goal}."
+RERANKED_NO_PICK = ("A pick is checked under the study's own goal; to pick under this one, use evolvekit study pick "
+                    "--goal FILE.")
+"""Why no point of a re-ranked document is picked from the page (plan v2-1d, decision 6)."""
+_RERANKED = re.compile(r"^tradeoff\.([A-Za-z0-9_-]+)\.json$")
+"""A re-ranked document's file name (`rerank.document_name`), its goal's name the group."""
+
+
+def tradeoff(root: Path, run: str, *, goal: str | None = None, document_of: DocumentOf | None = None) -> dict[str, Any]:
+    """The trade-off document of `run` as the page draws it: `runs/<run>/tradeoff.json`, or with `goal` the re-ranked
+    `tradeoff.<goal>.json` (`goal` the name in it, or the goal file's: `rerank.document_name`), as written, served
+    whenever it is on disk, whatever the run does (plan v2-1d, decision 7), with `picks` the study's picks now
+    (`verdict.pick_state`, as the verdict document has them), each point's and the start's `n` (its number in the
+    Combinations table, None for an id the table has no row for), `others` (`[{goal, says}]`, the run's re-ranked
+    documents), `can_pick` and `why_not` (the server's own pick state; on a re-ranked document False and
+    `RERANKED_NO_PICK`) and `served` (`{run, goal, written, searching}`: `searching` while the run searches again
+    after its search ended). No document: an `AppError` 404 with the sentence why (`TRADEOFF_WAITS`, `NO_TRADE` and
+    the fold's reason, the status's `progress.tradeoff.why`, `NO_TRADEOFF`, `NO_SUCH_GOAL`); one that cannot be read
+    a 409 (`TORN_TRADEOFF`). Nothing is written. `document_of` reads a run's status document (`build_status`)."""
+    from evolvekit.harness import rerank
+
+    root = Path(root)
+    run_dir = run_folder(root, run)
+    job = phase(run_dir)
+    name = rerank.document_name(Path(goal)) if goal else TRADEOFF
+    path = run_dir / name
+    if not path.is_file():
+        if goal:
+            raise AppError(NO_SUCH_GOAL.format(goal=goal), 404)
+        raise AppError(_no_tradeoff(root, run_dir, job, document_of), 404)
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        written = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
+    except (OSError, ValueError) as exc:
+        raise AppError(TORN_TRADEOFF.format(error=" ".join(str(exc).split()).rstrip(".")), 409) from None
+    if (not isinstance(document, dict) or not isinstance(document.get("start"), dict)
+            or not isinstance(document.get("points"), list) or not all(isinstance(p, dict) for p in document["points"])):
+        raise AppError(TORN_TRADEOFF.format(error="it is not a trade-off document"), 409)
+    try:
+        study = run_study_of(root, run_dir)
+    except (OSError, ValueError, HarnessError) as exc:
+        raise AppError(f"run {run}: its study.yaml cannot be read: {' '.join(str(exc).split())}", 409) from None
+    picked = verdict_doc.pick_state(root, run_dir, study, job, _what(study))
+    numbers = _numbers(root, run_dir, job)
+    start = document["start"]
+    reranked = name != TRADEOFF
+    return {
+        **document,
+        "start": {"id": start.get("id"), "n": numbers.get(str(start.get("id"))), **start},
+        "points": [{"id": p.get("id"), "n": numbers.get(str(p.get("id"))), **p} for p in document["points"]],
+        "picks": picked["picks"],
+        "others": _others(run_dir),
+        "can_pick": False if reranked else picked["can_pick"],
+        "why_not": RERANKED_NO_PICK if reranked else picked["why"],
+        "served": {"run": run, "goal": name[len("tradeoff."):-len(".json")] if reranked else None, "written": written,
+                   "searching": job.get("phase") in ("starting", "search") and not in_check(run_dir, job.get("phase"))},
+    }
+
+
+def _numbers(root: Path, run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
+    """Each combination's number in the Combinations table of the run (`combinations.core`), its starting point's
+    among them; none when the table cannot be read."""
+    from evolvekit.app import combinations
+
+    try:
+        table = combinations.core(root, run_dir, job)
+    except (OSError, ValueError, HarnessError):
+        return {}
+    numbers = {str(row["id"]): row.get("n") for row in table.get("rows") or [] if isinstance(row, dict)}
+    start = table.get("start") or {}
+    if start.get("id") is not None:
+        numbers[str(start["id"])] = start.get("n")
+    return numbers
+
+
+def _others(run_dir: Path) -> list[dict[str, Any]]:
+    """The run's re-ranked documents, `{goal, says}` by their goal's name: `says` the words of their measures
+    ("total and items picked"), None for one that cannot be read."""
+    found = []
+    for path in sorted(run_dir.glob("tradeoff.*.json")):
+        match = _RERANKED.match(path.name)
+        if match is None or not path.is_file():
+            continue
+        measures = ((_read(path) or {}).get("goal") or {}).get("measures")
+        says = [str(m.get("says") or m.get("kpi")) for m in (measures if isinstance(measures, list) else [])
+                if isinstance(m, dict)]
+        listed = says[0] if len(says) == 1 else f"{', '.join(says[:-1])} and {says[-1]}" if says else None
+        found.append({"goal": match.group(1), "says": listed})
+    return found
+
+
+def _no_tradeoff(root: Path, run_dir: Path, job: dict[str, Any], document_of: DocumentOf | None) -> str:
+    """Why the run in `run_dir`, in the state `job`, has no `tradeoff.json`, in a sentence."""
+    from evolvekit.harness.study import fold, fold_problem
+
+    searching = job.get("phase") in ("queued", "starting", "search") and not in_check(run_dir, job.get("phase"))
+    try:
+        study = run_study_of(root, run_dir)
+        harness = load_harness(root / "harness")
+    except (OSError, ValueError, HarnessError):
+        return NO_TRADEOFF
+    if searching and not (run_dir / "study.yaml").is_file():
+        study = fold(study, harness)  # not compiled yet: its run decides who picks first as `fold` does now
+    if not study.trades:
+        reason = None
+        if not study.measures and len(study.goal) >= 2:  # goals in order not folded; a copy from before the folding
+            reason = fold_problem(study, harness)  # that could be folded today has no reason on record
+        return f"{NO_TRADE[:-1]}: {reason}." if reason else NO_TRADE
+    if searching:
+        return TRADEOFF_WAITS
+    try:
+        said = (((document_of or _status_document)(run_dir) or {}).get("progress") or {}).get("tradeoff") or {}
+    except Exception:  # noqa: BLE001 - the sentence is all that is asked; a status that cannot be built has none
+        said = {}
+    why = str(said.get("why") or "").strip() if said.get("available") is False else ""
+    return f"{why[0].upper()}{why[1:].rstrip('.')}." if why else NO_TRADEOFF
+
+
+def _status_document(run_dir: Path) -> Any:
+    from evolvekit.status import build_status
+
+    return build_status(run_dir)
 
 
 # ---------------------------------------------------------------------------
