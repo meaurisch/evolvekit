@@ -1240,6 +1240,32 @@ def test_a_pick_s_rule_note_says_what_its_chance_is_and_what_its_check_runs_once
                           "settings on the held-back cases, which the search never saw."), out["one"]
 
 
+def test_after_a_pick_the_hand_over_names_the_picked_point_not_what_the_search_found():
+    """After a checked pick the changes are the standing pick's (`changed`, `next`): the card lists them and What next
+    offers a new study from them, as of any answer; on a keep its words name the picked point, not a search's find. A
+    one-measure keep keeps its words."""
+    overview = (STATIC / "js" / "pages" / "study-overview.js").read_text(encoding="utf-8")
+    out = _node(_page_function(overview, "whatChanges"), """
+      var f = {decision: "keep", numbers_from: {measure: 1, kpi: "total", role: "must_gain"}};
+      var r = {changed: [{name: "a", changed: true}], unchanged: [], context: {}};
+      function results() { return r; }
+      function answer() { return "keep"; }
+      function unpicked() { return false; }
+      function changedRows() { return {markup: "rows", tracks: false}; }
+      S.st = {results: r, openNotes: {keep: true}};
+      S.isCode = function () { return false; }; S.unread = function () { return false; }; S.combo = function () { return null; };
+      S.finalOf = function () { return f; }; S.whatOf = function () { return "settings"; }; S.perGroup = function () { return null; };
+      S.openNote = function (id, label, text) { return EK.infoNote(id, label, text, true); };
+      function words(m) { return String(m).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); }
+      var pick = words(whatChanges());
+      f = {decision: "keep"};
+      process.stdout.write(JSON.stringify({pick: pick, one: words(whatChanges())}));""")
+    assert "Settings picked, not recommended" in out["pick"] and "Below them is the picked point: not proven" in out["pick"]
+    assert "the search found" not in out["pick"] and "Settings found" not in out["pick"], out["pick"]
+    assert "Settings found, not recommended" in out["one"] and "Below them is what the search found: not proven" in out["one"]
+    assert "!s.group && !unpicked()" in _page_function(STUDY_PAGE, "nextSteps"), "a checked pick may start a new study"
+
+
 def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
     """I2 of the final review: a pick's chance is the smallest of its judged measures' chances at its comparison's
     own level (99 % or 99.4 %). The Study strip and a side of Compare say the server's `chance_words`, never the

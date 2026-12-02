@@ -139,6 +139,7 @@
       unless the verdict says use: then today's is what to keep, and it says so first. */
   function whatChanges() {
     var r = results(), use = answer() === "use", code = S.isCode(), notRun = !!S.finalOf().not_run;
+    var picked = EK.isPick(S.finalOf());  // the changes are the standing pick's: a point a person picked, not a search's find
     if (!S.st.results || S.unread()) return "";
     var combo = r.best_id && !r.is_seed && S.combo(r.best_id), same = r.unchanged || [];
     var rows = changedRows(), listed = same.length > 6 ? same.slice(0, 5).join(", ") + " and " + (same.length - 5) + " more" : same.join(", ");
@@ -148,11 +149,11 @@
       ${S.openNote("keep", "What to hand over", notRun ? "The search did not run, so there is nothing it found to show."
         : unpicked() ? "No point of the trade-off has been checked, so there is none to hand over."
         : (code ? "Keep today’s code" : "Hand over today’s settings") + today + "." + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
-        : " Below them is what the search found: not proven on held-back cases, so not recommended."))}</div>`;
+        : " Below them is " + (picked ? "the picked point" : "what the search found") + ": not proven on held-back cases, so not recommended."))}</div>`;
     var all = combo && !code ? EK.link("All settings of combination " + combo.n, { act: "details", arg: combo.id }) : "";
     var foot = listed && !code && !notRun || all ? html`<p class="chg-foot"><span>${listed && !code ? "As today: " + listed : ""}</span>${all}</p>` : "";
     var tracks = rows.tracks ? html`<span class="card-sub chg-key" aria-hidden="true"><i class="is-today"></i>today <i class="is-new"></i>new <span class="wide-only">· in its range tried</span></span>` : "";
-    return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : code ? "Change found, not recommended" : "Settings found, not recommended") + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },
+    return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : code ? "Change found, not recommended" : picked ? "Settings picked, not recommended" : "Settings found, not recommended") + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },
       html`${keep}${rows.markup}${foot}`);
   }
   /** The changed settings as rows, `{markup, tracks (a range is drawn)}`; a sentence where nothing changed. */

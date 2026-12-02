@@ -577,7 +577,10 @@ help, *AI so far*.
   tried, the others in a line, *All settings of combination 98*. Unless the
   answer is use it says *Nothing to change: keep today's settings* first (the (i)
   says which those are and what to hand over), and is headed *Settings found, not
-  recommended*.
+  recommended*. After a pick's check the changes are the standing pick's, *What
+  next* offers *Start a new study from this*, and a keep's card is headed
+  *Settings picked, not recommended* and names *the picked point*, not what the
+  search found.
 - *Held-back cases*: how many came out better and worse, and a bar per case from
   *today*, the overall figure dashed. A case's change is the verdict's, the mean
   of the paired runs. Of a pick's check the cases are those of the measure its
