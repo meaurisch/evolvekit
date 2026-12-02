@@ -210,6 +210,7 @@ def test_every_binding_cell_says_use_in_under_10_percent_of_null_studies_two_sta
 
 def test_the_binding_cells_are_the_plans():
     cells = binding()
+    assert sim.binding_cells() == cells, "`picks_null.py --across-runs` measures these cells"
     assert sum(map(len, cells.values())) == 4 * (3 + (2 if FEW_CASES == 3 else 3) + (3 if MIN_CASES == 2 else 0))
     assert set(cells) <= {PICK_ALPHA, PICK_ALPHA_STRICT}
     if PICK_ALPHA != PICK_ALPHA_STRICT:

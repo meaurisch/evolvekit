@@ -550,6 +550,41 @@ def order_2(normal: float) -> None:
           f"{next((x for x, ok in seen if ok), None)}", flush=True)
 
 
+ACROSS_RUNS_SEED = 1202
+"""The seed of `across_runs`, fixed (and logged) before any of its results was seen."""
+
+
+def binding_cells() -> dict[float, list[Cell]]:
+    """The cells that bind the levels, by the alpha a pick on them is read at (`confirm.pick_alpha`): two and
+    three measures on four held-back cases, three on three when `FEW_CASES` is 3, else two to four on three,
+    four measures on four, and two to four on two when picks are allowed on two held-back cases."""
+    from evolvekit.confirm import FEW_CASES, pick_alpha
+    from evolvekit.harness.picks import MIN_CASES
+
+    wanted = [(K, 4) for K in (2, 3, 4)] + [(K, 3) for K in ((2, 3) if FEW_CASES == 3 else (2, 3, 4))]
+    wanted += [(K, 2) for K in (2, 3, 4)] if MIN_CASES == 2 else []
+    found: dict[float, list[Cell]] = {}
+    for K, m in wanted:
+        for setting in SETTINGS:
+            found.setdefault(pick_alpha(K, m), []).append(Cell(setting, K, cases=m))
+    return found
+
+
+def across_runs(seed: int = ACROSS_RUNS_SEED, studies: int = 10_000) -> bool:
+    """Picks of one study made in different runs (final review, I3): each run caches its own starting
+    point's runs, so every pick reads fresh ones (`Rule.fresh_start`, configuration C2). Every binding cell
+    at the level a pick on it is read at, `SECOND_READ`, both choosers; returns whether every cell holds."""
+    from evolvekit.harness.picks import SECOND_READ
+
+    print(f"# across runs (C2): seed {seed}, {studies} studies a cell, fixed before any result", flush=True)
+    ok = True
+    for alpha, cells in sorted(binding_cells().items(), reverse=True):
+        ok = holds(_measured(f"C2 across runs @{alpha}", cells, Rule(alpha, SECOND_READ, fresh_start=True),
+                             studies=studies, seed=seed)) and ok
+    print(f"# ACROSS RUNS HOLDS: {ok}", flush=True)
+    return ok
+
+
 def power_table() -> None:
     """Step 4: one pick, a true gain of 3 % (log 1.03), runs noisier than cases, 2000 studies, seed 4."""
     for most in (6, 12):
@@ -589,9 +624,14 @@ if __name__ == "__main__":
                         "(2) three held-back cases and the strict level, at PICK_ALPHA")
     parser.add_argument("--one-pick", action="store_true", help="one pick, one measure, at 95 %% (seed 7)")
     parser.add_argument("--power", action="store_true", help="the power table (seed 4)")
-    parser.add_argument("--studies", type=int, default=10_000, help="studies a cell of (3)")
+    parser.add_argument("--across-runs", action="store_true",
+                        help=f"picks made in different runs (fresh starting runs, C2) on every binding cell at its "
+                             f"level (seed {ACROSS_RUNS_SEED})")
+    parser.add_argument("--studies", type=int, default=10_000, help="studies a cell of (3) and of --across-runs")
     args = parser.parse_args()
-    if args.order == "0":
+    if args.across_runs:
+        across_runs(studies=args.studies)
+    elif args.order == "0":
         order_0()
     elif args.order == "1":
         order_1()
