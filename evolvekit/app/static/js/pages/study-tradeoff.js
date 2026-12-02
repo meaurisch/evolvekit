@@ -38,6 +38,16 @@
     });
     return out;
   }
+  /** The measures the points carry that the goal does not trade (`columns` less `measures`): shown, not traded. */
+  function shownOnly(d) {
+    var traded = measures(d).map(function (m) { return m.kpi; });
+    return columns(d).filter(function (m) { return traded.indexOf(m.kpi) < 0; });
+  }
+  /** Measures' names inside a sentence ("Waiting time" is "waiting time", "CO2 share" stays): "a", "a and b", "a, b and c". */
+  function listed(list) {
+    var names = list.map(function (m) { return saysOf(m).replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, function (w) { return w.toLowerCase(); }); });
+    return names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  }
   function gainOf(p, kpi) { var v = (p.gain_pct || {})[kpi]; return typeof v === "number" && isFinite(v) ? v : null; }
   function startOf(d) { return (d.start || {}).id; }
   function pointOf(d, id) { return (d.points || []).filter(function (p) { return p.id === id; })[0]; }
@@ -196,7 +206,9 @@
       attrs: { "aria-expanded": ui().off ? "true" : "false" } }) : "";
     // Why no point can be picked, once, above the table (of a re-ranked document it stands above the chart).
     var why = d.can_pick !== true && d.why_not && !(d.served || {}).goal ? html`<p class="type-small ink-2 tc-why">${d.why_not}</p>` : "";
-    var intro = html`${why}<p class="type-small ink-2">Each measure in % against the starting point, + when better, as the search found it (not checked).</p>`;
+    // Which measures the curve trades, where the points carry others too (design 8.1: shown, sortable, not traded).
+    var others = shownOnly(d), traded = others.length ? " The curve is on " + listed(measures(d)) + "; " + listed(others) + (others.length > 1 ? " are" : " is") + " shown, not traded." : "";
+    var intro = html`${why}<p class="type-small ink-2">Each measure in % against the starting point, + when better, as the search found it (not checked).${traded}</p>`;
     function arrow(m) { return s.kpi === m.kpi ? (s.best ? " ↓" : " ↑") : ""; }
     if (phone) {
       var sorts = html`<div class="actions tc-sort" role="group" aria-label="Sort by">${keys.map(function (m) {
@@ -303,11 +315,16 @@
       return html`<li class="tc-role"><span class="tc-role-name">${EK.capital(says)} <span class="type-small ink-2"><span class="num">${EK.gainWords(gainOf(plan, m.kpi))}</span> in the search</span></span>
         <span class="tc-role-ask">${choose}${lose}</span></li>`;
     });
+    // The measures the points carry that the plan does not list: no part of the check.
+    var judged = (plan.measures || []).map(function (m) { return m.kpi; });
+    var outside = columns(d).filter(function (m) { return judged.indexOf(m.kpi) < 0; });
+    var only = outside.length ? "The check judges only these measures; " + listed(outside) + (outside.length > 1 ? " are" : " is") + " not part of it." : "";
     var notes = (plan.notes || []).filter(Boolean).concat(plan.reread_of != null && !fixed ? ["its answer is read from the runs of pick " + plan.reread_of + "; nothing new is run"] : []);
     var check = d.can_pick === true || fixed ? EK.button("Check this pick on the held-back cases", { act: "tradeoff-check" }) : "";
     return html`<section class="tc-pick" aria-labelledby="tc-pick-head"><h3 class="type-heading" id="tc-pick-head" tabindex="-1">${place}</h3>
       ${fixed ? html`<p class="type-small">Its check was not finished: it goes on with the roles it started with.</p>` : ""}
       <ul class="tc-roles">${lines}</ul>
+      ${only ? html`<p class="type-small ink-2">${only}</p>` : ""}
       ${fixed ? "" : html`<p class="type-small ink-2">A measure may lose a share of the starting point’s value (“3 %”) or an amount in its own units (“0.5”).</p>`}
       ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
       ${error}<div class="actions">${check}${close}</div></section>`;

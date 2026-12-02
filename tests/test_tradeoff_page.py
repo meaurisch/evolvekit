@@ -451,10 +451,11 @@ PANEL = """
 """
 
 
-def _panel(script: str, **given: Any) -> dict[str, Any]:
-    return _study(DRAW, PANEL, f"var doc = {json.dumps(_two())}, given = {json.dumps(given)};", """
+def _panel(script: str, doc: dict[str, Any] | None = None, **given: Any) -> dict[str, Any]:
+    return _study(DRAW, PANEL, f"var doc = {json.dumps(doc or _two())}, given = {json.dumps(given)};", """
       answers.get = given.get || []; answers.post = given.post || [];
       tradeoffStudy(["total", "picked"]);
+      if (given.kpis) S.st.h.kpis = given.kpis;
       S.st.tradeoff = doc;
       var A = S.tradeoffActs();
     """, script)
@@ -639,3 +640,26 @@ def test_a_checked_row_of_a_trade_off_the_tab_cannot_name_is_a_pick_never_the_fi
     for key in ("none", "error", "other"):
         assert out[key] == "Pick: keep", (key, out[key])
     assert out["named"] == "Pick 1: use it" and out["unchecked"] == ""
+
+
+def test_the_table_and_the_panel_say_which_measures_are_traded_and_judged_and_which_only_shown():
+    """Final review W6: where the points carry a measure the goal does not trade, the table's intro says which the curve
+    is on and that the others are shown, not traded; the pick panel says that its check judges only the plan's measures
+    and names the others. Neither is said where the points carry only the goal's measures. Made up."""
+    kpis = {"wait": {"label": "Waiting time"}}
+    out = _render({"kept": _kept(), "two": _two()}, kept={"kpis": kpis})
+    traded = "The curve is on total cost and items picked; waiting time is shown, not traded."
+    assert traded in _words(out["kept"]["view"])
+    assert out["kept"]["view"].index("shown, not traded") < out["kept"]["view"].index('class="tc-table"'), "the table's intro"
+    assert "shown, not traded" not in _words(out["two"]["view"])
+    small = _render({"small": _kept()}, phone=True, small={"kpis": kpis})
+    assert traded in _words(small["small"]["view"]), "on a phone too"
+    script = """
+      A["tradeoff-pick"](el("g1-c1")).then(function () { out.panel = tab(); done(); });"""
+    kept = _panel(script, doc=_kept(), get=[_plan()], kpis=kpis)
+    plain = _panel(script, get=[_plan()])
+    said = _words(_between(kept["out"]["panel"], 'data-slot="tradeoff-pick"'))
+    assert "The check judges only these measures; waiting time is not part of it." in said
+    assert "not part of it" not in _words(_between(plain["out"]["panel"], 'data-slot="tradeoff-pick"'))
+    for o in (kept, plain):
+        _clean(o["out"]["panel"], "panel")
