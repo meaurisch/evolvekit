@@ -298,9 +298,13 @@ def test_a_filter_in_words():
     out = _run("""var by = {}; T.columns(DOC).forEach(function (c) { by[c.key] = c; });
       function w(key, op, v) { return T.filterWords(by[key], {column: key, op: op, value: v}); }
       console.log(JSON.stringify([w("m:cost", "above", 3), w("m:cost", "below", 3), w("m:cost", "above", -2), w("m:time", "below", 1200), w("s:size", "above", 90), w("s:size", "is", 5),
-        w("s:keep", "is", false), w("s:mode", "one_of", ["fast", 3])]));""", data=document())
+        w("s:keep", "is", false), w("s:mode", "one_of", ["fast", 3]), w("m:cost", "above", 3.446812058137978), w("m:cost", "above", 12.3456), w("m:cost", "above", 0.0345678),
+        w("m:cost", "above", -3.446812058137978), w("m:cost", "above", 12.25), w("s:size", "above", 3.446812058137978)]));""", data=document())
     assert out == ["Cost at least 3 % lower", "Cost at most 3 % lower", "Cost at most 2 % higher", "Time below 1,200 s", "Size above 90", "Size equal to 5",
-                   "Keep is off", "Mode one of fast, 3"]
+                   "Keep is off", "Mode one of fast, 3",
+                   # A goal's that came from a key is short (the filter keeps it whole); one that was typed stands as it was.
+                   "Cost at least 3.4 % lower", "Cost at least 12.3 % lower", "Cost at least 0.035 % lower", "Cost at most 3.4 % higher", "Cost at least 12.25 % lower",
+                   "Size above 3.44681"]
 
 
 def test_what_an_address_asks_for_and_the_document_does_not_have_is_dropped():
@@ -520,7 +524,7 @@ def test_a_code_study_shows_the_lines_of_a_change_and_a_table_without_settings_s
     none = {**document(), "settings": []}
     assert "Columns · 1 of 2" in _plain(_tab(none, "process.stdout.write(JSON.stringify(tab()));")), "the other measure, and who proposed"
     one = {**document(), "rows": document()["rows"][:1]}
-    assert "1 of 1 · sorted by cost, full looks first" in _plain(_tab(one, "process.stdout.write(JSON.stringify(tab()));"))
+    assert "1 of 1 · sorted by cost" in _plain(_tab(one, "process.stdout.write(JSON.stringify(tab()));"))
     assert "1 of 1 · sorted by cost<" in _tab(one, "S.st.table.chip = 'full'; process.stdout.write(JSON.stringify(tab()));"), "of one state nothing is first"
 
 
@@ -578,6 +582,26 @@ def test_a_number_that_is_not_in_the_run_says_so():
       process.stdout.write(JSON.stringify([find("900"), find("4"), find("ten"), find(" 0 "), find(""), opened]));""")
     assert out[:5] == [["No combination 900 in this run", "true"], ["", ""], ["Type a number.", "true"], ["", ""], ["", ""]]
     assert out[5] == ["g000-c0004", "g000-c0000"], "whatever the page or the filter, the starting point too"
+
+
+def test_find_a_number_is_empty_again_once_it_has_opened_one_and_what_was_wrong_stays_until_the_next_typing():
+    out = _tab(document(), """
+      var els = {"find-number": {value: "", attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; }, removeAttribute: function (k) { delete this.attrs[k]; }}, "find-error": {textContent: ""}};
+      document.getElementById = function (id) { return els[id] || null; };
+      var opens = true;
+      S.comboDrawer = function (id) { if (opens) S.st.drawer = {id: id}; };
+      var input = els["find-number"], acts = S.combinationActs();
+      function now() { return [input.value, els["find-error"].textContent, input.attrs["aria-invalid"] || ""]; }
+      function find(text) { input.value = text; acts["find-number"](); return now(); }
+      var opened = find("4"), wrong = find("900"), again = find("900");
+      input.value = "90"; acts["find-typed"](input); var typed = now();
+      var other = find("0"); opens = false; var held = find("4");
+      process.stdout.write(JSON.stringify([opened, wrong, again, typed, other, held, /id="find-number"[^>]*data-input="find-typed"/.test(tab())]));""")
+    assert out[0] == ["", "", ""], "opened: empty for the next one"
+    assert out[1] == out[2] == ["900", "No combination 900 in this run", "true"], "what is wrong is there to correct"
+    assert out[4] == ["", "", ""], "another one opened over the first"
+    assert out[5] == ["4", "", ""], "nothing opened (another kind of case is on its way): what was typed stays"
+    assert out[3] == ["90", "", ""] and out[6], "the next typing takes the sentence away, and not what is typed"
 
 
 def test_the_links_of_the_page_keep_its_other_keys():
@@ -1145,7 +1169,7 @@ def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_t
       S.st.status.goal.direction = "higher"; seen.push(show(1)); S.st.status.goal.direction = "lower";
       S.comboDrawer(id(1)); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 1.23}, {case: "c<i>", outcome: "failed", change_pct: null}, {case: "d", outcome: null, change_pct: null}, {case: "e", outcome: "same", change_pct: 0.01}]});
       settle().then(function () {
-        var fold = button("one-cases"), part = els["fold-one-cases"] = {hidden: true};
+        var fold = button("one-cases"), part = els["fold-one-cases"] = {hidden: false};
         seen.push(all());
         opened.acts.note(fold); seen.push([fold.attrs["aria-expanded"], part.hidden]);
         row(1).cases = Object.assign({}, row(1).cases, {lower: 3}); S.refreshDrawer(); seen.push(all());
@@ -1159,10 +1183,20 @@ def test_the_cells_are_the_study_cases_in_the_documents_order_and_their_counts_t
     assert re.findall(r"</i>([^<]*)</span>", legend) == ["2 lower", "1 higher", "1 the same", "1 did not finish", "not run"], "the document has no count of those not run"
     assert "Case by case" not in none, "one that ran on no case has none"
     assert re.findall(r'<i class="is-([a-z]+)" title', higher)[:2] == ["bad", "good"] and 'aria-label="6 cases: 1 higher, 2 lower, ' in higher, "the words stay, the colours follow the goal"
-    assert "Show the 4 cases" in filled and "Show the" not in first, "the cases one by one are the detail's"
+    assert "4 cases one by one" in filled and "one by one" not in first, "the cases one by one are the detail's"
     cells = re.findall(r'<tr><td class="mono">(.*?)</td><td>(.*?)</td></tr>', filled)
     assert cells == [("a", "1.2 % lower"), ("c&lt;i&gt;", "did not finish"), ("d", "not run"), ("e", "the same")]
-    assert toggled == ["true", False] and 'aria-expanded="true" aria-controls="fold-one-cases"' in after, "it stays open when its part is drawn again"
+    assert 'aria-expanded="true" aria-controls="fold-one-cases"' in filled, "few cases are read without a press (W7, two clicks)"
+    assert toggled == ["false", True] and 'aria-expanded="false" aria-controls="fold-one-cases"' in after, "it stays as it was left when its part is drawn again"
+
+
+def test_many_cases_one_by_one_start_closed():
+    doc = document()
+    doc["rows"][0]["cases"] = {**CASES, "of": 13}
+    out = _drawer(doc, """
+      S.comboDrawer(id(1)); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 1.23}]});
+      settle().then(function () { process.stdout.write(JSON.stringify([all()])); });""")
+    assert 'aria-expanded="false" aria-controls="fold-one-cases"' in out[0]
 
 
 def test_what_it_changed_is_today_and_this_one_on_the_range_and_the_rest_in_a_line():
@@ -1234,7 +1268,7 @@ def test_the_drawer_is_drawn_from_the_row_first_and_a_detail_that_cannot_be_read
       function _(m) { return /Try again/.test(m); }
       answers.pop().no(new Error("no")); var rest;
       settle().then(function () { rest = all(); seen.push(_(rest), toasts.slice()); opened.acts.again(); seen.push(asked.length); answers.pop().yes({parameters: [], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 2}]}); return settle(); })
-        .then(function () { seen.push(_(all()), /Show the 1 case/.test(all()), rest); process.stdout.write(JSON.stringify(seen)); });""")
+        .then(function () { seen.push(_(all()), /1 case one by one/.test(all()), rest); process.stdout.write(JSON.stringify(seen)); });""")
     assert out[:6] == ["Combination 1 · round 1", True, True, False, ["/api/studies/t/tries/g000-c0001?run=r1"], [1]]
     assert out[6] is True and out[7] == [] and out[8] == 2 and out[9:11] == [False, True]
     assert "The rest could not be read. Try again" in _plain(out[11])
@@ -1435,7 +1469,7 @@ def test_the_drawer_without_the_combinations_document_is_drawn_from_the_tries():
       answers.pop().yes({parameters: [{name: "x", type: "int", changed: true, default: 1, value: 2, low: 0, high: 4, choices: []}, {name: "y", type: "choice", changed: false, default: "far", value: "far"}], evaluations: [], by_case: [{case: "a", outcome: "lower", change_pct: 2}]});
       settle().then(function () { var d = all(); S.comboDrawer("c3"); process.stdout.write(JSON.stringify([first, d, all()])); });""")
     assert "Full look: 2.0 % lower on the cases it learned from, not checked" in _plain(out[0]) and "Came from today’s settings" in out[0]
-    assert "Moves" in out[1] and "1 → 2" in _plain(out[1]) and "As today: y far" in _plain(out[1]) and "Show the 1 case" in out[1] and "Compare with" not in out[1]
+    assert "Moves" in out[1] and "1 → 2" in _plain(out[1]) and "As today: y far" in _plain(out[1]) and "1 case one by one" in out[1] and "Compare with" not in out[1]
     assert "Left out" in out[2] and "Broke a guardrail" in out[2]
 
 
@@ -2035,6 +2069,21 @@ def test_a_drawer_over_an_open_sheet_closes_it():
       S.st = null; phone(true); EK.openDrawer({title: "x"}); seen.push("no study");
       process.stdout.write(JSON.stringify(seen));""")
     assert out == [None, "", "12", "filter", "no study"]
+
+
+def test_full_looks_first_is_said_only_of_rows_of_more_than_one_state():
+    """Among the rows that the filter leaves, at both places and in what is spoken; with no full look among them there is none to be first."""
+    out = _run("""function words(test) { return T.sortWords(DOC, null, {rows: DOC.rows.filter(test)}); }
+      console.log(JSON.stringify([words(function () { return true; }), words(function (r) { return r.state === "full"; }), words(function (r) { return r.state === "quick"; }),
+        words(function (r) { return r.state === "quick" || r.state === "failed"; }), words(function (r) { return r.state === "full" || r.state === "out"; }), words(function () { return false; })]));""", data=document())
+    assert out == ["cost, best first, full looks first", "cost, best first", "cost, best first", "cost, best first", "cost, best first, full looks first", "cost, best first"]
+    page = _tab(document(), """
+      S.st.table.filters = [{column: "m:cost", op: "above", value: 9}]; var two = tab();
+      phone(true); var sheet = tab(); phone(false);
+      S.st.table.filters = []; S.st.table.chip = "quick"; var one = tab();
+      process.stdout.write(JSON.stringify([two, one, sheet]));""")
+    assert "1 to 2 of 2 · sorted by cost" in _plain(page[0]) and "1 of 1 · sorted by cost" in _plain(page[1])
+    assert "full looks first" not in "".join(page) and 'aria-label="Sort: cost, best first"' in page[2]
 
 
 def test_beside_the_chip_all_an_i_says_what_is_counted():

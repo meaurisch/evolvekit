@@ -136,7 +136,7 @@
         <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/></svg>quick look${some(function (c) { return c.running; }) ? ", or still running" : ""}</span>
         ${some(function (c) { return c.excluded; }) ? html`<span><svg width="10" height="10" aria-hidden="true"><path class="bc-cross" d="M1.5 1.5l7 7m0-7l-7 7"/></svg>left out</span>` : ""}
         <span>right column: tries ahead of today on that case (not checked)</span></div>
-        ${weakest ? html`<p class="type-small ink-2">Hardest case: ${EK.shortCase(weakest[0])}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked).</p>` : ""}`;
+        ${weakest ? html`<p class="type-small ink-2">Hardest case: ${String(weakest[0]).replace(/\.[A-Za-z0-9]+$/, "")}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked).</p>` : ""}`;
     }
     if (view === "code") return codeView(t);
     if (!S.st.paramOrder || S.st.paramOrder.length !== (t.parameters || []).length) {

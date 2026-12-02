@@ -84,12 +84,13 @@
     }
     if (r.found) fact("Best found", "Round " + r.found.round, "of " + r.found.of, String(r.found.line || "").replace(/^[^.]*\.\s*/, ""));
     if (r.near) {
-      fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} % ${r.near.count ? toTable("See them", "full", r.near.floor_pct) : ""} ${S.openNote("near", "What close to it means",
+      fact("Close to it", EK.int(r.near.count), r.near.count === 1 ? "other" : "others", html`within ${r.near.within_pct.toFixed(1)} %${r.near.within_pct > 0.1 ? ", what one run varies" : ""} ${r.near.count ? toTable("See them", "full", r.near.floor_pct) : ""} ${S.openNote("near", "What close to it means",
         r.near.line + (r.near.within_pct > 0.1 ? " " + r.near.within_pct.toFixed(1) + " % is what one run of a combination varies." : ""))}`);
     }
     if (mean != null && r.learned_pct != null) {
       var both = r.learned_pct > 0 && mean > 0 && EK.change(mean, dir) !== "the same";
-      fact("Learned vs held back", (both ? EK.change(r.learned_pct, dir).replace(/ % (lower|higher)$/, "") : EK.change(r.learned_pct, dir)) + " → " + (both ? EK.change(mean, dir).replace(/ (lower|higher)$/, "") : EK.change(mean, dir)));
+      var figure = function (pct) { var words = EK.change(pct, dir); return both ? words.replace(/ (lower|higher)$/, "") : words; };
+      out.push(html`<div class="chart-fact fact-pair"><dt>cases it learned from</dt><dd><span class="fact-value">${figure(r.learned_pct)} →</span></dd><dt>held-back cases</dt><dd><span class="fact-value">${figure(mean)}</span></dd></div>`);
     }
     return out;
   }
@@ -140,9 +141,10 @@
     var combo = r.best_id && !r.is_seed && S.combo(r.best_id), same = r.unchanged || [];
     var rows = changedRows(), listed = same.length > 6 ? same.slice(0, 5).join(", ") + " and " + (same.length - 5) + " more" : same.join(", ");
     var found = (r.changed || []).some(function (c) { return c.changed; });
-    var keep = use ? "" : html`<div class="chg-keep"><p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}${(r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : ""}.</p>
+    var today = (r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : "";  // the strip's advice names it too
+    var keep = use ? "" : html`<div class="chg-keep"><p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}.</p>
       ${S.openNote("keep", "What to hand over", notRun ? "The search did not run, so there is nothing it found to show."
-        : (code ? "Keep today’s code." : "Hand over today’s settings.") + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
+        : (code ? "Keep today’s code" : "Hand over today’s settings") + today + "." + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
         : " Below them is what the search found: not proven on held-back cases, so not recommended."))}</div>`;
     var all = combo && !code ? EK.link("All settings of combination " + combo.n, { act: "details", arg: combo.id }) : "";
     var foot = listed && !code && !notRun || all ? html`<p class="chg-foot"><span>${listed && !code ? "As today: " + listed : ""}</span>${all}</p>` : "";
@@ -210,8 +212,11 @@
     var said = done ? html`<p class="type-body">Each branch’s own answer is on the page that shows them side by side.</p>` : String(now) ? "" : S.noTries();
     return html`${now}${S.slot("branches", EK.card({ id: "branches", title: "Branches" }, said))}`;
   }
+  /** What next: first the hand-over where the strip has it (there the primary button), and on a keep the verdict's own advice
+      (`final.next`), word for word, behind an (i): it is as long as all the rest. Then what else there is to do. */
   function nextSteps() {
-    var s = S.st.status, out = [];
+    var s = S.st.status, out = [], advice = answer() === "keep" && S.finalOf().next;
+    S.strip().acts.filter(function (a) { return a.act === "save-settings"; }).forEach(function (a) { out.push(EK.button(a.text, Object.assign({}, a, { kind: "secondary" }))); });
     S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
     if ((s.phase === "done" || s.phase === "stopped") && !s.group) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
@@ -220,7 +225,7 @@
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
     if (!s.group) out.push(EK.link("Compare with…", { href: "#/compare?a=" + EK.q(S.st.slug + "/" + S.st.run) }));
     if (!out.length || s.phase === "queued" || s.phase === "starting") return "";
-    return html`<section class="next-row" aria-labelledby="next-title"><h2 id="next-title">What next</h2><div class="actions">${out}</div></section>`;
+    return html`<section class="next-row" aria-labelledby="next-title"><h2 id="next-title">What next</h2>${advice ? html`<p class="type-small">A firmer answer ${S.openNote("firmer", "How to get a firmer answer", advice)}</p>` : ""}<div class="actions">${out}</div></section>`;
   }
 
   Object.assign(S, { overview: overview });

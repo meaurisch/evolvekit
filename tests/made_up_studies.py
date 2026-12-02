@@ -20,7 +20,9 @@ demo harness with more settings, in HOME's own `harnesses/`): 12 cases to learn 
     gone         its process died in round 6, five hours ago
     queued       waits for another study
     check        its final check is running
-    use, keep    finished: 14 of 14 rounds, the best of round 9 flat since, the time ran out in a round 15
+    use, keep    finished: 14 of 14 rounds, the time ran out in a round 15; the best of round 9 (`use`) or, in a search
+                 of its own, of round 10 (`keep`), flat since; `keep` has an earlier run of the same study, finished,
+                 that says use
     worse        finished: the search settled in round 11
     single       finished with one held-back case
     failed       ended with a long message of its own in round 5
@@ -725,6 +727,16 @@ class Library:
         tape = cut_rounds(world, study, self.a_plan(study), root, 15)
         return self._in_time(tape, world)
 
+    def _tape_keep(self) -> Tape:
+        """Another search of as many rounds, that `keep` is cut from: another best, in the tenth round, and other faults."""
+        root = self.scratch / "keep"
+        study = self.a_study(root, "keep", plan={"auto": False, "rounds": 14, "workers": WORKERS})
+        world = World("keep", {1: 0.6, 3: 1.3, 5: 1.9, 7: 2.5, 10: 3.2},
+                      {(1, 4): "error", (2, 6): "rule", (3, 3): "time", (4, 5): "memory", (6, 4): "time", (7, 6): "rule", (8, 5): "retried",
+                       (9, 3): "error", (10, 7): "time", (11, 4): "rule", (12, 3): "time", (13, 6): "error", (14, 5): "memory"},
+                      lucky=(6, 13), behind=0.5)
+        return self._in_time(cut_rounds(world, study, self.a_plan(study), root, 15), world)
+
     @staticmethod
     def _in_time(tape: Tape, world: World) -> Tape:
         """The search at the speed at which the planned time ends it 90 seconds into its fifteenth round."""
@@ -909,8 +921,10 @@ class Library:
                       reason=self.out_of_time(plan))
 
     def _keep(self) -> None:
-        tape = self.tape("main")
+        tape = self.tape("keep")
         study, plan = self._main_study("keep", "Collection rounds", plan={"auto": False, "rounds": 14, "workers": WORKERS})
+        self.finished("keep", study, plan, tape, (5.2, 3.6, 4.4, 2.9, -0.4), hours_ago=64, cut_s=plan.search_s,
+                      reason=self.out_of_time(plan))
         self.finished("keep", study, plan, tape, (3.0, 2.2, 1.6, -1.9, 1.1), hours_ago=20, cut_s=plan.search_s,
                       reason=self.out_of_time(plan))
 

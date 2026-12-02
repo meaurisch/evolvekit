@@ -39,9 +39,9 @@
     function named(x, name) { return x ? [name, x.version].filter(Boolean).join(" ") : ""; }
     row("Starting point", c.compared_with);
     row("Goal", goalWords());
-    // The rule that decides, before there is an answer too.
+    // The rule that decides, before there is an answer too; behind its (i) what its chance is of, and what the check runs.
     var rule = S.st.status.rule;
-    if (rule) row("Decides", html`${rule} ${S.openNote("decides", "What decides", S.checkWords())}`);
+    if (rule) row("Decides", html`${rule} ${S.openNote("decides", "What decides", [S.st.status.rule_note, S.checkWords()].filter(Boolean).join(" "))}`);
     // Of a run that kept no copy of its study the rules and the runs per case are today's study's, unless it has yet to begin.
     var own = !!cases || ["queued", "starting"].indexOf(S.st.status.phase) >= 0;
     if (own) row((r.rules || []).length === 1 ? "Rule" : "Rules", (r.rules || []).join(" · "));
@@ -58,10 +58,10 @@
   }
   /** The goal and its direction; goals in order of importance, as the run compared them, one after the other. */
   function goalWords() {
-    var goal = S.goalOf(), levels = (S.st.status.best || {}).levels || [], kpis = (S.st.results || {}).kpis || [];
-    function words(label, direction) { return label + ", " + (/^(higher|maximi[sz]e)$/.test(direction) ? "higher" : "lower") + " is better"; }
-    if (levels.length > 1) return levels.map(function (l) { return words((kpis.filter(function (k) { return k.name === l.kpi; })[0] || {}).says || l.kpi, l.direction); }).join(", then ");
-    return goal && goal.kpi ? words(goal.label || goal.says || goal.kpi, goal.direction) : "";
+    var goal = S.goalOf(), goals = S.goalsOf();
+    function words(label, higher) { return label + ", " + (higher ? "higher" : "lower") + " is better"; }
+    if (goals.length) return goals.map(function (g) { return words(g.label, g.higher); }).join(", then ");
+    return goal && goal.kpi ? words(goal.label || goal.says || goal.kpi, goal.direction === "higher") : "";
   }
   /** Every setting that is tuned with today's value: the results' (the run's own), else the tries'. */
   function tunedSettings() {
@@ -163,7 +163,9 @@
     // Of a run given more time the hours are one session's, and so is a live one's time used: what all of it ran, of no known whole.
     var used = (ran || {}).used || (s.continued && t.now_s != null ? EK.duration(t.now_s) : t.used), used_s = (ran || {}).used_s != null ? ran.used_s : t.used_s;
     var hours = s.continued ? null : t.hours;
-    if (used) row("Time", used + (hours ? " of " + EK.hours(hours) : ""), EK.meter(used_s, hours ? hours * 3600 : 0));
+    // The time ends where the timeline does, so it holds the check that the timeline says was run.
+    var checked = (s.timeline || []).some(function (x) { return x.check && x.state === "done"; });
+    if (used) row("Time", used + (hours ? " of " + EK.hours(hours) : "") + (checked ? ", final check included" : ""), EK.meter(used_s, hours ? hours * 3600 : 0));
     if (spent) {
       var money = spent.usd != null;
       row("AI", String(spent.line || "").replace(/^AI: /, ""), html`${money ? EK.meter(spent.usd, spent.cap_usd) : ""}<span class="card-note">${
@@ -195,10 +197,16 @@
   function files() {
     var r = S.resultsNow();
     if (!S.st.results || S.st.status.phase !== "done" || S.unread()) return "";
-    var dl = (r.downloads || []).map(function (x) {
-      return EK.link(x.label, { href: EK.withToken(EK.studyPath(S.st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(S.st.run) + S.groupQ())), download: true, icon: EK.gl("file", 18) });
+    var dl = {};
+    (r.downloads || []).forEach(function (x) {
+      dl[x.name] = EK.link(x.label, { href: EK.withToken(EK.studyPath(S.st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(S.st.run) + S.groupQ())), download: true, icon: EK.gl("file", 18) });
     });
     var keepIt = S.decisionOf() !== "use", code = S.isCode(), notRun = !!S.finalOf().not_run;
+    // The harness's files hold what the search found; on every answer but use that stands before them (persona round 3).
+    // The run's own files (per kind of case: each kind's answer, and the rule) are the answer itself, whichever kind is shown.
+    var whole = ["settings_by_group", "rule", "report"];
+    var found = keepIt && !notRun && (r.changed || []).some(function (c) { return c.changed; });
+    var harness = Object.keys(dl).filter(function (k) { return whole.indexOf(k) < 0; }).map(function (k) { return dl[k]; });
     var title = code ? (keepIt ? "Code to keep" : "The code change to use") : (keepIt ? "Settings to keep" : "Settings to use");
     if (S.perGroup()) title += " · " + S.perGroup().group;  // a per-group run: the group shown, by its own verdict
     return EK.card({ id: "files", title: "Files", sub: title }, html`<div class="actions">${keepIt && S.hasExport("settings_json") ? EK.button("Show today’s settings", { act: "show-today" }) : ""}
@@ -206,7 +214,8 @@
         ${code && !S.isBakeoff() && r.best_id && S.combo(r.best_id) ? EK.button("Show the change", { kind: "secondary", act: "details", arg: r.best_id }) : ""}
         ${EK.button("Copy a summary", { kind: "secondary", act: "copy-summary" })}
         ${EK.link("Open the report", { href: S.reportHref(), target: "_blank" })}</div>
-      <div class="link-row">${dl}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div>`);
+      ${harness.length ? html`<div class="link-row">${found ? html`<span class="type-small ink-2">Found, not recommended:</span>` : ""}${harness}</div>` : ""}
+      <div class="link-row">${whole.map(function (k) { return dl[k] || ""; })}${EK.link("Save the study as zip", { href: EK.withToken(EK.studyPath(S.st.slug, "/download/study")), download: true })}</div>`);
   }
 
   Object.assign(S, { theRun: theRun, spentNow: spentNow, caseDrawer: caseDrawer });

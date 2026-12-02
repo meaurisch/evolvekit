@@ -357,6 +357,9 @@ def _handler(app: "AppServer") -> type[BaseHTTPRequestHandler]:
 
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    # Connections that wait to be accepted: a browser opens several at once for the page's scripts, and one that the
+    # system turns away leaves the page without its script (the default is 5).
+    request_queue_size = 128
     # On Windows SO_REUSEADDR lets a second server bind a port in use (see the dashboard).
     allow_reuse_address = sys.platform != "win32"
 

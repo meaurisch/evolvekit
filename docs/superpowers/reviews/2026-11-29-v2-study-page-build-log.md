@@ -146,3 +146,126 @@ kind. Whole-branch review: two important (T2, T8's `/runs`), ten minor; one wave
 **Gate:** `python tasks.py check` on 76de23e: **4206 passed, 5 skipped, 1 failed in 1 h 04 min 42 s**: the same
 one-second timing test as 3b's (1.20 s). Run alone right after, in turns: the base f68cbe8 0.69 to 0.71 s, this
 commit 0.66 to 0.72 s, all passed. 3c does not touch `status.py` (nor did 3b).
+
+## 3d — the check (`v2/3d-study-page-check`)
+
+Plan: [2026-11-29-v2-3d-study-page-check.md](../plans/2026-11-29-v2-3d-study-page-check.md), three tasks; its
+Decisions 2 to 12 are rulings on the builder check.
+
+| # | Decision | Why |
+|---|---|---|
+| E1 | A measure that moved against its direction reads *worse: 1.5 % lower*, after the check only | a persona reader quoted *1.5 % lower · worse* as 1.5 % higher |
+| E2 | What the chance is of (`rule_note`, new key) and *Decides* stand on a running page too | C2 was half answered there |
+| E3 | *10 had the values of another combination, 3 more in the round that was cut off* | *10 repeated* stood beside *13 the same* |
+| E4 | *What next* on *use* begins with *Save settings file*; on *keep* with *A firmer answer*, its sentence behind an (i) | F12 without a guess; the (i) departs from the spec for the word budget |
+| E5 | *What it cost* says the final check is included | a persona reader could not tell |
+| E6 | The header names every goal of a study with goals in order | it named one |
+| E7 | The made-up `keep` is another search than `use`, and has an earlier finished run that says *use* | both pages showed one search and so contradicted each other (the fixture's fault); W9 needs the earlier run |
+| E8 | The server's connection queue is 128 instead of 5 | a page that asks for all its scripts at once could lose one |
+| E9 | *An earlier run (…) says use* keeps its words (spec section 7; Home and the command line say the same) and moved from above the verdict to under the strip, muted | two persona readers called it a risk; the last reader still found *says use* under a keep confusing, and read it right |
+| E10 | *The run*, *Files*: on an answer that is not *use* the harness's files stand behind *Found, not recommended:* | **a fault of 3b**: the old page's sentence about them had gone, so the files of the settings found stood under *Settings to keep*. Found by persona round 3. A run per kind of case's own two files stand apart (its answer is in them; found in review) |
+| E11 | One combination's cases one by one are open where there are at most 12, labelled *12 cases one by one* | **W7 took both table readers three clicks** (*Show the 12 cases* was the third); departs from spec 6.6's closed fold |
+| E12 | *Hardest case* has its whole name | it said *city* for *city-centre-am* |
+| E13 | Side by side has no picture; phone pictures are 500 px wide; Pepper covers cells in the pictures of the table | it has no address; headless Edge's narrowest; cosmetic |
+
+**The 40 questions**, asked of fresh readers (nothing but the app's address and the question), on made-up studies.
+The clicks are the readers' own count; a typed number with Enter counts as one with its box.
+
+| Question | Study | Clicks | Allowed | Result |
+|---|---|---|---|---|
+| R1, R2, R3, R4, R7 | running | 0 | 0 | PASS |
+| R5 | running | 1 | 0 to 1 | PASS |
+| R6 | quiet, silent, gone | 0 | 0 | PASS, each told apart |
+| R9 | running | 0 for how many and why | 0 to 1 | PASS |
+| R10 | running | 1 | 0 to 1 | PASS |
+| R11 | AI running | 0 | 0 | PASS |
+| F1, F2, F3, F4, F5, F7, F8 | use (F2 also keep and levels, F8 also levels) | 0 | 0 | PASS |
+| F6 | use | 1, named and not pressed | 1 | PASS |
+| F9, F10, F11 | use | 1 | 1, 1, 1 to 2 | PASS |
+| F12 | use, keep | 0 | 0 | PASS |
+| F13 | keep | 1 | 0 to 1 | PASS |
+| W1 | use, big | 2 | 2 | PASS |
+| W2 | use | 1 | 0 to 1 | PASS |
+| W3 | use | 1 | 1 | PASS |
+| W4 | use | tab, then tick, tick, compare | 2 after the tab, the three being one act | PASS by the spec's count |
+| W5 | use | 2 | 1 to 2 | PASS |
+| W6 | use | 2, named and not pressed | 2 | PASS; one reader was unsure whether the file is the filtered rows (its tooltip says every combination) |
+| W7 | use | 3 of both readers, then 2 of a new one | 2 | PASS after E11 |
+| W8 | use | 1 | 1 | PASS |
+| W9 | keep | 0 | 0 to 1 | PASS |
+| W10 | use | 0 | 0 | PASS |
+| W11 | use, big | 2 to sort, 2 to filter by state; **tab and 4 more to filter by a setting's value; 3 to one failure reason** | 1 to 2 | PASS for *can I*; a filter by value cannot be made in two |
+| C1, C3 | use, running | 0 | 0 | PASS |
+| C2 | use; running | 1; 2 | 0 to 1 | PASS on an answer; 2 on a running page (*The run*, (i)) |
+| C4 | use | 1 | 1 | PASS |
+| C5, C6 | AI running; levels | 1 | 1 | the place and its sentence stand, as this stage promises; the readers looked for the answer and did not find it |
+
+What the readers stumbled over and that stays: 180 in the tab beside *159 combinations tried* (the (i) beside *All 180*
+says which is which; three readers did not press it); the number box needs Enter; *Why it stopped* is empty for full
+looks; *others of its round were ahead there* was hard to read once.
+
+**The persona round.** Ten fixed questions (the plan's ruling 11) about *use*, one reading, then a look at *keep*. The bar
+is 8 of 10 and no blocker. A new reader (sonnet) each time.
+
+| Round | Right, checked against the page | Sure, by the reader's own word | Blocker | |
+|---|---|---|---|---|
+| 1 | about 8 | not of 7 and 10 | *use* and *keep* looked like one study that contradicts itself (E7) | not passed |
+| 2 | 10 | 7 (not of 7, 8, 10) | none | see below |
+| 3 | 10 | 7 (not of 4, 6, 10) | none | see below |
+
+Rounds 2 and 3 pass when right answers are counted and miss by one when only the answers the reader was sure of are.
+The ruling does not say which it meant, and round 1 was judged by the second, so **neither round is claimed as a pass**.
+No fourth round was run until one came out better. What was left unsure in round 3: how the 98 % is calculated and how
+far five cases carry (4), that no case broke the 8 km rule (6: the page shows the mean per measure only), and which
+of the next steps is advised, and how the file gets into the planner (10). Round 3's real finds are E10 and E12.
+
+**Words on Overview before a click** (the function in `tests/test_study_page.py`, limit 105): use 105, keep 104, running 48,
+levels 85, per kind of case 98 and more (each kind's own line). A setting that stays as today adds a line: 108 to 110.
+
+**The manual and the pictures.** The chapter was rewritten from the page; the whole-branch reviewer checked about 75 of
+its statements and found six wrong or too wide (changed). 19 pictures, 3.00 MB, made by `docs/app/make_screenshots.py`
+from its own made-up library; a picture that is not whole never replaces the committed one.
+
+**Reviews.** The whole-branch review of 67ab5fa..22a6b9d (the first three commits had their own): two important (the
+*Ends* note's order; the picture script overwrote a good picture with a bad one), nine minor, six sentences of the
+manual; one wave, re-reviewed clean. The fix of E10 had a review of its own, which found one real fault (E10's last
+sentence). E11, E12 and the label had tests and no second reviewer.
+
+**Gate:** `python tasks.py check` on 47757be: **4255 passed, 5 skipped, 2 failed in 1 h 03 min 36 s**; lint clean.
+Neither failure is in this stage's code or tests, and neither of 3d's two runs was green:
+
+- `test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second` took 1.996 s under the gate. It is the test that failed
+  in 3b and 3c; this stage does not touch what it times. Alone, right after the gate, the machine still hot: 1.222 (failed),
+  0.960, 0.941 s; then five times in turns on a quiet machine: 0.60 to 0.81 s on master f68cbe8, 0.59 to 0.80 s here.
+- `test_tree.py::test_materialise_applies_and_commits` asserts that `bad` is not in what `git worktree list` prints, and the
+  commit's random hash was `7a4bad8`. A coincidence of the hash; this stage does not touch `tree.py` or its test. Alone it
+  passed three times of three. Left as it is (another lane's file); the assertion wants the folder's name.
+
+The first run, on f501038, was 4255 passed, 5 skipped, 2 failed in 1 h 22 min 53 s: the same timing test (1.476 s), and
+`test_a_quiet_strip_says_for_how_long_and_what_the_longest_run_has_left`, **a fault of 3b's test**: it wanted 15 minutes and some
+seconds, and making the study had taken over a minute. With the making slowed by 70 s on purpose, that test and one more
+failed and 298 passed; both now compare with the document's own figures (47757be), and pass either way.
+
+## The end (2026-12-01)
+
+| Pull request | Stacked on | State | Gate |
+|---|---|---|---|
+| [3a, the data: #95](https://github.com/meaurisch/evolvekit/pull/95) | master f68cbe8 | PASS | 3787 passed, 5 skipped (49:29), green |
+| [3b, the strip: #96](https://github.com/meaurisch/evolvekit/pull/96) | #95 | built; has fault E10 until 3d is merged | 4026 passed, 5 skipped, 1 failed (timing) |
+| [3c, the table: #97](https://github.com/meaurisch/evolvekit/pull/97) | #96 | built; has fault E10 until 3d is merged | 4206 passed, 5 skipped, 1 failed (timing) |
+| [3d, the check: #99](https://github.com/meaurisch/evolvekit/pull/99) | #97 | PASS but for the persona round, which is not claimed | 4255 passed, 5 skipped, 2 failed (timing; a hash that spelled *bad*) |
+
+Nothing is merged. **#96 and #97 are to be merged only together with 3d** (E10): on a keep they show the files of the settings
+found under *Settings to keep*.
+
+- **The 40 questions:** the table is in 3d above. All asked of fresh readers; 38 pass; C5 and C6 are places only (their
+  answers are stage 4's and the engine lane's). W11 by a setting's value takes the tab and four more; C2 takes two on a running page;
+  W4 counts three presses as one act, as the spec does.
+- **20 settings × 500 combinations:** `combinations` is 916 kB as served (637 kB compact), fetched in 100 to 120 ms; a sort takes
+  25 ms in the median and 47 ms at worst (target 100).
+- **Words on Overview before a click** (limit 105): use 105, keep 104, running 48, levels 85, per kind of case 98 and more;
+  108 to 110 where a setting stays as today.
+- **The persona round** (8 of 10, no blocker): round 1 not passed; rounds 2 and 3 had 10 right, 7 sure, no blocker. Not claimed.
+- **The engine lane:** `git merge-tree` of this branch with `v2/1b-search` (#98) conflicts in five files:
+  `evolvekit/skills/shared/evolvekit.md`, `evolvekit/status.py`, `tests/test_app_jobs.py`, `tests/test_app_page.py` and
+  `tests/test_verdict.py`. GitHub calls each mergeable against master; whichever lane lands second resolves them. Not tried here.

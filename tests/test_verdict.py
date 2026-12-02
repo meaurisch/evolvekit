@@ -455,10 +455,11 @@ def test_combinations_that_repeated_one_already_tried_are_said(tmp_path):
     """Persona p4: every planned round ran, yet fewer combinations than planned -- the ones that
     repeated a combination already tried were not measured again."""
     root, run = _short_run(tmp_path, ai=False, stop="the plan's rounds are done", generations=11)
+    same = ("duplicate: structurally identical to x1", "duplicate: structurally identical to x1",
+            "no-op: structurally identical to its parent x1")
     with (root / "runs" / run / "runs.jsonl").open("a", encoding="utf-8") as handle:
-        for n in range(3):
-            handle.write(json.dumps({"id": f"d{n}", "operator": "param_cross", "rejected": True,
-                                     "reject_reason": "duplicate: structurally identical to x1"}) + "\n")
+        for n, reason in enumerate(same):
+            handle.write(json.dumps({"id": f"d{n}", "operator": "param_cross", "rejected": True, "reject_reason": reason}) + "\n")
     assert build_verdict(root, run)["how_it_ran"] == (
         "Ran all 11 planned rounds (25 combinations, about 132 planned); 3 of the combinations tried repeated "
         "one already tried and were not measured again."), "what it knows, not the whole shortfall (m6)"

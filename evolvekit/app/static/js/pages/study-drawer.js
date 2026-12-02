@@ -10,7 +10,7 @@
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
-  var S = EK.study;
+  var S = EK.study, CASES_OPEN = 12;  // as many cases one by one as a drawer shows without a press
 
   // ------------------------------------------------------------------ what it is
   /** A combination as the page knows it, `{id, n, round, base, row, known}`: `row` the document's (or made of the tries'),
@@ -103,7 +103,7 @@
   function casesSlot(d) {
     var item = d.item, cases = item.row.cases, list = item.base ? [] : ((d.detail || {}).by_case || []).filter(function (c) { return c.outcome != null || ran(cases); }), failed = failedRuns(d);
     var cells = item.base || !ran(cases) ? "" : html`${EK.caseCells(cases, { direction: direction() })}`, legend = !String(cells) ? "" : EK.caseLegend(cases, { direction: direction() });
-    var all = list.length ? fold(d, "cases", "Show the " + EK.plural(list.length, "case"), caseTable(list)) : "";
+    var all = list.length ? fold(d, "cases", EK.capital(EK.plural(list.length, "case")) + " one by one", caseTable(list)) : "";
     var out = failed.length ? fold(d, "failed", "What the failed runs printed", printed(d, failed)) : "";
     if (!String(cells) && !String(all)) return out ? html`<section class="one-sec" aria-label="Failed runs">${out}</section>` : "";
     return section("Case by case", cases ? html`<span class="card-sub">${EK.plural(cases.of, "study case")}</span>` : "", html`${cells}<div class="case-under">${legend}${all}</div>${out}`);
@@ -229,6 +229,7 @@
     if (!item) return Promise.resolve();
     var d = { st: st, id: id, group: st.group, kind: S.kindShown(), item: item, detail: null, tries: 0, folds: {}, asks: false, wrong: "", slots: SLOTS, refresh: follow };
     if (item.base) d.folds["one-failed"] = true;
+    if (item.row.cases && item.row.cases.of <= CASES_OPEN) d.folds["one-cases"] = true;  // few are read without a press
     EK.openDrawer({ kind: "combination", title: titleOf(item), kicker: true, wide: true, acts: drawerActs(d),
       body: bodyOf(d), back: function () { back(id); },
       onClose: function () {

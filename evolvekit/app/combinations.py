@@ -100,6 +100,8 @@ DECIDED = ("use", "keep", "worse", "single")
 ERROR_CHARS = 120
 ERROR = "_error"
 """A row's failure as data, `{message, ran}`, on the core's rows of `why_kind` `error`, for `reasons`; not served."""
+CUT = "_cut"
+"""Set on the core's `twin` rows of a round that was cut off and that nothing goes on with, for `reasons`; not served."""
 FILES = (*tries.READ_FILES, "job.json", "plan.json", CONFIG, STUDY_RUN, "study.yaml")
 MAX_CACHED = 16
 """The cores kept, the one read longest ago dropped first: the verdict of every finished run on Home reads one."""
@@ -370,7 +372,7 @@ class _Run:
             what = "change" if self.code else "values"
             return "twin", f"The same {what} as {self.name_of(row.get('twin_id'))}.", None
         if row.get("behaviour_twin_id") or row.get("novelty") == "behavioural":
-            return "twin", f"The same result as {self.name_of(row.get('behaviour_twin_id'))} on every run so far.", None
+            return "twin", f"{_SAME_RESULT}{self.name_of(row.get('behaviour_twin_id'))} on every run so far.", None
         broken = _CONSTRAINT.search(reason)
         if broken:
             return "rule", f"Broke a rule: {_plain(next(filter(None, broken.groups())))}.", None
@@ -530,6 +532,8 @@ class _Run:
             out["diff_stat"] = self._diff_stat(row)
         if error:
             out[ERROR] = error
+        if kind == "twin" and row.get("unrecorded") and not self.searching:
+            out[CUT] = True
         return out
 
     def same_as(self, row: dict[str, Any]) -> dict[str, Any] | None:
@@ -689,7 +693,7 @@ def document(root: Path, run: str, group: str | None = None) -> dict[str, Any]:
     built = core(root, folder, job)
     candidate, decision = _checked(root, run, name, job)
     return {**built, "run": run,
-            "rows": [{**{k: v for k, v in r.items() if k != ERROR}, "checked": decision if r["id"] == candidate else None} for r in built["rows"]]}
+            "rows": [{**{k: v for k, v in r.items() if k not in (ERROR, CUT)}, "checked": decision if r["id"] == candidate else None} for r in built["rows"]]}
 
 
 def _checked(root: Path, run: str, group: str | None, job: dict[str, Any]) -> tuple[str | None, str | None]:
@@ -717,7 +721,6 @@ def failed_runs(run_dir: Path) -> list[dict[str, Any]]:
 _REASON_WORDS = {
     "time": "Runs did not come back in time.",
     "rule": "Broke a rule of the study.",
-    "twin": "The same values or the same result as another combination.",
     "stopped": "The run stopped before they were measured.",
     "retried": "Failed, then worked on a second try.",
 }
@@ -729,11 +732,16 @@ _REASON_LABELS = {"time": "Out of time", "error": "Ended with error", "rule": "B
                   "stopped": "Run stopped", "retried": "Worked on retry"}
 
 
+_SAME_RESULT = "The same result as "
+"""How the sentence of a twin by its results begins; another twin's says whose values (or change) it has."""
+
+
 def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """What went wrong, `[{key, label, kind, state, words, todo, runs, combinations, ids}]`, most combinations first:
     one per kind of `why_kind` (never `quick`), and within `error` one per message. `key` (`reason_key`) tells them
     apart and `label` says each in up to three words. `document` is `core`'s, whose rows keep their failure as data;
     of the served one an `error` no run had is said in its row's sentence.
+    The words of `twin` say both kinds of it with their counts when both occur (`_twin_words`).
     `ids` are the document's rows whose `reason` is the key, `{id, n}` in the table's order, and `combinations` how
     many; `runs` are the failed runs (`failures`: `failed_runs`) of that kind and message, each in exactly one
     reason, so they add up to the runs that failed: a run that worked on its retry is in `retried` (no state, no
@@ -745,6 +753,7 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
     ids: dict[str, list[dict[str, Any]]] = {}
     ran: set[str] = set()  # a run of the combination did start
     verbatim: set[str] = set()  # the row's sentence is all there is
+    twins: list[dict[str, Any]] = []
     for failure in failures:
         kind = "retried" if failure["retried"] else _kind_of(failure["failure"])
         state = {"retried": None, "rule": "out"}.get(kind, "failed")
@@ -762,10 +771,13 @@ def reasons(document: dict[str, Any], failures: list[dict[str, Any]]) -> list[di
         ids.setdefault(key, []).append({"id": row["id"], "n": row["n"]})
         if error.get("ran"):
             ran.add(key)
+        if kind == "twin":
+            twins.append(row)
     out = []
     for key in dict.fromkeys([*ids, *runs]):
         kind, state, message = about[key]
-        words = message if key in verbatim else _reason_words(kind, message, key in ran or key in runs)
+        words = (message if key in verbatim else _twin_words(twins) if kind == "twin"
+                 else _reason_words(kind, message, key in ran or key in runs))
         out.append({"key": key, "label": _NOT_TRIED if (kind, state) == ("error", "out") else _REASON_LABELS[kind], "kind": kind, "state": state,
                     "todo": _NOT_TRIED_TODO if kind == "error" and words.startswith(_NOT_TRIED_WORDS) else _todo(kind, message),
                     "runs": runs.get(key, 0), "combinations": len(ids.get(key, [])), "ids": ids.get(key, []), "words": words})
@@ -776,6 +788,23 @@ def _reason_words(kind: str, message: str, ran: bool) -> str:
     if kind == "error":
         return f"Runs ended with an error: {message}." if ran else f"{_NOT_TRIED_WORDS}{message}."
     return _REASON_WORDS[kind]
+
+
+def _twin_words(rows: list[dict[str, Any]]) -> str:
+    """What the twins share with another combination: its values (in a code study its change), which `how_it_ran` counts
+    in the finished rounds, so those of a round that was cut off are apart (`CUT`, the core's rows), or its result on
+    every run. A count each, but where they are all of one kind."""
+    what = "change" if any(r["why"].startswith("The same change") for r in rows) else "values"
+    values = [r for r in rows if not r["why"].startswith(_SAME_RESULT)]
+    cut, results = sum(1 for r in values if r.get(CUT)), len(rows) - len(values)
+    if not results and cut in (0, len(values)):
+        return f"The same {what} as another combination."
+    if not values:
+        return f"{_SAME_RESULT}another combination on every run."
+    parts = [f"{len(values) - cut} had the {what} of another combination" if cut < len(values) else "",
+             f"{cut} {'more' if cut < len(values) else f'had the {what} of another combination'} in the round that was cut off" if cut else "",
+             f"{results} gave the same result on every run" if results else ""]
+    return ", ".join(filter(None, parts)) + "."
 
 
 def _todo(kind: str, message: str) -> str:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -82,11 +83,11 @@ def test_a_check_that_runs_has_runs_in_flight_and_no_answer(study_documents):
     assert status["life"]["last_event_at"] and status["life"]["words"].startswith("last run done ")
 
 
-@pytest.mark.parametrize("state", ["use", "keep"])
-def test_a_finished_study_has_its_best_in_round_nine_and_every_figure_of_the_answer(study_documents, state):
+@pytest.mark.parametrize("state, found, flat", [("use", 9, 5), ("keep", 10, 4)])
+def test_a_finished_study_has_its_best_where_its_search_found_it_and_every_figure_of_the_answer(study_documents, state, found, flat):
     given = study_documents[state]
     verdict, table, reasons = given["verdict"], given["combinations"], given["status"]["runs"]["reasons"]
-    assert verdict["found"]["line"] == "The best was found in round 9 of 14. The last 5 rounds found nothing better."
+    assert verdict["found"]["line"] == f"The best was found in round {found} of 14. The last {flat} rounds found nothing better."
     assert verdict["near"]["count"] >= 1
     assert verdict["check"]["line"] == "5 held-back cases, 8 runs each, read once."
     assert verdict["range90_pct"] and verdict["chance"] and len(verdict["measures"]) == 4
@@ -94,11 +95,44 @@ def test_a_finished_study_has_its_best_in_round_nine_and_every_figure_of_the_ans
     assert ("why_not_search" in verdict) == (state == "keep")
     assert 14 * 3600 < verdict["elapsed_s"] < 18 * 3600
     best = next(r for r in table["rows"] if r["best"])
-    assert best["round"] == 9 and best["checked"] == state
+    assert best["round"] == found and best["checked"] == state
     assert any(r["state"] == "quick" and (r["change_pct"] or 0) > best["change_pct"] for r in table["rows"]), "a hollow dot above the line"
     assert {r["kind"] for r in reasons} == {"time", "error", "rule", "twin", "stopped", "retried"}
     assert len({r["words"] for r in reasons if r["kind"] == "error"}) == 2
     assert len(table["settings"]) == 6 and {s["type"] for s in table["settings"]} == {"int", "float", "choice", "bool"}
+
+
+def test_the_study_to_keep_is_of_another_search_than_the_one_to_use(study_documents):
+    """Two studies of the library beside each other never look like one that contradicts itself: another best combination
+    with another figure, other counts, other failed runs."""
+    use, keep = study_documents["use"], study_documents["keep"]
+    def best(d):
+        return next(r for r in d["combinations"]["rows"] if r["best"])
+    assert best(use)["n"] != best(keep)["n"] and best(use)["settings"] != best(keep)["settings"]
+    assert abs(best(use)["change_pct"] - best(keep)["change_pct"]) > 0.3
+    assert use["combinations"]["counts"] != keep["combinations"]["counts"]
+    assert use["status"]["ran"]["combinations"] != keep["status"]["ran"]["combinations"]
+    assert use["status"]["runs"]["failed"] != keep["status"]["runs"]["failed"]
+    assert [r["change_pct"] for r in use["tries"]["combinations"]] != [r["change_pct"] for r in keep["tries"]["combinations"]]
+
+
+def test_the_repeats_of_how_it_ran_are_found_again_in_what_went_wrong(study_documents):
+    """10 combinations repeated one already tried, and 13 were the same as another: the 3 more are of the round that the
+    planned time cut off, which `how_it_ran` does not count."""
+    given = study_documents["use"]
+    repeated = int(re.search(r"; (\d+) of the combinations tried repeated one already tried", given["results"]["how_it_ran"])[1])
+    twin = next(r for r in given["status"]["runs"]["reasons"] if r["kind"] == "twin")
+    assert twin["words"] == f"{repeated} had the values of another combination, 3 more in the round that was cut off."
+    assert (repeated, twin["combinations"]) == (10, 13)
+
+
+def test_the_study_to_keep_has_an_earlier_run_that_says_use(study_documents):
+    given = study_documents["keep"]
+    runs, earlier = given["runs"]["runs"], given["study"]["state"]["earlier"]
+    assert [r["decision"] for r in runs] == ["use", "keep"] and given["runs"]["latest"] == given["status"]["run"] == runs[1]["id"]
+    assert given["verdict"]["decision"] == "keep"
+    assert earlier["says"].startswith(f"An earlier run ({runs[0]['id']}) says use: Probably better")
+    assert all(len(d["runs"]["runs"]) == 1 for state, d in study_documents.items() if state != "keep")
 
 
 def test_a_study_of_one_held_back_case_and_one_that_settled_say_so(study_documents):

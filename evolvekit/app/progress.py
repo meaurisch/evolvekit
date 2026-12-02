@@ -635,7 +635,7 @@ class _Now:
             if ahead.cut:
                 ends = self._at(search_s)
                 return _eta(ends, self.now_s, search_s, None, "window",
-                            f"The window ends at {clock(ends, jobs._now())}, before the search does.")
+                            f"The window ends at {clock(ends, jobs._now())}, before the search does." + self._listed_words())
             added = 0.0 if search_s is None else self._added_s(search_s + check_s) if check_s else 0.0
             at_s = None if search_s is None else search_s + check_s + added / 2
             basis = "rounds" if measured else "plan"
@@ -653,7 +653,9 @@ class _Now:
         if to_come:
             plans = ((read_job(outer) or {}).get("plan") or {}).get("groups") or {}
             at_s += sum(_num((plans.get(name) or {}).get("hours")) or 0.0 for name in to_come) * 3600.0
-            words += " The planned hours of the kinds of case to come are counted."
+            words += " The planned hours of the kinds of case to come are counted."  # the whole run's end, not this timeline's
+        else:
+            words += self._listed_words()
         return _eta(self._at(at_s), self.now_s, at_s, None if to_come or len(measured) < 2 else spread, basis, words)
 
     def _search_words(self, measured: list[float], check_s: float) -> str:
@@ -663,6 +665,13 @@ class _Now:
         words = f"From the {count}, about {jobs._duration(median(measured))} each" + (
             ", and the plan's time for the final check." if check_s else ".")
         return words + (" A search that settles ends sooner." if self._settles_in is not None else "")
+
+    def _listed_words(self) -> str:
+        """Of a search that goes on: that the timeline, which lists fewer rounds than planned, ends where it does."""
+        if not self.searching or not self._ahead.kept:
+            return ""
+        last = max((segment["round"] for segment in self._round_segments()[0]), default=0)
+        return " The timeline shows the rounds expected by then." if last < self.rounds["planned"] else ""
 
     # -- the best so far -----------------------------------------------------
 

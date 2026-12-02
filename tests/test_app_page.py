@@ -329,7 +329,7 @@ def test_the_study_page_notices_a_new_run_and_a_runs_end():
     assert "drawHead()" in watch and "drawNotices()" in watch
     assert "study-head" in _page_function(STUDY_PAGE, "drawHead") and "notices()" in _page_function(STUDY_PAGE, "drawNotices")
     drawer = _page_function(STUDY_PAGE, "runsDrawer")
-    assert 'kind: "runs"' in drawer and "watchRuns(" in drawer, "the drawer opens on what is known, then brings it up to date"
+    assert 'kind: "runs"' in drawer and "watchRuns(true)" in drawer, "the drawer opens on what is known, then on a fresh list, whatever is out"
     out = _node(_page_function(STUDY_PAGE, "newerRun"), _page_function(STUDY_PAGE, "runsKey"), """
       var a = {id: "a", kind: "finished", line: "finished · not proven"}, b = {id: "b", kind: "running", line: "running · 1 min left"};
       process.stdout.write(JSON.stringify({
@@ -454,12 +454,13 @@ def test_the_strip_says_the_ai_spend_and_the_pace_while_a_run_searches():
         done: liveFacts({phase: "done", spent: spent, pace: pace})}));""")
     assert out == {"search": ["AI: $0.42 of $1.00"], "check": ["AI: $0.42 of $1.00"], "noai": [], "done": []}, out
     ends = _study("""
-      function note(o) { study({status: Object.assign({eta: {words: "Tue 13:50", basis_words: "From the plan."}, pace: {line: "At this pace 2 of 11."}}, o)});
+      function note(o) { study({status: Object.assign({eta: {words: "Tue 13:50", basis_words: "From the plan. The timeline shows the rounds expected by then."}, pace: {line: "At this pace 2 of 11."}}, o)});
         return S.strip().reads.filter(function (r) { return r && r.label === "Ends"; }).map(function (r) { return r.info && r.info.text; }); }
       process.stdout.write(JSON.stringify({both: note(), none: note({pace: null}), before: note({eta: {words: "Tue 13:50"}}), neither: note({eta: {words: "Tue 13:50"}, pace: null}),
         silent: note({life: {note: "silent"}}), check: note({phase: "check", pace: null})}));""")
-    assert ends == {"both": ["From the plan. At this pace 2 of 11."], "none": ["From the plan."], "before": ["At this pace 2 of 11."], "neither": [None],
-                    "silent": [None], "check": ["From the plan."]}, ends
+    listed = "From the plan. The timeline shows the rounds expected by then."
+    assert ends == {"both": ["At this pace 2 of 11. " + listed], "none": [listed], "before": ["At this pace 2 of 11."], "neither": [None],
+                    "silent": [None], "check": [listed]}, ends
     strip = _page_function(STUDY_PAGE, "statusStrip")
     assert "liveFacts(S.st.status)" in strip and "strip-facts" in strip
     spent = _page_function(STUDY_PAGE, "spentNow")
@@ -996,9 +997,10 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
     reload. Each runs poll brings the campaign (its line, when its runs ran); the notice and the
     strip are drawn again when it changed, even with the runs the same."""
     out = _node(*(_page_function(STUDY_PAGE, n) for n in ("newerRun", "runsKey", "runsDelay", "askOf", "watchRuns", "stripNow", "drawSaid", "drawStrip",
-                                                          "drawHead", "drawNotices", "placeOf", "redraw", "whenFree")), """
+                                                          "drawHead", "drawNotices", "drawEarlier", "placeOf", "redraw", "whenFree")), """
       var held = null, POLL_MS = 30000, POLL_MOST = 240000;
-      var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}};
+      var drawn = {notices: 0, strip: 0}, els = {"study-notices": {innerHTML: ""}, "strip-slot": {innerHTML: ""}, "earlier-slot": {innerHTML: ""}};
+      function earlierHtml() { return (S.st.doc.state.earlier || {}).says || ""; }
       document.getElementById = function (id) { return els[id] || null; };
       function isLive() { return false; }
       function header() { return "head"; }
@@ -1008,7 +1010,7 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
       function runsBody() { return ""; }
       function follow() {}
       var runs = [{id: "r1", kind: "finished", line: "finished · not proven"}];
-      var answer = {runs: runs, poll_s: 10, earlier: null, campaign: {state: "complete", line: "Campaign finished",
+      var answer = {runs: runs, poll_s: 10, earlier: {says: "An earlier run says use"}, campaign: {state: "complete", line: "Campaign finished",
         history_line: "Ran in its windows: Sat 00:04 – Sun 09:27", history_by_run: {r1: "Ran in its windows: Sat 00:04 – Sun 09:27"}}};
       EK.get = function () { return Promise.resolve(answer); };
       EK.isCurrent = function () { return true; };
@@ -1016,13 +1018,14 @@ def test_the_study_page_follows_its_campaign_on_each_runs_poll():
         doc: {runs: runs, state: {campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}},
               campaign: {state: "armed", line: "Campaign · next window Sat 00:00"}}};
       watchRuns().then(function () {
-        var first = {notice: els["study-notices"].innerHTML, strip: els["strip-slot"].innerHTML, drawn: Object.assign({}, drawn)};
+        var first = {notice: els["study-notices"].innerHTML, earlier: els["earlier-slot"].innerHTML, strip: els["strip-slot"].innerHTML, drawn: Object.assign({}, drawn)};
         return watchRuns().then(function () {
           process.stdout.write(JSON.stringify({first: first, again: drawn, campaign: S.st.doc.campaign.state}));
         });
       });""")
     assert out["first"]["notice"] == "notice:Campaign finished", out
     assert out["first"]["strip"] == "strip:Ran in its windows: Sat 00:04 – Sun 09:27", out
+    assert out["first"]["earlier"] == "An earlier run says use", "the line under the strip follows the runs too"
     assert out["campaign"] == "complete"
     assert out["again"] == out["first"]["drawn"], "the same campaign again: nothing drawn again"
 
@@ -1367,13 +1370,13 @@ def test_a_run_that_ends_is_drawn_by_parts_as_any_poll():
       function isLive() { return live; }
       function draw() { did.push("whole"); } function openAsked() {}
       function watchRuns() { did.push("runs"); } function drawHead() { did.push("head"); } function drawNotices() {} function companion() {}
-      function drawStrip() { did.push("strip"); } function drawGroups() { did.push("groups"); } function drawView() { did.push("view"); }
+      function drawStrip() { did.push("strip"); } function drawEarlier() { did.push("earlier"); } function drawGroups() { did.push("groups"); } function drawView() { did.push("view"); }
       S.st = {over: false, owed: false}; S.holdCards = function (draw) { draw(); }; S.refreshDrawer = function () { did.push("drawer"); };
       update(); did.push("|");
       live = false; S.st.owed = true; update(); did.push("|"); update(); did.push("|");
       S.st.owed = false; update();
       process.stdout.write(JSON.stringify(did.join(" ")));""")
-    parts = "head strip groups view drawer"
+    parts = "head strip earlier groups view drawer"
     assert out == f"{parts} | {parts} runs | {parts} | {parts} runs", "the study's runs when it ended, and when its results came"
     assert "drawAgain" not in STUDY_PAGE and len(re.findall(r"(?<!function )\bdraw\(main\)", STUDY_PAGE)) == 1, "the page is drawn whole once"
 
@@ -1409,7 +1412,44 @@ def test_the_combinations_come_with_every_poll_and_once_more_when_the_run_ends()
         .then(function () { group = {name: "b"}; return S.load(); }).then(note)
         .then(function () { study({status: {phase: "check", bakeoff_refs: ["x"]}}); return S.load(); }).then(note)
         .then(function () { process.stdout.write(JSON.stringify(said)); });""")
-    assert out == [[1, 1, False], [3, 3, False], [4, 3, True], [5, None, True], [5, None, False]], out
+    assert out == [[1, 1, False], [3, 3, False], [4, 3, True], [6, None, True], [6, None, False]], (out, "of the kind that turned up they are asked for again")
+
+
+def test_a_load_asks_for_one_kind_of_case():
+    """Without a kind in the address the status says which is shown, and the others are asked for of that one: the run may go
+    on to the next in between. Of a run with no kinds, and of a kind that was picked, all are asked for together."""
+    out = _study("""
+      study({status: {rounds: {done: 2, planned: 4}}});
+      var kind = "a", asked = [];
+      EK.get = function (path) {
+        var what = path.replace(/.*[/]/, "").replace(/[?].*/, ""), of = (/group=([^&]*)/.exec(path) || ["", ""])[1], shown = of || kind;
+        asked.push(what + ":" + of);
+        if (what === "status") { kind = kind && "b"; return Promise.resolve({run: "r1", phase: "search", rounds: {done: 2, planned: 4}, group: shown && {name: shown}}); }
+        return Promise.resolve(what === "combinations" ? {of: shown, rows: [], counts: {}, measures: [], settings: [], start: {}} : what === "tries" ? {of: shown} : null);
+      };
+      function took() { return [asked.splice(0).join(" "), ((S.st.status || {}).group || {}).name || "", (S.st.tries || {}).of, (S.st.combos || {}).of]; }
+      var seen = {};
+      async function go() {
+        await S.load(); seen.known = took();
+        kind = "a"; await S.load(); seen.poll = took();
+        S.st.group = "c"; var p = S.load(); seen.together = asked.length; await p; seen.picked = took();
+        S.st.group = ""; S.st.status = null; kind = "a"; await S.load(true); seen.first = took();
+        kind = ""; S.st.status = {rounds: {}}; p = S.load(); seen.plain = asked.length; await p; asked = [];
+        S.st.group = "gone"; kind = "b"; EK.get = (function (get) { return function (path) { return get(path.replace("group=gone", "x=1")); }; })(EK.get);
+        await S.load(); seen.gone = took();
+        await S.load(); seen.still = took();
+        S.st.group = ""; S.st.status.group = {name: "b"}; asked = []; S.beat && (S.st.status.phase = "done", S.st.owed = false, S.st.rowsOwed = true, S.st.rowsAt = 0, S.st.runsAt = 1e15, S.beat());
+        seen.alone = asked.splice(0).join(" ");
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out["known"][1:] == ["a", "a", "a"], "it turned out to be per kind of case: asked for again, of that one"
+    assert out["poll"] == ["status: tries:a combinations:a", "a", "a", "a"], "the status first; the run went on to b meanwhile"
+    assert out["together"] == 3 and out["picked"][1:] == ["c", "c", "c"] and out["picked"][0].startswith("status:c tries:c combinations:c")
+    assert out["first"][1:] == ["a", "a", "a"] and "results:a" in out["first"][0] and out["plain"] == 3
+    assert out["gone"][1:] == ["b", "b", "b"], "a kind the server does not know is the one it answered with"
+    assert out["still"] == ["status: tries:b combinations:b", "b", "b", "b"], "from then on the status comes first"
+    assert out["alone"] == "combinations:b", "those that were owed, of the kind that is shown"
 
 
 def test_an_answer_that_comes_after_a_later_one_is_dropped():
@@ -1515,6 +1555,37 @@ def test_the_header_says_when_the_run_started_and_ended_and_the_goal():
     assert "goal: higher share on time" in out["higher"] and "goal" not in out["none"]
 
 
+def test_the_header_says_every_goal_in_the_order_the_run_compares_them():
+    """Two or more goals: the run's own (`best.levels`), in the words of one goal; before a run has begun, the study's."""
+    out = _study("""
+      function head(o) { study(o); return String(S.header()).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " "); }
+      var two = [{kpi: "length", direction: "minimize"}, {kpi: "leg", direction: "minimize"}], kpis = [{name: "length", says: "Tour length"}, {name: "leg", says: "Longest leg"}, {name: "share", says: "CO2 share"}];
+      var own = [{kpi: "length", direction: "lower"}, {kpi: "leg", direction: "lower"}];
+      process.stdout.write(JSON.stringify({
+        two: head({levels: own, status: {best: {levels: two}}, results: {kpis: kpis}}),
+        three: head({status: {best: {levels: two.concat([{kpi: "share", direction: "maximize"}])}}, results: {kpis: kpis}}),
+        early: head({status: {best: {levels: two}}}),
+        queued: head({levels: own, status: {phase: "queued", rounds: {done: 0, planned: 4}}}),
+        starting: head({levels: own, status: {phase: "starting", rounds: null}}),
+        resumed: head({levels: own, status: {phase: "starting", rounds: {done: 2, planned: 4}}}),
+        again: head({levels: own, status: {phase: "queued", rounds: {done: 2, planned: 4}}}),
+        resumedTwo: head({levels: own, status: {phase: "starting", best: {levels: two}}, results: {kpis: kpis}}),
+        edited: head({levels: own, status: {phase: "done"}}),
+        one: head({status: {best: {levels: null}}, results: {kpis: kpis}}),
+        none: head({levels: own, status: {goal: null}})}));""")
+    assert "1 held back · goals: lower tour length, then lower longest leg " in out["two"]
+    assert "goals: lower tour length, then lower longest leg, then higher CO2 share " in out["three"]
+    assert "goals: lower tour length, then lower leg " in out["early"], "before the results are read, the measure's own name"
+    for fresh in ("queued", "starting"):
+        assert "goals: lower tour length, then lower leg " in out[fresh]
+    for going in ("resumed", "again"):
+        assert "goal: lower tour length " in out[going] and "leg" not in out[going], "a run that goes on is not today's study"
+    assert "goals: lower tour length, then lower longest leg " in out["resumedTwo"], "it says its own goals"
+    assert "goal: lower tour length " in out["edited"] and "leg" not in out["edited"], "the study may have been changed since that run"
+    assert "goal: lower tour length " in out["one"] and "goal" not in out["none"]
+    assert "overflow-wrap: anywhere" in _css(".title-main h1, .title-main p"), "wrapped, never cut"
+
+
 def test_every_place_says_a_combinations_one_figure():
     """Ruling 18: the hover card, the drawer and the Settings panels show `change_pct`, the strip's figure (the
     change of the plain averages), where the mean of the cases' changes (`pct`) could differ by tenths."""
@@ -1547,8 +1618,8 @@ def test_the_overview_holds_what_was_under_the_views_and_the_run_the_details():
         assert f'S.slot("{name}", {part})' in run, part
     assert "handOver" not in STUDY_PAGE and "function details(" not in STUDY_PAGE and "section-fold" not in STUDY_PAGE
     draw = _page_function(STUDY_PAGE, "draw")
-    order = [draw.index(x) for x in ("header()", "notices()", "strip-slot", "groupChips()", "tabs-slot", "view-panel")]
-    assert order == sorted(order), "header, notices, strip, group chips, tabs, tab body"
+    order = [draw.index(x) for x in ("header()", "notices()", "strip-slot", "earlierHtml()", "groupChips()", "tabs-slot", "view-panel")]
+    assert order == sorted(order), "header, notices, strip, an earlier run's use, group chips, tabs, tab body"
 
 
 def test_a_poll_redraws_only_the_part_that_changed_and_keeps_the_focus():
@@ -2380,10 +2451,32 @@ def test_the_bar_of_a_measure_goes_right_where_right_is_better():
     parts = out.split('class="meas-one"')[1:]
     words = [re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", "<a " + p)).strip() for p in parts]
     assert "left:50%;width:50.00%" in parts[0] and "Tour length · the goal" in words[0] and "10.00 → 9.00 km" in words[0] and "4.0 % lower" in words[0]
-    assert "right:50%;width:25.00%" in parts[1] and "2.0 % lower" in words[1] and 'data-arg="tradeoff"' in parts[1] and "is-worse" in parts[1]
+    assert "right:50%;width:25.00%" in parts[1] and "worse: 2.0 % lower" in words[1] and 'data-arg="tradeoff"' in parts[1] and "is-worse" in parts[1]
     assert "left:50%;width:12.50%" in parts[2] and "1.0 % higher" in words[2]
     assert "the same" in words[3] and "width" not in parts[3] and "is-same" in parts[3]
-    assert "width" not in parts[4] and words[4].endswith("higher") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
+    assert "width" not in parts[4] and words[4].endswith(" worse: higher") and "%" not in words[4].split("2.00")[1], "no figure, no bar: the word"
+
+
+def test_the_words_of_a_study_on_home_are_lines_of_text():
+    """Its classes are its own: those of the Study page's cards (a heading with its link at the far end, and small print)
+    would pull a sentence with figures in it apart."""
+    out = _study("""
+      process.stdout.write(String(JSON.stringify(String(EK.studyCard({slug: "t", name: "Tours", kicker: "Keep", href: "#", head: "Not proven on 5 cases: 1.3 % lower",
+        note: "An earlier run says use"})))));""")
+    css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
+    assert '<p class="type-body home-head">Not proven on <span class="fig">5' in out and '<p class="type-small home-note">' in out
+    assert "card-head" not in out and "card-note" not in out
+    for name in ("home-head", "home-note"):
+        rules = re.findall(rf"[^{{}}]*\.{name}\b[^{{}}]*\{{([^}}]*)\}}", css)
+        assert rules and not [r for r in rules if "display" in r or "font:" in r or "color" in r], name
+        assert re.search(rf"\.{name} \.fig\b[^{{}}]*\{{[^}}]*white-space: nowrap", css), f"{name}: a figure and its % stay on one line"
+
+
+def test_the_two_figures_with_an_arrow_stand_each_over_its_own_label():
+    """The list is label, figure, label, figure: the rows alone would set the first figure over the second label (a grid
+    that flows by columns goes on to the next one for an item further up)."""
+    assert "grid-row: 1" in _css(".fact-pair dd") and "grid-row: 2" in _css(".fact-pair dt")
+    assert "grid-column: 1" in _css(".fact-pair > :nth-child(-n+2)") and "grid-column: 2" in _css(".fact-pair > :nth-child(n+3)")
 
 
 def test_the_runs_that_failed_are_counted_by_reason():
@@ -2558,8 +2651,9 @@ def test_a_folds_focus_and_its_state_outlive_a_poll():
 # ---------------------------------------------------------------------------
 
 def test_no_gap_stands_where_there_is_no_notice():
-    assert "display: none" in _css("#study-notices:empty")
+    assert "display: none" in _css("#study-notices:empty") and "display: none" in _css("#earlier-slot:empty")
     assert '<div id="study-notices">${notices()}</div>' in _page_function(STUDY_PAGE, "draw"), "nothing stands in it without a notice"
+    assert '<div id="earlier-slot">${earlierHtml()}</div>' in _page_function(STUDY_PAGE, "draw")
 
 
 def test_with_reduced_motion_nothing_of_the_study_page_moves():
@@ -2576,6 +2670,21 @@ def test_with_reduced_motion_nothing_of_the_study_page_moves():
         assert (durations and set(durations) <= zero) or name.split(":")[0] in off or name in off, (name, value)
     assert ".breathe" in off and ".fold-btn::before" in off
     assert 'class="pulse breathe"' in SOURCE, "the pulse is that animation"
+
+
+def test_the_manuals_words_for_the_strips_colours_are_the_themes():
+    """*Yellow* (no sign of life), *red* (gone) and *orange* (use it) of docs/app.md are what the strip's rules come to, light and dark."""
+    import colorsys
+
+    manual, css, tokens = (STATIC.parents[2] / "docs" / "app.md").read_text(encoding="utf-8"), *((STATIC / "css" / name).read_text(encoding="utf-8") for name in ("app.css", "tokens.css"))
+    assert "*No sign of life* (yellow)" in manual and "*Stopped without finishing* (red)" in manual and "the strip turns orange, only then" in manual
+    themes = (tokens[tokens.index(":root {"):tokens.index("/* colour: dark */")], tokens[tokens.index(':root[data-theme="dark"]'):tokens.index("@media (prefers-color-scheme")])
+    for rule, token, low, high in ((".study-strip.is-silent {", "warning-tint", 36, 70), (".study-strip.is-gone {", "critical-tint", 0, 20), (".study-strip.is-accent {", "accent", 20, 36)):
+        assert f"background: var(--{token})" in css[css.index(rule):][:120], rule
+        for theme in themes:
+            colour = re.search(rf"--{token}: #([0-9A-F]{{6}})", theme)[1]
+            hue = 360 * colorsys.rgb_to_hsv(*(int(colour[i:i + 2], 16) / 255 for i in (0, 2, 4)))[0]
+            assert low <= hue < high, (token, colour, hue)
 
 
 def test_every_control_has_a_visible_focus_in_both_themes():
@@ -2679,6 +2788,45 @@ def test_a_key_that_is_held_on_a_control_is_not_redrawn_away():
         .then(function () { said.tab = seen(); fire("main", "keydown", {key: "Enter"}); fire("document", "keyup", {key: "Tab"}); return beat(6); })
         .then(function () { pass(0); said.other = seen(); process.stdout.write(JSON.stringify(said)); });""")
     assert out == {"down": [2] * 4, "up": [3] * 4, "enter": [3] * 4, "after": [4] * 4, "tab": [5] * 4, "other": [5] * 4}, out
+
+
+def test_a_press_in_a_drawer_is_held_as_one_on_the_page():
+    """The runs drawer too: a poll of the runs draws its list after the press."""
+    out = _study(PRESS, """
+      var lists = [], said = {};
+      EK.openDrawer = function () {}; EK.drawerKind = function () { return "runs"; };
+      EK.refreshDrawer = function (o) { lists.push(/line (.)/.exec(String(o.body))[1]); };
+      function runs(of) { round = of; S.watchRuns(true); return settle(); }
+      open().then(function () { lists = []; fire("drawer", "pointerdown", {pointerId: 1}); return runs(5); })
+        .then(function () { said.down = lists.slice(); fire("document", "pointerup", {pointerId: 1}); pass(0); said.up = lists.slice(); fire("drawer", "keydown", {key: "Enter"}); return runs(6); })
+        .then(function () { said.key = lists.slice(); fire("document", "keyup", {key: "Enter"}); pass(0); said.after = lists.slice(); process.stdout.write(JSON.stringify(said)); });""")
+    assert out == {"down": [], "up": ["5"], "key": ["5"], "after": ["5", "6"]}, out
+
+
+def test_a_second_finger_does_not_end_the_hold_of_the_first_press():
+    """The finger that is lifted ends its own press: one beside the page, or the second of two, leaves the other held, 2 s at most."""
+    out = _study(PRESS, """
+      var said = {};
+      function down(id) { fire("main", "pointerdown", {pointerId: id}); }
+      function up(id) { fire("document", "pointerup", {pointerId: id}); pass(0); }
+      open().then(function () { down(1); return beat(3); })
+        .then(function () { up(2); said.beside = seen(); down(3); up(3); said.second = seen(); up(1); said.first = seen(); down(1); return beat(4); })
+        .then(function () { pass(2001); said.long = seen(); down(5); return beat(5); })
+        .then(function () { up(1); said.old = seen(); up(5); said.last = seen(); process.stdout.write(JSON.stringify(said)); });""")
+    assert out == {"beside": [2] * 4, "second": [2] * 4, "first": [3] * 4, "long": [4] * 4, "old": [4] * 4, "last": [5] * 4}, out
+
+
+def test_a_draw_that_throws_after_a_press_does_not_lose_the_ones_after_it():
+    out = _study(PRESS, """
+      var said = [], errors = 0;
+      console.error = function () { errors += 1; };
+      open().then(function () {
+        fire("main", "pointerdown", {pointerId: 1});
+        S.whenFree(function () { said.push("one"); }); S.whenFree(function () { throw new Error("while it draws"); }); S.whenFree(function () { said.push("three"); });
+        fire("document", "pointerup", {pointerId: 1}); pass(0);
+        process.stdout.write(JSON.stringify([said, errors]));
+      });""")
+    assert out == [["one", "three"], 1]
 
 
 def test_what_draws_by_itself_waits_for_the_press():
@@ -3047,10 +3195,40 @@ def test_a_kind_of_case_that_could_not_be_read_goes_back_to_the_one_that_is_show
         var back = [S.st.group, /class="btn btn-primary[^>]*data-arg="a"/.test(chips.innerHTML), said.splice(0)];
         // Two presses: the first that fails leaves the second.
         press("b"); press("c"); answers.shift().no(new Error("no")); await settle(); var two = [S.st.group, said.splice(0).filter(function (t) { return /error/.test(t); })];
-        answers.shift().no(new Error("no")); await settle(); two.push(S.st.group);
-        process.stdout.write(JSON.stringify({back: back, two: two}));
+        answers.shift().no(new Error("no")); await settle(); two.push(S.st.group); said = [];
+        // Two quick ones on one kind: the load of the first is given up, which says nothing of the second.
+        press("b"); press("b"); answers.shift().no(new Error("aborted")); await settle(); var same = [S.st.group, said.splice(0).filter(function (t) { return /error/.test(t); })];
+        answers.shift().no(new Error("no")); await settle(); same.push(S.st.group, said.filter(function (t) { return /error/.test(t); }).length);
+        process.stdout.write(JSON.stringify({back: back, two: two, same: same}));
       }
       go();""")
     assert out["back"] == ["", True, ["b", "", "error: The kind of case b could not be read"]], out
     assert out["two"] == ["c", [], ""], out
+    assert out["same"] == ["b", [], "", 1], out
+
+
+def test_a_press_on_a_kind_of_case_is_given_up_as_a_poll_is():
+    """Its load takes the place of the poll that is out, a second press that of the first, the polls wait for it, and what
+    has not answered in 30 s lets its requests go and is said."""
+    out = _study(BEAT, """
+      study({status: {phase: "search", group: {name: "a", order: ["a", "b", "c"]}}});
+      S.st.table = S.newTable({}); S.st.groupLanded = ""; S.st.group = "";
+      var said = [], open = [];
+      history = {replaceState: function () {}}; EK.toast = function (kind, text) { said.push(text); };
+      EK.get = function (path, o) {
+        open.push({path: path, signal: o && o.signal});
+        return new Promise(function (yes, no) { if (o && o.signal) o.signal.addEventListener("abort", function () { no(new Error("aborted")); }); });
+      };
+      function live(of) { return open.filter(function (x) { return x.path.indexOf(of) >= 0 && x.signal && !x.signal.aborted; }).length; }
+      async function go() {
+        S.st.runsAt = 1e15; now += 2500; S.beat(); await settle();
+        var poll = open.slice(), seen = {};
+        S.showKind("b"); seen.b = live("group=b"); seen.poll = poll.length && poll.every(function (x) { return x.signal.aborted; });
+        S.showKind("c"); await settle(); seen.two = [live("group=b"), live("group=c")];
+        var n = open.length; now += 2500; S.beat(); await settle(); seen.waits = open.length === n;
+        now += 30000; S.beat(); await settle(); seen.over = [live("group=c"), S.st.group, said];
+        process.stdout.write(JSON.stringify(seen));
+      }
+      go();""")
+    assert out == {"b": 4, "poll": True, "two": [0, 4], "waits": True, "over": [0, "", ["The kind of case c could not be read"]]}, out
     assert "showKind(el.getAttribute" in STUDY_PAGE

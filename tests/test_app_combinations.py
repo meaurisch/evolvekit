@@ -755,6 +755,39 @@ def test_the_reasons_count_what_the_table_shows(tmp_path, monkeypatch):
     assert {r["key"]: r["todo"] for r in served} == {r["key"]: r["todo"] for r in said}
 
 
+def _twins(root, run_dir):
+    document = combinations.core(root, run_dir, jobs.phase(run_dir))
+    reason = next(r for r in combinations.reasons(document, []) if r["kind"] == "twin")
+    assert reason["combinations"] == sum(r["why_kind"] == "twin" for r in document["rows"])
+    return reason["words"]
+
+
+def test_the_twins_are_counted_by_what_they_share(tmp_path, monkeypatch):
+    """The count of `how_it_ran` (the repeats in finished rounds) is found again beside all of them: the values of another,
+    those of the round that was cut off apart, and the same results. Only what occurs is said, and one kind alone has no count."""
+    root, code = a_study(tmp_path / "a"), "The same change as combination 3."
+    run_dir = a_run(root, phase="stopped", more_events=a_second_round())
+    assert _twins(root, run_dir) == ("1 had the values of another combination, 1 more in the round that was cut off, "
+                                     "1 gave the same result on every run.")
+    both = a_run(root, run="20261107-100001")
+    assert _twins(root, both) == "1 had the values of another combination, 1 gave the same result on every run."
+    live = a_run(root, run="20261107-100002", phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
+    assert _twins(root, live) == "2 had the values of another combination, 1 gave the same result on every run.", "nothing is cut off"
+    rows = combinations.core(root, both, jobs.phase(both))["rows"]
+
+    def words(*numbers, **more):
+        found = combinations.reasons({"rows": [{**r, **more} for r in rows if r["n"] in numbers]}, [])
+        return [r["words"] for r in found]
+
+    assert words(6) == ["The same values as another combination."]
+    assert words(9) == ["The same result as another combination on every run."]
+    assert words(6, why=code) == ["The same change as another combination."]
+    cut = [{**r, combinations.CUT: True} for r in rows if r["n"] == 6]
+    assert combinations.reasons({"rows": cut}, [])[0]["words"] == "The same values as another combination."
+    assert combinations.reasons({"rows": [*cut, *({**r, "why": code} for r in rows if r["n"] == 6)]}, [])[0]["words"] == (
+        "1 had the change of another combination, 1 more in the round that was cut off.")
+
+
 def test_failures_of_the_starting_point_and_of_the_round_in_progress_are_in_no_combination(tmp_path, monkeypatch):
     root = a_study(tmp_path)
     more = run_of("g000-c0001", "full", A, 0, 8, seed=7, failure="exit code 9") + [

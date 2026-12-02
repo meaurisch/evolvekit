@@ -90,7 +90,7 @@ from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, RU
 from evolvekit.stats import Posterior, pct_from_log
 
 __all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran",
-           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "rule_of", "rule_words", "tried_of", "why_keep",
+           "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "range90_of", "rule_note", "rule_note_of", "rule_of", "rule_words", "tried_of", "why_keep",
            "why_not_search", "with_ranges", "withhold", "withhold_results"]
 
 SCHEMA = 2
@@ -263,6 +263,24 @@ def rule_of(run_dir: Path, job: dict[str, Any], study: Any) -> str | None:
         return rule_words() if study.test else None
     candidate = final.get("candidate") or next(iter(comparison.get("per_candidate") or {}), None)
     return rule_words(((comparison.get("per_candidate") or {}).get(candidate) or {}).get("summary"))
+
+
+def rule_note(goal: dict[str, Any], what: str, *, several: bool = False) -> str:
+    """What the rule's chance of a gain is of, in one sentence: what counts as a gain in the goal's own words (`goal` is
+    `jobs._goal`'s, `what` `jobs._what`'s), or, of a run with `several` goals or branches, the rule's own measure."""
+    lead = "The chance of a gain is how likely the final check's runs make "
+    if several or not goal["kpi"]:
+        return lead + "a gain by the rule's measure."
+    new, today = {"code change": ("the change has", "today's code"), "data changes": ("the changed data has", "today's"),
+                  "settings": ("the new settings have", "today's")}.get(what, ("the new settings and data have", "today's"))
+    return f"{lead}it that {new} {_better_word(goal['direction'])} {goal['says']} than {today}."
+
+
+def rule_note_of(run_dir: Path, job: dict[str, Any], study: Any, goal: dict[str, Any]) -> str:
+    """`rule_note` of the run at `run_dir`."""
+    from evolvekit.app import jobs
+
+    return rule_note(goal, jobs._what(study), several=len(study.goal) > 1 or jobs.bakeoff_refs_of(run_dir, job) is not None)
 
 
 def _decision_of(final: dict[str, Any], summary: dict[str, Any]) -> str:
@@ -1013,10 +1031,12 @@ def withhold_results(data: dict[str, Any], own: dict[str, Any], study: Any, harn
 
 
 def _repeated(run_dir: Path) -> int:
-    """How many of the search's combinations repeated one already tried, so were not measured."""
+    """How many of the search's combinations repeated one already tried (its parent or another), so were not measured:
+    those of a finished round, which `combinations.reasons` counts as having the values of another."""
     from evolvekit.app import jobs
 
-    return sum(1 for r in jobs._rows(run_dir) if r.get("rejected") and str(r.get("reject_reason") or "").startswith("duplicate"))
+    return sum(1 for r in jobs._rows(run_dir)
+               if r.get("rejected") and str(r.get("reject_reason") or "").startswith(("duplicate", "no-op")))
 
 
 AI_BUDGET_STOPS = ("the AI budget was used up", "budget.max_usd reached")

@@ -126,7 +126,7 @@ def test_the_compact_strip_says_the_whole_strips_headline(drawn, study_documents
 
 
 def test_on_a_phone_a_decision_is_its_word_and_the_verdicts_two_figures(drawn, study_documents):
-    for state, figures in {"use": "3.4 % lower · about 98 %", "keep": "1.3 % lower · about 91 %", "worse": "1.9 % higher · about 1 %",
+    for state, figures in {"use": "3.4 % lower · about 98 %", "keep": "1.3 % lower · about 89 %", "worse": "1.9 % higher · about 1 %",
                            "single": "4.7 % lower", "levels": "", "code": "3.1 % lower · almost certain"}.items():
         said = _words(drawn[state]["phone"]["compact"])
         final = study_documents[state]["results"]["final"]
@@ -164,7 +164,7 @@ def test_the_header_says_the_dates_and_the_goal_of_every_study(drawn, study_docu
             assert f"Study · {time['started']} to {time['ended']} " in said, (state, said)
         elif time["started"]:
             assert f"Study · started {time['started']} " in said, (state, said)
-        assert "goal: lower tour length" in said, (state, said)
+        assert ("goals: lower tour length, then lower longest leg" if state == "levels" else "goal: lower tour length") in said, (state, said)
 
 
 # ---------------------------------------------------------------------------
@@ -428,7 +428,7 @@ def test_the_note_of_the_end_opens_where_it_is(study_documents):
     d = study_documents["running"]
     shut, opened = (html.unescape(_strips({"r": d}, open_notes=n)["r"]["strip"]) for n in ("", "eta"))
     words = d["status"]["eta"]["basis_words"]
-    assert words not in shut and f'{words} {d["status"]["pace"]["line"]}' in opened and 'data-act="note" data-arg="eta"' in shut
+    assert words not in shut and f'{d["status"]["pace"]["line"]} {words}' in opened and 'data-act="note" data-arg="eta"' in shut
     assert 'aria-expanded="false"' in shut and 'aria-expanded="true"' in opened
 
 
@@ -538,6 +538,11 @@ def _minutes(seconds: float) -> str:
     return f"{int(int(seconds + 0.5) / 60 + 0.5)} min"
 
 
+def _clock(seconds: float) -> str:
+    """A clock under an hour as the page says it."""
+    return "{}:{:02d}".format(*divmod(int(seconds + 0.5), 60))
+
+
 def _buttons(strip: str) -> list[str]:
     """What the strip's buttons say, in their order, its notes apart."""
     return [_words(b) for b in re.findall(r'<button[^>]*data-act="(?!note)[^>]*>.*?</button>', strip, re.S)]
@@ -575,8 +580,9 @@ def test_a_quiet_strip_says_for_how_long_and_what_the_longest_run_has_left(study
     assert _words(strip).startswith("Searching · quiet, and that is fine Stop ") and _acts(strip) == ["stop"]
     assert list(reads) == ["Now", "Quiet for", "Longest run", "Ends"]
     assert reads["Now"].startswith("Round 6 of 14 ") and reads["Ends"].startswith(d["eta"]["words"] + " give or take")
-    assert reads["Quiet for"] == "15 min a run usually takes 3 min"
-    assert re.fullmatch(r"15:\d\d of 1:08:00 3 runs going · line: usual length", reads["Longest run"])
+    assert d["life"]["quiet_s"] > 840 and d["life"]["longest"]["running_s"] > 840, "about 15 min, and as long again as it took to make it"
+    assert reads["Quiet for"] == f"{_minutes(d['life']['quiet_s'])} a run usually takes 3 min"
+    assert reads["Longest run"] == f"{_clock(d['life']['longest']['running_s'])} of 1:08:00 3 runs going · line: usual length"
     fill, usual = (float(x) for x in re.search(r'class="meter".*?width:([\d.]+)%.*?left:([\d.]+)%', strip, re.S).groups())
     longest = d["life"]["longest"]
     assert fill == pytest.approx(100 * longest["running_s"] / longest["timeout_s"], abs=0.01)
@@ -600,7 +606,7 @@ def test_a_quiet_strip_leaves_out_what_is_not_known(study_documents):
     got = _strips({"none": _changed(d, in_flight=[], life={"typical_run_s": None, "longest": None}),
                    "nolimit": _changed(d, life={"typical_run_s": None, "longest": {"running_s": 290.0, "timeout_s": None}})})
     none, nolimit = _reads(got["none"]["strip"]), _reads(got["nolimit"]["strip"])
-    assert list(none) == ["Now", "Quiet for", "Ends"] and none["Quiet for"] == "15 min"
+    assert list(none) == ["Now", "Quiet for", "Ends"] and none["Quiet for"] == _minutes(d["status"]["life"]["quiet_s"])
     assert nolimit["Longest run"] == "4:50 3 runs going" and 'class="meter"' not in got["nolimit"]["strip"]
 
 
@@ -946,8 +952,8 @@ def test_why_keep_is_shown_only_with_the_verdicts_sentence(answers, study_docume
             assert ("Why keep, when the search showed" in _words(got["strip"])) == bool(documents[state]["results"].get("why_not_search")), state
     strip, keep = wide["keep"]["strip"], study_documents["keep"]["results"]
     words = _words(strip)
-    assert "Why keep, when the search showed 3.9 %?" in words and "Cases it learned from 3.9 % Held-back cases 1.3 %" in words, words
-    assert "Cases it learned from: 3.9 % lower. Held-back cases: 1.3 % lower, 90 % range from 0.4 % higher to 3.0 % lower." in html.unescape(strip)
+    assert "Why keep, when the search showed 3.0 %?" in words and "Cases it learned from 3.0 % Held-back cases 1.3 %" in words, words
+    assert "Cases it learned from: 3.0 % lower. Held-back cases: 1.3 % lower, 90 % range from 0.6 % higher to 3.1 % lower." in html.unescape(strip)
     assert keep["why_not_search"] not in html.unescape(strip) and 'data-arg="why-not-search"' in strip
     assert keep["why_not_search"] in html.unescape(_strips({"k": study_documents["keep"]}, open_notes="why-not-search")["k"]["strip"])
     loss = _final(study_documents["keep"], {"mean": -0.4, "range90": [-2.0, 1.2]}, {"learned_pct": 3.8})
@@ -971,7 +977,7 @@ def test_the_ranges_ends_are_figures_and_its_low_end_is_the_sentences_at_least(a
             assert ends.replace(" to ", " ") == f"{least} lower {final['range90'][1]:.1f} % lower", (state, ends)
             assert "is-losing" not in strips[state]["strip"], state
         ends = re.findall(r'<span class="rb-label is-end".*?</span></span>', strips["keep"]["strip"], re.S)
-        assert [_words(e) for e in ends] == ["0.4 % higher", "3.0 % lower"] and "at worst 0.4 % worse" in documents["keep"]["results"]["final"]["line"]
+        assert [_words(e) for e in ends] == ["0.6 % higher", "3.1 % lower"] and "at worst 0.6 % worse" in documents["keep"]["results"]["final"]["line"]
         assert "is-losing" in ends[0] and "is-losing" not in ends[1], "the losing end is in the critical ink"
     assert "90 % range, held-back cases" in _words(wide["use"]["strip"]) and "90 % range, held-back cases" in _words(wide["keep"]["strip"])
     assert "lower longest leg →" in _words(wide["levels"]["strip"]), "the measure that decided, not the goal"
@@ -1034,14 +1040,21 @@ def test_the_rule_and_the_ranges_caption_are_behind_one_i(answers):
         assert ("The rule: use it at a " in _words(wide[state]["strip"])) == (state in ruled) == ('data-arg="rule"' in wide[state]["strip"]), state
         assert "which the search never saw." not in wide[state]["strip"] and 'data-act="why"' not in wide[state]["strip"], state
     assert _note(opened["use"]["strip"]) == (
-        "Use when the chance of a gain is at least 95 %. The final check runs the best combination and today’s settings on the "
+        "Use when the chance of a gain is at least 95 %. The chance of a gain is how likely the final check's runs make it that the "
+        "new settings have lower tour length than today's. The final check runs the best combination and today’s settings on the "
         "held-back cases, which the search never saw. Chance about 98 % · 90 % range from 0.8 % better to 5.9 % better.")
-    assert _note(opened["keep"]["strip"]).endswith("Chance under 95 % · 90 % range from 0.4 % worse to 3.0 % better.")
+    assert _note(opened["keep"]["strip"]).endswith("Chance under 95 % · 90 % range from 0.6 % worse to 3.1 % better.")
     assert _note(opened["same"]["strip"]).endswith("which the search never saw.")
     assert _note(opened["old-use"]["strip"]).startswith("The old rule. ") and _note(opened["old-use"]["strip"]).endswith("saw.")
     assert _note(opened["kinds-use"]["strip"]).endswith("which the search never saw."), "no figure of one kind of case"
+    for state, says in {"code": "it that the change has lower ", "levels": "a gain by the rule's measure.", "bakeoff": "a gain by the rule's measure.",
+                        "kinds-waiting": "it that the new settings have lower "}.items():
+        assert f"The chance of a gain is how likely the final check's runs make {says}" in _note(opened[state]["strip"]), state
+    before = _final(documents["use"], {"rule_note": None}, rule_note=None)
+    assert _note(_strips({"b": before}, open_notes="rule")["b"]["strip"]).startswith(
+        "Use when the chance of a gain is at least 95 %. The final check runs "), "a document from before"
     assert "The chance does not decide: it failed 4 runs the starting point finished" in _words(wide["failed-more"]["strip"]), "its sentence stays under the band"
-    assert _note(opened["failed-more"]["strip"]).endswith("saw. 90 % range from 0.4 % worse to 3.0 % better.")
+    assert _note(opened["failed-more"]["strip"]).endswith("saw. 90 % range from 0.6 % worse to 3.1 % better.")
 
 
 def test_how_it_ran_is_the_finished_timeline_and_one_line(answers):
@@ -1157,6 +1170,40 @@ KINDS_OVER = ("kinds-use", "kinds-keep", "kinds-waiting")
 """Of these the kind that is shown has an answer of its own."""
 
 
+def test_the_files_of_a_keep_are_not_taken_for_the_settings_to_keep(drawn):
+    """The harness's files hold what the search found: on every answer but use they stand behind their own words, and the report
+    and the zip do not (persona round 3)."""
+    for state in ("use", "keep", "worse", "single"):
+        card = re.search(r'aria-labelledby="ov-files".*?</section>', drawn[state]["wide"]["views"]["run"], re.S)[0]
+        label = "Found, not recommended:"
+        if state == "use":
+            assert label not in card
+            continue
+        assert card.count(label) == 1, state
+        found, rest = card.split(label)[1].split("report.html", 1)
+        assert "/download/settings_json" in found and "/download/study" not in found, state
+        assert "/download/settings_json" not in card.split(label)[0] and "/download/study" in rest, state
+
+
+def test_the_files_of_a_run_per_kind_of_case_are_not_called_found(study_documents):
+    """The kind shown keeps, another says use: the run's own two files hold the answer, so the words stand before the
+    kind's own files only."""
+    d = _kinds(study_documents["per-group"], "use", "The line of the run.")
+    d["results"]["final"] = {**d["results"]["final"], "state": "not-confirmed", "decision": "keep"}
+    d["results"]["changed"] = study_documents["keep"]["results"]["changed"]
+    d["results"]["downloads"] = [{"name": n, "label": n} for n in ("settings_by_group", "rule", "settings_json", "report")]
+    card = re.search(r'aria-labelledby="ov-files".*?</section>', _drawn({"kinds": d})["kinds"]["wide"]["views"]["run"], re.S)[0]
+    found, rest = re.search(r"Found, not recommended:(.*?)</div>(.*)", card, re.S).groups()
+    assert "/download/settings_json" in found and "settings_by_group" not in found and "/download/rule" not in found
+    assert all(f"/download/{n}" in rest for n in ("settings_by_group", "rule", "report", "study"))
+
+
+def test_the_hardest_case_is_said_with_its_whole_name(drawn, study_documents):
+    words = _words(drawn["use"]["wide"]["views"]["cases"])
+    said = re.search(r"Hardest case: (.+?), ahead of today", words)
+    assert said and said[1] in {name.split("/")[-1].rsplit(".", 1)[0] for name in study_documents["use"]["results"]["context"]["cases"]["training"]}, said
+
+
 def test_the_finished_cards_show_only_with_a_decision(overviews, study_documents):
     """Ruling 17: What changes, Held-back cases and Every measure only when the shown final check decided; else the chart,
     the runs that failed, and, on a done run, what changes headed as not recommended."""
@@ -1194,9 +1241,11 @@ def test_what_changes_is_not_recommended_unless_the_verdict_says_use(overviews):
         else:
             assert head == "Settings found, not recommended" and "Nothing to change: keep today’s settings" in card, (state, head)
             assert "Hand over" not in card and 'data-arg="keep"' in card, (state, "behind its (i)")
+            assert "own defaults" not in card, (state, "what today's are is the strip's advice, and behind the (i)")
     opened = _overviews({k: overviews[0][k] for k in ("keep", "worse", "single", "not-run")}, notes=("keep",))
     for state in ("keep", "worse", "single"):
-        assert "Hand over today’s settings. Below them is what the search found: not proven on held-back cases, so not recommended." in _words(opened[state]["slots"]["changes"]), state
+        today = overviews[0][state]["results"]["context"]["compared_with"]
+        assert today and f"Hand over today’s settings ({today}). Below them is what the search found: not proven on held-back cases, so not recommended." in _words(opened[state]["slots"]["changes"]), state
     assert "there is nothing it found to show" in _words(opened["not-run"]["slots"]["changes"])
 
 
@@ -1219,7 +1268,7 @@ def test_what_changes_draws_each_changed_setting_on_its_range(overviews):
     none = _overviews({"seed": _with(documents["skipped"], changed=[], is_seed=True, best_id=start), "not-run": _with(documents["not-run"], changed=[]),
                        "no-code": _with(documents["code"], changed=[], is_seed=True), "kept": _with(documents["keep"], changed=[], is_seed=True, best_id=start)}, notes=("keep",))
     for state in ("seed", "kept"):
-        assert "Below them" not in none[state]["markup"] and "Hand over today’s settings." in _words(none[state]["markup"]), state
+        assert "Below them" not in none[state]["markup"] and "Hand over today’s settings (" in _words(none[state]["markup"]), state
         assert "combination is marked" not in none[state]["markup"], state
     assert "Nothing: the starting point stayed the best." in _words(none["seed"]["slots"]["changes"])
     assert "Nothing: the search did not run." in _words(none["not-run"]["slots"]["changes"])
@@ -1247,17 +1296,17 @@ def test_the_held_back_counts_are_the_documents(overviews):
 
 def test_the_overall_mark_is_the_goals_own_figure_or_absent(overviews):
     """Ruling 9: goals in order of importance read on another level, and no figure: no overall mark, no column of the
-    check in the chart, no *Learned vs held back*."""
+    check in the chart, no pair of figures, learned from and held back."""
     documents, got, _ = overviews
     for state in ("use", "keep", "worse"):
         assert "case-avg" in got[state]["slots"]["held"] and "bc-whisker" in got[state]["slots"]["chart"], state
-        assert "Learned vs held back" in got[state]["slots"]["chart"], state
+        assert "fact-pair" in got[state]["slots"]["chart"], state
     for state in ("levels", "same"):
         assert "bc-check" not in got[state]["slots"]["chart"], state
         assert "case-avg" not in got[state]["slots"]["held"] and "bc-whisker" not in got[state]["slots"]["chart"], state
-        assert "Learned vs held back" not in got[state]["slots"]["chart"], state
-    assert "3.9 → 3.4 %" in _words(got["use"]["slots"]["chart"])
-    assert "2.8 % lower → 1.9 % higher" in _words(got["worse"]["slots"]["chart"])
+        assert "fact-pair" not in got[state]["slots"]["chart"], state
+    assert "cases it learned from 3.9 % → held-back cases 3.4 %" in _words(got["use"]["slots"]["chart"])
+    assert "cases it learned from 2.8 % lower → held-back cases 1.9 % higher" in _words(got["worse"]["slots"]["chart"])
 
 
 def test_near_and_found_are_absent_when_the_document_has_none(overviews):
@@ -1268,8 +1317,10 @@ def test_near_and_found_are_absent_when_the_document_has_none(overviews):
     bare = _overviews({"b": _with(documents["use"], near=None, found=None)})["b"]["slots"]["chart"]
     floor = _with(documents["use"], near={**near, "within_pct": 0.1})
     opened = {k: _words(v["slots"]["chart"]) for k, v in _overviews({"u": documents["use"], "floor": floor}, notes=("near",)).items()}
+    said = f"within {near['within_pct']:.1f} %, what one run varies See them"
+    assert said in chart and "within 0.1 % See them" in opened["floor"]
     assert near["line"] + f" {near['within_pct']:.1f} % is what one run of a combination varies." in opened["u"]
-    assert near["line"] in opened["floor"] and "varies" not in opened["floor"], "the least it can be says nothing of the runs"
+    assert near["line"] in opened["floor"] and " varies" not in opened["floor"], "the least it can be says nothing of the runs"
     for gone in ("Best found", "best found", "Close to it", "within 0.5", "bc-near"):
         assert gone not in bare, gone
     assert "bc-near" not in got["levels"]["slots"]["chart"] and "Close to it" not in got["levels"]["slots"]["chart"]
@@ -1281,6 +1332,13 @@ def test_every_measure_is_the_verdicts_rows_and_flags_a_trade_off_only_with_two_
         card, rows = _words(got[state]["slots"]["measures"]), documents[state]["results"]["measures"]
         places = [card.index(m["label"]) for m in rows]
         assert places == sorted(places) and rows[0]["label"] + " · the goal" in card
+    # One that moved against its direction says so beside its figure, at both widths; a better one says nothing more.
+    for pages in overviews[1:]:
+        for state in ("use", "keep", "worse", "levels"):
+            card = _words(pages[state]["slots"]["measures"])
+            assert card.count(" worse: ") == sum(m["outcome"] == "worse" for m in documents[state]["results"]["measures"]), state
+            assert "better:" not in card
+    assert "worse: 1.5 % lower" in _words(got["use"]["slots"]["measures"]) and "3.4 % lower Longest" in _words(got["use"]["slots"]["measures"])
     worse = copy.deepcopy(documents["levels"])
     worse["results"]["measures"][0].update(outcome="worse", change_pct=-1.0)
     flagged = _overviews({"w": worse})["w"]["slots"]["measures"]
@@ -1358,9 +1416,25 @@ def test_a_bakeoff_has_its_sentence_its_branches_and_what_next(overviews):
 
 
 def test_what_next_keeps_todays_buttons_and_rules(overviews, study_documents):
-    _, got, _ = overviews
+    documents, got, _ = overviews
     for said in ("Continue for 18 h more", "Start a new study from this", "Compare with…"):
         assert said in got["use"]["slots"]["next"], said
+    # A use begins with the hand-over, secondary (the strip's is the primary); where the strip has none there is none.
+    def offered(words):
+        return {state for state, page in got.items() if words in page["slots"].get("next", "")}
+
+    strips = _strips(documents)
+    for state, page in got.items():
+        offers = 'data-act="save-settings"' in strips[state]["strip"]
+        assert ("Save settings file" in page["slots"].get("next", "")) == offers, state
+        assert not offers or re.search(r'class="actions"><button [^>]*class="btn btn-secondary[^>]*data-act="save-settings"', page["slots"]["next"]), state
+    assert offered("Save settings file") >= {"use", "levels"}
+    # A keep begins with the verdict's own advice, word for word behind its (i) (the word budget), where it has one.
+    advice = documents["keep"]["results"]["final"]["next"]
+    assert _words(got["keep"]["slots"]["next"]).startswith("What next A firmer answer i Continue for") and advice not in _words(got["keep"]["slots"]["next"])
+    assert advice in _words(_overviews({"k": documents["keep"]}, notes=("firmer",))["k"]["slots"]["next"])
+    none = _overviews({"k": _final(documents["keep"], {"next": None})})["k"]["slots"]["next"]
+    assert "firmer" not in none and offered("A firmer answer") == {s for s, d in DECIDED.items() if d == "keep" and documents[s]["results"]["final"].get("next")}
     assert "Compare branches" in got["code"]["slots"]["next"] and "Compare branches" not in got["use"]["slots"]["next"]
     over = {"stopped": _changed(overviews[0]["code"], phase="stopped"), "failed": _changed(overviews[0]["code"], phase="failed")}
     for state, page in _strips({**over, "code": overviews[0]["code"], "bakeoff": overviews[0]["bakeoff"]}).items():
@@ -1642,7 +1716,20 @@ def test_a_continued_run_has_no_hours_it_was_allowed(study_documents):
         assert " of " not in _words(cost) and "meter" not in cost, key
         assert "18 h planned" in _words(got[key]["slots"]["setup"]) and "in total" not in _words(got[key]["slots"]["setup"]), key
     assert "16 h 36 min" in _words(got["over"]["slots"]["cost"]) and "6 h 25 min" in _words(got["live"]["slots"]["cost"]), "all its sessions, not this one's 7 min"
-    assert "16 h 36 min of 18 h" in _words(got["plain"]["slots"]["cost"])
+    assert "16 h 36 min of 18 h, final check included" in _words(got["plain"]["slots"]["cost"])
+
+
+def test_the_time_says_that_it_holds_the_final_check_only_when_the_check_was_run(study_documents):
+    """The timeline's check segment, `done`: not planned, running or cut off, and nothing is added up for it."""
+    d = study_documents["use"]
+    others = {state: _changed(d, timeline=[{**x, "state": state} if x.get("check") else x for x in d["status"]["timeline"]]) for state in ("planned", "running", "cut")}
+    others["none"] = _changed(d, timeline=[x for x in d["status"]["timeline"] if not x.get("check")])
+    for key, page in _runs({**study_documents, **others, "continued": _changed(d, continued=True)}).items():
+        status = {**study_documents, "continued": study_documents["use"]}[key]["status"] if key not in others else {}
+        ran = any(x.get("check") and x["state"] == "done" for x in status.get("timeline") or [])
+        assert ("final check included" in _words(page["slots"].get("cost", ""))) == ran, key
+        if key in ("use", "keep", "worse", "single", "continued"):
+            assert ran, key
 
 
 def test_the_held_back_runs_that_failed_are_a_row_of_their_own(study_documents):
@@ -1873,8 +1960,9 @@ def test_the_set_up_says_what_decides_in_every_state(run_tabs):
         rule, setup = d["status"]["rule"], got[state]["slots"]["setup"]
         said = _words(setup)
         assert (f"Decides {rule} i" in said) if rule else "Decides" not in said, state
-        assert "which the search never saw." not in setup, state
+        assert "which the search never saw." not in setup and "how likely" not in setup, state
         if rule:
+            assert d["status"]["rule_note"] + " The final check runs the best combination " in _words(opened[state]["slots"]["setup"]), state
             assert re.search(r"The final check runs the best combination and today’s (settings|code|data) on the held-back cases, which the search never saw\.",
                              _words(opened[state]["slots"]["setup"])), state
     assert documents["running"]["status"]["rule"] == "Use when the chance of a gain is at least 95 %."

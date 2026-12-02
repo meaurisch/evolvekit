@@ -258,10 +258,10 @@
           <h2 class="type-heading"><a class="card-link" href="${c.href}">${c.name}</a></h2></div>
         ${c.menu ? html`<div class="menu-wrap">${EK.iconButton("more", "More for " + c.name, { act: "menu", arg: menuId, haspopup: "menu", expanded: "false", cls: "card-more" })}
           ${EK.menu("Study", c.menu, menuId)}</div>` : ""}</div>
-      <div class="card-mid"><div class="card-words"><p class="type-body card-head">${EK.figures(c.head || "")}</p>
+      <div class="card-mid"><div class="card-words"><p class="type-body home-head">${EK.figures(c.head || "")}</p>
         ${c.why ? html`<p class="type-small card-why">${c.why}</p>` : ""}
         ${c.sub ?html`<p class="type-small ink-2">${c.sub}</p>` : ""}
-        ${c.note ? html`<p class="type-small card-note">${EK.figures(c.note)}</p>` : ""}</div>
+        ${c.note ? html`<p class="type-small home-note">${EK.figures(c.note)}</p>` : ""}</div>
         ${c.pepper ? html`<div class="card-pepper">${EK.pepper(c.pepper, 48)}</div>` : ""}</div>${vis}${actions}</article>`;
   };
 
@@ -818,7 +818,7 @@
   };
 
   /** MeasureBars: every measure on the held-back cases: *today → new*, a bar to the right where it is better by its own
-      direction, and the change in that direction's word. rows: the results' `measures` (a `link` beside one's change). */
+      direction, and the change in that direction's word, after *worse:* where it moved against it. rows: the results' `measures` (a `link` beside one's change). */
   EK.measureBars = function (rows) {
     if (!(rows || []).length) return "";
     var most = Math.max.apply(null, rows.map(function (m) { return Math.abs(m.change_pct || 0); }));
@@ -826,6 +826,7 @@
       var v = m.change_pct, kind = m.outcome || "same", toward = m.direction === "higher" ? "higher" : "lower", away = toward === "lower" ? "higher" : "lower";
       var bar = v != null && kind !== "same" && most > 0 ? html`<i class="is-${kind}" style="${v > 0 ? "left" : "right"}:50%;width:${share(Math.abs(v) / 2, most)}%"></i>` : "";
       var said = kind === "same" ? "the same" : v != null ? EK.change(v, m.direction) : kind === "better" ? toward : away;
+      if (kind === "worse") said = "worse: " + said;
       return html`<div class="meas-one"><span class="type-label">${m.label}${m.goal ? " · the goal" : ""}</span>
         <span class="meas-values">${EK.num(m.start) || "–"} → <b>${EK.num(m.best) || "–"}</b>${m.unit ? " " + m.unit : ""}</span><span class="meas-bar" aria-hidden="true"><span></span>${bar}</span>
         <span class="meas-said">${m.outcome ? html`<span class="pill is-${kind}">${said}</span>` : ""}${m.link ? EK.link(m.link.text, m.link) : ""}</span></div>`;

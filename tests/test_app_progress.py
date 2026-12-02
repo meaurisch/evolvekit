@@ -701,10 +701,12 @@ def test_the_status_says_the_rule_that_decides_before_there_is_an_answer(scene, 
     assert live(scene)["rule"] == RULE_WORDS == build_verdict(scene.root, RUN)["rule"]
     scene.job(phase="queued")
     assert scene.status(27.5)["rule"] == RULE_WORDS
+    assert scene.status(27.5)["rule_note"] == ("The chance of a gain is how likely the final check's runs make it that the new settings "
+                                               "have lower tour length than today's.")
     for root in (scene.root, scene.run_dir):
         if (root / "study.yaml").is_file():
             save_study(replace(load_study(root), test=[]), root)
-    assert scene.status(27.5)["rule"] is None
+    assert scene.status(27.5)["rule"] is scene.status(27.5)["rule_note"] is None
 
 
 def test_the_rule_of_a_run_per_kind_of_case_is_the_runs(tmp_path):

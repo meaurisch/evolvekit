@@ -136,6 +136,32 @@ def test_left_and_ends_are_one_calculation(scene):
     assert status["eta"]["words"] == progress.day_clock(ends), "today's end has its day too"
 
 
+LISTED = " The timeline shows the rounds expected by then."
+
+
+def test_the_words_of_the_end_say_that_the_timeline_lists_fewer_rounds_than_planned(scene, monkeypatch):
+    """Before a round has finished too; not when it lists them all, or more, nor when no round is to come."""
+    fewer = {"hours": (60 + 3.9 * 600) / 3600, "generations": 4}
+    for lengths in ([], [600.0], [600.0, 600.0]):
+        eta = eta_at(scene, searched(scene, lengths, **fewer))
+        assert eta["basis_words"].endswith(LISTED), lengths
+        assert "timeline" not in eta_at(scene, searched(scene, lengths, generations=4))["basis_words"], (lengths, "all 4")
+    settles = searched(scene, [600.0] * 3, generations=9, rounds=9, gains=1)
+    status = scene.status(settles / 60)
+    assert max(s.get("round", 0) for s in status["timeline"]) < 9 and status["eta"]["basis_words"].endswith(" ends sooner." + LISTED)
+    more = searched(scene, [600.0] * 2, generations=6, rounds=3)
+    assert "timeline" not in eta_at(scene, more)["basis_words"], "the engine was given 6, the plan says 3"
+    now = searched(scene, [600.0, 600.0])
+    monkeypatch.setattr(scheduler, "window_left_s", lambda *a, **k: 120.0)
+    assert eta_at(scene, now)["basis_words"].endswith("before the search does." + LISTED)
+
+
+def test_the_words_of_the_end_say_nothing_of_the_rounds_during_the_check(scene):
+    live(scene)
+    checking(scene)
+    assert "timeline" not in scene.status(29.5)["eta"]["basis_words"]
+
+
 def test_a_campaigns_window_ends_it_first(scene, monkeypatch):
     now = searched(scene, [600.0, 600.0])
     monkeypatch.setattr(scheduler, "window_left_s", lambda *a, **k: 120.0)
@@ -358,6 +384,16 @@ def test_a_kind_of_case_ends_with_the_hours_of_the_kinds_to_come(tmp_path, monke
     alone = 3 * 200.0 + 100.0
     status = jobs.status(root, "r1", lambda f: {}, group=order[0])
     assert status["time"]["left_s"] == alone + 0.25 * 3600 and status["eta"]["spread_s"] is None
+    # Fewer rounds fit than planned: while a kind is to come the end is the whole run's, the timeline this kind's.
+    (folder / "job.json").write_text(json.dumps({"phase": "search", "pid": 1, "started_at": START.isoformat(),
+                                                 "plan": {**plans[order[0]], "max_hours": 0.1, "search_s": 360.0}}), encoding="utf-8")
+
+    def words(kinds):
+        (run_dir / "job.json").write_text(json.dumps({**job, "per_group": {**job["per_group"], "order": kinds}}), encoding="utf-8")
+        return jobs.status(root, "r1", lambda f: {}, group=order[0])["eta"]["basis_words"]
+
+    assert words(order[:1]).endswith(LISTED), "the last kind of case"
+    assert words(order).endswith(" The planned hours of the kinds of case to come are counted.")
     done = {"phase": "done", "finished_at": START.isoformat(), "plan": plans[order[0]]}
     (folder / "job.json").write_text(json.dumps(done), encoding="utf-8")
     assert jobs.status(root, "r1", lambda f: {}, group=order[0])["eta"] == {key: None for key in KEYS}, "another runs"
