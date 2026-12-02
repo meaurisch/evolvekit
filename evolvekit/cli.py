@@ -1170,6 +1170,10 @@ def _study_library_command(command: str, args: argparse.Namespace) -> int:
                   file=sys.stderr)
         if problems:
             return 2
+        blocked = _blocked_plan(home, slug)
+        if blocked:  # `study start` would refuse it: say so now, with the ways out
+            print(f"plan: {blocked}", file=sys.stderr)
+            return 2
         _advance_step(home.study_root(slug), len(STEPS))  # ready: the Set up's last step, Review and start
         print("ready: no problems")
         study = home.load(slug)[1]
@@ -1321,6 +1325,25 @@ def _say_next(args: argparse.Namespace, *commands: str) -> None:
     flag = _home_flag(getattr(args, "home", None))
     said = ", or ".join("evolvekit " + command + flag for command in commands)
     print(f"next: {said}", file=sys.stderr)
+
+
+def _blocked_plan(home, slug: str) -> str:
+    """Why the study's automatic plan is refused, from the preview's measured
+    time when there is one ("" otherwise, and when the plan fits): the sentence
+    `study start` would fail with. No solving: without a preview nothing is
+    measured yet, and the start measures it."""
+    from evolvekit.app import jobs
+    from evolvekit.harness import execute
+
+    root, study, harness = home.load(slug)
+    measured = execute.read_preview(root)
+    if not (measured and measured.get("ok")):
+        return ""
+    models = jobs.ai_models(home) if study.budget.ai_enabled else None  # what `study start` compiles with
+    try:
+        return execute.plan_for(study, harness, measured, models=models).blocked
+    except (HarnessError, ValueError, ZeroDivisionError):
+        return ""
 
 
 def _plan_line(study) -> str:
