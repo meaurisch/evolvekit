@@ -1214,3 +1214,28 @@ def test_the_download_of_a_running_combinations_settings_is_of_what_its_runs_wer
     assert json.loads(body)["init"] == "sweep" and kind == "application/json" and name == f"{root.name}-combination-15.json"
     with pytest.raises(jobs.AppError, match="kept no values of combination 18"):
         jobs.download(root, RUN, "settings_json", lambda _d: {}, combination=cid_of(18, 2))
+
+
+# -- a pick launched for real --------------------------------------------------------------------------------------
+
+
+def test_a_launched_pick_is_not_refused_by_its_own_launch(toy, monkeypatch):
+    """The real `_launch`: `job.py --pick` as a detached process of its own. While it plans, its own launch is the
+    run's only sign of life (`launch.json`, pending or recorded), and that is not a run that has not ended."""
+    from evolvekit.lock import pid_alive
+
+    here = str(Path(__file__).resolve().parents[1])  # the launched process starts in the study folder
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [here, os.environ.get("PYTHONPATH")])))
+    run_dir = toy / "runs" / "r1"
+    point = points(toy)[0]
+    assert jobs.pick(home_of(toy), toy, "r1", point, **ASKED) == {"run": "r1", "pick": 1}
+    pid = json.loads((run_dir / "launch.json").read_text(encoding="utf-8"))["pid"]
+    deadline = time.monotonic() + 120
+    while pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    log = (run_dir / "job.log").read_text(encoding="utf-8", errors="replace")
+    assert not pid_alive(pid), log
+    entries = picks.entries(toy)
+    assert [(e["n"], e["id"], e["state"]) for e in entries] == [(1, point, "done")], log
+    assert entries[0]["decision"], log
+    assert jobs.phase(run_dir)["phase"] == "done", log
