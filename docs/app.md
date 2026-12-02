@@ -1151,7 +1151,11 @@ the verdict's; the Study and Compare pages caption a pick's chance with
 comparison's own level), never with the 95 % words of a one-measure check, and
 Compare heads such a side with the pick's place and its decision ("Pick 2 of 3:
 Use"; "The pick: Use" when `picks` cannot say its place), never one measure's
-figure. A card's "(pick 1)" and every other sentence name a pick by its
+figure. Each pick's range is of the measure it is read on
+(`numbers_from.kpi`): where a side is a pick and the two are not read on the
+same measure, Compare puts no range against the other (no "A did better", no
+"About the same"); it says each side's answer and "Each pick is read on its own
+measure: read each side below." A card's "(pick 1)" and every other sentence name a pick by its
 place among the picks that count (`ordinal`); `pick` and `n` are keys. While a pick is
 checked, the tries' `check` is read from its own folder and has no chance: the
 objective alone is none of its answer. `goal`, wherever it is (`status`,

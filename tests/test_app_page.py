@@ -3507,6 +3507,34 @@ def test_a_side_of_compare_that_is_a_pick_heads_with_the_pick_s_own_words():
     assert out["one"] == "4.20 % better on tour length (lower)", "a one-measure side keeps master's headline"
 
 
+def test_compare_never_says_better_of_two_picks_read_on_different_measures():
+    """Final review I3: each pick's range is of its own read-on measure (`numbers_from.kpi`); two picks read on
+    different measures (or one whose measure is unknown) are not ranked by their ranges: each side's answer, and read
+    each below. Two picks on the same measure, and two one-measure sides, as before. Made up."""
+    out = _node(*(_page_function(COMPARE_PAGE, name) for name in ("sideKind", "checked", "answer", "overlap", "verdictHead")), """
+      var goal = {says: "total and items picked", direction: "lower", tradeoff: true};
+      function pick(kpi, decision, range) {
+        return {goal: goal, what: "settings", final: {state: "confirmed", decision: decision, mean: (range[0] + range[1]) / 2, range_pct: range,
+          range_name: "99 % range", pick: 1, numbers_from: Object.assign({measure: 1, role: "must_gain"}, kpi ? {kpi: kpi} : {})}};
+      }
+      function one(decision, range) {
+        return {goal: {says: "total", direction: "lower"}, what: "settings", final: {state: "confirmed", decision: decision, mean: (range[0] + range[1]) / 2, range90: range}};
+      }
+      function head(a, b) { return verdictHead({same_goal: true, a: a, b: b}); }
+      process.stdout.write(JSON.stringify({
+        apart: head(pick("total", "use", [5, 8]), pick("picked", "use", [1, 2])),
+        overlapping: head(pick("total", "use", [1, 4]), pick("picked", "use", [2, 5])),
+        unknown: head(pick("total", "use", [5, 8]), pick(null, "keep", [1, 2])),
+        same: head(pick("total", "use", [5, 8]), pick("total", "use", [1, 2])),
+        ones: head(one("use", [5, 8]), one("use", [1, 2]))}));""")
+    for key in ("apart", "overlapping", "unknown"):
+        said = " ".join(out[key])
+        assert "did better" not in said and "About the same" not in said and "overlap" not in said, (key, said)
+        assert out[key][2] == "Each pick is read on its own measure: read each side below.", key
+    assert out["apart"][1] == "A says use it, B says use it" and out["unknown"][1] == "A says use it, B says keep"
+    assert out["same"][1] == "A did better" and out["ones"][1] == "A did better", "one measure each: as before"
+
+
 def test_a_starting_trade_off_that_checks_its_own_first_pick_says_the_final_check():
     """Task 4 of plan v2-1d: a study with `pick: bend` or `pick: levels` plans its first pick's check as a final check
     (`progress._Now.plans_check`: a planned check on the timeline). Its starting line says it as a one-measure study's

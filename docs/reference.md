@@ -3380,7 +3380,10 @@ list, read-only: "A pick is checked under the study's own goal; to pick under
 this one, use evolvekit study pick --goal FILE." While no document is written
 (the search runs, the run was stopped before its search ended, the file is torn,
 an older run) the tab says why in one sentence. On Compare, a side whose check
-is a pick heads with its place and decision ("Pick 2 of 3: Use").
+is a pick heads with its place and decision ("Pick 2 of 3: Use"); a pick's range
+is of the measure it is read on (`numbers_from.kpi`), so two sides not read on
+the same measure are not ranked by their ranges: Compare says each side's answer
+and "Each pick is read on its own measure: read each side below."
 
 #### The level of a pick
 

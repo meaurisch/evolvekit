@@ -53,11 +53,17 @@
     if (!checked(A) && checked(B)) return ["Compare · one side unchecked", "Only B has a final check", (A.goal || {}).tradeoff ? "No point of A’s trade-off has been checked." : "A’s number may not hold on new cases."];
     if (!checked(A) && !checked(B)) return ["Compare · not checked", "Neither has a final check", (A.goal || {}).tradeoff && (B.goal || {}).tradeoff ? "No point of either trade-off has been checked."
       : (A.goal || {}).tradeoff || (B.goal || {}).tradeoff ? "The other number is on its own cases." : "Both numbers are on their own cases."];
+    var says = "A says " + (ka === "use" ? "use it" : ka) + ", B says " + (kb === "use" ? "use it" : kb);
+    // A pick's range is of the measure it is read on (`numbers_from.kpi`): two ranges on different measures (or on one
+    // not said) are not put against each other.
+    var fA = A.final || {}, fB = B.final || {}, kpiA = (fA.numbers_from || {}).kpi, kpiB = (fB.numbers_from || {}).kpi;
+    if ((EK.isPick(fA) || fA.pick != null || EK.isPick(fB) || fB.pick != null) && (!kpiA || !kpiB || kpiA !== kpiB))
+      return ["Compare · same goal", says, "Each pick is read on its own measure: read each side below."];
     var both = ka === kb ? (ka === "use" ? "both say use it" : ka === "keep" ? "both say keep" : "both say the same") : null;
     var ra = EK.shownRange(A.final), rb = EK.shownRange(B.final), fa = ra && ra.slice(1, 3), fb = rb && rb.slice(1, 3);
     if (both && overlap(fa, fb)) return ["Compare · same goal", "About the same: " + both, "Their ranges overlap."];
     if (fa && fb && !overlap(fa, fb)) return ["Compare · same goal", (fa[0] > fb[1] ? "A" : "B") + " did better", "Their ranges do not overlap."];
-    return ["Compare · same goal", "A says " + (ka === "use" ? "use it" : ka) + ", B says " + (kb === "use" ? "use it" : kb), "Read each range below."];
+    return ["Compare · same goal", says, "Read each range below."];
   }
 
   /** The goal and its way; a trade-off's measures each have their own. */
