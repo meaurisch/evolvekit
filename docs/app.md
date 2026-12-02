@@ -818,11 +818,11 @@ by how much one combination improved: `improvement.pct` is `null`, `instances`
 is not available, `status`'s `best.id` and `best.pct` and the results'
 `learned_pct` and `best_id` are `null`, the
 results' `changed` is empty, the tries' `best` is empty and no settings
-are downloaded, since no combination has been chosen. Such a run ends without a
+are downloaded before a point is checked. Such a run's search ends without a
 final check: `final` of `status` (as of `job.json`) is `{"skipped": "no point of
 the trade-off has been checked", "tradeoff": "tradeoff.json"}`, without
 `tradeoff` when there is no document (it could not be written, or nothing but the
-starting point ran), and `job.json`'s `search.best_id` is `null`. Its plan has
+starting point ran), and `job.json`'s `search.best_id` is `null`. Once a pick of the run is checked (*Picks of a trade-off* in [reference.md](reference.md#picks-of-a-trade-off)), `final` is its standing pick, its latest *use*, else its latest finished one, with `candidate`, `confirmed`, `decision`, `seeds`, `comparison` (`confirm/pick-<n>/comparison.json`), `pick` (its `n`), `picks` (the ledger's entries of the run's finished picks), `tradeoff`, and `unfinished` (a pick's `n`) while one is not finished; a check stopped before any pick of the run was finished leaves `{"stopped": true, "pick", "tradeoff"}`. The run then has the standing pick's exports, and its `tradeoff.json` no longer notes that no point was checked. `job.json` also has `search_finished_at`, when the search ended, and while a pick is checked `check` has `label` (`pick-<n>`) and `pick` (its `n`) beside `seeds`. The study keeps its picks in `picks.json` and its lock in `picks.lock`; a pick's comparison is in `confirm/pick-<n>/`, and the starting point's runs that its picks share in `confirm/picks/cache/`. Its plan has
 the same numbers as any other's and other words: the final check's time is kept
 for checking a point, and no point is checked yet, so `notes` (the plan's, the
 study's and `status`'s) are empty. `status` then says "Finished: no point has been

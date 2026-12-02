@@ -2915,15 +2915,17 @@ stops `wait` and `watch`, never the run.
   over 12 at 8 a round, in 1.1 % and 4.1 % at 2 a round. Spread evenly over
   the whole quarter disc, 0.5 % and 1.6 % (5.9 % and 16 % at 2).
 
-  **A trade-off study ends with its curve.** It has no one answer, so it ends
-  without a final check and without exports: the run is `done` with *no point of
-  the trade-off has been checked* (the verdict document's `decision` is
+  **A trade-off study ends with its curve.** It has no one answer, so its search
+  ends without a final check and without exports: the run is `done` with *no point
+  of the trade-off has been checked* (the verdict document's `decision` is
   `skipped`), `job.json`'s `search.best_id` is `null`, and `runs/<id>/` has
   `tradeoff.json`, the trade-off document under the study's own goal
   ([app.md](app.md#for-developers)). It is the one `study rerank` writes for the
   same goal, with three more notes: that no point has been checked on the
-  held-back cases, how many rounds the search ran and how it ended, and how many
-  combinations broke a limit. It is written whenever a search ends, also one that
+  held-back cases (only while no pick of the run is finished), how many rounds the
+  search ran and how it ended, and how many combinations broke a limit. Once a
+  pick of the run is checked ([below](#picks-of-a-trade-off)), `final` is its
+  standing pick and the run has that point's exports. It is written whenever a search ends, also one that
   was stopped, resumed or given more time, but not when it was aborted, its
   starting point has no full-case results or nothing but the starting point ran;
   a search that goes on first removes the one of its earlier end. A document that
@@ -3102,8 +3104,11 @@ and nothing is written.
   same roles and level, the runs that finished are not repeated, a read whose runs
   are all there is read and not run again, and there is never a third read. Until
   then the run is neither resumed nor continued, and no other pick begins.
-- **The files** are `confirm/pick-<n>/` in the run's folder; the runs of the
-  starting point are shared between the picks of a run (`confirm/picks/cache`). The
+- **The files** are `confirm/pick-<n>/` in the run's folder (`comparison.json`,
+  `results.json`, `comparison.md`, its events); the runs of the starting point are
+  shared between the picks of a run (`confirm/picks/cache/`). A traded run is
+  checked again only to finish a pick: `--seeds` is refused, a pick's runs per case
+  are fixed by the study. The
   second read may take what the plan keeps for the final check, and never less time
   than the first read took.
 - **`job.json`** of such a run has `search_finished_at`, while a pick is checked
