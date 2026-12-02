@@ -22,11 +22,13 @@ import shutil
 import socket
 import sqlite3
 import threading
+import uuid
 import zipfile
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import fmean
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from evolvekit import resources
 from evolvekit.config import MODEL_FREE_OPERATORS
@@ -386,7 +388,8 @@ def _cap_holds(home: Any, study: Study) -> None:
                    "so the cap cannot hold: add its price under Settings › Models, or turn AI help off", 409)
 
 
-def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys: bool, claimed: bool = False) -> int:
+def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys: bool, claimed: bool = False,
+            restore: bool = False) -> int:
     """Start the run so that nothing that ends the app ends the run, through
     `detach.spawn_detached`: nobody's child, detached from any console, in a
     process group (or session) of its own, outside the app's job object where
@@ -398,7 +401,11 @@ def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys
 
     `claimed`: the caller already wrote the pending marker (the claim on a
     queued run), so it is not written again -- each truncation of
-    `launch.json` is a moment a reader sees nothing."""
+    `launch.json` is a moment a reader sees nothing.
+
+    `restore`: a launch the process may refuse before it begins (a pick): it is told the `launch.json` it
+    replaced and the token of its own (`LAUNCH_TOKEN`, `LAUNCH_PREVIOUS`), and puts that one back when it
+    refuses (`put_back_launch`), so a launch that did nothing counts no session and makes no run the latest."""
     env = {**scrubbed_environment(), "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
     if with_keys:
         env.update(home.job_environment())
@@ -407,6 +414,9 @@ def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys
         previous: str | None = (run_dir / LAUNCH).read_text(encoding="utf-8")
     except OSError:
         previous = None
+    token = uuid.uuid4().hex if restore else None
+    if token is not None:
+        env.update({LAUNCH_TOKEN: token, LAUNCH_PREVIOUS: previous or ""})
     # The pending marker: between here and the real launch below, any process
     # that asks (the app's ticker, `study wait`) sees the run as starting.
     if not claimed:
@@ -423,8 +433,39 @@ def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys
         else:
             (run_dir / LAUNCH).write_text(previous, encoding="utf-8")
         raise
-    _record_launch(run_dir, pid, argv, previous)
+    _record_launch(run_dir, pid, argv, previous, token=token)
     return pid
+
+
+LAUNCH_TOKEN = "EVOLVEKIT_LAUNCH_TOKEN"
+"""The environment's word for a launch that may put back the `launch.json` it replaced (`_launch(restore=True)`)."""
+LAUNCH_PREVIOUS = "EVOLVEKIT_LAUNCH_PREVIOUS"
+"""The `launch.json` text that launch replaced; empty when there was none."""
+PUT_BACK_WAIT_S = 10.0
+"""How long a refused process waits for its launcher to record its launch before it puts the earlier one back."""
+
+
+def put_back_launch(run_dir: Path, *, wait_s: float = PUT_BACK_WAIT_S) -> bool:
+    """The `launch.json` this process's launch replaced, put back: by a process that refused before it
+    began, launched with `restore` (its environment has `LAUNCH_TOKEN`). It waits up to `wait_s` for the
+    launcher to record the launch, and touches only a record of its own token. Whether it put it back."""
+    import time
+
+    token = os.environ.get(LAUNCH_TOKEN)
+    if not token:
+        return False
+    previous = os.environ.get(LAUNCH_PREVIOUS, "")
+    deadline = time.monotonic() + wait_s
+    while True:
+        if (_read(run_dir / LAUNCH) or {}).get("token") == token:
+            if previous:
+                _atomic_write(run_dir / LAUNCH, previous)
+            else:
+                (run_dir / LAUNCH).unlink(missing_ok=True)
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
 
 
 def _mark_pending(run_dir: Path, *, exclusive: bool = False) -> bool:
@@ -449,7 +490,8 @@ def _spawn(env: dict[str, str], argv: list[str], root: Path, run_dir: Path) -> i
         raise AppError(f"the run could not be started: {exc}", 500) from None
 
 
-def _record_launch(run_dir: Path, pid: int, argv: list[str], previous: str | None = None) -> None:
+def _record_launch(run_dir: Path, pid: int, argv: list[str], previous: str | None = None, *,
+                   token: str | None = None) -> None:
     """The real launch over the pending marker, in one step (a temp file
     replaced): a reader sees the marker or the launch, never nothing.
 
@@ -459,7 +501,8 @@ def _record_launch(run_dir: Path, pid: int, argv: list[str], previous: str | Non
     claim's marker)."""
     _atomic_write(run_dir / LAUNCH, json.dumps({"pid": pid, "started_at": _now().isoformat(timespec="seconds"),
                                                "host": socket.gethostname(), "argv": argv[1:],
-                                               "launch": _launch_number(previous)}, indent=2))
+                                               "launch": _launch_number(previous),
+                                               **({"token": token} if token else {})}, indent=2))
 
 
 def _launch_number(previous: str | None) -> int:
@@ -793,11 +836,11 @@ def _refused(exc: Exception) -> RefusedPick:
 
 def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
               goal: Path | None = None) -> dict[str, Any]:
-    """What a pick of the point `id` of run `run` would check (`PickPlan.to_json()`), and `pick`: its number
-    in the study's ledger (`n`), its place among the picks that count for its held-back cases (`ordinal`,
-    "pick 1 of 3"), `allowed` and `finishes` -- true when it finishes the run's pick whose check is not
-    finished (`picks.finishes`), whose roles and goal it then has. Nothing is recorded; `RefusedPick` says why
-    not."""
+    """What a pick of the point `id` of run `run` would check (`PickPlan.to_json()`), and `pick`: the number
+    it is to be declared with in the study's ledger (`n`), its place among the picks that count for its
+    held-back cases (`ordinal`, "pick 1 of 3"), `allowed` and `finishes` -- true when it finishes the run's
+    pick whose check is not finished (`picks.finishes`), whose plan is then the one it was declared with
+    (`picks.entry_plan`). Nothing is recorded; `RefusedPick` says why not."""
     from evolvekit.harness import picks
 
     try:
@@ -807,8 +850,12 @@ def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[s
     try:
         entry = picks.finishes(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal)
         if entry is not None:
-            return {**_finishing(root, run, entry), "pick": {"n": entry["n"], "ordinal": entry.get("ordinal") or entry["n"],
-                                                             "allowed": PICKS_ALLOWED, "finishes": True}}
+            try:
+                plan = picks.entry_plan(root, entry)
+            except (ValueError, KeyError, TypeError) as exc:
+                raise picks.PickRefused(f"pick {entry['n']} cannot be read: {exc}") from None
+            return {**plan.to_json(), "pick": {"n": entry["n"], "ordinal": entry.get("ordinal") or entry["n"],
+                                               "allowed": PICKS_ALLOWED, "finishes": True}}
         plan = picks.plan_pick(root, run, id, gain=list(gain), may_lose=may_lose, goal_file=goal)
         every = picks.entries(root)
     except picks.PickRefused as exc:
@@ -818,47 +865,61 @@ def pick_plan(root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[s
                                        "allowed": PICKS_ALLOWED, "finishes": False}}
 
 
-def _finishing(root: Path, run: str, entry: dict[str, Any]) -> dict[str, Any]:
-    """The pick whose check is not finished, in the form of `PickPlan.to_json()`: its roles, goal and
-    settings as they were declared; what the search showed of it read from the run's trade-off document."""
-    from evolvekit.harness import picks
+PICK_CLAIM = "picks.launching"
+"""In the study folder while a pick is being launched, from before `running` is asked to the run's pending
+`launch.json`: made exclusively, so of two sessions that launch at once the second is refused."""
 
-    judged = {m["kpi"]: m for m in entry.get("judged") or [] if isinstance(m, dict) and "kpi" in m}
-    roles = {kpi: picks.Role.from_json(raw) for kpi, raw in entry["roles"].items()}
-    shown = next((p for p in (_read(root / "runs" / run / str(entry.get("goal"))) or {}).get("points") or []
-                  if isinstance(p, dict) and p.get("id") == entry["id"]), {})
-    measures = [{"kpi": kpi, "says": (judged.get(kpi) or {}).get("says") or kpi, "unit": (judged.get(kpi) or {}).get("unit"),
-                 "direction": "higher" if (judged.get(kpi) or {}).get("direction") == "maximize" else "lower"}
-                for kpi in roles]
-    return {
-        "id": entry["id"], "settings": entry["settings"], "goal": entry.get("goal"), "cases": entry.get("cases"),
-        "measures": measures, "roles": {kpi: role.to_json() for kpi, role in roles.items()},
-        "prefilled": {kpi: role.to_json() for kpi, role in roles.items()},
-        "words": [roles[m["kpi"]].words(m["says"], m["unit"] or "") for m in measures],
-        "gain_pct": {kpi: (shown.get("gain_pct") or {}).get(kpi) for kpi in roles},
-        "noise_pct": {kpi: (shown.get("noise_pct") or {}).get(kpi) for kpi in roles},
-        "notes": [], "reread_of": entry.get("reread_of"),
-    }
+LAUNCHING = "another check of this study is being started; wait for it (evolvekit study wait {study})"
+
+
+@contextmanager
+def _pick_claim(root: Path) -> Iterator[None]:
+    """The study's claim on the launch of a pick (`PICK_CLAIM`); refused (409) while another session holds
+    it. One left by a session that died is taken over once it is older than `LAUNCH_SLACK_S`."""
+    path = root / PICK_CLAIM
+    for _attempt in range(2):
+        try:
+            with open(path, "x", encoding="utf-8") as out:
+                out.write(json.dumps({"pid": os.getpid(), "at": _now().isoformat(timespec="seconds")}))
+            break
+        except FileExistsError:
+            try:
+                age = _now().timestamp() - path.stat().st_mtime
+            except OSError:
+                continue  # let go of meanwhile: try once more
+            if age < LAUNCH_SLACK_S:
+                raise AppError(LAUNCHING.format(study=root.name), 409) from None
+            path.unlink(missing_ok=True)
+    else:
+        raise AppError(LAUNCHING.format(study=root.name), 409)
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def pick(home: Any, root: Path, run: str, id: str, *, gain: Any = (), may_lose: dict[str, str] | None = None,
          goal: Path | None = None) -> dict[str, Any]:
-    """Check the point `id` of run `run` on the held-back cases: planned (`pick_plan`, `RefusedPick`), then
-    launched at once (`job.py --pick ID ...`; a pick that finishes the run's unfinished one, `job.py --check`).
-    The process plans it again under the study's lock, so a launch that raced is refused there and leaves
-    `job.json` as it was. `{"run", "pick": n}`, n its number in the study's ledger."""
+    """Check the point `id` of run `run` on the held-back cases: planned (`pick_plan`, `RefusedPick`), then,
+    under the study's claim (`_pick_claim`: a second session is refused here), launched at once:
+    `job.py --pick ID [roles]`, or `--pick ID --finish N` for the run's pick whose check is not finished. The
+    process plans it again under the study's lock, so whatever changed since is refused there: `job.json` and
+    `picks.json` stay as they were, and so does `launch.json` (`_launch(restore=True)`). `{"run", "pick": n}`,
+    n the number it is to be declared with (`pick_plan`); `study pick --wait` checks that it was."""
     run_dir = run_folder(root, run)
     planned = pick_plan(root, run, id, gain=gain, may_lose=may_lose, goal=goal)
-    if running(root):
-        raise AppError("the study is already running", 409)
-    extra = ["--check"] if planned["pick"]["finishes"] else [
+    said = planned["pick"]
+    extra = ["--pick", id, "--finish", str(said["n"])] if said["finishes"] else [
         "--pick", id, *(f"--gain={kpi}" for kpi in gain), *(f"--may-lose={kpi}={text}" for kpi, text in (may_lose or {}).items()),
         *([f"--goal={Path(goal).resolve()}"] if goal is not None else [])]
-    with _launch_guard:
-        _one_at_a_time(home)
-        # A pick only runs the application: nothing in it has a use for a key.
-        _launch(home, root, run_dir, extra, with_keys=False)
-    return {"run": run, "pick": planned["pick"]["n"]}
+    with _pick_claim(root):
+        if running(root):
+            raise AppError("the study is already running", 409)
+        with _launch_guard:
+            _one_at_a_time(home)
+            # A pick only runs the application: nothing in it has a use for a key.
+            _launch(home, root, run_dir, extra, with_keys=False, restore=True)
+    return {"run": run, "pick": said["n"]}
 
 
 def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None) -> dict[str, Any]:
@@ -2738,7 +2799,12 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
 
     run_dir = run_folder(root, run)
     own = run_study_of(root, run_dir)
-    standing = picks.answer(root, run) if own.trades else None
+    standing = None
+    if own.trades:
+        try:
+            standing = picks.answer(root, run, read=picks.entries(root))
+        except picks.LedgerUnreadable as exc:  # which pick stands is not known: no settings are guessed
+            raise AppError(" ".join(str(exc).split()), 409) from None
     if standing is not None:
         values = dict(standing["settings"])
     else:

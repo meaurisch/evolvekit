@@ -1551,17 +1551,18 @@ def _change_command(command: str, args: argparse.Namespace) -> int:
 
 
 def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.Namespace | None = None, *,
-          run: str | None = None) -> int:
+          run: str | None = None, pick: tuple[int, str] | None = None) -> int:
     """`study wait`: until the latest run (or `run`) has ended -- 0 done (the verdict),
     1 stopped or failed, 4 when `timeout` seconds pass first; on an armed
-    campaign, until the campaign has its answer (`_wait_campaign`). For people (not
+    campaign (and no `run` given), until the campaign has its answer (`_wait_campaign`). For people (not
     `as_json`), the state line on stderr whenever it changes, as `study watch`
-    prints it. With `args`, a run that is done says the next step on stderr."""
+    prints it. With `args`, a run that is done says the next step on stderr. `pick`: `(n, id)` of the pick
+    `study pick` launched; when the run ended without it (its process refused it), the sentence why, exit 2."""
     from evolvekit.app import jobs
     from evolvekit.app.verdict import build_verdict
 
     root, study, _ = home.load(slug)
-    if study.schedule is not None:
+    if run is None and study.schedule is not None:
         from evolvekit.app import scheduler
 
         if (scheduler.read_campaign(root) or {}).get("state") == "armed":
@@ -1598,6 +1599,13 @@ def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.
         print(f"stopped waiting; run {run} goes on", file=sys.stderr)
         return 130
     job = jobs.phase(run_dir)
+    if pick is not None:
+        missed = _pick_missed(root, run_dir, *pick)
+        if missed is not None:
+            if as_json:
+                print(json.dumps({"ok": False, "error": missed}))
+            print(missed, file=sys.stderr)
+            return 2
     try:
         document = build_verdict(root, run)
     except (AppError, HarnessError):
@@ -1938,6 +1946,7 @@ def _pick(home, root: Path, args: argparse.Namespace) -> int:
             print(json.dumps(plan))
         _say_next(args, _pick_again(args, run))
         return 0
+    latest = jobs.latest_run(root)  # before the launch, which makes the run the latest
     try:
         answer = jobs.pick(home, root, run, args.id, gain=args.gain, may_lose=may_lose, goal=goal)
     except jobs.RefusedPick as exc:  # what was planned changed since
@@ -1948,12 +1957,33 @@ def _pick(home, root: Path, args: argparse.Namespace) -> int:
     print(json.dumps({**answer, "started": True, "plan": plan}) if args.json
           else f"started the check of pick {said['ordinal']} of {said['allowed']} (run {run})", flush=True)
     if args.wait:
-        return _wait(home, slug, args.timeout, args.json, args, run=run)
-    if run == jobs.latest_run(root):
+        return _wait(home, slug, args.timeout, args.json, args, run=run, pick=(answer["pick"], args.id))
+    if run == latest:
         _say_next(args, f"study wait {slug}", f"study watch {slug}")
     else:
         _say_next(args, f"study status {slug} --run {run}")
     return 0
+
+
+def _pick_missed(root: Path, run_dir: Path, n: int, point: str) -> str | None:
+    """Why pick `n` of `point` in the run `run_dir` was not checked, once its run has ended: its process
+    refused it (the sentence it wrote in `job.log`), or another pick was declared under its number. None when
+    the study's ledger has it."""
+    from evolvekit.harness import picks
+
+    try:
+        entry = next((e for e in picks.entries(root) if e["n"] == n), None)
+    except picks.LedgerUnreadable as exc:
+        return " ".join(str(exc).split())
+    if entry is not None and (entry["run"], entry["id"]) == (run_dir.name, point):
+        return None
+    try:
+        said = [line[len("error: "):].strip() for line in (run_dir / "job.log").read_text(
+            encoding="utf-8", errors="replace").splitlines() if line.startswith("error: ")]
+    except OSError:
+        said = []
+    why = said[-1] if said else f"see runs/{run_dir.name}/job.log"
+    return f"pick {n} ({point}) was not checked: {why}"
 
 
 def _pick_words(plan: dict, run: str) -> list[str]:

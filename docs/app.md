@@ -783,19 +783,26 @@ document), `cases`, `measures`, `roles` and `prefilled` (`{measure: {"role":
 "must_gain" | "may_lose" | "report", "value", "relative"}}`), `words` (each
 role in a sentence: "total must gain", "items picked may lose up to 3 %"),
 `gain_pct`, `noise_pct`, `notes`, `reread_of` (the pick whose stored runs
-answer it), and `pick`: `{"n", "ordinal", "allowed", "finishes"}` -- its number
-in `picks.json`, its place among the picks that count ("pick 1 of 3"), and
-`finishes: true` when it finishes the run's pick whose check is not finished,
-whose roles it then has. A `POST` with `{run?, id, gain?: [measure], may_lose?:
-{measure: "3 %"}, goal?: "name.yaml"}` checks it, launched at once:
-`{"run", "pick": n}`; `goal` is a file of the study folder, for the study's
-first pick only. Either is a 404 for a run or a point that is not there, and
-a 409 with the sentence for any other refusal -- the starting point, a point
-without full-case data or that broke a limit, roles already checked, a fourth
-pick, a pick not finished, `picks.json` that cannot be read -- and for a
-study that runs or another study's run; the process plans it again under the
-study's lock, so a launch that raced is refused there and `job.json` stays as it
-was), `continue` (`{"run": RUN, "hours": H}`: a finished
+answer it), and `pick`: `{"n", "ordinal", "allowed", "finishes"}` -- the number
+it is to be declared with in `picks.json`, its place among the picks that count
+("pick 1 of 3"), and `finishes: true` when it finishes the run's pick whose
+check is not finished: the document is then that pick's as it was declared,
+with `prefilled` equal to `roles` and no `notes`. A `POST` with `{run?, id,
+gain?: [measure], may_lose?: {measure: "3 %"}, goal?: "name.yaml"}` checks it,
+launched at once: `{"run", "pick": n}`, n as planned; `goal` is a file of the
+study folder, for the study's first pick only. Either is a 404 for a run or a
+point that is not there, and a 409 with the sentence for any other refusal --
+the starting point, a point without full-case data or that broke a limit, roles
+already checked, a fourth pick, a pick not finished, `picks.json` that cannot be
+read -- and for a study that runs, another study's run, or another session
+that is starting a pick of the study at the same moment ("another check of this
+study is being started; wait for it (evolvekit study wait <study>)": the
+launch holds `<study>/picks.launching` from its question to its launch). The
+process plans it again under the study's lock, so whatever changed since is
+refused there: `job.json` and `picks.json` stay as they were, its only trace
+is its `error:` line in `job.log`, and it puts back the `launch.json` its
+launch replaced, so it counts no session and makes no run the latest; then no
+pick n of that point is in `picks.json`, as `study pick --wait` checks), `continue` (`{"run": RUN, "hours": H}`: a finished
 run searches on for H hours more, at most 48, then checks again; 409 while
 anything runs; on a study with a schedule the time goes to its next window
 instead, see below, and `{"now": true}` continues at once, as a session by
@@ -907,7 +914,8 @@ back; `GET /api/compare?a=<name>[/<run>]&b=<name>[/<run>]` is two runs side
 by side. A run is `python -m evolvekit.app.job STUDY RUN`, started so that it
 outlives the app; the check of a pick is `… STUDY RUN --pick ID [--gain M]…
 [--may-lose M=3%]… [--goal FILE]`, and a pick whose check is not finished is
-finished by `… --check`.
+finished by `… --pick ID --finish N` (refused when pick N is not waiting any
+more) or, from the app's final check, `… --check`.
 
 **A study with a schedule.** `GET /api/studies/{name}` then also has:
 

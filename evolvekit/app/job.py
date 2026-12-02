@@ -8,6 +8,7 @@
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --bakeoff  the branches in runs/<id>/bakeoff.json against the starting point
     python -m evolvekit.app.job STUDY_FOLDER RUN_ID --pick ID [--gain M]... [--may-lose M=3%]... [--goal FILE]
                                                          the point ID of the run's trade-off, checked on the held-back cases
+    python -m evolvekit.app.job STUDY_FOLDER RUN_ID --pick ID --finish N    pick N of ID, whose check is not finished
 
 Everything it does is `evolvekit.harness.execute`; this module only reads the
 models the app chose (`runs/<id>/models.json`, when AI search help is on) and
@@ -40,10 +41,16 @@ from evolvekit.harness.picks import PickRefused, allowances, finishes, plan_pick
 def _pick(root: Path, run: str, args: argparse.Namespace, log) -> dict:
     """`--pick`: planned again here, as `jobs.pick` planned it, and checked under the study's lock
     (`check_pick`), which refuses whatever changed since (`PickRefused`) before anything is written. The
-    same point as the run's pick whose check is not finished, without other roles, finishes that one."""
+    same point as the run's pick whose check is not finished, without other roles, finishes that one; with
+    `--finish N` only that one, pick N, is finished, and a pick that was finished meanwhile is refused."""
     goal = Path(args.goal) if args.goal else None
     may_lose = allowances(args.may_lose)
-    if finishes(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal) is not None:
+    entry = finishes(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal)
+    if args.finish is not None:
+        if entry is None or entry["n"] != args.finish:
+            raise PickRefused(f"pick {args.finish} ({args.pick}) of run {run} is not waiting to be finished any more")
+        return check_pick(root, run, None, log=log)
+    if entry is not None:
         return check_pick(root, run, None, log=log)
     plan = plan_pick(root, run, args.pick, gain=args.gain, may_lose=may_lose, goal_file=goal)
     return check_pick(root, run, plan, by="person", log=log)
@@ -64,6 +71,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--may-lose", action="append", default=[], metavar="MEASURE=AMOUNT",
                         help="with --pick: it may lose up to AMOUNT (3%% of the starting point's value, or a number in its units)")
     parser.add_argument("--goal", metavar="FILE", help="with --pick: under the goal of this file (the study's first pick only)")
+    parser.add_argument("--finish", type=int, metavar="N", help="with --pick: finish pick N, and nothing else")
     args = parser.parse_args(argv)
     root = Path(args.study).resolve()
     run_dir = root / "runs" / args.run
@@ -93,6 +101,9 @@ def main(argv: list[str] | None = None) -> int:
                     job = run(root, args.run, models=models, log=log)
     except PickRefused as exc:  # it never began: the run is as it was, and so is what it says
         print(f"error: {exc}", file=sys.stderr, flush=True)
+        from evolvekit.app.jobs import put_back_launch  # here: a run that goes well has no use for it
+
+        put_back_launch(run_dir)  # nor is a launch that did nothing a session of it
         return 1
     except Exception as exc:  # noqa: BLE001 - job.json must say how it ended, whatever ended it
         from evolvekit.app.jobs import going  # here: a run that goes well has no use for it

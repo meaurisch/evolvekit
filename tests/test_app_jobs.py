@@ -827,3 +827,115 @@ def test_the_next_study_starts_from_the_standing_pick(toy, world, monkeypatch): 
     tuned = {k: v for k, v in settings.items() if k in load_study(toy).tuned_settings()}
     started = json.loads((home.study_root(slug) / "inputs" / "start-settings.json").read_text(encoding="utf-8"))
     assert tuned and {k: started[k] for k in tuned} == tuned, "the toy harness takes its starting settings as a file"
+
+
+# -- fix round 1 ---------------------------------------------------------------------------------------------------
+
+ASKED = {"gain": ["total"], "may_lose": {"picked_count": "3 %"}}
+
+
+def declared(toy: Path, point: str) -> dict:
+    """A pick of `point` recorded and not checked, as a process that died before its first run leaves it."""
+    with picks.study_lock(toy):
+        return picks.declare(toy, toy / "runs" / "r1", picks.plan_pick(toy, "r1", point, **ASKED), by="person")
+
+
+def test_of_two_sessions_that_launch_a_pick_at_once_the_second_is_refused(toy, monkeypatch):
+    point, other = points(toy)[:2]
+    launched, second = [], []
+    own = jobs.running
+
+    def running(root):  # the first session is between its question and its launch
+        if not second:
+            with pytest.raises(jobs.AppError) as said:
+                jobs.pick(home_of(toy), toy, "r1", other, **ASKED)
+            second.append((said.value.status, str(said.value)))
+        return own(root)
+
+    monkeypatch.setattr(jobs, "running", running)
+    monkeypatch.setattr(jobs, "_launch", lambda home, root, run_dir, extra, **how: launched.append(extra) or 4242)
+    assert jobs.pick(home_of(toy), toy, "r1", point, **ASKED) == {"run": "r1", "pick": 1}
+    assert second == [(409, "another check of this study is being started; wait for it (evolvekit study wait toy-depot)")]
+    assert [extra[1] for extra in launched] == [point] and not (toy / jobs.PICK_CLAIM).exists()
+
+
+def test_a_claim_left_by_a_session_that_died_is_taken_over(toy, monkeypatch):
+    import os
+
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: 4242)
+    claim = toy / jobs.PICK_CLAIM
+    claim.write_text("{}", encoding="utf-8")
+    with pytest.raises(jobs.AppError, match="another check of this study is being started"):
+        jobs.pick(home_of(toy), toy, "r1", points(toy)[0], **ASKED)
+    old = claim.stat().st_mtime - 2 * jobs.LAUNCH_SLACK_S
+    os.utime(claim, (old, old))
+    assert jobs.pick(home_of(toy), toy, "r1", points(toy)[0], **ASKED)["pick"] == 1 and not claim.exists()
+
+
+def test_a_refused_process_puts_back_the_launch_it_replaced(toy, monkeypatch):
+    """The real `_launch`, with a process that runs in this one, refused before it began: `launch.json`, the latest run
+    and the run's sessions are as they were."""
+    import threading
+
+    from evolvekit.app import scheduler
+
+    point, other = points(toy)[:2]
+    run_dir = toy / "runs" / "r1"
+    (run_dir / "launch.json").write_text(json.dumps({"pid": 7, "started_at": "2026-01-01T00:00:00+00:00", "launch": 1}),
+                                         encoding="utf-8")
+    before = (run_dir / "launch.json").read_bytes()
+    threads, racing = [], picks.plan_pick(toy, "r1", other, **ASKED)
+
+    def spawn(env, argv, root, run_dir):
+        with picks.study_lock(toy):  # the race: another pick is declared before the process plans this one
+            picks.declare(toy, run_dir, racing, by="person")
+        for key in (jobs.LAUNCH_TOKEN, jobs.LAUNCH_PREVIOUS):
+            monkeypatch.setenv(key, env[key])
+        thread = threading.Thread(target=lambda: job_process.main(argv[-6:]))  # STUDY RUN --pick ID and the roles
+        thread.start()
+        threads.append(thread)
+        return 4242
+
+    monkeypatch.setattr(jobs, "_spawn", spawn)
+    jobs.pick(home_of(toy), toy, "r1", point, **ASKED)
+    threads[0].join(30)
+    assert (run_dir / "launch.json").read_bytes() == before and scheduler.session_of(run_dir) == 1
+    assert [e["id"] for e in picks.entries(toy)] == [other]
+
+
+def test_a_pick_finished_meanwhile_is_not_finished_again(toy, world, monkeypatch):  # noqa: F811
+    from evolvekit.harness.execute import final_check
+
+    set_to(world, USE)
+    point = points(toy)[0]
+    declared(toy, point)
+    found = []
+
+    def launch(home, root, run_dir, extra, **_how):
+        final_check(root, "r1", log=lambda _m: None)  # the app's final check finished it first
+        before = ledger_and_job(root)
+        found.append((extra, job_process.main([str(root), run_dir.name, *extra]), ledger_and_job(root) == before))
+        return 4242
+
+    monkeypatch.setattr(jobs, "_launch", launch)
+    jobs.pick(home_of(toy), toy, "r1", point)
+    assert found == [(["--pick", point, "--finish", "1"], 1, True)]
+
+
+def test_a_torn_ledger_says_so_to_the_next_study(toy):
+    (toy / "picks.json").write_text("{", encoding="utf-8")
+    with pytest.raises(jobs.AppError, match="toy-depot/picks.json cannot be read") as said:
+        jobs.next_study(home_of(toy), toy, "r1")
+    assert said.value.status == 409
+
+
+def test_the_plan_of_a_pick_to_finish_is_the_plan_it_was_declared_with(toy):
+    point = points(toy)[0]
+    plan = picks.plan_pick(toy, "r1", point, **ASKED)
+    declared(toy, point)
+    again = jobs.pick_plan(toy, "r1", point)
+    expected = json.loads(json.dumps(plan.to_json()))
+    assert again["pick"] == {"n": 1, "ordinal": 1, "allowed": 3, "finishes": True}
+    assert {k: v for k, v in again.items() if k not in ("pick", "prefilled", "notes")} == {
+        k: v for k, v in expected.items() if k not in ("prefilled", "notes")}
+    assert again["prefilled"] == again["roles"] and again["notes"] == [], "its roles are no longer changed"

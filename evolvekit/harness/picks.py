@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from evolvekit.harness.manifest import Harness
 
 __all__ = ["EQUAL", "LedgerUnreadable", "MIN_CASES", "PICKS", "PickNotFound", "PickPlan", "PickRefused", "Role",
-           "SECOND_READ", "STAYED", "allowance", "allowances", "answer", "counting", "declare", "draft", "entries", "family",
+           "SECOND_READ", "STAYED", "allowance", "allowances", "answer", "counting", "declare", "draft", "entries", "entry_plan", "family",
            "finished", "finishes", "first_pick", "same_check", "plan_pick", "prefill", "roles_of_levels", "searched",
            "study_lock", "unfinished", "update", "used"]
 
@@ -414,6 +414,35 @@ def finishes(root: Path, run_id: str, point: str, *, gain: Sequence[str] = (), m
         if given is None or roles.get(kpi) != Role("may_lose", *given):
             return None
     return entry
+
+
+def entry_plan(root: Path, entry: Mapping[str, Any]) -> PickPlan:
+    """The plan of a pick as the ledger holds it (`entry`, as `entries` reads it): the point, its settings,
+    goal, held-back cases and roles as they were declared, its measures in the order of its roles, with the
+    names and units it was judged in (`judged`); what the search showed of it (`gain_pct`, `noise_pct`) as
+    the run's trade-off document of its goal says, None where that says nothing. Its roles are the ones it
+    is pre-filled with: they are not changed any more. A `ValueError` for an entry that does not say them."""
+    judged = {m["kpi"]: m for m in entry.get("judged") or [] if isinstance(m, Mapping) and "kpi" in m}
+    ways = {way: direction for direction, way in _DIRECTION.items()}
+    measures = []
+    for kpi in entry["roles"]:
+        said = judged.get(kpi) or {}
+        if said.get("direction") not in ways:
+            raise ValueError(f"pick {entry['n']} does not say which way is better on {kpi}")
+        measures.append(tradeoff.Measure(kpi, ways[said["direction"]], says=str(said.get("says") or ""),
+                                         unit=str(said.get("unit") or "")))
+    roles = {kpi: Role.from_json(raw) for kpi, raw in entry["roles"].items()}
+    try:
+        shown = json.loads((Path(root) / "runs" / str(entry["run"]) / str(entry.get("goal"))).read_text(encoding="utf-8"))
+        point = next((p for p in shown.get("points") or [] if isinstance(p, Mapping) and p.get("id") == entry["id"]), {})
+    except (OSError, ValueError, AttributeError, RecursionError):
+        point = {}
+    return PickPlan(
+        id=str(entry["id"]), settings=dict(entry["settings"]), goal=str(entry.get("goal")), cases=list(entry.get("cases") or []),
+        measures=tuple(measures), roles=roles, prefilled=dict(roles),
+        gain_pct={m.kpi: (point.get("gain_pct") or {}).get(m.kpi) for m in measures},
+        noise_pct={m.kpi: (point.get("noise_pct") or {}).get(m.kpi) for m in measures},
+        reread_of=entry.get("reread_of"))
 
 
 def searched(run_id: str, job: Mapping[str, Any], *, inside: bool = False) -> None:
