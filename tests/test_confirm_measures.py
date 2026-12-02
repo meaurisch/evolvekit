@@ -165,7 +165,7 @@ def test_a_row_says_the_gains_themselves_and_only_its_chance_is_shifted():
     assert set(row) == {
         "kpi", "says", "direction", "unit", "role", "allowed", "allowed_in_unit", "baseline_mean", "mean_difference",
         "ci95", "range90", "worst", "bound", "n", "wins", "losses", "gain_chance", "chance", "range_at_level", "tied",
-        "by_signs", "quantum", "in_units", "per_case", "failed"}
+        "by_signs", "quantum", "n_by_signs", "in_units", "per_case", "failed"}
     assert row["mean_difference"] == pytest.approx(summary["mean"]) and row["worst"] == pytest.approx(summary["worst"])
     assert row["ci95"] == pytest.approx(summary["ci95"]) and row["range90"] == pytest.approx(summary["range90"])
     assert row["gain_chance"] == pytest.approx(summary["chance"])
@@ -349,6 +349,39 @@ def test_an_absolute_allowance_is_said_in_its_units_and_a_ceiling_in_its_digits(
     every = judged([measure("rate"), measure("late", "may_lose", 3.0, unit="deliveries")],
                    {"rate": GAINS_8[:4], "late": [(7.0, 9.0)] * 4}, level=0.99)
     assert "it loses 2 deliveries on every held-back case, read by the signs of its 4 held-back cases" in every["verdict"]
+
+
+def test_a_case_without_a_pair_both_sides_finished_is_not_read_by_the_signs():
+    """Statistician 5, P1 and P2: eight cases, the starting point failed every run of the eighth. Its gain there is
+    imputed (a win as large as the largest, decision 14a), which says nothing of a sign: both measures, read by
+    their signs, are read on the 7 cases compared, 1 - 1/128 = 99.2 %, not 1 - 1/256 = 99.6 %. That is a use at
+    99 % and a keep at 99.4 %."""
+    def given(failed_candidate: bool = False) -> dict:
+        rate = [[(100.0, 110.0 + i)] * 3 for i in range(7)] + [[(None, 117.0)] * 3]
+        late = [[(7.0, 7.0)] * 3 for _ in range(7)] + [[(None, 7.0)] * 3]
+        if failed_candidate:  # the start finishes every run, the point fails one: it failed more, never use
+            rate[7], late[7] = [(100.0, 117.0)] * 3, [(7.0, 7.0)] * 3
+            rate[0][1], late[0][1] = (100.0, None), (7.0, None)
+        return {"rate": rate, "late": late}
+
+    measures = [measure("rate"), measure("late", "may_lose", 1.0, unit="vehicles")]
+    at_99 = compared(measures, given(), level=0.99, seeds=(0, 1, 2)).per_candidate["c"]
+    rate, late = at_99["measures"]["measures"]
+    assert (rate["n"], rate["n_by_signs"], late["n"], late["n_by_signs"]) == (8, 7, 8, 7)
+    assert rate["by_signs"] and late["by_signs"] and late["tied"] and late["in_units"] == [0.0] * 7
+    assert rate["chance"] == late["chance"] == 1 - 1 / 128 and at_99["decision"] == "use"
+    assert at_99["measures"]["verdict"] == (
+        "deliveries per hour gains at least 10.0 % on every held-back case, read by the signs of its 7 held-back "
+        "cases, and lateness loses no more than the 1 vehicles you allowed (it is unchanged on every held-back case, "
+        "read by the signs of its 7 held-back cases) (chance 99 %, the most 7 held-back cases can show by their signs)")
+    strict = compared(measures, given(), level=0.994, seeds=(0, 1, 2)).per_candidate["c"]
+    assert strict["decision"] == "keep" and strict["holm"]["own"] == "use", "1 - 1/256 would have read use"
+    failed = compared(measures, given(failed_candidate=True), level=0.99, seeds=(0, 1, 2)).per_candidate["c"]
+    assert failed["candidate_failed_pairs"] == 1 and failed["measures"]["measures"][1]["n_by_signs"] == 8
+    assert failed["decision"] == "keep" and failed["holm"]["own"] == "use"
+    assert failed["measures"]["verdict"] == "passes on the results, but it failed 1 run the starting point finished"
+    continuous = of_gains([measure("rate")], {"rate": GAINS})["measures"][0]
+    assert continuous["n_by_signs"] is None and "compared" not in continuous["per_case"][0], "the posterior's as before"
 
 
 def test_above_thirty_cases_the_signs_are_counted_exactly():

@@ -1508,24 +1508,26 @@ def quantum(values: Sequence[float]) -> float | None:
     return None
 
 
-def _whole_steps(comparison: Comparison, cid: str, kpi: str) -> tuple[float | None, float | None, list[float]]:
+def _whole_steps(comparison: Comparison, cid: str, kpi: str) -> tuple[float | None, float | None, list[float], set[str]]:
     """A measure's `quantum`, from every finished run's value of it in the
     comparison (both sides, every held-back case, every seed), and the span
     of its per-case mean differences in its own units (the candidate's value
     less the starting point's, averaged over the seeds both finished); None
-    with fewer than two cases that have one. Last, those differences."""
+    with fewer than two cases that have one. Then those differences, and
+    the held-back cases they are of: those with a pair both sides finished."""
     table: dict[str, dict[tuple[str, int], float]] = {}
     for run in comparison.runs:
         if run["ok"] and kpi in run["kpis"]:
             table.setdefault(run["configuration"], {})[(str(run["instance"]), int(run["seed"]))] = float(run["kpis"][kpi])
     base, mine = table.get(BASELINE, {}), table.get(cid, {})
-    differences = []
+    differences, compared = [], set()
     for instance in comparison.instances:
         both = [(instance, seed) for seed in comparison.seeds if (instance, seed) in base and (instance, seed) in mine]
         if both:
             differences.append(fmean(mine[key] - base[key] for key in both))
+            compared.add(instance)
     span = max(differences) - min(differences) if len(differences) >= 2 else None
-    return quantum([*base.values(), *mine.values()]), span, differences
+    return quantum([*base.values(), *mine.values()]), span, differences, compared
 
 
 def _by_signs(gains: Sequence[float], size: float, step: float | None, span: float | None) -> bool:
@@ -1657,12 +1659,19 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
         allowed_in_unit, read_at = _read_at(measure, unit, found["baseline_mean"])
         # A log ratio's own size is 1; a difference's is the size of the values it is of.
         size = 1.0 if unit == "percent" else abs(found["baseline_mean"] or 0.0)
-        step, span, differences = _whole_steps(comparison, cid, str(measure["kpi"]))
+        step, span, differences, compared = _whole_steps(comparison, cid, str(measure["kpi"]))
         tied = _tied(gains, size)
         signs = len(gains) >= 2 and (tied or _by_signs(gains, size, step, span))
+        per_case, read = found["per_case"], gains
+        if signs:
+            # Its signs are read on the held-back cases where a pair finished on both sides: a case one side failed
+            # every run of has an imputed gain (decision 14a), which says nothing of a sign (statistician 5, P1/P2).
+            per_case = [{**case, "compared": case["instance"] in compared} for case in per_case]
+            read = [case["gain"] for case in per_case if case["compared"]]
+            tied = len(read) >= 2 and _tied(read, size)
         chance = gain_chance = bound = spread = None
-        if len(gains) >= 2:
-            gain_chance = _chance_beyond(gains, 0.0, size, signs)
+        if len(read) >= 2:
+            gain_chance = _chance_beyond(read, 0.0, size, signs)
             # The bound "gains at least" says, at the level the chance beside it is read at, and the range at
             # that level that ends there. A measure read by its signs has neither: no posterior reads it.
             if not signs:
@@ -1671,7 +1680,7 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
                 bound = pct_from_log(low, direction) if unit == "percent" else low
                 spread = [bound, pct_from_log(high, direction) if unit == "percent" else high]
             if role != "report":
-                chance = _chance_beyond(gains, read_at, size, signs)
+                chance = _chance_beyond(read, read_at, size, signs)
         rows.append({
             "kpi": measure["kpi"], "says": measure.get("says") or measure["kpi"], "direction": direction, "unit": unit,
             "role": role, "allowed": measure.get("allowed"), "allowed_in_unit": allowed_in_unit,
@@ -1679,8 +1688,9 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
             "range90": summary["range90"], "worst": summary["worst"], "bound": bound, "n": summary["n"],
             "wins": summary["wins"], "losses": summary["losses"], "gain_chance": gain_chance, "chance": chance,
             "range_at_level": spread, "tied": tied, "by_signs": signs, "quantum": step,
+            "n_by_signs": len(read) if signs else None,
             # Per case, the change in the measure's own units, positive when better: how an absolute allowance is said.
-            "in_units": [d if direction == "maximize" else -d for d in differences], "per_case": found["per_case"],
+            "in_units": [d if direction == "maximize" else -d for d in differences], "per_case": per_case,
             "failed": found["failed"],
         })
     judged = rows[:len(given)]
@@ -1720,16 +1730,17 @@ def _by_their_signs(row: Mapping[str, Any], unit: str) -> str:
     held-back cases"; and that its signs read it. In percent where it is
     compared in percent, unless what it may lose is said in its own units:
     then in those (`in_units`), as the allowance is."""
-    n = int(row["n"])
+    n = int(row.get("n_by_signs") or row["n"])  # the cases its signs read: both sides finished a pair there
     allowed = row.get("allowed") or {}
     own = row["unit"] != "percent" or (row.get("role") == "may_lose" and allowed.get("relative") is False
                                        and bool(row.get("in_units")))
     if own:
         values = [float(v) for v in (row.get("in_units") if row["unit"] == "percent" else
-                                     [case["gain"] for case in row["per_case"]])]
+                                     [case["gain"] for case in row["per_case"] if case.get("compared", True)])]
         mean = fmean(values)
     else:
-        values = [pct_from_log(float(case["gain"]), row["direction"]) for case in row["per_case"]]
+        values = [pct_from_log(float(case["gain"]), row["direction"]) for case in row["per_case"]
+                  if case.get("compared", True)]
         mean = float(row["mean_difference"])
 
     def amount(value: float) -> str:
@@ -1766,7 +1777,7 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
     said = chance_pct(row["chance"], level=level, worse=worse)
     signs = bool(row.get("by_signs") or row.get("tied"))
     if signs and 0.0 < row["chance"] < 1.0 and row["chance"] != 0.5:  # not a line at minus infinity
-        n = int(row["n"])
+        n = int(row.get("n_by_signs") or row["n"])
         most = 1.0 - 0.5 ** n
         if row["chance"] in (most, 0.5 ** n):
             said += f", the {'most' if row['chance'] > 0.5 else 'least'} {n} held-back cases can show by their signs"

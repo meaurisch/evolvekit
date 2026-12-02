@@ -333,7 +333,7 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
     pick = comparison.get("pick") or {}
     posterior = percent and not row.get("by_signs")  # read by its signs, no posterior figure is its range
     base.update({
-        "decision": decision, "n": int(row.get("n") or 0),
+        "decision": decision, "n": int(row.get("n_by_signs") or row.get("n") or 0),
         "mean": _number(row.get("mean_difference")) if percent else None,
         "ci95": list(row["ci95"]) if posterior and row.get("ci95") else None,
         "range90": list(row["range90"]) if posterior and row.get("range90") else None,

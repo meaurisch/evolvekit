@@ -2196,7 +2196,8 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   measure has none. `quantum` is the step the measure's values are whole numbers of
   (`null` when there is none), `tied` is true when every held-back case with a
   result moved by the same amount, and `by_signs` when its chance is read from the
-  signs of its per-case gains rather than from a posterior: see [values in whole
+  signs of its per-case gains rather than from a posterior (`n_by_signs` the cases
+  they are read on, each `per_case` entry's `compared` whether it is one): see [values in whole
   steps](#the-level-of-a-pick). `unit` says whether it is compared in `percent` or, where some
   value is 0 or below, as an `absolute` difference; `allowed_in_unit` is the
   allowance as it is compared: a relative one on an absolute difference, and an
@@ -3377,7 +3378,9 @@ and 0.5 on the line. All 2^n are counted, by halves up to 30 held-back cases and
 over their distinct sums beyond (exact: values in whole steps have few); only
 gains of many unrelated sizes on more than 40 cases take the normal limit. On n
 cases the signs can show at most 1 − 2^−n (93.75 % on four, 98.4 % on six, 99.2 %
-on seven), so a *use* on such a measure needs seven held-back cases at 99 % and
+on seven; n counts the held-back cases where a pair of runs finished on both sides,
+`n_by_signs`: a case one side failed every run of has an imputed gain, which says
+nothing of a sign, and is left out), so a *use* on such a measure needs seven held-back cases at 99 % and
 eight at 99.4 %. It has no posterior bound and no range (`bound` and
 `range_at_level` `null`); its sentence says what its held-back cases did and that
 their signs read it: "gains 2.0 % on every held-back case" when they tie, "gains at
