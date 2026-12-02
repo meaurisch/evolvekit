@@ -6,7 +6,8 @@ Every key is read from what the run already says: its status document
 (`evolvekit/status.py`), the cached reading of its event log (`tries.reading_of`,
 one pass, shared with the digest and the combinations), the combinations
 document (`combinations.core`) and, during the final check, the check's own
-folder `confirm/final/`, which has its own lock, heartbeat and events. The
+folder `confirm/final/` (of a pick of a trade-off its own, `confirm/pick-<n>/`:
+`job.json`'s `check.label`), which has its own lock, heartbeat and events. The
 check's status document and reading are the same functions over that folder.
 
 **Seconds** (`timeline`, `time.now_s`, `life.last_s`, `best.found`,
@@ -264,7 +265,7 @@ class _Now:
         self.bakeoff = jobs.bakeoff_refs_of(run_dir, job) is not None
         checking = self.live and (self.bakeoff or jobs.in_check(run_dir, self.phase))
         self.searching = self.live and not checking
-        final = run_dir / "confirm" / "final"
+        final = run_dir / "confirm" / jobs._check_label(job)  # noqa: SLF001 - a pick's check has its own folder
         has_check = (final / "events.jsonl").is_file()
         # The check is what runs now (or is launched: a bake-off, a check run again), or what the run was in when it ended short of its answer.
         self.in_check = checking or self._ended_in_check()

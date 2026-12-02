@@ -1120,12 +1120,15 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     if named and seed_row is not None and best_row is not None and getattr(study, "code", None) is None:
         document["unchanged"] = [c["label"] for c in changed if not c["changed"]]
     if not live:
-        more = {"found": found_of(run_dir, job, seed_row, best_row, decision),
-                "near": near_of(root, run_dir, study, job, goal, decision),
-                # Of a pick's check its own `measures` (`_pick_measures`), each judged, stand in their place.
+        # A trade-off has no best the search found, nor one others came close to: no point of it is the
+        # search's answer, and a pick is read on several measures, its own `measures` (`_pick_measures`).
+        traded = bool(goal.get("tradeoff"))
+        more = {"found": None if traded else found_of(run_dir, job, seed_row, best_row, decision),
+                "near": None if traded else near_of(root, run_dir, study, job, goal, decision),
                 "measures": [] if judged else measures_of(study, harness, goal, document, candidate, check_runs or []),
-                "why_not_search": "" if job.get("bakeoff") else why_not_search(document, goal),
-                "check": check_of(run_dir, comparison, document["decision"])}
+                "why_not_search": "" if job.get("bakeoff") or traded else why_not_search(document, goal),
+                "check": check_of(run_dir, comparison, document["decision"],
+                                  folder=(run_dir / final["comparison"]).parent if final.get("comparison") else None)}
         document.update({key: value for key, value in more.items() if value})
     if not named:
         # A bake-off with no branch shown ahead: no unnamed branch speaks for the run. Each branch's
@@ -1343,11 +1346,12 @@ def _measure_outcome(start: float | None, best: float | None, direction: str, ch
     return "same" if abs(change) < SAME_PCT else "better" if change > 0 else "worse"
 
 
-def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str) -> dict[str, Any] | None:
+def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str,
+             folder: Path | None = None) -> dict[str, Any] | None:
     """How much the final check ran, `{"elapsed_s", "runs_per_case", "reads", "line"}`: the seconds of the check
     that gave this answer (`progress.last_check`; None when its events are gone), its runs per held-back case and
     how often its answer was read (`comparison.json`'s `looks`). None without an answer, and for a check written
-    before it counted its reads."""
+    before it counted its reads. `folder` is the check's: `confirm/final/`, or a pick's `confirm/pick-<n>/`."""
     from evolvekit.app import progress, tries
 
     looks, cases = (comparison or {}).get("looks"), len((comparison or {}).get("instances") or [])
@@ -1355,7 +1359,7 @@ def check_of(run_dir: Path, comparison: dict[str, Any] | None, decision: str) ->
     if decision in _NO_ANSWER or not isinstance(looks, int) or looks < 1 or not cases or not runs:
         return None
     spans = progress._try(lambda: progress.last_check(tries.reading_of(run_dir),
-                                                      tries.reading_of(run_dir / "confirm" / "final")), [])
+                                                      tries.reading_of(folder or run_dir / "confirm" / "final")), [])
     return {"elapsed_s": sum(span.seconds for span in spans) if spans else None, "runs_per_case": runs, "reads": looks,
             "line": _check_line(cases, runs, looks)}
 

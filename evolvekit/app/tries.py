@@ -603,7 +603,7 @@ def _build(run_dir: Path) -> dict[str, Any]:
     return {
         "available": True, "objective": objective, "minimize": minimize, "base": base,
         "full_stage": full_stage, "quick_cases": len(stage_cases.get(stage_order[0], ())) if stage_order else 0,
-        "cases": cases, "combinations": combos, "best": best, "best_line": _best_line(reading, goal),
+        "cases": cases, "combinations": combos, "best": best, "best_line": [] if traded else _best_line(reading, goal),
         "rounds": [{"round": r, "start_h": round(starts[r], 4), "start_s": starts_s[r]} for r in rounds],
         "running": sorted(running.values(), key=lambda r: r["since_h"]), "restarts": reading.restarts_h,
         "restarts_s": reading.restarts_s,

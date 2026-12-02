@@ -2098,7 +2098,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     # why keep when the search showed a gain, the check, what stayed as it was, and the level the figures are of
     data.update({key: verdict[key] for key in ("found", "near", "held_back", "measures", "why_not_search", "check", "unchanged",
                                                "numbers_from") if key in verdict})
-    compared = {m["name"]: m for m in verdict.get("measures") or []}
+    # A pick's `measures` are judged ones (`kpi`, `role`, ...): no row of `kpis` takes an outcome from them.
+    compared = {m["name"]: m for m in verdict.get("measures") or [] if "name" in m}
     for row in kpis:
         if row["name"] in compared:
             row.update({key: compared[row["name"]][key] for key in ("change_pct", "outcome")})
