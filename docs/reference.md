@@ -3312,8 +3312,17 @@ before a point is picked. Nothing is spent or written.
   the answer is read on ("Outcome on cost"), and its card line ends with the picks
   left ("· 2 picks left"). It also has
   `numbers_from` (`{"measure", "kpi", "role", "allowed", "unit"}`, the measure the
-  answer is read on, whose figures and held-back rows the document gives) and the
-  line "Use: …", "Keep: …" or "Worse: …". A run's `status` has `picks` and
+  answer is read on, whose figures and held-back rows the document gives; its
+  `held_back` counts are those rows', of that measure) and the
+  line "Use: …", "Keep: …" or "Worse: …". A document is a pick's check by
+  `numbers_from.role` (or `pick`), never by `measures`: every finished document
+  lists every measure there, and a pick's lists its judged ones instead. Before a
+  pick is checked the run's `status` has no `rule` and no `rule_note`; after, the
+  standing pick's rule, and `chance_is` as its `rule_note`. A run that trades
+  measures has no `found`, `near` or `why_not_search`, and a pick's `check` is of
+  `confirm/pick-<n>/`. While it searches its timeline and end plan no final
+  check, unless its search picks its first point itself (`pick: bend` or
+  `levels`, in a run with no pick yet), whose check is planned as one. A run's `status` has `picks` and
   `can_pick` (whether a point of it can be picked now), and `can_check` while a pick
   of it is not finished; a finished card has `picks_left` and, once one is checked,
   `pick`. `results`' `final` has `roles`, `pick` and `picks`; a side of `compare`
