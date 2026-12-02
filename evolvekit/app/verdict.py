@@ -102,7 +102,7 @@ from evolvekit.confirm import (BASELINE, LEGACY_RULE_WORDS, LIMITED_BY_CASES, PI
                                t_cdf)
 from evolvekit.stats import Posterior, pct_from_log
 
-__all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran",
+__all__ = ["DECISIONS", "RANGE_NAME", "SCHEMA", "ai_spent", "best_so_far", "build_verdict", "check_of", "converged_of", "found_of", "how_it_ran", "is_pick",
            "measures_of", "near_of", "time_note", "no_difference_line", "number_text", "pick_line", "pick_state", "range90_of",
            "read_on_goal", "rule_note", "rule_note_of", "rule_of", "rule_words", "traded_elapsed", "tried_of", "why_keep",
            "why_not_search", "with_ranges", "withhold", "withhold_results"]
@@ -914,6 +914,14 @@ def _used(root: Path, entry: dict[str, Any], what: str) -> dict[str, Any]:
             "decision": entry.get("decision"), "line": line, "roles": entry["roles"], "comparison": entry.get("comparison"),
             "seeds": entry.get("seeds"), "reads": entry.get("reads"),
             "at": entry.get("finished_at") or entry.get("started_at")}
+
+
+def is_pick(document: dict[str, Any] | None) -> bool:
+    """Whether a verdict document (or the page's `final`) is a pick's check: by the pick's own marks, its
+    `numbers_from` naming the role of the measure the answer is read on, or the pick it checks (`pick`),
+    as `EK.isPick` reads them on the page. Never by `measures`, which every finished document lists."""
+    document = document or {}
+    return "role" in (document.get("numbers_from") or {}) or document.get("pick") is not None
 
 
 def pick_state(root: Path, run_dir: Path, study: Any, job: dict[str, Any], what: str = "settings") -> dict[str, Any]:
