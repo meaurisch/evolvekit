@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Quiet states of the strip</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#A84400}a:hover{color:#1A1218}
+.ek{--page:#FDFBFC;--panel:#F5EEF2;--raised:#FFFFFF;--ink1:#1A1218;--ink2:#5E525A;--ink3:#73666E;--rule:#E2D7DD;--edge:#8C7F87;--accent:#FF8A3D;--aink:#A84400;--aline:#C65300;--band:#FFE8D9;--good:#1D6B40;--warn:#7A5400;--warn-t:#FDF0CF;--crit:#B02A2A;--crit-t:#FBE6DF;--seg:#1A1218;--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:100%;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek p{margin:0}
+.ek button{font-family:inherit}
+.main{max-width:1280px;margin:0 auto;padding:32px 32px 48px;display:flex;flex-direction:column;gap:14px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.h1{font:400 32px/38px var(--serif)}
+.ttl{font:400 24px/30px var(--serif)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.cap{display:flex;align-items:baseline;gap:12px;margin-top:22px}
+.capn{font:400 19px/24px var(--serif)}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 15px/20px var(--sans);min-height:44px;padding:0 18px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--ink1);color:var(--page)}
+.tag{display:inline-flex;align-items:center;font:700 12px/16px var(--sans);border:1.5px solid currentColor;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.strip{background:var(--panel);border-radius:12px;padding:20px 24px 16px;display:flex;flex-direction:column;gap:16px}
+.strip.w{background:var(--warn-t)}
+.strip.c{background:var(--crit-t)}
+.srow{display:flex;align-items:center;gap:14px}
+.sp{flex:1}
+.pulse{width:12px;height:12px;border-radius:99px;background:var(--accent);box-shadow:0 0 0 5px var(--band);flex:none}
+.calm{width:12px;height:12px;border-radius:99px;border:2.5px solid var(--aline);flex:none}
+.mark{width:28px;height:28px;border-radius:99px;display:grid;place-items:center;font:800 15px/1 var(--sans);flex:none}
+.reads{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.reads.r3{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1fr)}
+.reads>div{padding:0 24px;border-left:1px solid rgba(26,18,24,.14);display:flex;flex-direction:column;gap:2px;align-items:flex-start;min-width:0}
+.reads>div:first-child{padding-left:0;border-left:0}
+.big{font:400 38px/44px var(--serif);white-space:nowrap}
+.of{font:400 20px/24px var(--serif);color:var(--ink2)}
+.meter{height:8px;border-radius:99px;background:rgba(26,18,24,.12);position:relative;overflow:hidden;width:100%;margin:10px 0 4px}
+.meter i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--accent)}
+.meter b{position:absolute;top:0;bottom:0;width:2px;background:var(--ink1)}
+.tl{position:relative;height:84px}
+.tl .rider{position:absolute;left:0;top:0;width:100%;height:36px;overflow:visible}
+.tl .rider path{fill:none;stroke:var(--aline);stroke-width:2.5;vector-effect:non-scaling-stroke}
+.rdot{position:absolute;width:14px;height:14px;border-radius:99px;background:var(--accent);border:2px solid var(--ink1);transform:translate(-50%,-50%)}
+.seg{position:absolute;top:44px;height:18px;border-radius:3px;font:600 11px/18px var(--mono);text-align:center;overflow:hidden}
+.seg.d{background:var(--seg);color:var(--page)}
+.seg.cur{border:1.5px solid var(--aline);background:var(--page)}
+.seg.cur i{position:absolute;left:0;top:0;bottom:0;background:var(--accent)}
+.seg.f{border:1.5px dashed var(--edge)}
+.seg.gh{border:1.5px dashed rgba(26,18,24,.22)}
+.seg.fc{border:1.5px solid var(--aline);background:repeating-linear-gradient(135deg,var(--band) 0 4px,transparent 4px 8px)}
+.seg.sil{background:repeating-linear-gradient(135deg,var(--warn) 0 3px,transparent 3px 6px);border-radius:0}
+.eband{position:absolute;top:38px;height:30px;background:var(--band);border-radius:4px}
+.nowl{position:absolute;top:30px;height:42px;width:2px;background:var(--ink1);transform:translateX(-1px)}
+.lastl{position:absolute;top:30px;height:42px;width:0;border-left:2px dashed var(--warn);transform:translateX(-1px)}
+.cut{position:absolute;top:34px;width:14px;height:38px;transform:translateX(-7px)}
+.tlab{position:absolute;top:68px;font:500 12px/16px var(--mono);color:var(--ink2);white-space:nowrap}
+</style>
+</helmet>
+<div class="ek">
+<main class="main">
+<div><div class="kick">Study · started Mon 20:00 · Delivery tours, spring cases</div><h1 class="h1">When nothing moves</h1><div class="sm">One strip, three states. Each comes from the run's own heartbeat; the page adds no rule.</div></div>
+
+<div class="cap"><span class="capn">1 · Slow, not stuck</span><span class="sm">Nothing finished for a while; every run within its limit.</span></div>
+<section class="strip" aria-label="Where the study is: quiet but fine">
+<div class="srow"><span class="calm" aria-hidden="true"></span><span class="kick" style="color:var(--ink1)">Searching · quiet, and that is fine</span><span class="sp"></span><button class="btn">Stop</button></div>
+<div class="reads">
+<div><span class="lab">Now</span><span class="big">Round 6 <span class="of">of 14</span></span><span class="sm">58 of 144 runs done</span></div>
+<div><span class="lab">Quiet for</span><span class="big">6 min</span><span class="sm">a run usually takes 3 min</span></div>
+<div><span class="lab">Longest run</span><span class="big">4:50 <span class="of">of 5:00</span></span><div class="meter" aria-hidden="true"><i style="width:96.7%"></i><b style="left:60%"></b></div><span class="xs">3 runs going · line: usual length</span></div>
+<div><span class="lab">Ends</span><span class="big">Tue 13:55</span><span class="sm">give or take 50 min</span></div>
+</div>
+<div class="tl" role="img" aria-label="Timeline unchanged: round 6 running, ends Tue 13:55 give or take 50 min.">
+<svg class="rider" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><path d="M0,34 H7.37 V24.5 H16.32 V13.5 H31.42 V4 H38.58"></path></svg>
+<span class="rdot" style="left:38.58%;top:4px"></span>
+<span class="eband" style="left:89.6%;width:8.74%"></span>
+<span class="seg d" style="left:0%;width:7.64%">1</span><span class="seg d" style="left:7.89%;width:7.65%">2</span><span class="seg d" style="left:15.79%;width:7.64%">3</span><span class="seg d" style="left:23.68%;width:7.65%">4</span><span class="seg d" style="left:31.58%;width:4.49%">5</span>
+<span class="seg cur" style="left:36.32%;width:5.64%"><i style="width:40%"></i></span>
+<span class="seg f" style="left:42.21%;width:5.59%"></span><span class="seg f" style="left:48.05%;width:5.65%"></span><span class="seg f" style="left:53.95%;width:5.64%"></span><span class="seg f" style="left:59.84%;width:5.65%"></span><span class="seg f" style="left:65.74%;width:5.59%"></span><span class="seg f" style="left:71.58%;width:5.64%"></span><span class="seg f" style="left:77.47%;width:5.65%"></span><span class="seg f" style="left:83.37%;width:5.64%"></span>
+<span class="seg fc" style="left:89.26%;width:4.58%"></span>
+<span class="nowl" style="left:38.58%"></span>
+<span class="tlab" style="left:0">Mon 20:00</span>
+<span class="tlab" style="left:38.58%;transform:translateX(-50%);color:var(--ink1);font-weight:600">now</span>
+<span class="tlab" style="right:0;color:var(--ink1);font-weight:600">Tue 13:55 ± 50 min</span>
+</div>
+</section>
+
+<div class="cap"><span class="capn">2 · No sign of life</span><span class="sm">Still open here, but silent far longer than it should be.</span></div>
+<section class="strip w" aria-label="Where the study is: no sign of life">
+<div class="srow">
+<span class="mark" style="background:var(--warn);color:var(--warn-t)" aria-hidden="true">!</span>
+<div><div class="kick" style="color:var(--warn)">No sign of life · last report 02:56</div><div class="ttl">It may be stuck in round 6</div></div>
+<span class="sp"></span><button class="btn p">Stop it and continue where it stopped</button><button class="btn">Keep waiting</button>
+</div>
+<div class="reads">
+<div><span class="lab">Silent for</span><span class="big">14 min</span><span class="sm">it reports every 10 s</span></div>
+<div><span class="lab">One run</span><span class="big">9 min</span><span class="sm">past its 5 min limit</span></div>
+<div><span class="lab">Ends</span><span class="big" style="color:var(--ink2)">Not known</span><span class="sm">while it is quiet</span></div>
+<div><span class="lab">Kept so far</span><span class="big">5 <span class="of">rounds</span></span><span class="sm">60 combinations, the best so far</span></div>
+</div>
+<div class="tl" role="img" aria-label="Timeline: rounds 1 to 5 done, round 6 frozen since the last report at 02:56, 14 minutes of silence; the rest greyed, end not known.">
+<svg class="rider" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><path d="M0,34 H7.37 V24.5 H16.32 V13.5 H31.42 V4 H36.47"></path></svg>
+<span class="rdot" style="left:36.47%;top:4px"></span>
+<span class="seg d" style="left:0%;width:7.64%">1</span><span class="seg d" style="left:7.89%;width:7.65%">2</span><span class="seg d" style="left:15.79%;width:7.64%">3</span><span class="seg d" style="left:23.68%;width:7.65%">4</span><span class="seg d" style="left:31.58%;width:4.49%">5</span>
+<span class="seg cur" style="left:36.32%;width:5.64%;border-color:var(--warn)"><i style="width:3%;background:var(--warn)"></i></span>
+<span class="seg sil" style="left:36.47%;width:1.27%"></span>
+<span class="seg gh" style="left:42.21%;width:5.59%"></span><span class="seg gh" style="left:48.05%;width:5.65%"></span><span class="seg gh" style="left:53.95%;width:5.64%"></span><span class="seg gh" style="left:59.84%;width:5.65%"></span><span class="seg gh" style="left:65.74%;width:5.59%"></span><span class="seg gh" style="left:71.58%;width:5.64%"></span><span class="seg gh" style="left:77.47%;width:5.65%"></span><span class="seg gh" style="left:83.37%;width:5.64%"></span><span class="seg gh" style="left:89.26%;width:4.58%"></span>
+<span class="lastl" style="left:36.47%"></span>
+<span class="nowl" style="left:37.74%"></span>
+<span class="tlab" style="left:0">Mon 20:00</span>
+<span class="tlab" style="left:36.47%;transform:translateX(-100%);padding-right:8px;color:var(--warn);font-weight:600">02:56</span>
+<span class="tlab" style="left:37.74%;padding-left:8px;color:var(--ink1);font-weight:600">now · 14 min silent</span>
+<span class="tlab" style="right:0">end not known</span>
+</div>
+</section>
+
+<div class="cap"><span class="capn">3 · It is gone</span><span class="sm">No longer running on this computer, and not finished.</span></div>
+<section class="strip c" aria-label="Where the study is: stopped without finishing">
+<div class="srow">
+<span class="mark" style="background:var(--crit);color:var(--crit-t)" aria-hidden="true">×</span>
+<div><div class="kick" style="color:var(--crit)">Stopped without finishing · Tue 02:56</div><div class="ttl">The search is no longer running</div></div>
+<span class="sp"></span><button class="btn p">Continue where it stopped</button><button class="btn">Run the final check now</button>
+</div>
+<div class="reads">
+<div><span class="lab">Ended in</span><span class="big">Round 6</span><span class="sm">likely a restart or sleep</span></div>
+<div><span class="lab">Nothing lost</span><span class="big">5 <span class="of">rounds kept</span></span><span class="sm">60 combinations</span></div>
+<div><span class="lab">Best so far</span><span class="big">3.8 % <span class="of">lower</span></span><span class="sm">tour length, cases it learned from</span></div>
+<div style="justify-content:center"><span class="tag" style="color:var(--aink)">Not checked yet</span></div>
+</div>
+<div class="tl" role="img" aria-label="Timeline: rounds 1 to 5 kept, round 6 cut at Tue 02:56; nothing after it.">
+<svg class="rider" viewBox="0 0 100 36" preserveAspectRatio="none" aria-hidden="true"><path d="M0,34 H7.37 V24.5 H16.32 V13.5 H31.42 V4 H36.47"></path></svg>
+<span class="rdot" style="left:36.47%;top:4px"></span>
+<span class="seg d" style="left:0%;width:7.64%">1</span><span class="seg d" style="left:7.89%;width:7.65%">2</span><span class="seg d" style="left:15.79%;width:7.64%">3</span><span class="seg d" style="left:23.68%;width:7.65%">4</span><span class="seg d" style="left:31.58%;width:4.49%">5</span>
+<span class="seg gh" style="left:36.32%;width:5.64%"></span>
+<svg class="cut" style="left:36.47%" viewBox="0 0 14 38" aria-hidden="true"><path d="M7 0 L2 8 L12 16 L2 24 L12 32 L7 38" fill="none" stroke="#B02A2A" stroke-width="2.5" stroke-linejoin="round"></path></svg>
+<span class="seg gh" style="left:42.21%;width:5.59%;opacity:.5"></span><span class="seg gh" style="left:48.05%;width:5.65%;opacity:.5"></span><span class="seg gh" style="left:53.95%;width:5.64%;opacity:.5"></span><span class="seg gh" style="left:59.84%;width:5.65%;opacity:.5"></span><span class="seg gh" style="left:65.74%;width:5.59%;opacity:.5"></span><span class="seg gh" style="left:71.58%;width:5.64%;opacity:.5"></span><span class="seg gh" style="left:77.47%;width:5.65%;opacity:.5"></span><span class="seg gh" style="left:83.37%;width:5.64%;opacity:.5"></span><span class="seg gh" style="left:89.26%;width:4.58%;opacity:.5"></span>
+<span class="tlab" style="left:0">Mon 20:00</span>
+<span class="tlab" style="left:36.47%;transform:translateX(-50%);color:var(--crit);font-weight:600">stopped 02:56</span>
+</div>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1320}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -13,3 +13,6 @@ examples/pyvrp/instance-3000-*.json
 # python tasks.py dist: the app folder, its zip and the PyVRP zip; PyInstaller work files.
 /dist/
 /build/
+
+# make_screenshots.py photographs here first; a run that was killed may leave it
+docs/app/.taking-*/

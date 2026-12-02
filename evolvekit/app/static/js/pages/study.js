@@ -1,69 +1,175 @@
 /* evolvekit app: the Study page — searching, then the verdict.
-   A status strip (a live region) says the study's one answer right now and
-   turns into the verdict once the final check decides. Below it three linked
-   views, Tries · Cases · Settings, with hover cards and one chosen
-   combination carried across them. Then: hand it over, what next, the
-   details, and the study's runs one click away. Nothing says "use it" before
-   the final check's decision is "use". */
+   This file is the controller: the page's state (`EK.study.st`), loading and
+   polling, the header, the notices, the tabs and their redrawing, the actions,
+   the study's runs one click away, and what more than one part of the page asks
+   about the run (`EK.study.isLive`, `decisionOf`, `goalOf`, …). The page is the
+   header, the notices, the strip, (under it) an earlier run's use, (per kind of case) the group chips, the tabs
+   and the tab's body. The parts are in files of their own, and all of them share
+   the one object `EK.study`:
+   study-strip.js     the status strip, whole on Overview, compact elsewhere
+   study-overview.js  Overview
+   study-table.js     Combinations, and what is picked
+   study-run.js       The run
+   study-views.js     Settings · Cases · Code, the plots' hover cards and keys
+   study-drawer.js    one combination in full, in a drawer
+   study-pair.js      two of them side by side, in a drawer
+   Nothing says "use it" before the final check's decision is "use". */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
-  var st = null;
+  var S = (EK.study = EK.study || {});
+  S.st = null;
 
   function render(main, slug, query, gen) {
-    st = { slug: slug, gen: gen, run: query.run || "", view: ["tries", "cases", "settings", "code"].indexOf(query.view) >= 0 ? query.view : "tries",
-      chosen: null, chosenSet: false, doc: null, h: null, status: null, results: null, tries: null, hover: null, lastStrip: "", lastPlot: "", phase: null,
-      showAllSettings: false, openRuns: query.runs === "1", group: query.group || "" };
-    // Everything at once: the study, its harness and the run (status, tries, results) in one round.
+    S.st = { slug: slug, gen: gen, run: query.run || "", view: "overview",
+      picks: [], table: S.newTable(query), doc: null, h: null, status: null, results: null, tries: null, combos: null, hover: null, lastStrip: "", lastPlot: "", slots: null, phase: null,
+      showAllSettings: false, openNotes: {}, openRuns: query.runs === "1", group: query.group || "" };
+    S.st.toOpen = S.st.table.open;
+    // Everything at once: the study, its harness and the run (status, tries, results, combinations) in one round.
     return Promise.all([EK.get(EK.studyPath(slug)), EK.get(EK.studyPath(slug, "/harness")), load(true).catch(function () { return "no run"; })]).then(function (r) {
       if (!EK.isCurrent(gen)) return;
-      st.doc = r[0]; st.h = r[1];
-      if (r[2] === "no run" || !st.doc.runs || !st.doc.runs.length) { location.replace(((st.doc.study.step || 1) >= 4 ? "#/setup/" : "#/start/") + EK.q(slug)); return; }
-      if (viewKeys().indexOf(st.view) < 0) st.view = st.view === "settings" || st.view === "code" ? viewKeys()[2] : "tries";
+      S.st.doc = r[0]; S.st.h = r[1];
+      if (r[2] === "no run" || !S.st.doc.runs || !S.st.doc.runs.length) { location.replace(((S.st.doc.study.step || 1) >= 4 ? "#/setup/" : "#/start/") + EK.q(slug)); return; }
+      S.st.view = viewOf(query.view);
+      settleTable(S.st);
       return Promise.resolve().then(function () {
         if (!EK.isCurrent(gen)) return;
-        EK.hoverEscape = hoverEscape;
-        EK.onStudyChanged = function () { load().then(function () { if (EK.isCurrent(gen)) update(main); }); };
+        EK.hoverEscape = escape;
+        EK.onStudyChanged = function () { load().then(function () { if (EK.isCurrent(gen)) whenFree(update); }); };
+        watchPresses(main);
         draw(main);
-        if (st.openRuns) runsDrawer();
+        if (S.st.openRuns) runsDrawer();
+        S.st.at = location.hash;
+        if (query.state || query.why || query.sort || query.n) keepAddress();  // without what the run does not have
+        openAsked();
         // A live run's progress every 2.5 s; live or not, the study's runs as often as the runs route
         // says (`poll_s`: 5 s while a run is live, 10 s when none is): a run started elsewhere (a
         // bake-off from the terminal) or a run that ended shows here without a reload.
-        st.runsAt = Date.now() + runsDelay(null, isLive());
-        EK.every(2500, function () {
-          if (!st.status) return;
-          if (isLive()) load().then(function () { if (EK.isCurrent(gen)) update(main); }).catch(function () { /* the next poll tries again */ });
-          if (Date.now() + 1250 >= st.runsAt) watchRuns();  // the beat nearest the time the route asked for
-        });
+        S.st.runsAt = performance.now() + runsDelay(null, isLive());
+        EK.every(2500, beat);
         window.addEventListener("resize", onResize);
       });
     });
   }
   var resizeTimer = null;
   function onResize() {
-    if (!st || !EK.isCurrent(st.gen)) { window.removeEventListener("resize", onResize); return; }
+    if (!S.st || !EK.isCurrent(S.st.gen)) { window.removeEventListener("resize", onResize); return; }
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(function () { st.lastPlot = ""; drawView(); }, 150);
+    resizeTimer = setTimeout(function () { whenFree(function () { S.hoverEscape(); S.st.lastPlot = ""; drawStrip(); drawView(); }); }, 150);
   }
-  function isLive() { var p = st.status.phase; return p === "queued" || p === "starting" || p === "search" || p === "check"; }
-  /** What a stopped run per kind of case says under its strip: it starts again (D37). */
-  var PER_GROUP_STOPPED = "A run per kind of case cannot carry on yet: start the study again.";
-  /** The phases in which no run is live, so "Compare branches" is offered on a code study. */
-  var BRANCHES_WHEN = ["done", "stopped", "failed"];
-  /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips). */
-  function runQ() {
-    var q = [];
+  var POLL_MS = 30000, POLL_MOST = 240000;
+  /** One ask at a time of a kind ("poll", "runs"), `{at, signal, over}`; null while the one before is still out. One that has
+      not answered for 30 s is given up: what it still asks for is let go, and the next one has twice the time (240 s at most),
+      so that a slow server is shown; one that answers within 30 s has 30 s again. `anew` lets the one that is out go at once.
+      The times are the page's own, which a clock that is set back does not stop. */
+  function askOf(st, kind, anew) {
+    var now = performance.now(), all = st.asks || (st.asks = {}), of = all[kind] || (all[kind] = { out: null, limit: POLL_MS });
+    if (of.out) {
+      if (!anew && now - of.out.at < of.limit) return null;
+      of.out.control.abort();
+      if (!anew) of.limit = Math.min(of.limit * 2, POLL_MOST);
+    }
+    var control = new AbortController(), mine = of.out = { at: now, control: control, signal: control.signal };
+    mine.over = function () {
+      if (of.out !== mine) return;
+      of.out = null;
+      if (performance.now() - now < POLL_MS) of.limit = POLL_MS;
+    };
+    return mine;
+  }
+  /** What is asked for now, if anything: the whole of a run that goes, or whose results are owed; of one that is over the
+      combinations alone, when they are owed; what had come of a poll that is given up lands. Whatever a poll does, the runs
+      are asked for. */
+  function beat() {
+    var st = S.st, now = performance.now();
+    if (!st.status) return;
+    var poll = isLive() || st.owed ? load.bind(null, false) : st.rowsOwed && now >= st.rowsAt ? loadRows : null, mine = poll && askOf(st, "poll");
+    if (mine) {
+      new Promise(function (answer) { answer(poll({ signal: mine.signal })); })
+        .then(function () { mine.over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, mine.over)  // the next poll tries again
+        .catch(function (err) { console.error(err); });
+    }
+    if (now + 1250 >= st.runsAt) watchRuns();  // the beat nearest the time the route asked for
+  }
+  /** The drawer the address asked for (`n=`), once the combinations are there, or that there is no such combination. */
+  function openAsked() {
+    if (!S.st.combos) return;
+    var n = S.st.toOpen, row = n != null ? S.table.rowOfNumber(S.st.combos, n) : null;
+    S.st.toOpen = null;
+    if (row) S.comboDrawer(row.id);
+    if (S.st.lost != null) { EK.toast("error", S.notHere(S.st.lost)); S.st.lost = null; }
+  }
+  /** Escape: the popover that is open, else a plot's card; whether there was one. */
+  function escape() {
+    var drawer = document.getElementById("drawer");
+    if (!(drawer && drawer.contains(document.activeElement)) && S.closePop()) return true;
+    return S.hoverEscape();
+  }
+  function isLive() { return goes(S.st.status.phase); }
+  /** Where on the timeline a silent run last reported: what is drawn of it ends there; null of any other run. */
+  function silentAt() { var life = S.st.status.life || {}; return isLive() && life.note === "silent" ? life.last_s : null; }
+  /** Whether a run in this phase goes, or waits for its turn. */
+  function goes(phase) {
+    return phase === "queued" || phase === "starting" || phase === "search" || phase === "check";
+  }
+  /** `?run=` of the run shown and, on a per-group run, `&group=` of the group picked (its chips), or of `kind`; `of` is the
+      page's state that is meant, when another page may be shown by now. */
+  function runQ(kind, of) {
+    var q = [], st = of || S.st, group = kind || st.group;
     if (st.run) q.push("run=" + EK.q(st.run));
-    if (st.group) q.push("group=" + EK.q(st.group));
+    if (group) q.push("group=" + EK.q(group));
     return q.length ? "?" + q.join("&") : "";
   }
-  /** `&group=` for a link that already says `?run=`: the group picked, on a per-group run. */
-  function groupQ() { return st.group ? "&group=" + EK.q(st.group) : ""; }
+  /** `&group=` for a link that already says `?run=`: the group that is shown, on a per-group run, also when none was picked
+      (the run goes on to another meanwhile, and every group has a combination of each number); or `kind`. */
+  function groupQ(kind) {
+    var group = kind == null ? S.kindShown() || S.st.group : kind;
+    return group ? "&group=" + EK.q(group) : "";
+  }
   /** A per-group run's own words (the results' `per_group`): the group shown, the run's decision,
       line and advice, and each group's line; null for any other run. */
-  function perGroup() { return (st.results && st.results.per_group) || null; }
-  /** The three views: a code study's third is Code (what each combination changed), else Settings. */
-  function viewKeys() { return ["tries", "cases", isCode() ? "code" : "settings"]; }
+  function perGroup() { return (!unread() && S.st.results && S.st.results.per_group) || null; }
+  /** The run is over and its results have not arrived: those on the page, if any, are of the search, and answer nothing. */
+  function unread() { return !!S.st.owed && !isLive(); }
+  /** The results of what is shown; empty while they have not arrived, and where there are none. */
+  function resultsNow() { return (!unread() && S.st.results) || {}; }
+  /** The results' `final`: what the final check found; empty before there is one, and while it is not read. */
+  function finalOf() { return resultsNow().final || {}; }
+  /** The tabs, in their order: Combinations but on a bake-off, which has no search; a code study has Code (what each
+      combination changed) in place of Settings; Trade-off only with two or more goals, AI only when the study uses AI help
+      (`spent`). */
+  function viewKeys() {
+    var goals = ((S.st.doc.study.goal || {}).levels || []).length;
+    return ["overview"].concat(isBakeoff() ? [] : ["combinations"], [isCode() ? "code" : "settings", "cases", "run"], goals >= 2 ? ["tradeoff"] : [], S.st.status.spent ? ["ai"] : []);
+  }
+  /** The tab an address asks for (`?view=`): Settings and Code are one place, and any other unknown one (the old `tries`) is Overview. */
+  function viewOf(asked) {
+    var keys = viewKeys();
+    if (asked === "settings" || asked === "code") return isCode() ? "code" : "settings";
+    return keys.indexOf(asked) >= 0 ? asked : "overview";
+  }
+  /** The page's own address with these keys besides the run and the group (`groupQ`'s), the empty ones left out. */
+  function linkTo(keys, kind) {
+    return "#/study/" + EK.q(S.st.slug) + "?run=" + EK.q(S.st.run) + Object.keys(keys).filter(function (k) { return keys[k] != null && keys[k] !== ""; })
+      .map(function (k) { return "&" + k + "=" + EK.q(keys[k]); }).join("") + groupQ(kind);
+  }
+  /** The address of what is on screen: the run, the tab, the table's own keys (`state`, `why`, `sort`, `n`) and the group that
+      was picked; without one it follows the run, but where it names a combination, which is the shown group's. */
+  function address() {
+    var keys = S.tableKeys();
+    return linkTo(Object.assign({ view: S.st.view }, keys), keys.n == null ? S.st.group : S.st.group || null);
+  }
+  function keepAddress() {
+    history.replaceState(null, "", location.pathname + location.search + address());
+    S.st.at = location.hash;
+  }
+  /** The drawer of a combination is open (its number), or closed (null): the address says so, unless the page is being left. */
+  function openIs(n) {
+    var here = location.hash === S.st.at;
+    S.st.table.open = S.st.drawerOf = n;
+    S.st.toOpen = null;
+    if (here) keepAddress();
+  }
 
   // ------------------------------------------------------------------ the study's runs, while the page is open
   /** The run to move to: the newest, when it is new and the page showed the newest before it. */
@@ -76,37 +182,39 @@
     return runs.map(function (r) { return r.id + "\u0001" + r.kind + "\u0001" + r.line + "\u0001" + ((r.branch || {}).line || ""); }).join("\u0002");
   }
   /** Ask for the study's runs as they are now; follow a new run, or bring the header, the notices and
-      an open runs drawer up to date (a run that ended, a run that started while another was shown). */
-  function watchRuns() {
-    var gen = st.gen, asked = Date.now();
+      an open runs drawer up to date (a run that ended, a run that started while another was shown). One request at a time
+      (`askOf`); `anew`: the one that is out may be of before, and goes. */
+  function watchRuns(anew) {
+    var st = S.st, gen = st.gen, mine = askOf(st, "runs", anew === true);
+    if (!mine) return Promise.resolve();
+    var asked = mine.at;
     st.runsAt = asked + runsDelay(null, !!st.status && isLive());  // asked: not again before the next beat
-    return EK.get(EK.studyPath(st.slug, "/runs")).then(function (d) {
-      if (!EK.isCurrent(gen)) return;
-      st.runsAt = asked + runsDelay(d, !!st.status && isLive());
-      var old = st.doc.runs || [], fresh = d.runs || [];
-      var to = newerRun(old, fresh, st.run);
-      var said = JSON.stringify((st.doc.state || {}).earlier || null), says = JSON.stringify(d.earlier || null);
+    return new Promise(function (answer) { answer(EK.get(EK.studyPath(st.slug, "/runs"), { signal: mine.signal })); }).then(function (d) {
+      mine.over();
+      if (S.st !== st || !EK.isCurrent(gen)) return;
+      S.st.runsAt = asked + runsDelay(d, !!S.st.status && isLive());
+      var old = S.st.doc.runs || [], fresh = d.runs || [];
+      var to = newerRun(old, fresh, S.st.run);
+      var said = JSON.stringify((S.st.doc.state || {}).earlier || null), says = JSON.stringify(d.earlier || null);
       // The campaign as it is now (its line, when its runs ran): a campaign that finishes while the
       // page is open says so without a reload (fix round 1).
-      var campWas = JSON.stringify(st.doc.campaign || null), campIs = "campaign" in d ? JSON.stringify(d.campaign || null) : campWas;
-      st.doc.runs = fresh;
-      if ("earlier" in d) st.doc.state = Object.assign({}, st.doc.state, { earlier: d.earlier || null });
+      var campWas = JSON.stringify(S.st.doc.campaign || null), campIs = "campaign" in d ? JSON.stringify(d.campaign || null) : campWas;
+      S.st.doc.runs = fresh;
+      if ("earlier" in d) S.st.doc.state = Object.assign({}, S.st.doc.state, { earlier: d.earlier || null });
       if ("campaign" in d) {
-        st.doc.campaign = d.campaign || null;
-        st.doc.state = Object.assign({}, st.doc.state, { campaign: d.campaign || null });
+        S.st.doc.campaign = d.campaign || null;
+        S.st.doc.state = Object.assign({}, S.st.doc.state, { campaign: d.campaign || null });
       }
-      if (to) { follow(to); return; }
-      if (campIs !== campWas) {
-        var slot = document.getElementById("strip-slot");
-        if (slot && st.status) { var sh = String(statusStrip()); if (sh !== st.lastStrip) { slot.innerHTML = sh; st.lastStrip = sh; } }
-      }
-      if (runsKey(old) === runsKey(fresh) && said === says && campIs === campWas) return;
-      var head = document.getElementById("study-head");
-      if (head) head.innerHTML = String(header());
-      var n = document.getElementById("study-notices");
-      if (n) { var nh = String(notices()); n.innerHTML = nh; st.lastNotices = nh; }
-      if (EK.drawerKind() === "runs") EK.refreshDrawer({ body: runsBody() });
-    }).catch(function () { /* the next poll tries again */ });
+      if (!to && runsKey(old) === runsKey(fresh) && said === says && campIs === campWas) return;
+      whenFree(function () {
+        if (to) { follow(to); return; }
+        if (campIs !== campWas) drawStrip();
+        drawHead();
+        drawNotices();
+        drawEarlier();
+        if (EK.drawerKind() === "runs") EK.refreshDrawer({ body: runsBody() });
+      });
+    }).catch(function () { mine.over(); /* the next poll tries again */ });
   }
   /** How long until the runs route is asked again, in ms: its own `poll_s` (5 while a run of the study
       is live, 10 when none is); before its first answer, the page's guess from the run it shows. */
@@ -118,52 +226,122 @@
   function follow(run) {
     EK._moveFocus = false;
     EK.toast("done", "A new run of this study started: showing it");
-    location.replace(location.pathname + location.search + EK.studyHref(st.slug, run));
+    location.replace(location.pathname + location.search + EK.studyHref(S.st.slug, run));
   }
 
-  /** The run's status, tries and results, asked for together. While the search runs, the results wait. */
-  function load(first) {
-    var wantResults = first || !st.status || ["done", "stopped", "failed", "check"].indexOf(st.status.phase) >= 0;
-    return Promise.all([
-      EK.get(EK.studyPath(st.slug, "/status" + runQ())),
-      EK.get(EK.studyPath(st.slug, "/tries" + runQ())).catch(function () { return null; }),
-      wantResults ? EK.get(EK.studyPath(st.slug, "/results" + runQ())).catch(function () { return null; }) : Promise.resolve(st.results)
-    ]).then(function (r) {
+  // ------------------------------------------------------------------ loading
+  /** The run's status, tries, results and combinations, all of one kind of case: asked for together where the kind is known
+      (none, or the one that was picked); else (none was picked, or one that the server does not know) the status says which is
+      shown, and the others are asked for of that one: the run may go on to the next in between. The results at first (and for
+      another group) with the others, then after the status that wants them (`wantsResults`); the combinations again after the
+      status that says the run ended (those asked for beside it may be from before), and all four are put on the page at once. Results
+      that could not be read are owed (`st.owed`): the ones on the page stay, unless they are another group's, and
+      the next load asks again; combinations the same (`st.rowsOwed`). A 409 is an answer: there are none (no kind of case has begun), until the status wants
+      them anew. An answer that comes after a later one's is dropped; of a load that is given up (`o.signal`) what had come
+      lands, when the status is among it: the rest is owed, and the tries stay. */
+  function load(first, o) {
+    var st = S.st, path = EK.studyPath(st.slug), group = st.group, before = st.status, asked = st.asked = (st.asked || 0) + 1, kind = group;
+    function results() { var q = runQ(kind, st); return EK.get(path + "/results" + q, o).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; }); }
+    function rows() { return readRows(path, runQ(kind, st), before, o); }
+    function others() {
+      return [EK.get(path + "/tries" + runQ(kind, st), o).catch(function () { return o && o.signal && o.signal.aborted ? undefined : null; }), first ? results() : null, rows()];
+    }
+    var known = group ? groupOf(before) === group || st.groupLanded !== group : !groupOf(before);
+    var status = EK.get(path + "/status" + runQ(), o), together = known ? others() : null;
+    return status.then(function (s) {
+      var shown = groupOf(s), same = together && (!shown || shown === group);
+      kind = shown || group;
+      return Promise.all([s].concat(same ? together : others()));
+    }).then(function (r) {
+      var ended = before && goes(before.phase) && !goes(r[0].phase);
+      return Promise.all([r[0], r[1], first || !(st.owed || wantsResults(before, r[0])) ? r[2] : results(), ended ? rows() : r[3]]);
+    }).then(function (r) {
+      if (asked < st.landed) return;
+      st.landed = asked;
+      st.groupLanded = group;  // the kind that was asked for: what came may be another's, where the server knows none of that name
+      if (r[2]) {
+        st.owed = !!r[2].owed;
+        st.results = !r[2].owed ? r[2].doc : groupOf(st.status) === groupOf(r[0]) ? st.results : null;
+      }
+      var same = groupOf(st.status) === groupOf(r[0]);
+      // Another kind of case than the one that was shown: what was picked of that one is let go.
+      if (st.status && !same) {
+        st.picks = [];
+        st.paramOrder = null;
+        st.moved = true;
+        if (st.table) st.table.page = 1;
+      }
       st.status = r[0];
+      if (st.waiting && st.waiting !== (r[0].life || {}).note) st.waiting = null;
       if (!st.run) st.run = r[0].run;
-      st.tries = r[1];
+      if (r[1] !== undefined || !same) st.tries = r[1] || null;
       if (st.tries && st.tries.cases) EK.caseNames(st.tries.cases);
-      st.results = r[2];
-      if (!st.chosenSet && st.results && st.results.best_id && st.status.phase !== "search") { st.chosen = st.results.best_id; }
+      st.rowsTries = 0;
+      landRows(st, r[3], same);
     });
   }
+  function groupOf(s) { return ((s || {}).group || {}).name || ""; }
+  /** The combinations' document: `{doc}` (none on a bake-off, and where the answer is a 409), or `{owed}`. */
+  function readRows(path, q, status, o) {
+    if (status && (status.bakeoff_refs || []).length) return Promise.resolve({ doc: null });
+    return EK.get(path + "/combinations" + q, o).then(function (d) { return { doc: d }; }, function (err) { return err && err.status === 409 ? { doc: null } : { owed: true }; });
+  }
+  /** Put what came of it on the page: one that is owed leaves the one there (of the `same` group), and is asked for again
+      ever later. What the address asked for is held against the first that came, and against another group's; where there
+      are none, the drawer it asked for is let go. */
+  var RETRY_MS = [2500, 5000, 10000, 30000];
+  function landRows(st, found, same) {
+    st.rowsOwed = !!found.owed;
+    st.combos = !found.owed ? found.doc : same ? st.combos : null;
+    st.rowsTries = found.owed ? (st.rowsTries || 0) + 1 : 0;
+    st.rowsAt = performance.now() + RETRY_MS[Math.max(0, Math.min(st.rowsTries, RETRY_MS.length) - 1)];
+    if (!st.combos && !st.rowsOwed && st.drawerOf == null) {
+      st.toOpen = null;
+      if (st.table) st.table.open = null;
+    }
+    settleTable(st);
+  }
+  /** Hold what the address asked for against the document (the study, which says what its columns are, is there too). */
+  function settleTable(st) {
+    if (!st.doc || !st.combos || st.tableOf === groupOf(st.status)) return;
+    st.tableOf = groupOf(st.status);
+    S.reconcileTable();
+  }
+  /** The combinations alone, of a run that is over; what another load asked for meanwhile is newer. */
+  function loadRows(o) {
+    var st = S.st, group = st.group, asked = st.asked = (st.asked || 0) + 1;
+    return readRows(EK.studyPath(st.slug), runQ(groupOf(st.status)), st.status, o).then(function (found) {
+      if (S.st === st && EK.isCurrent(st.gen) && st.group === group && st.asked === asked) landRows(st, found, true);
+    });
+  }
+  /** Whether the results are fetched again, from the status before and the new one: always while the final check
+      runs and once the run has ended; while it searches when the phase, the round, the group shown or the group that is searched changed. */
+  function wantsResults(before, after) {
+    if (!before || ["done", "stopped", "failed", "check"].indexOf(after.phase) >= 0) return true;
+    function where(s) { var r = s.rounds || {}, g = s.group || {}; return JSON.stringify([s.phase, r.done, r.current, g.name, g.current]); }
+    return where(before) !== where(after);
+  }
 
-  // ------------------------------------------------------------------ what the strip says
+  // ------------------------------------------------------------------ what more than one part of the page asks
   function decisionOf() {
-    var f = (st.results && st.results.final) || {};
-    if (st.status.phase !== "done") return null;
+    var f = finalOf();
+    if (S.st.status.phase !== "done" || unread() || !S.st.results) return null;
     if (f.state === "skipped") return "skipped";
     if (f.state === "stopped") return "stopped";
     if (f.state === "missing") return "missing";
     return f.decision || (f.state === "confirmed" ? "use" : f.state === "worse" ? "worse" : f.state === "single" ? "single" : "keep");
   }
-  function cardState() {
-    var s = st.status, d = decisionOf(), f = (st.results && st.results.final) || {};
-    var kind = s.phase === "done" ? "finished" : s.phase === "queued" ? "queued" : s.phase === "failed" ? "failed" : s.phase === "stopped" ? "stopped" : "running";
-    return { kind: kind, phase: s.phase, decision: d, rounds: s.rounds, continued: /again|on, with more time/.test(s.sentence || ""),
-      check_stopped: d === "stopped" || (s.phase === "stopped" && f.state === "stopped"), what: whatOf() };
-  }
   function whatOf() {
     if (isCode()) return "code";
-    return Object.keys((st.doc.study.vary || {}).data || {}).length && !Object.keys((st.doc.study.vary || {}).settings || {}).length ? "data" : "settings";
+    return Object.keys((S.st.doc.study.vary || {}).data || {}).length && !Object.keys((S.st.doc.study.vary || {}).settings || {}).length ? "data" : "settings";
   }
   /** A code study (vary.code): its runs can compare branches; a bake-off run has its branches side by side. */
-  function isCode() { return !!(st.doc.study.vary || {}).code; }
-  function isBakeoff() { return !!(st.status && st.status.bakeoff_refs && st.status.bakeoff_refs.length); }
-  function branchCount() { return EK.plural(st.status.bakeoff_refs.length, "branch", "branches"); }
+  function isCode() { return !!(S.st.doc.study.vary || {}).code; }
+  function isBakeoff() { return !!(S.st.status && S.st.status.bakeoff_refs && S.st.status.bakeoff_refs.length); }
   function heldCount() {
-    var g = st.status && st.status.group;  // a per-group run: the group shown holds back its own cases
+    var g = S.st.status && S.st.status.group;  // a per-group run: the group shown holds back its own cases
     if (g && g.cases) return g.cases.test;
+<<<<<<< HEAD
     return ((st.doc.study.cases || {}).test || []).length;
   }
   function roundWord() {
@@ -335,115 +513,89 @@
     if (!best || best.id === t.base) return "";
     var ago = Math.max(0, t.now_h - best.h);
     return "Found " + (ago < 1 ? Math.max(1, Math.round(ago * 60)) + " min" : EK.hours(ago)) + " ago, on the " + EK.plural(t.cases.length, "study case") + ".";
+=======
+    return ((S.st.doc.study.cases || {}).test || []).length;
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
   }
   function settingsText() {
-    return fetch(EK.studyPath(st.slug, "/download/settings_json?run=" + EK.q(st.run) + groupQ()), { headers: { "X-Evolvekit-Token": EK._token } })
+    return fetch(EK.studyPath(S.st.slug, "/download/settings_json?run=" + EK.q(S.st.run) + groupQ()), { headers: { "X-Evolvekit-Token": EK._token } })
       .then(function (r) { if (!r.ok) throw new Error("The settings file could not be read"); return r.text(); });
   }
-  function goalOf() { return (st.results && st.results.goal) || (st.status && st.status.goal) || null; }
-  function hasExport(name) { return ((st.results && st.results.downloads) || []).some(function (d) { return d.name === name; }); }
-
-  function statusStrip() {
-    var x = strip(), acc = x.tone === "accent", phone = EK.isPhone();
-    var tl = timeline();
-    if (x.stoppedAt) tl.stoppedAt = (tl.done || 0) + 1;
-    var w = phone ? Math.max(280, window.innerWidth - 64) : 440;
-    var vis = x.right === "timeline" ? EK.runTimeline(Object.assign({ width: w }, tl))
-      : x.right === "both" ? html`${EK.runTimeline(Object.assign({ width: w }, tl))}<div style="height:8px"></div>${EK.rangeStrip(x.range, { width: w })}`
-      : x.range ? EK.rangeStrip(x.range, { width: w, onAccent: acc }) : "";
-    var acts = x.acts.map(function (a) { return EK.button(a.text, Object.assign({ kind: "primary", onAccent: acc }, a)); });
-    var rule = x.rule ? html`<p class="type-small strip-rule${acc ? "" : " ink-2"}">${st.results && st.results.final && st.results.final.posterior === false ? "The rule: use it at a 90 % chance or better, worst within 1 %." : "The rule: use it at a 95 % chance or better."} ${EK.link("Why", { act: "why", cls: acc ? "on-accent-link" : "" })}</p>` : "";
-    var facts = liveFacts(st.status).concat(runFacts());
-    var factLine = facts.length ? html`<div class="strip-facts${acc ? "" : " ink-2"}">${facts.map(function (f) { return html`<span>${f}</span>`; })}</div>` : "";
-    return html`<section class="status-strip${acc ? " is-accent" : ""}" aria-label="Status" aria-live="polite" aria-atomic="true">
-      <div class="strip-main">${EK.verdictMark(x.mark, phone ? 36 : 44, acc)}<div class="strip-words">
-        <span class="type-label${x.kickerTone === "accent" && !acc ? " accent-ink" : x.kickerTone === "critical" ? " tone-critical" : ""}">${x.kicker}</span>
-        <p class="${acc ? "type-display" : "strip-head"}">${EK.figures(x.head)}${x.tag ? html` <span class="strip-tag">${x.tag}</span>` : ""}</p>
-        ${x.why ? html`<p class="type-body strip-why">${x.why}</p>` : ""}<p class="type-body${acc ? "" : " ink-2"}">${x.sub || ""}</p>${againstDefaults(acc)}${factLine}${branchLines(acc)}</div></div>
-      <div class="strip-side">${vis}${x.caption ? html`<span class="type-small${acc ? "" : " ink-2"}">${x.caption}</span>` : ""}
-        ${acts.length ? html`<div class="actions">${acts}</div>` : ""}${rule}</div></section>`;
+  function goalOf() { return (S.st.results && S.st.results.goal) || (S.st.status && S.st.status.goal) || null; }
+  /** The goals in order of importance, `{label, higher}`: as the run compares them (`best.levels`), before its first round as
+      the study has them (a run that goes on has rounds done: the study may be another by now); none where there is one goal, or the run does not say (its study may have been changed since). */
+  function goalsOf() {
+    var fresh = ["queued", "starting"].indexOf(S.st.status.phase) >= 0 && !(S.st.status.rounds || {}).done;
+    var own = fresh ? (S.st.doc.study.goal || {}).levels : null;
+    var levels = (S.st.status.best || {}).levels || own || [], kpis = (S.st.results || {}).kpis || [];
+    return levels.length < 2 ? [] : levels.map(function (l) {
+      var k = kpis.filter(function (x) { return x.name === l.kpi; })[0] || {}, h = ((S.st.h || {}).kpis || {})[l.kpi] || {};
+      return { label: k.says || h.label || l.kpi, higher: /^(higher|maximi[sz]e)$/.test(l.direction) };
+    });
   }
-
-  /** A warm-started study: the same held-back runs against the harness defaults, the verdict
-      document's own line and note under the answer, verbatim (as `study verdict` prints it):
-      information about the same runs, never a second answer. */
-  function againstDefaults(acc) {
-    var a = (st.results && st.status && st.status.phase === "done" && st.results.against_defaults) || null;
-    if (!a || !a.line) return "";
-    return html`<p class="type-small strip-against${acc ? "" : " ink-2"}">${EK.figures(a.line)}${a.note ? " " + a.note : ""}</p>`;
+  /** "goal: lower tour length"; with two or more "goals: lower tour length, then lower longest leg". A measure's name inside
+      the sentence: "Longest leg" is "longest leg", "CO2 share" stays (the first is the server's, `goal.says`). */
+  function goalLine() {
+    var goal = goalOf(), goals = goalsOf();
+    function words(higher, says) { return (higher ? "higher " : "lower ") + says; }
+    if (!goal || !(goal.says || goal.label)) return "";
+    if (!goals.length) return "goal: " + words(goal.direction === "higher", goal.says || goal.label);
+    return "goals: " + goals.map(function (g, i) {
+      return words(g.higher, i ? g.label.replace(/^[A-Z][^A-Z\s]*(?=\s|$)/, function (w) { return w.toLowerCase(); }) : goal.says || goal.label);
+    }).join(", then ");
   }
-
-  /** A finished bake-off: each branch's own line under the verdict, verbatim (as `study verdict` prints
-      them), so a branch no run told from today's says so here too; its band, if any, is on Compare branches. */
-  function branchLines(acc) {
-    var c = (st.results && st.status.phase === "done" && st.results.candidates) || [];
-    if (!isBakeoff() || !c.length) return "";
-    return html`<ul class="strip-branches type-small${acc ? "" : " ink-2"}">${c.map(function (b) {
-      return html`<li><span class="mono">${b.ref}</span>: ${EK.figures(b.line)}</li>`;
-    })}</ul>`;
-  }
+  function hasExport(name) { return ((S.st.results && S.st.results.downloads) || []).some(function (d) { return d.name === name; }); }
+  /** Where the run's report opens in the browser. */
+  function reportHref() { return EK.withToken(EK.studyPath(S.st.slug, "/download/report?run=" + EK.q(S.st.run) + groupQ() + "&view=1")); }
 
   // ------------------------------------------------------------------ Pepper and the page title
   function companion() {
-    var cs = cardState(), phase = EK.pepperPhase(cs), x = strip();
+    document.title = (isLive() ? "Running: " : S.st.status.phase === "done" ? "Done: " : "") + S.st.doc.study.name + " · evolvekit";
+    if (unread()) return;  // nothing to announce before the answer is read
+    var cs = S.cardState(), phase = EK.pepperPhase(cs), x = S.strip();
     var finished = cs.kind === "finished";
     var announce = null;
-    var seenKey = "evolvekit.hatched." + st.slug + "/" + st.run, seen = true;
+    var seenKey = "evolvekit.hatched." + S.st.slug + "/" + S.st.run, seen = true;
     try { seen = !!localStorage.getItem(seenKey); if (finished && !seen) localStorage.setItem(seenKey, "1"); } catch (e) { seen = true; }
-    if (((st.phase && st.phase !== phase) || !seen) && finished) announce = phase === "butterfly" ? "I’m out! " + x.head.replace(/\.$/, "") + ", checked on " + EK.plural(((st.results || {}).final || {}).n || heldCount(), "case") + "." : "I’m out. " + x.head.replace(/\.$/, "") + ".";
-    if (st.phase && st.phase !== phase && !finished && phase === "cocoon") announce = "Halfway. I’m in my cocoon now.";
-    EK.companion.show({ phase: phase, slug: st.slug, say: x.head.replace(/\.$/, "") + ". " + (x.sub || ""), announce: announce, finished: finished });
-    if (st.phase && st.phase !== phase && finished) notify(x.head);
-    st.phase = phase;
-    var name = st.doc.study.name;
-    document.title = (isLive() ? "Running: " : finished ? "Done: " : "") + name + " · evolvekit";
+    if (((S.st.phase && S.st.phase !== phase) || !seen) && finished) announce = phase === "butterfly" ? "I’m out! " + x.head.replace(/\.$/, "") + ", checked on " + EK.plural(finalOf().n || heldCount(), "case") + "." : "I’m out. " + x.head.replace(/\.$/, "") + ".";
+    if (S.st.phase && S.st.phase !== phase && !finished && phase === "cocoon") announce = "Halfway. I’m in my cocoon now.";
+    EK.companion.show({ phase: phase, slug: S.st.slug, say: [x.head.replace(/\.$/, ""), x.tag, x.sub].filter(Boolean).join(". "), announce: announce, finished: finished });
+    if (S.st.phase && S.st.phase !== phase && finished) notify(x.head);
+    S.st.phase = phase;
   }
   function notify(text) {
     try {
-      if ("Notification" in window && Notification.permission === "granted") new Notification(st.doc.study.name, { body: text });
+      if ("Notification" in window && Notification.permission === "granted") new Notification(S.st.doc.study.name, { body: text });
     } catch (e) { /* no notifications here */ }
   }
 
-  // ------------------------------------------------------------------ the views
-  function combo(id) { return st.tries && st.tries.combinations.filter(function (c) { return c.id === id; })[0]; }
-  function paramOf(name) { return (st.tries.parameters || []).filter(function (p) { return p.name === name; })[0]; }
-  function labelOf(name) { var s = (st.h.settings || []).filter(function (x) { return x.name === name; })[0]; return s ? s.label || name : name; }
-  function lookWords(c) {
-    var t = st.tries;
-    return c.full ? "Full look, " + EK.plural(t.cases.length, "case") : "Quick look, " + EK.plural(t.quick_cases || 0, "case");
+  // ------------------------------------------------------------------ the page
+  function header() {
+    var t = S.st.tries, tuned = ((t && t.parameters) || []).length, cases = ((S.st.doc.study.cases || {}).training || []).length;
+    var runs = S.st.doc.runs || [];
+    var goal = goalLine();
+    // A code study changes code: its header counts no settings (its fixed ones are not tuned).
+    var sub = (tuned && !isCode() ? EK.plural(tuned, "setting") + " · " : "") + EK.plural(cases, "study case") + " · " + heldCount() + " held back"
+      + (goal ? " · " + goal : "");
+    // The shown run's branch, when `study pr` made one for it ("Branch … pushed to origin").
+    var branch = ((shownRun() || {}).branch || {}).line;
+    return html`${EK.titleBlock(dates(), S.st.doc.study.name, sub,
+      html`<div class="actions">${EK.link("Past runs (" + runs.length + ")", { act: "runs" })}${EK.link("Set up", { href: "#/setup/" + EK.q(S.st.slug) })}</div>`)}${branch ? html`<p class="type-small head-note">${EK.figures(branch)}</p>` : ""}`;
   }
-  /** What a code study's combination changes, from its `diff_stat`: "+3 −1 lines in solver.py". */
-  function diffWords(stat) {
-    var files = stat.files || [];
-    if (!stat.added && !stat.removed && !files.length) return "No change: today’s code";
-    var where = files.length === 1 ? " in " + String(files[0]).split("/").pop() : files.length ? " in " + EK.plural(files.length, "file") : "";
-    return "+" + EK.int(stat.added || 0) + " −" + EK.int(stat.removed || 0) + " lines" + where;
+  /** When the run on screen started and ended, in the status document's words; its start as the runs list has it
+      when they are not there, and of a run per kind of case, whose document has the times of the group shown. */
+  function dates() {
+    if (S.st.status.group) return "Study" + (runStartedAt() ? " · started " + EK.when(runStartedAt()) : "");
+    var t = S.st.status.time || {}, started = t.started || EK.when(runStartedAt());
+    var when = t.started && t.ended ? t.started + " to " + t.ended : t.started && isLive() ? "started " + t.started : started;
+    return "Study" + (when ? " · " + when : "");
   }
-  /** A combination's diff as it is: monospace in its own scrolling box, added lines on
-      the good tint, removed ones on the critical tint, hunk heads quiet, nothing else
-      marked. Lines are read as `tree._lines` reads them: the hunk head's counts say
-      where a hunk ends, so a removed "-- x" line is not taken for a file head. */
-  function diffView(text) {
-    var left = 0, right = 0, inHunk = false, rows = [];
-    var lines = String(text).replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
-    for (var i = 0; i < lines.length; i++) {
-      var line = lines[i], head = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(line), mark = line.charAt(0), kind = "";
-      if (head) {
-        left = head[1] == null ? 1 : Number(head[1]); right = head[2] == null ? 1 : Number(head[2]);
-        inHunk = true; kind = "diff-hunk";
-      } else if ((left > 0 || right > 0) && (mark === "+" || mark === "-" || mark === " " || !line)) {
-        if (mark !== "+") left--;
-        if (mark !== "-") right--;
-        kind = mark === "+" ? "diff-add" : mark === "-" ? "diff-del" : "";
-      } else if (inHunk && (mark === "+" || mark === "-") && !/^(---|\+\+\+) /.test(line)) {
-        kind = mark === "+" ? "diff-add" : "diff-del";  // past a short count, still the hunk's
-      } else if (mark !== "\\") {
-        left = right = 0; inHunk = false;
-      }
-      rows.push(kind ? html`<span class="${kind}">${line}</span>` : html`<span>${line}</span>`);
-    }
-    return html`<pre class="diff mono" tabindex="0"><span class="diff-body">${rows}</span></pre>`;
+  /** The run that is shown, as the runs list has it; the latest where the list does not have it. */
+  function shownRun() {
+    var runs = S.st.doc.runs || [];
+    return runs.filter(function (r) { return r.id === S.st.run; })[0] || runs[runs.length - 1];
   }
+<<<<<<< HEAD
   /** A combination's figure from the search; of a trade-off the first measure's, which it names. */
   function searchFigure(v) {
     var g = goalOf() || {};
@@ -453,36 +605,56 @@
   function searchChange(v) {
     if (v == null || !isFinite(v)) return "did not finish";
     return searchFigure(v) + " (not checked)";
+=======
+  /** Under the strip, muted, so that this run's own answer is read first: on the latest run's page, when it does not say
+      use and an earlier run did, "An earlier run (<id>) says use: <its verdict line>" (`earlier`, the server's). */
+  function earlierHtml() {
+    var earlier = (S.st.doc.state || {}).earlier, shown = shownRun();
+    if (!earlier || !earlier.says || !shown || shown !== (S.st.doc.runs || []).slice(-1)[0]) return "";
+    return html`<p class="type-small ink-3 earlier-note">${EK.figures(earlier.says)}</p>`;
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
   }
-  function cardLines(p) {
-    var c = combo(p.id);
-    if (!c) return ["", ""];
-    var head = "Combination " + c.n + " · round " + c.round;
-    if (c.excluded) return [head + " · excluded", c.excluded, c.pct == null ? lookWords(c) : searchChange(c.pct)];
-    if (p.cs) {
-      var per = (c.cases[st.tries.full_stage] || {})[p.cs];
-      if (per == null) { var stages = Object.keys(c.cases); for (var i = stages.length - 1; i >= 0; i--) if (c.cases[stages[i]][p.cs] != null) { per = c.cases[stages[i]][p.cs]; break; } }
-      return [head, EK.shortCase(p.cs) + ": " + searchChange(per), lookWords(c)];
-    }
-    if (p.setting) {
-      var meta = paramOf(p.setting) || { type: "" };
-      return [head, labelOf(p.setting) + ": " + EK.valueText(meta, c.params[p.setting]), "Today: " + EK.valueText(meta, meta.default)];
-    }
-    return [head, c.failed || c.pct == null ? "Did not finish" : searchChange(c.pct), c.diff_stat ? diffWords(c.diff_stat) : lookWords(c)];
+  function runStartedAt() { var r = (S.st.doc.runs || []).filter(function (x) { return x.id === S.st.run; })[0]; return r ? r.started_at : ""; }
+  function notices() {
+    var s = S.st.status, out = [];
+    // A rehearsal clock: which times follow it, as on Home (the header's "today 19:41" is the real
+    // time; persona p4 round 2, I5).
+    if (S.st.doc.clock && S.st.doc.clock.line) out.push(EK.notice("warning", EK.rehearsalWords(S.st.doc.clock)));
+    // A study with a schedule: its campaign's line under the header (the next window, a pause, a missed window).
+    var camp = (S.st.doc.state || {}).campaign;
+    // A paused campaign is resumed from here: Start arms it again (D4: a person's stop pauses it).
+    // When its runs ran, on the window clock (persona p4, H3): "Campaign finished · Ran in its windows: …".
+    if (camp && camp.line) out.push(EK.notice(camp.tone === "warn" ? "warning" : "info", camp.line + (camp.history_line ? " · " + camp.history_line : ""),
+      camp.state === "paused" ? { text: "Resume the campaign", act: "resume-campaign" } : null));
+    if (s.phase === "search" && /again/.test(s.sentence || "")) out.push(EK.notice("info", "Continued where it stopped, after a restart."));
+    if (s.busy_line && isLive()) out.push(EK.notice("warning", "Your computer is busy. Tries may run slower.", { text: "Is it still fair?", act: "busy" }));
+    // Before and while the run: what to hear besides the plan (too few held-back cases for a firm answer).
+    if (isLive()) (s.notes || []).forEach(function (note) { out.push(EK.notice("info", note)); });
+    var latest = (S.st.doc.runs || []).slice(-1)[0];
+    if (latest && latest.id !== S.st.run) out.push(EK.notice("info", "An older run of this study.", { text: "See the latest", act: "latest" }));
+    return EK.join(out);
   }
-
-  function viewWidth() {
-    var panel = document.getElementById("view-panel");
-    return Math.max(300, Math.round((panel && panel.clientWidth) || Math.min(1216, window.innerWidth - 64)));
+  /** The tabs' counts: from the tries the plots draw the cases, the settings tuned and the combinations with a change to
+      the code, and the table's own count (`counts.all`); null before there is either. */
+  function tabCounts(t, d) {
+    var rows = d && d.counts ? { combinations: d.counts.all } : null;
+    if (!t || !t.available) return rows;
+    var tried = (t.combinations || []).filter(function (c) { return !c.base; });
+    return Object.assign({ cases: (t.cases || []).length, settings: (t.parameters || []).length,
+      code: tried.filter(function (c) { return c.diff_stat; }).length }, rows);
   }
-  var plotPoints = [];
-  function viewHtml() {
-    var t = st.tries, phone = EK.isPhone(), W = viewWidth();
-    if (!t || !t.available || !t.combinations.length) {
-      var s = st.status, msg = s.phase === "queued" ? "Waiting for its turn." : s.phase === "starting" || s.phase === "search" ? "The first tries land here soon." : "No tries to show.";
-      plotPoints = [];
-      return html`<div class="plot-empty"><p class="type-body">${msg}</p></div>`;
+  function tabsHtml() { return EK.viewTabs(S.st.view, EK.isPhone() ? null : tabCounts(S.st.tries, S.st.combos), viewKeys()); }
+  /** Bring the tabs up to the run: their counts, and the tabs themselves only when there is another one (AI help that
+      begins to cost); the one that is on is in sight where they scroll. */
+  function syncTabs() {
+    var keys = viewKeys().join(" "), slot = document.getElementById("tabs-slot");
+    if (slot && keys !== S.st.tabs) { redraw(slot, String(tabsHtml())); S.st.tabs = keys; S.st.tabSeen = null; }
+    var on = EK.$(".tab.is-on", slot || document), bar = on && on.parentNode;
+    if (on && S.st.tabSeen !== S.st.view) {
+      S.st.tabSeen = S.st.view;
+      if (on.offsetLeft < bar.scrollLeft || on.offsetLeft + on.offsetWidth > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = on.offsetLeft - 16;
     }
+<<<<<<< HEAD
     var family = !!st.chosen && decisionOf() === "use";
     var keepWord = "starting point";
     if (st.view === "tries") {
@@ -528,83 +700,245 @@
   function caseGroupRows() {
     var pg = perGroup();
     return { by_case: pg ? pg.case_groups || pg.by_case || [] : [], case_rows: (st.doc && st.doc.cases) || [] };
+=======
+    var counts = EK.isPhone() ? null : tabCounts(S.st.tries, S.st.combos);
+    if (!counts) return;
+    EK.$$(".view-head .tab[data-arg]").forEach(function (tab) {
+      var n = counts[tab.getAttribute("data-arg")];
+      if (n == null) return;
+      var el = tab.querySelector(".tab-count");
+      if (!el) { el = document.createElement("span"); el.className = "tab-count"; tab.appendChild(el); }
+      if (el.textContent !== String(n)) el.textContent = String(n);
+    });
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
   }
   /** A per-group run: one chip per group, to show that group's tries, cases and settings (`?group=`). */
   function groupChips() {
-    var g = st.status && st.status.group;
+    var g = S.st.status && S.st.status.group;
     if (!g || !(g.order || []).length) return "";
-    var shown = st.group || g.name;
+    var shown = S.st.group || g.name;
     return html`<div class="actions group-chips" role="group" aria-label="Kind of case">${g.order.map(function (name) {
       var on = name === shown;
       return EK.button(name + (name === g.current && isLive() ? " · running" : ""), { kind: on ? "primary" : "secondary", size: "s", act: "group", arg: name,
         label: "Show the kind of case " + name + (on ? " (shown)" : "") });
     })}</div>`;
   }
-  /** A per-group run's verdict, group by group: each group's mark, name, cases and its own line,
-      verbatim (the verdict document's); the run's own line is the strip's. */
-  function groupVerdicts() {
-    var pg = perGroup();
-    if (!pg || !(pg.groups || []).length) return "";
-    return html`<section class="section" aria-labelledby="kinds-title"><h2 id="kinds-title">Per kind of case</h2>
-      <ul class="group-verdicts">${pg.groups.map(function (g) {
-        var mark = EK.markOf({ kind: g.decision === "pending" || g.decision === "stopped" ? "running" : "finished", decision: g.decision });
-        var cases = g.cases || {};
-        return html`<li>${EK.verdictMark(mark, 28)}<div><p class="type-body"><strong>${g.name}</strong>
-          <span class="ink-2"> · ${EK.plural(cases.training || 0, "case")} to learn from, ${cases.test || 0} held back</span></p>
-          <p class="type-small">${EK.figures(g.line || "")}</p></div></li>`;
-      })}</ul>
-      ${(pg.rule || []).length && st.status.phase === "done" ? html`<div class="sub-section"><h3>Which cases get which settings</h3>${pg.rule.map(function (line) { return html`<p class="type-small">${line}</p>`; })}</div>` : ""}</section>`;
-  }
-  /** A code study's third view: what each combination changed in the source, the best first, then
-      the newest. No figures here: they stay in Tries, on one base, so two views never disagree. */
-  function codeView(t) {
-    var r = st.results, done = decisionOf() && ["use", "keep", "worse", "single"].indexOf(decisionOf()) >= 0 && r && r.best_id;
-    var bestId = done ? r.best_id : (st.status.best || {}).id;
-    var all = t.combinations.filter(function (c) { return !c.base && c.diff_stat; })
-      .sort(function (a, b) { return (b.id === bestId) - (a.id === bestId) || b.n - a.n; });
-    if (!all.length) return html`<div class="plot-empty"><p class="type-body">No change to the code yet.</p></div>`;
-    var shown = all.slice(0, 30);
-    return html`<p class="type-small ink-2">${EK.plural(all.length, "combination")} tried, each a change to today’s code; its diff is one click away.</p>
-      <div class="cases-wrap"><table class="changed-table"><thead><tr><th>Combination</th><th>What it changed</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>
-      ${shown.map(function (c) {
-        var mark = c.id === bestId ? (done ? " · the one the final check checked" : " · best so far, not checked") : "";
-        return html`<tr><td>No. ${c.n} · round ${c.round}${c.failed ? " · did not finish" : ""}${mark ? html`<br><span class="ink-2">${mark.slice(3)}</span>` : ""}</td>
-          <td>${diffWords(c.diff_stat)}</td><td>${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n })}</td></tr>`;
-      })}</tbody></table></div>
-      ${all.length > shown.length ? html`<p class="type-small ink-2">${all.length - shown.length} older not shown.</p>` : ""}`;
-  }
-  /** One sentence over the Tries plot: what is new, or what is marked. */
-  function sayLine(t, family) {
-    if (family) return "The chosen combination and its family, back to the starting point.";
-    if (st.chosen) {
-      var r = st.results, final = (r && r.final) || {};
-      var checked = st.status.phase === "done" && ["confirmed", "unclear", "worse", "single"].indexOf(final.state) >= 0 && st.chosen === r.best_id;
-      return checked ? "The checked combination is marked." : "The selected combination is marked.";
+  /** Draw the page, once: what a poll brings is drawn by parts (`update`). The strip's spoken line, and the table's, are
+      beside them: a live region is spoken when its words change, not when it is new. */
+  function draw(main) {
+    if (!S.st.mounted) {
+      EK.mount(main, html`<p class="sr-only" id="strip-said" role="status">${S.said()}</p><p class="sr-only" id="table-said" role="status"></p><div id="study-page"></div>`, Object.assign(acts(main), S.combinationActs()));
+      S.st.mounted = true;
     }
-    var best = (t.best || []).slice(-1)[0], running = (t.running || []).length;
-    if (!isLive() || !best) return "";
-    var ago = Math.max(0, t.now_h - best.h);
-    var when = best.id === t.base ? "" : ago < 1 ? "A new best " + Math.max(1, Math.round(ago * 60)) + " min ago." : "Nothing better for " + EK.hours(ago) + ".";
-    return (when + (running ? " " + EK.plural(running, "try", "tries") + " running now." : "")).trim();
+    EK.mount(document.getElementById("study-page"), html`<div class="page"><div class="page-inner"><div id="study-head">${header()}</div><div id="study-notices">${notices()}</div>
+      <div id="strip-slot">${EK.raw(stripNow())}</div><div id="earlier-slot">${earlierHtml()}</div>
+      <div class="sub-section"><div id="group-slot">${groupChips()}</div><div class="view-head"><div id="tabs-slot">${tabsHtml()}</div></div><div id="picked-slot"></div>
+        <div class="view-panel" id="view-panel" role="tabpanel" aria-labelledby="tab-${S.st.view}"></div></div></div></div>`);
+    S.st.lastHead = String(header());
+    S.st.lastNotices = String(notices());
+    S.st.lastStrip = stripNow();
+    S.st.lastEarlier = String(earlierHtml());
+    S.st.lastGroups = String(groupChips());
+    drawSaid();
+    S.st.tabs = viewKeys().join(" ");
+    S.st.tabSeen = null;
+    S.st.lastPlot = "";
+    S.st.slots = null;
+    S.st.over = !isLive();
+    drawView();
+    companion();
+  }
+  /** Bring the page to what came, part by part, also when the run ends and its verdict lands: what did not change stays,
+      with what is typed, open, picked, focused and scrolled in it. */
+  function update() {
+    if (!document.getElementById("strip-slot")) return;
+    var ended = !isLive() && !(unread() && S.st.over);  // its end, a change of the study, the results it was waiting for
+    S.st.over = !isLive();
+    var moved = S.st.moved;
+    S.st.moved = false;
+    if (moved) S.hoverEscape();  // a card of the kind of case that was shown
+    function drawAll() {
+      drawHead();
+      drawNotices();
+      drawStrip();
+      drawEarlier();
+      drawGroups();
+      drawView();
+    }
+    if (moved) drawAll(); else S.holdCards(drawAll);
+    S.refreshDrawer();
+    companion();
+    openAsked();
+    if (ended) watchRuns(true);
+  }
+
+  // ------------------------------------------------------------------ a press is never redrawn away
+  // A control that is replaced between its press and its release gets no click. So while a pointer is down on the page or its
+  // drawer, or Enter or Space on one of their controls, what would be drawn by itself waits, 2 s at most; what a press asks for does not.
+  // What is down is by its own name: another finger, or another key, that is lifted ends nothing of it.
+  var HOLD_MS = 2000, held = null, waiting = [], down = {};
+  function press(by) { down[by] = true; clearTimeout(held); held = setTimeout(free, HOLD_MS); }
+  /** The last of the pointers and keys that are down is up: its click comes first, then what has waited. */
+  function release(by) {
+    if (held == null || !down[by]) return;
+    delete down[by];
+    if (Object.keys(down).length) return;
+    clearTimeout(held);
+    held = setTimeout(free, 0);
+  }
+  function free() {
+    var draws = waiting;
+    held = null;
+    waiting = [];
+    down = {};
+    draws.forEach(function (w) {
+      try { if (S.st === w.st && EK.isCurrent(w.st.gen)) w.draw(); } catch (err) { console.error(err); }  // the others are drawn all the same
+    });
+  }
+  /** Draw now, or, while a press is held, right after it. */
+  function whenFree(draw) {
+    if (held == null) draw();
+    else waiting.push({ st: S.st, draw: draw });
+  }
+  function watchPresses(main) {
+    if (main._presses) return;
+    main._presses = true;
+    function pressing(ev) { return ev.key === "Enter" || ev.key === " "; }
+    function pointer(ev) { return "pointer " + ev.pointerId; }
+    function key(ev) { return "key " + ev.key; }
+    function lifted(ev) { release(pointer(ev)); }
+    [main, document.getElementById("drawer")].forEach(function (el) {
+      if (!el) return;
+      el.addEventListener("pointerdown", function (ev) { press(pointer(ev)); }, true);
+      el.addEventListener("keydown", function (ev) { if (pressing(ev) && !ev.repeat) press(key(ev)); }, true);
+    });
+    // A press elsewhere lets a pinned card go.
+    main.addEventListener("click", function (ev) {
+      if (S.st && S.st.hover && S.st.hover.pinned && !ev.target.closest("#hover-card, svg[data-plot]")) S.hoverEscape();
+    }, true);
+    document.addEventListener("pointerup", lifted, true);
+    document.addEventListener("pointercancel", lifted, true);
+    document.addEventListener("keyup", function (ev) { if (pressing(ev)) release(key(ev)); }, true);
+  }
+
+  // ------------------------------------------------------------------ redrawing: what changed, and nothing else
+  /** What has the focus in `el` (a plot, a button, a link, a tick box, the title): the answer gives it back to the same one
+      of the same part, drawn again, and says whether it was there. */
+  function placeOf(el) {
+    var had = document.activeElement;
+    if (!had || !el.contains || !el.contains(had)) return function () { return false; };
+    function key(x) {
+      var part = x.closest("[data-slot], #strip-slot, #study-head, #study-notices, #tabs-slot, #group-slot, #picked-slot");
+      return [part ? part.getAttribute("data-slot") || part.getAttribute("id") : ""].concat(["id", "data-plot", "data-setting", "data-act", "data-arg", "href"]
+        .map(function (k) { return x.getAttribute(k) || ""; })).join("\u0001");
+    }
+    var was = key(had);
+    return function () {
+      var again = EK.$$("a, button, input, select, summary, [tabindex]", el).filter(function (x) { return key(x) === was; })[0];
+      if (again) again.focus({ preventScroll: true });
+      return !!again;
+    };
+  }
+  function redraw(el, markup) {
+    var place = placeOf(el);
+    el.innerHTML = markup;
+    place();
+  }
+  /** The strip of the tab on screen: whole on Overview, compact on every other. */
+  function stripNow() { return String(S.st.view === "overview" ? S.statusStrip() : S.compactStrip()); }
+  /** The strip's spoken line, which stays on the page while the strip is redrawn: its words change when the state or the
+      headline does, and never with the figures. */
+  function drawSaid() {
+    var el = document.getElementById("strip-said"), said = S.said();
+    if (el && el.textContent !== said) el.textContent = said;
+  }
+  function drawStrip() {
+    if (S.st.status) drawSaid();
+    var slot = document.getElementById("strip-slot"), strip = slot && S.st.status ? stripNow() : S.st.lastStrip;
+    if (strip === S.st.lastStrip) return;
+    redraw(slot, strip);
+    S.st.lastStrip = strip;
+  }
+  function drawHead() {
+    var el = document.getElementById("study-head"), head = el && String(header());
+    if (!el || head === S.st.lastHead) return;
+    redraw(el, head);
+    S.st.lastHead = head;
+  }
+  function drawNotices() {
+    var el = document.getElementById("study-notices"), said = el && String(notices());
+    if (!el || said === S.st.lastNotices) return;
+    redraw(el, said);
+    S.st.lastNotices = said;
+  }
+  function drawEarlier() {
+    var el = document.getElementById("earlier-slot"), said = el && String(earlierHtml());
+    if (!el || said === S.st.lastEarlier) return;
+    redraw(el, said);
+    S.st.lastEarlier = said;
+  }
+  function drawGroups() {
+    var el = document.getElementById("group-slot"), said = el && String(groupChips());
+    if (!el || said === S.st.lastGroups) return;
+    redraw(el, said);
+    S.st.lastGroups = said;
+  }
+  /** The picked bar over a tab; Combinations has its own, over its table. */
+  function drawPicked() {
+    var el = document.getElementById("picked-slot"), said = el && S.st.view !== "combinations" ? String(S.pickedHtml()) : "";
+    if (!el || said === (S.st.lastPicked || "")) return;
+    redraw(el, said);
+    S.st.lastPicked = said;
+  }
+  /** A part of a tab that is redrawn by itself; nothing for a part that says nothing. */
+  function slot(name, content) { return String(content || "") ? html`<div data-slot="${name}">${content}</div>` : ""; }
+  /** The names of the slots whose markup changed since `was` (`{key, made}`); null when the tab or its parts are others
+      (`key`) or nothing was drawn before: the whole tab. */
+  function changedSlots(was, key, made) {
+    if (!was || was.key !== key) return null;
+    return Object.keys(made).filter(function (name) { return made[name] !== was.made[name]; });
+  }
+  /** Put a tab's markup on the page: whole when the tab or its parts are others, else only the slots that changed. The slot
+      of a plot whose card is open waits until the card goes (`drawWaiting`): the card names a place in it. */
+  function drawSlots(panel, markup) {
+    var next = document.createElement("div"), made = {};
+    next.innerHTML = markup;
+    var names = EK.$$("[data-slot]", next).map(function (el) { made[el.getAttribute("data-slot")] = el.innerHTML; return el.getAttribute("data-slot"); });
+    var key = S.st.view + ":" + names.join(" ");
+    var changed = changedSlots(S.st.slots, key, made), held = changed && S.st.hover && S.st.hover.svg.closest("[data-slot]"), waits = held && held.getAttribute("data-slot");
+    S.st.waits = !!waits && changed.indexOf(waits) >= 0;
+    if (S.st.waits) {
+      changed = changed.filter(function (name) { return name !== waits; });
+      made[waits] = S.st.slots.made[waits];
+      S.st.lastPlot = "";
+    }
+    S.st.slots = { key: key, made: made };
+    var parts = !changed ? [panel] : EK.$$("[data-slot]", panel).filter(function (el) { return changed.indexOf(el.getAttribute("data-slot")) >= 0; });
+    if (parts.length && !waits) S.hoverEscape();
+    parts.forEach(function (el) {
+      redraw(el, el === panel ? markup : made[el.getAttribute("data-slot")]);
+      S.drawPlots(el);
+    });
+  }
+  /** A card went: what waited for it is drawn. */
+  function drawWaiting() {
+    var st = S.st;
+    if (!st.waits) return;
+    st.waits = false;
+    setTimeout(function () { if (S.st === st && EK.isCurrent(st.gen)) whenFree(drawView); }, 0);
   }
   function drawView() {
     var panel = document.getElementById("view-panel");
     if (!panel) return;
-    syncCounts();
-    var markup = String(viewHtml());
-    if (markup === st.lastPlot) return;
-    st.lastPlot = markup;
-    var had = document.activeElement && document.activeElement.closest && document.activeElement.closest("#view-panel svg");
-    var which = had ? had.getAttribute("data-plot") + (had.getAttribute("data-setting") || "") : null;
-    panel.innerHTML = markup;
-    wirePlots(panel);
-    if (which) {
-      var again = EK.$$("svg[data-plot]", panel).filter(function (s) { return s.getAttribute("data-plot") + (s.getAttribute("data-setting") || "") === which; })[0];
-      if (again) again.focus();
-    }
-    var chip = document.getElementById("chip-slot");
-    if (chip) chip.innerHTML = String(chipHtml());
+    syncTabs();
+    drawPicked();
+    if (S.st.view === "combinations") { S.st.lastPlot = ""; S.drawCombinations(panel); return; }
+    var markup = String(S.viewHtml(S.st.view));
+    if (markup === S.st.lastPlot) return;
+    S.st.lastPlot = markup;
+    drawSlots(panel, markup);
   }
+<<<<<<< HEAD
   function chipHtml() {
     var c = chosenCombo();
     return html`${EK.chosenChip(c, chipFigure(c))}${c ? EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n }) : ""}`;
@@ -696,10 +1030,23 @@
   function choose(id) {
     st.chosen = id; st.chosenSet = true;
     st.lastPlot = "";
+=======
+  /** Show a tab: `place` is the id of a place of it to go to, `el` what was pressed (when it is gone with what it stood in,
+      the tab has the focus). */
+  function showView(name, place, el) {
+    S.st.view = name;
+    EK.$$(".tab").forEach(function (t) { var on = t.getAttribute("data-arg") === S.st.view; t.classList.toggle("is-on", on); t.setAttribute("aria-selected", on ? "true" : "false"); t.tabIndex = on ? 0 : -1; });
+    document.getElementById("view-panel").setAttribute("aria-labelledby", "tab-" + S.st.view);
+    S.st.lastPlot = "";
+    drawStrip();
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
     drawView();
+    keepAddress();
+    var to = (place && document.getElementById(place)) || (el && el.isConnected ? null : document.getElementById("tab-" + S.st.view));
+    if (to) { to.focus({ preventScroll: to.id === place }); if (to.id === place) to.scrollIntoView({ block: "start" }); }
   }
-  function unchoose() { st.chosen = null; st.chosenSet = true; st.lastPlot = ""; drawView(); }
 
+<<<<<<< HEAD
   // ------------------------------------------------------------------ below the views
   function changedTable() {
     if (trades()) return "";  // no one combination whose changes could be listed
@@ -710,26 +1057,145 @@
     if (!ch.length) return html`<p class="type-body ink-2">${notRun ? "Nothing: the search did not run." : (st.results || {}).is_seed ? "Nothing: the starting point stayed the best." : "No changes."}</p>`;
     return html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Setting</th><th>Today</th><th>New</th></tr></thead><tbody>
       ${ch.map(function (c) { return html`<tr><td>${c.label || c.name}${c.help ? html`<br><span class="ink-2">${c.help}</span>` : ""}</td><td>${c.old_text}</td><td class="new">${c.new_text}</td></tr>`; })}</tbody></table></div>`;
+=======
+  // ------------------------------------------------------------------ actions
+  /** Another kind of case: its tries, cases, settings and own verdict; the run's line stays. One that cannot be read leaves
+      the one that is shown, and says so. Its load is given up as a poll is, and takes the place of the one that is out. */
+  function showKind(name) {
+    var st = S.st, mine = askOf(st, "poll", true), press = st.kindPress = (st.kindPress || 0) + 1;
+    st.group = name;
+    if (st.drawer) EK.closeDrawer();
+    st.lastPlot = "";
+    keepAddress();
+    load(true, { signal: mine.signal }).then(function () { mine.over(); if (S.st === st && EK.isCurrent(st.gen)) whenFree(update); }, function () {
+      mine.over();
+      if (S.st !== st || !EK.isCurrent(st.gen) || st.kindPress !== press || st.groupLanded === name) return;  // one was pressed since, the same or another, or a poll read it
+      st.group = st.groupLanded || "";
+      askOf(st, "poll", true).over();  // a poll that began as this was given up asks for the kind that is let go: none of it lands
+      st.landed = st.asked = st.asked + 1;
+      keepAddress();
+      whenFree(drawGroups);
+      EK.toast("error", "The kind of case " + name + " could not be read");
+    }).catch(EK.fail);
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
   }
-  /** A code study's hand-over: the change against today's code (its diff in lines, and Details for the
-      diff itself); a bake-off's branches are on the page that shows them side by side. */
-  function codeChange(ch) {
-    var r = st.results || {};
-    if (isBakeoff()) return html`<p class="type-body ink-2">Each branch’s own answer is on the page that shows them side by side.</p>`;
-    // A code study's search that did not run: nothing found, nothing stayed best (persona p5 fix round 1, I1).
-    if (!ch.length) return html`<p class="type-body ink-2">${(r.final || {}).not_run ? "Nothing: the search did not run." : r.is_seed ? "Nothing: today’s code stayed the best." : "No change to the code."}</p>`;
-    var c = ch[0];
-    return html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Source</th><th>Today’s code</th><th>The change</th></tr></thead><tbody>
-      <tr><td>${c.label || "The source"}</td><td class="mono">${c.old_text}</td><td class="new">${c.new_text}</td></tr></tbody></table></div>
-      ${r.best_id && combo(r.best_id) ? html`<div class="actions">${EK.button("Show the change", { kind: "secondary", act: "details", arg: r.best_id })}</div>` : ""}`;
+  function acts(main) {
+    return {
+      view: function (el) { showView(el.getAttribute("data-arg"), el.getAttribute("data-arg2"), el); },
+      tabkey: function (el, ev) {
+        var order = viewKeys(), i = order.indexOf(S.st.view);
+        if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+        ev.preventDefault();
+        var next = order[(i + (ev.key === "ArrowRight" ? 1 : order.length - 1)) % order.length];
+        var btn = EK.$('.tab[data-arg="' + next + '"]', main);
+        btn.focus(); btn.click();
+      },
+      group: function (el) { showKind(el.getAttribute("data-arg")); },
+      note: function (el) {
+        var id = el.getAttribute("data-arg");
+        S.st.openNotes[id] = !S.st.openNotes[id];
+        drawStrip();
+        drawView();
+      },
+      "hover-close": function () { S.hoverEscape(); },
+      "all-settings": function () { S.st.showAllSettings = true; S.st.lastPlot = ""; drawView(); },
+      stop: function () {
+        if (S.st.status.stopping) return;  // asked already
+        var queued = S.st.status.phase === "queued";
+        EK.confirm(queued ? "Take it out of the queue?" : S.st.status.phase === "check" ? "Stop the final check?" : "Stop the study?",
+          queued ? "It will not start. Its set-up is kept." : "Everything so far is kept. You can carry on later.", queued ? "Remove from queue" : "Stop").then(function (yes) {
+          if (!yes) return;
+          EK.post(EK.studyPath(S.st.slug, "/stop" + runQ())).then(function (res) {
+            if (res.dequeued) { EK.toast("done", "Taken out of the queue"); EK.go("#/setup/" + EK.q(S.st.slug)); return; }
+            EK.toast("done", "Stopping…");
+          }).catch(EK.fail);
+        });
+      },
+      "stop-continue": function () { stopAndContinue(); },  // no promise: the act wrapper would disable the button, which would lose the focus
+      // Keep waiting, and Show: the warning of a run that is silent is folded until its note changes (`load`).
+      waiting: function () { S.st.waiting = S.st.waiting ? null : (S.st.status.life || {}).note; drawStrip(); },
+      check: function () { EK.post(EK.studyPath(S.st.slug, "/final-check" + runQ())).then(function () { EK.toast("done", "The final check started"); EK.rerender(); }).catch(EK.fail); },
+      recheck: function () {
+        var r = finalOf().recheck;
+        if (!r) return;
+        EK.post(EK.studyPath(S.st.slug, "/final-check" + runQ()), { seeds: r.seeds }).then(function () { EK.toast("done", "Checking again with more runs"); EK.go(EK.studyHref(S.st.slug)); }).catch(EK.fail);
+      },
+      "resume-campaign": function () {
+        EK.post(EK.studyPath(S.st.slug, "/start"), {}).then(function (res) {
+          EK.toast("done", res.scheduled ? EK.scheduledWords(res) : "Started");
+          EK.rerender();
+        }).catch(EK.fail);
+      },
+      resume: function () { EK.post(EK.studyPath(S.st.slug, "/start"), { resume: S.st.run }).then(function () { EK.toast("done", "Carrying on"); EK.rerender(); }).catch(EK.fail); },
+      restart: function () {
+        // A bake-off starts again as itself: the same branches, never a search.
+        var again = isBakeoff() ? EK.post(EK.studyPath(S.st.slug, "/bakeoff"), { refs: S.st.status.bakeoff_refs }) : EK.post(EK.studyPath(S.st.slug, "/start"));
+        again.then(function (res) {
+          // A study with a schedule is scheduled, not started: its next window starts it (D3).
+          if (res.scheduled) { EK.toast("done", EK.scheduledWords(res)); EK.go("#/"); return; }
+          EK.go(EK.studyHref(S.st.slug, res.run));
+        }).catch(EK.fail);
+      },
+      "continue": function () { continueRun(false); },  // no promise: the act wrapper never enables it again
+      "continue-now": function () { continueRun(true); },
+      next: function () {
+        EK.post(EK.studyPath(S.st.slug, "/next" + runQ()), { name: S.st.doc.study.name + " (next)" }).then(function (doc) { EK.go("#/setup/" + EK.q(doc.slug)); }).catch(EK.fail);
+      },
+      "save-settings": function () { location.href = EK.withToken(EK.studyPath(S.st.slug, "/download/settings_json?run=" + EK.q(S.st.run) + groupQ())); EK.toast("done", "Settings file saved"); },
+      "copy-summary": function () {
+        var text = (S.st.results && S.st.results.summary_text) || "";
+        EK.copy(text).then(function (ok) { EK.toast(ok ? "done" : "error", ok ? "Summary copied" : "Could not copy"); });
+      },
+      "show-today": function () {
+        return settingsText().then(function (text) {
+          var today = text;
+          try {
+            var parsed = JSON.parse(text);
+            ((S.st.results && S.st.results.changed) || []).forEach(function (c) { if (c.changed && c.name in parsed && c.old !== undefined) parsed[c.name] = c.old; });
+            today = JSON.stringify(parsed, null, 2);
+          } catch (e) { /* not JSON: shown as it is */ }
+          EK.openDrawer({ title: "Today’s settings", sub: ((S.st.results || {}).context || {}).compared_with || "What the application runs with now", wide: true,
+            body: html`<p class="type-small ink-2">The verdict says keep these. Send this file.</p><pre class="code">${today}</pre><div class="actions">${EK.button("Copy", { act: "copy" })}</div>`,
+            acts: { copy: function () { EK.copy(today).then(function (ok) { EK.toast(ok ? "done" : "error", ok ? "Copied" : "Could not copy"); }); } } });
+        }).catch(EK.fail);
+      },
+      "show-settings": function () {
+        var keepIt = decisionOf() !== "use";
+        return settingsText().then(function (text) {
+          EK.openDrawer({ title: keepIt ? "Settings the search found" : "The settings file", sub: keepIt ? "Not recommended: not proven on held-back cases" : "Use these in the application", wide: true,
+            body: html`<pre class="code">${text}</pre><div class="actions">${EK.button("Copy", { kind: "secondary", act: "copy" })}${EK.button("Save it", { act: "save" })}</div>`,
+            acts: { copy: function () { EK.copy(text).then(function (ok) { EK.toast(ok ? "done" : "error", ok ? "Copied" : "Could not copy"); }); },
+              save: function () { location.href = EK.withToken(EK.studyPath(S.st.slug, "/download/settings_json?run=" + EK.q(S.st.run) + groupQ())); } } });
+        }).catch(EK.fail);
+      },
+      busy: function () {
+        EK.openDrawer({ title: "Your computer is busy", body: html`<p class="type-body">Other programs used this computer while the study ran.</p>
+          <p class="type-body">Tries then take longer and may find a little less. The answer stays fair: the final check runs today’s ${whatOf() === "both" ? "settings and data" : whatOf()} and the change side by side, under the same load.</p>
+          <p class="type-small ink-2">You need not stop the study. For the best result, close heavy programs while it runs.</p>` });
+      },
+      latest: function () { EK.go(EK.studyHref(S.st.slug)); },
+      runs: runsDrawer,
+      branches: branchesDrawer,
+      candidates: function () { EK.go("#/compare?run=" + EK.q(S.st.slug + "/" + S.st.run)); },
+      details: function (el) { S.comboDrawer(el.getAttribute("data-arg")); },
+      "case-list": function () { S.caseDrawer(); }
+    };
   }
-  function handOver() {
-    var r = st.results;
-    if (!r || st.status.phase !== "done") return "";
-    var d = decisionOf();
-    var dl = (r.downloads || []).map(function (x) {
-      return EK.link(x.label, { href: EK.withToken(EK.studyPath(st.slug, "/download/" + EK.q(x.name) + "?run=" + EK.q(st.run) + groupQ())), download: true, icon: EK.gl("file", 18) });
+
+  // ------------------------------------------------------------------ stop it and continue
+  /** The run's status when it is live no more, asked for every 2.5 s; after `seconds` the one it has then, null when
+      it cannot be read. */
+  function whenStopped(path, q, seconds) {
+    var until = Date.now() + seconds * 1000;
+    return new Promise(function (resolve) {
+      (function ask() {
+        EK.get(path + "/status" + q).catch(function () { return null; }).then(function (s) {
+          if (s && !goes(s.phase) || Date.now() >= until) resolve(s);
+          else setTimeout(ask, 2500);  // the page may be left meanwhile: what was promised is still done
+        });
+      })();
     });
+<<<<<<< HEAD
     var keepIt = d !== "use", code = isCode(), notRun = !!(r.final || {}).not_run;
     var title = code ? (keepIt ? "Code to keep" : "The code change to use") : (keepIt ? "Settings to keep" : "Settings to use");
     if (perGroup()) title += " · " + perGroup().group;  // a per-group run: the group shown, by its own verdict
@@ -756,8 +1222,45 @@
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
     if (!s.group) out.push(EK.link("Compare with…", { href: "#/compare?a=" + EK.q(st.slug + "/" + st.run) }));
     return html`<section class="section" aria-labelledby="next-title"><h2 id="next-title">What next</h2><div class="actions">${out}</div></section>`;
+=======
   }
-  function continueHours() { return (st.doc.study.budget || {}).hours || 1; }
+  /** Stop a run that is silent and, once its status says that it stopped, ask for what *Continue where it stopped* asks:
+      the search from there, or the final check. One that does not stop in a minute, ends with an error of its own (which
+      going on would remove) or has nothing to go on from is not asked for anything more. */
+  function stopAndContinue() {
+    var st = S.st, path = EK.studyPath(st.slug), q = runQ(), checking = st.status.phase === "check";
+    if (st.status.stopping || st.carrying) return;  // asked already
+    EK.confirm(checking ? "Stop the final check?" : "Stop the study?",
+      "Everything so far is kept. When it has stopped it goes on by itself, where it stopped. Keep the app open until then.", "Stop").then(function (yes) {
+      if (!yes) return;
+      st.carrying = true;
+      if (S.st === st) drawStrip();
+      return EK.post(path + "/stop" + q).then(function () {
+        EK.toast("done", "Stopping…");
+        return whenStopped(path, q, 60);
+      }).then(function (s) {
+        if (!s) { EK.toast("error", "Its state could not be read. When it has stopped, continue it here."); return; }
+        if (goes(s.phase)) { EK.toast("error", "It has not stopped after 60 s. When it has, continue it here."); return; }
+        if (s.phase === "done") return;  // it finished instead
+        if (s.phase !== "stopped" && (s.life || {}).note !== "gone") { EK.toast("error", "It ended with an error, so it was not continued."); return; }
+        var check = s.can_check && (checking || !!(s.final && s.final.stopped) || !s.can_resume);
+        if (!check && !s.can_resume) { EK.toast("error", "It stopped, and cannot go on from there: start it again."); return; }
+        EK.toast("done", "Stopped. Continuing where it stopped…");
+        return (check ? EK.post(path + "/final-check" + q) : EK.post(path + "/start", { resume: st.run })).then(function () {
+          EK.toast("done", check ? "The final check started" : "Carrying on");
+          if (EK.isCurrent(st.gen)) EK.rerender();
+        });
+      });
+    }).catch(EK.fail).then(function () {
+      if (!st.carrying) return;
+      st.carrying = false;
+      if (S.st === st) whenFree(drawStrip);
+    });
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
+  }
+
+  // ------------------------------------------------------------------ more search time
+  function continueHours() { return (S.st.doc.study.budget || {}).hours || 1; }
   /** The scheduled Continue's words (persona p4, H5), from the study's next window (`next_window`):
       "Search 18 min more in the next window (Sat 00:00)", or inside an open window "… in this window
       (open until Sun 23:59)". */
@@ -770,93 +1273,42 @@
       schedule, the next window's, and "Search now instead" as a second, smaller act (never the
       default). None while a renewed campaign waits to start a fresh run after the latest run (its
       `after`: `new_run_waits`), nor while the campaign is armed (it goes on in its next window); drawn
-      disabled while a request is out (`st.continuing`). */
+      disabled while a request is out (`S.st.continuing`). */
   function continueActs(plain) {
-    var s = st.status, latest = (st.doc.runs || []).slice(-1)[0];
+    var s = S.st.status, latest = (S.st.doc.runs || []).slice(-1)[0];
     if (!s.can_continue) return [];
-    if (!st.doc.study.schedule) return [{ text: plain, kind: "secondary", act: "continue", disabled: !!st.continuing }];
-    if (st.doc.new_run_waits && latest && latest.id === st.run) return [];
-    if (latest && latest.id !== st.run) return [];  // only the latest run of a campaign goes on (409 otherwise)
+    if (!S.st.doc.study.schedule) return [{ text: plain, kind: "secondary", act: "continue", disabled: !!S.st.continuing }];
+    if (S.st.doc.new_run_waits && latest && latest.id === S.st.run) return [];
+    if (latest && latest.id !== S.st.run) return [];  // only the latest run of a campaign goes on (409 otherwise)
     // An armed campaign goes on by itself in its next window: more time is asked for once, not again.
-    if ((st.doc.campaign || {}).state === "armed") return [];
-    return [{ text: continueWords(continueHours(), st.doc.next_window), kind: "secondary", act: "continue", disabled: !!st.continuing },
-      { text: "Search now instead", kind: "quiet", act: "continue-now", disabled: !!st.continuing }];
+    if ((S.st.doc.campaign || {}).state === "armed") return [];
+    return [{ text: continueWords(continueHours(), S.st.doc.next_window), kind: "secondary", act: "continue", disabled: !!S.st.continuing },
+      { text: "Search now instead", kind: "quiet", act: "continue-now", disabled: !!S.st.continuing }];
   }
   /** More search time for the run: on a study with a schedule the engine keeps it for the next window
       (its answer's `words` are the toast) unless `now`; once at a time, its buttons disabled until the
       answer, so a double click never adds the hours twice. On a scheduled answer they stay disabled
-      (`st.continuing` stays true) through the refetch: the redraw builds a fresh page state. Only an
+      (`S.st.continuing` stays true) through the refetch: the redraw builds a fresh page state. Only an
       error enables them again (the acts return no promise, so nothing else does). */
   function continueRun(now) {
-    if (st.continuing) return;
-    var hours = continueHours(), body = { run: st.run, hours: hours };
+    if (S.st.continuing) return;
+    var hours = continueHours(), body = { run: S.st.run, hours: hours };
     if (now) body.now = true;
-    st.continuing = true;
+    S.st.continuing = true;
     EK.$$('[data-act="continue"], [data-act="continue-now"]').forEach(function (b) { b.disabled = true; b.setAttribute("aria-busy", "true"); });
-    return EK.post(EK.studyPath(st.slug, "/continue"), body).then(function (res) {
+    return EK.post(EK.studyPath(S.st.slug, "/continue"), body).then(function (res) {
       if (res.scheduled) { EK.toast("done", res.words); EK.rerender(); return; }
-      st.continuing = false;
+      S.st.continuing = false;
       EK.toast("done", "Searching on for " + EK.hours(hours));
-      EK.go(EK.studyHref(st.slug, res.run));
+      EK.go(EK.studyHref(S.st.slug, res.run));
     }, function (err) {
-      st.continuing = false;
+      S.st.continuing = false;
       EK.$$('[data-act="continue"], [data-act="continue-now"]').forEach(function (b) { b.disabled = false; b.removeAttribute("aria-busy"); });
       EK.fail(err);
     });
   }
-  /** What the AI spent of its cap: the verdict's figure (`r.spent`) once there is one, the live one
-      (`s.spent`) before it; null for a run without AI. A fact, not a claim. */
-  function spentNow() {
-    var r = st.results, s = st.status;
-    return (r && r.spent) || (s.spent && s.spent.line ? s.spent : null);
-  }
-  function details() {
-    var r = st.results, s = st.status;
-    var parts = [];
-    var spent = spentNow();
-    if (!r && spent) parts.push(html`<p class="type-small" id="details-spent">${spent.line}</p>`);
-    if (r) {
-      var c = r.context || {};
-      parts.push(html`<div class="facts-grid">
-        <div class="fact"><span class="type-label">Time per case</span><span>${EK.duration(c.time_per_case_s)}</span></div>
-        <div class="fact"><span class="type-label">Time in total</span><span>${EK.hours(c.hours)}${c.took ? " · took " + c.took : ""}</span></div>
-        <div class="fact"><span class="type-label">Combinations</span><span>${c.tried != null ? EK.int(Math.max(0, c.tried - 1)) + " tried, plus " + (whatOf() === "code" ? "today’s code" : whatOf() === "data" ? "the data as it is" : "today’s settings") : ""}</span></div>
-        <div class="fact"><span class="type-label">Starting point</span><span>${c.compared_with || ""}</span></div>
-        ${spent ? html`<div class="fact"><span class="type-label">AI spend</span><span id="details-spent">${spent.line}</span></div>` : ""}</div>`);
-      // How much of the plan ran, when less did: the verdict document's own sentence.
-      if (r.how_it_ran) parts.push(html`<p class="type-small">${r.how_it_ran}</p>`);
-      // A search that settled: where the time it saved went, in the verdict's own words.
-      if (r.saved_line) parts.push(html`<p class="type-small">${r.saved_line}</p>`);
-      if (r.final && r.final.next) parts.push(html`<p class="type-small ink-2">${r.final.next}</p>`);
-      if (r.final && r.final.read_twice) parts.push(html`<p class="type-small ink-2">${r.final.read_twice}</p>`);
-      if (r.final && r.final.recheck) parts.push(html`<div class="actions">${EK.button(r.final.recheck.label, { kind: r.final.recheck.over ? "quiet" : "secondary", act: "recheck" })}</div><p class="type-small ink-2">${r.final.recheck.why}</p>`);
-      var dir = (goalOf() || {}).direction, measure = (goalOf() || {}).label || "the measure";
-      var table = function (title, rows, change) {
-        if (!rows || !rows.length) return "";
-        return html`<div class="sub-section"><h3>${title}</h3><div class="cases-wrap"><table class="changed-table"><thead><tr><th>Case</th><th>Runs</th><th>Start</th><th>Best</th><th>${change}</th></tr></thead><tbody>
-          ${rows.map(function (x) { return html`<tr><td class="mono">${x.case}</td><td>${x.runs}${x.failed ? " · " + x.failed + " failed" : ""}</td><td>${EK.num(x.start)}</td><td>${EK.num(x.best)}</td><td>${EK.change(x.change_pct, dir)}</td></tr>`; })}</tbody></table></div></div>`;
-      };
-      parts.push(table("Held-back cases", (r.by_case || {}).held, "Change in " + measure + " (mean of the paired runs)"),
-        table("Cases it learned from", (r.by_case || {}).learned, "Change in " + measure + " (of the means)"));
-      if ((r.kpis || []).length) {
-        parts.push(html`<div class="sub-section"><h3>Every measure</h3><div class="cases-wrap"><table class="changed-table"><thead><tr><th>Measure</th><th>Study cases</th><th>Held-back cases</th></tr></thead><tbody>
-          ${r.kpis.map(function (k) { return html`<tr><td>${k.says}${k.unit ? " (" + k.unit + ")" : ""}</td><td>${EK.num(k.training.start)} → ${EK.num(k.training.best)}</td><td>${k.test ? EK.num(k.test.start) + " → " + EK.num(k.test.best) : "–"}</td></tr>`; })}</tbody></table></div>
-          ${(r.rules || []).length ? html`<p class="type-small ink-2">Rules: ${r.rules.join(" · ")}</p>` : ""}</div>`);
-      }
-    }
-    if ((s.failures || []).length) {
-      var failing = st.tries ? st.tries.combinations.filter(function (c) { return c.failed_runs; }).slice(-12).reverse() : [];
-      parts.push(html`<div class="sub-section"><h3>What went wrong</h3>
-        ${s.failures.map(function (fl) { return EK.notice("warning", fl.count + " × " + fl.message + (fl.todo ? " " + fl.todo : "")); })}
-        ${failing.length ? html`<p class="type-small ink-2">Show the output of a combination with failed runs:</p><div class="actions">${failing.map(function (c) {
-          return EK.button("No. " + c.n, { kind: "secondary", size: "s", act: "details", arg: c.id, label: "Show combination " + c.n + " and its failed runs" });
-        })}</div>` : ""}</div>`);
-    }
-    if (s.gated_line) parts.push(html`<p class="type-small ink-2">${s.gated_line}</p>`);
-    if (s.best && s.best.line && !isLive()) parts.push(html`<p class="type-small ink-2">${s.best.line}</p>`);
-    return html`<details class="section-fold"><summary>Details</summary><div class="sub-section">${parts}</div></details>`;
-  }
 
+<<<<<<< HEAD
   // ------------------------------------------------------------------ the page
   function header() {
     var t = st.tries, tuned = ((t && t.parameters) || []).length, cases = ((st.doc.study.cases || {}).training || []).length;
@@ -1091,26 +1543,33 @@
       EK.openDrawer({ title: "Combination " + c.n + " · round " + c.round, wide: true, body: body });
     }).catch(EK.fail);
   }
+=======
+  // ------------------------------------------------------------------ the runs, the branches
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
   /** "Compare branches": the shared drawer (`EK.branchesDrawer`, drawer.js). */
-  function branchesDrawer() { EK.branchesDrawer(st.slug, heldCount()); }
+  function branchesDrawer() { EK.branchesDrawer(S.st.slug, heldCount()); }
   /** The runs drawer's body: every run as the page last heard of it, newest first. */
   function runsBody() {
-    var hist = (st.doc.campaign || {}).history_by_run || {};
-    var runs = (st.doc.runs || []).slice().reverse().map(function (r) {
+    var hist = (S.st.doc.campaign || {}).history_by_run || {};
+    var runs = (S.st.doc.runs || []).slice().reverse().map(function (r) {
       var mark = r.kind === "finished" ? EK.markOf({ kind: "finished", decision: r.decision, tone: r.tone }) : r.kind === "failed" ? "error" : "open";
       // When a campaign's run ran, on the window clock (persona p4, H3).
       return Object.assign({}, r, { mark: mark, history: hist[r.id] || "" });
     });
     // The newest two runs that can be compared: a run per kind of case is not one side of a compare.
     var pair = runs.filter(function (r) { return !r.per_group; });
-    return html`${EK.runList(runs, st.run, function (r) { return EK.studyHref(st.slug, r.id); })}
-      ${pair.length > 1 ? html`<p>${EK.link("Compare two runs", { href: "#/compare?a=" + EK.q(st.slug + "/" + pair[0].id) + "&b=" + EK.q(st.slug + "/" + pair[1].id) })}</p>` : ""}`;
+    return html`${EK.runList(runs, S.st.run, function (r) { return EK.studyHref(S.st.slug, r.id); })}
+      ${pair.length > 1 ? html`<p>${EK.link("Compare two runs", { href: "#/compare?a=" + EK.q(S.st.slug + "/" + pair[0].id) + "&b=" + EK.q(S.st.slug + "/" + pair[1].id) })}</p>` : ""}`;
   }
-  /** Open on what the page knows, then ask for the runs as they are now: the drawer follows. */
+  /** Open on what the page knows, then ask for the runs as they are now, whatever was asked before: the drawer follows. */
   function runsDrawer() {
     EK.openDrawer({ kind: "runs", title: "This study’s runs", sub: "Newest first", body: runsBody() });
-    watchRuns();
+    watchRuns(true);
   }
 
+  Object.assign(S, { isLive: isLive, silentAt: silentAt, runQ: runQ, groupQ: groupQ, perGroup: perGroup, unread: unread, resultsNow: resultsNow, finalOf: finalOf, viewKeys: viewKeys, viewOf: viewOf,
+    load: load, wantsResults: wantsResults, decisionOf: decisionOf, whatOf: whatOf, isCode: isCode, isBakeoff: isBakeoff,
+    heldCount: heldCount, settingsText: settingsText, goalOf: goalOf, goalsOf: goalsOf, hasExport: hasExport, reportHref: reportHref, header: header, earlierHtml: earlierHtml, tabsHtml: tabsHtml,
+    slot: slot, drawView: drawView, drawWaiting: drawWaiting, whenFree: whenFree, beat: beat, watchRuns: watchRuns, showKind: showKind, address: address, settleTable: settleTable, openAsked: openAsked, showView: showView, redraw: redraw, placeOf: placeOf, linkTo: linkTo, keepAddress: keepAddress, openIs: openIs, continueHours: continueHours, continueActs: continueActs });
   EK.pages.study = { render: render };
 })();

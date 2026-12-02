@@ -534,6 +534,7 @@ def _no_verdict(run_dir: Path, job: dict[str, Any]) -> bool:
     return planned > 0 and done >= planned
 
 
+<<<<<<< HEAD
 def _in_check(run_dir: Path, state: str | None) -> bool:
     """A run in its final check, or launched for one and not yet saying so (`--check`, or the check of a
     pick: `--pick`)."""
@@ -543,6 +544,8 @@ def _in_check(run_dir: Path, state: str | None) -> bool:
     return state == "starting" and isinstance(argv, list) and ("--check" in argv or "--pick" in argv)
 
 
+=======
+>>>>>>> 4b7e10467d24fd651109ef22d374344954786049
 def _hours(seconds: float) -> str:
     minutes = round(seconds / 60.0)
     return f"{minutes} min" if minutes < 90 else f"{seconds / 3600.0:.1f} h"
@@ -667,7 +670,7 @@ class _Tick:
 
         span = schedule.span_at(self.now)
         if active:
-            if span is None and state in ("starting", "search") and not _in_check(run_dir, state):
+            if span is None and state in ("starting", "search") and not jobs.in_check(run_dir, state):
                 mine = hand is not None and hand.get("run") == run_dir.name and hand.get("session") == session
                 if not mine and not (run_dir / STOP_REQUEST).exists():
                     try:
