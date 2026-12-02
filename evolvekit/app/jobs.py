@@ -20,6 +20,7 @@ import re
 import shutil
 import socket
 import sqlite3
+import tempfile
 import threading
 import zipfile
 from datetime import datetime, timedelta, timezone
@@ -40,7 +41,7 @@ from evolvekit.confirm import BASELINE, read_on_row
 from evolvekit.evaluate.process import scrubbed_environment
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
 from evolvekit.harness import HarnessError
-from evolvekit.harness.compile import CONFIG, STUDY_RUN
+from evolvekit.harness.compile import CONFIG, GROUPS, STUDY_RUN
 from evolvekit.harness.execute import (
     BAKEOFF,
     JOB,
@@ -1759,20 +1760,52 @@ def _export(root: Path, run_dir: Path, name: str, values: dict[str, Any], case: 
     return out.read_bytes()
 
 
+def _combination_file(root: Path, run_dir: Path, harness: Harness, cid: str) -> tuple[bytes, str, str]:
+    """`download`'s answer for one combination's settings file: the harness's export of its values, in a temporary
+    folder, so the run's own exports (the best's, in `downloads/`) are not touched. Any run but one that tunes
+    settings has no such file. `run_dir` is the run's folder, or one group's, whose name the file then carries:
+    every group has a combination of each number."""
+    from evolvekit.app import combinations, tries  # they read runs through this module
+
+    values = combinations.values_of(run_dir, cid)
+    if "settings_json" not in harness.exports or not run_study_of(root, run_dir).tuned_settings():
+        raise AppError("this run has no settings file", 404)
+    number = tries.number_of(cid)
+    if not values:
+        raise AppError(f"the run kept no values of combination {cid if number is None else number}", 404)
+    with tempfile.TemporaryDirectory(prefix="evolvekit-") as folder:
+        try:
+            (out,) = write_exports(root, run_dir, values, names=["settings_json"], folder=Path(folder))
+        except ExportFailed as exc:
+            raise AppError(str(exc), 500) from None
+        body = out.read_bytes()
+    name = re.sub(r"[^A-Za-z0-9_-]", "-", cid) if number is None else number
+    return body, "application/json", f"{root.name}{_kind_part(run_dir)}-combination-{name}.json"
+
+
+def _kind_part(run_dir: Path) -> str:
+    """What a file of one group's folder is called besides: every group has one of the same name."""
+    return f"-{run_dir.name}" if run_dir.parent.name == GROUPS else ""
+
+
 def download(root: Path, run: str, export: str, document_of: DocumentOf,
-             group: str | None = None) -> tuple[bytes, str, str]:
+             group: str | None = None, combination: str | None = None) -> tuple[bytes, str, str]:
     """`(bytes, content type, file name)` of a download. A per-group run's
     `settings_by_group` and `rule` are the run's own (written now when they
     are missing); its other downloads are one group's (`group`, as `results`
     reads it). `combinations` is the run's combinations as a file
-    (`combinations.to_csv`), of a live run too, and of a per-group run's group."""
+    (`combinations.to_csv`), of a live run too, and of a per-group run's group,
+    whose name the file then carries, as one combination's settings file does.
+    `settings_json` is the best's, or the one of `combination`."""
     run_dir = _run_dir(root, run)
     slug = root.name
     if export == "combinations":
         from evolvekit.app import combinations  # it reads runs through this module
 
-        body = combinations.to_csv(combinations.document(root, run, group))
-        return body, "text/csv; charset=utf-8", f"{slug}-combinations.csv"
+        job = phase(run_dir)
+        picked = _group_folder(run_dir, job, group) if is_per_group(run_dir, job) else None
+        body = combinations.to_csv(combinations.document(root, run, picked[0] if picked else group))
+        return body, "text/csv; charset=utf-8", f"{slug}{_kind_part(picked[1] if picked else run_dir)}-combinations.csv"
     harness = load_harness(root / "harness")
     job = phase(run_dir)
     per_group = {d["name"] for d in PER_GROUP_DOWNLOADS}
@@ -1792,6 +1825,8 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
         run_dir = picked[1]
     elif export in per_group:
         raise AppError(f"{export}: only a run per kind of case has it", 404)
+    if export == "settings_json" and combination is not None:
+        return _combination_file(root, run_dir, harness, combination)
     if export == "report":
         data = results(root, run, document_of, group)
         # The file the result is used through, in the report: the first

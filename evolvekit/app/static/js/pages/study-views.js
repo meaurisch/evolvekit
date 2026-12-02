@@ -1,7 +1,7 @@
 /* evolvekit app: what the Study page's tabs hold (`viewHtml`): Settings, Cases
-   and Code here, Overview and The run in files of their own; the plots' hover
-   cards, taps and keys (`drawPlots`); and one chosen combination, carried across
-   the tabs and shown in full in a drawer (`comboDrawer`). */
+   and Code here, Overview, Combinations and The run in files of their own; the
+   plots' cards, taps and keys (`drawPlots`); and a combination in words, its
+   change to the code among them (`diffWords`, `diffView`). */
 (function () {
   "use strict";
   var EK = window.EK, html = EK.html;
@@ -11,15 +11,33 @@
   function combo(id) { return S.st.tries && S.st.tries.combinations.filter(function (c) { return c.id === id; })[0]; }
   function paramOf(name) { return (S.st.tries.parameters || []).filter(function (p) { return p.name === name; })[0]; }
   function labelOf(name) { var s = (S.st.h.settings || []).filter(function (x) { return x.name === name; })[0]; return s ? s.label || name : name; }
+  /** A combination of the tries as its row of the table says it is: `full`, `failed`, `running` and `excluded` by the row's
+      `state` (the tries call `full` whatever has a result at the last stage), its figure, and on how many cases (`on`). Where
+      there is no row, and the starting point: as the tries say. */
+  function laid(c, row) {
+    if (!c || c.base || !row) return c;
+    var now = Object.assign({}, c, { full: row.state === "full", failed: row.state === "failed", running: row.state === "running", change_pct: row.change_pct, on: row.on });
+    now.excluded = row.state === "out" ? row.why || EK.stateWord("out") : null;
+    return now;
+  }
+  /** The tries with each combination as its row says: what every plot and card reads. */
+  function triesNow() {
+    var t = S.st.tries, rows = {};
+    if (!t || !S.st.combos) return t;
+    S.st.combos.rows.forEach(function (r) { rows[r.id] = r; });
+    return Object.assign({}, t, { combinations: (t.combinations || []).map(function (c) { return laid(c, rows[c.id]); }) });
+  }
   function lookWords(c) {
     var t = S.st.tries;
-    return c.full ? "Full look, " + EK.plural(t.cases.length, "case") : "Quick look, " + EK.plural(t.quick_cases || 0, "case");
+    if (c.failed) return "Did not finish";
+    return c.full ? "Full look, " + EK.plural(t.cases.length, "case") : "Quick look, " + EK.plural(c.on || t.quick_cases || 0, "case");
   }
-  /** What a code study's combination changes, from its `diff_stat`: "+3 −1 lines in solver.py". */
+  /** What a code study's combination changes, from its `diff_stat`: "+3 −1 lines in solver.py"; of a row of the
+      combinations, whose `files` is a count, "+3 −1 lines in 2 files". */
   function diffWords(stat) {
-    var files = stat.files || [];
-    if (!stat.added && !stat.removed && !files.length) return "No change: today’s code";
-    var where = files.length === 1 ? " in " + String(files[0]).split("/").pop() : files.length ? " in " + EK.plural(files.length, "file") : "";
+    var files = stat.files || [], count = typeof files === "number" ? files : files.length;
+    if (!stat.added && !stat.removed && !count) return "No change: today’s code";
+    var where = count === 1 && files[0] ? " in " + String(files[0]).split("/").pop() : count ? " in " + EK.plural(count, "file") : "";
     return "+" + EK.int(stat.added || 0) + " −" + EK.int(stat.removed || 0) + " lines" + where;
   }
   /** A combination's diff as it is: monospace in its own scrolling box, added lines on
@@ -53,11 +71,14 @@
     return EK.change(v, (S.goalOf() || {}).direction) + " (not checked)";
   }
   function cardLines(p) {
-    var c = combo(p.id);
+    var row = S.rowOf(p.id), c = laid(combo(p.id), row);
     if (!c) return ["", ""];
-    var head = "Combination " + c.n + " · round " + c.round;
-    var pct = EK.changeOf(c);
-    if (c.excluded) return [head + " · left out", c.excluded, pct == null ? lookWords(c) : searchChange(pct)];
+    // Once the final check decided, the one it checked carries its word, and no other card a judgement.
+    row = row || c;
+    var pct = EK.changeOf(c), word = S.unread() ? "" : EK.checkedWord(row.checked), change = c.diff_stat ? diffWords(c.diff_stat) : "";
+    var head = "Combination " + c.n + " · round " + row.round + (word ? " · " + word : "");
+    if (c.running) return [head, EK.stateWord("running"), change];
+    if (c.excluded) return [head + " · left out", c.excluded, pct == null ? "" : searchChange(pct)];
     if (p.cs) {
       var per = (c.cases[S.st.tries.full_stage] || {})[p.cs];
       if (per == null) { var stages = Object.keys(c.cases); for (var i = stages.length - 1; i >= 0; i--) if (c.cases[stages[i]][p.cs] != null) { per = c.cases[stages[i]][p.cs]; break; } }
@@ -67,7 +88,8 @@
       var meta = paramOf(p.setting) || { type: "" };
       return [head, labelOf(p.setting) + ": " + EK.valueText(meta, c.params[p.setting]), "Today: " + EK.valueText(meta, meta.default)];
     }
-    return [head, c.failed || pct == null ? "Did not finish" : searchChange(pct), c.diff_stat ? diffWords(c.diff_stat) : lookWords(c)];
+    var lost = c.failed || pct == null, said = lost ? "Did not finish" : word ? EK.change(pct, (S.goalOf() || {}).direction) + " on the cases it learned from" : searchChange(pct);
+    return [head, said, change || (lost ? "" : lookWords(c))];
   }
 
   // ------------------------------------------------------------------ the views
@@ -83,6 +105,7 @@
   function viewHtml(view) {
     S.plotPoints = [];
     if (view === "overview") return S.overview();
+    if (view === "combinations") return S.combinationsHtml();
     if (view === "run") return S.theRun();
     return S.slot("view", RESERVED[view] ? EK.reservedPlace(RESERVED[view]) : viewBody(view));
   }
@@ -93,18 +116,25 @@
     var msg = s.phase === "queued" ? "Waiting for its turn." : s.phase === "starting" || s.phase === "search" ? "The first tries land here soon." : "No tries to show.";
     return html`<div class="plot-empty"><p class="type-body">${msg}</p></div>`;
   }
+  /** What is marked in the plots: what is picked, and the combination the final check checked. */
+  function marksNow() {
+    var row = S.unread() ? null : ((S.st.combos || {}).rows || []).filter(function (r) { return r.checked; })[0];
+    return { picks: S.picks(), checked: row ? row.id : null, use: !!row && row.checked === "use" };
+  }
   function viewBody(view) {
-    var t = S.st.tries, phone = EK.isPhone(), W = viewWidth(), plotPoints = S.plotPoints;
+    var t = triesNow(), phone = EK.isPhone(), W = viewWidth(), plotPoints = S.plotPoints, marks = marksNow();
     var empty = noTries();
     if (empty) return empty;
     if (view === "cases") {
-      var cv = EK.casesView(Object.assign({}, t, caseGroupRows()), { W: W, phone: phone, chosen: S.st.chosen });
+      var cv = EK.casesView(Object.assign({}, t, caseGroupRows()), { W: W, phone: phone, picks: marks.picks, checked: marks.checked, use: marks.use });
       plotPoints.push({ el: "cases", points: cv.points });
       var weakest = null;
       Object.keys(cv.tallies).forEach(function (cs) { var v = cv.tallies[cs]; if (v[1] >= 6 && (!weakest || v[0] / v[1] < weakest[1])) weakest = [cs, v[0] / v[1], v]; });
+      function some(test) { return t.combinations.some(function (c) { return !c.base && test(c); }); }
       return html`<div class="cases-wrap">${EK.raw(cv.svg)}</div>
         <div class="plot-legend"><span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3.2" style="fill:var(--ink-1)"/></svg>full look</span>
-        <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/></svg>quick look</span>
+        <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/></svg>quick look${some(function (c) { return c.running; }) ? ", or still running" : ""}</span>
+        ${some(function (c) { return c.excluded; }) ? html`<span><svg width="10" height="10" aria-hidden="true"><path class="bc-cross" d="M1.5 1.5l7 7m0-7l-7 7"/></svg>left out</span>` : ""}
         <span>right column: tries ahead of today on that case (not checked)</span></div>
         ${weakest ? html`<p class="type-small ink-2">Hardest case: ${EK.shortCase(weakest[0])}, ahead of today in ${weakest[2][0]} of ${weakest[2][1]} full looks (not checked).</p>` : ""}`;
     }
@@ -116,7 +146,7 @@
     var shown = S.st.showAllSettings ? params : params.slice(0, 6);
     var cols = phone ? 1 : W > 1100 ? 3 : 2, pw = Math.floor((W - (cols - 1) * 16) / cols) - 28;
     var panels = shown.map(function (p) {
-      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, chosen: S.st.chosen, label: labelOf(p.name), direction: (S.goalOf() || {}).direction });
+      var sp = EK.settingsPanel(t, p, { W: pw, H: 236, picks: marks.picks, checked: marks.checked, use: marks.use, label: labelOf(p.name), direction: (S.goalOf() || {}).direction });
       plotPoints.push({ el: "setting", setting: p.name, points: sp.points });
       return html`<div class="setting-panel"><h3>${labelOf(p.name)}</h3><span class="type-small ink-2">${sp.good || "Today: " + EK.valueText(p, p.default)}</span>${EK.raw(sp.svg)}</div>`;
     });
@@ -144,36 +174,13 @@
     return html`<p class="type-small ink-2">${EK.plural(all.length, "combination")} tried, each a change to today’s code; its diff is one click away.</p>
       <div class="cases-wrap"><table class="changed-table"><thead><tr><th>Combination</th><th>What it changed</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>
       ${shown.map(function (c) {
-        var mark = c.id === bestId ? (done ? " · the one the final check checked" : " · best so far, not checked") : "";
-        return html`<tr><td>No. ${c.n} · round ${c.round}${c.failed ? " · did not finish" : ""}${mark ? html`<br><span class="ink-2">${mark.slice(3)}</span>` : ""}</td>
+        var picked = S.picks().indexOf(c.id) >= 0, state = c.failed ? " · did not finish" : c.excluded ? " · left out" : c.running ? " · running" : "";
+        var mark = [c.id === bestId ? (done ? "the one the final check checked" : "best so far, not checked") : "", picked ? "picked" : ""].filter(Boolean).join(" · ");
+        return html`<tr${EK.raw(picked ? ' class="is-picked"' : "")}><td>No. ${c.n} · round ${c.round}${state}${mark ? html`<br><span class="ink-2">${mark}</span>` : ""}</td>
           <td>${diffWords(c.diff_stat)}</td><td>${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n })}</td></tr>`;
       })}</tbody></table></div>
       ${all.length > shown.length ? html`<p class="type-small ink-2">${all.length - shown.length} older not shown.</p>` : ""}`;
   }
-
-  // ------------------------------------------------------------------ the chosen combination
-  /** The chip beside the tabs: the chosen combination, or how to choose one where there are dots; nothing on a reserved tab. */
-  function chipHtml() {
-    var c = chosenCombo();
-    if (RESERVED[S.st.view] || (!c && !S.plotPoints.some(function (g) { return g.points.length; }))) return "";
-    return html`${EK.chosenChip(c, chipFigure(c))}${c ? EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n }) : ""}`;
-  }
-  /** The chip's figure: the combination's one figure (`EK.changeOf`), which for the best is the strip's and the verdict's. */
-  function chipFigure(c) {
-    var r = S.st.results;
-    return { pct: c ? EK.changeOf(c) : null, direction: (S.goalOf() || {}).direction,
-      after: c ? chipAfter(S.decisionOf(), r && r.best_id, c, ["done", "stopped", "failed"].indexOf(S.st.status.phase) >= 0) : null };
-  }
-  /** Once the final check has decided, the chip says no figure (a figure there reads as a live search):
-      on the combination it checked, the decision ("final check: keep"); on any other, nothing. Null
-      while a search is live, and the chip says the figure, not checked. A skipped, stopped or missing
-      check, or a run that ended without one, says no figure either. */
-  function chipAfter(decision, checkedId, c, finished) {
-    var word = { use: "use it", keep: "keep", worse: "worse", single: "one case" }[decision];
-    if (!word) return decision || finished ? "" : null;
-    return c && c.id === checkedId ? "final check: " + word : "";
-  }
-  function chosenCombo() { var c = S.st.chosen && combo(S.st.chosen); return c && !c.base ? c : null; }
 
   // ------------------------------------------------------------------ hover cards, taps and the keyboard
   function drawPlots(panel) {
@@ -188,6 +195,7 @@
         pts.forEach(function (p, i) { var dd = Math.hypot(p.x - x, p.y - y); if (dd < bd) { bd = dd; best = i; } });
         return best;
       }
+      /** The card of a dot; pinned (a click, a tap, Enter) it stays, with what can be done with the combination. */
       function show(i, pinned) {
         if (i == null || !pts[i]) { hide(); return; }
         var p = pts[i], m = scale(), host = document.getElementById("view-panel"), hr = host.getBoundingClientRect();
@@ -196,32 +204,32 @@
         if (top < 0) top = m.r.top - hr.top + p.y * m.s + 16;
         var old = document.getElementById("hover-card");
         if (old) old.remove();
-        var c = combo(p.id), chosen = S.st.chosen === p.id;
-        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(cardLines(p), { hint: chosen ? "Followed · Enter to stop" : (EK.isPhone() ? "Tap Follow to keep it" : "Click to follow it"), close: !!pinned })));
+        var picked = S.picks().indexOf(p.id) >= 0;
+        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(cardLines(p), { hint: pinned ? "" : "Click to pick or open it", close: !!pinned })));
         var card = document.getElementById("hover-card");
         card.style.left = left + "px"; card.style.top = top + "px";
         if (pinned) {
           card.classList.add("is-pinned");
-          card.insertAdjacentHTML("beforeend", String(html`<span class="actions">${EK.button(chosen ? "Stop following" : "Follow it", { kind: "secondary", size: "s", act: chosen ? "unchoose" : "choose", arg: p.id })}
+          card.insertAdjacentHTML("beforeend", String(html`<span class="actions">${EK.button(picked ? "Unpick" : "Pick it", { kind: "secondary", size: "s", act: picked ? "unpick" : "pick", arg: p.id })}
             ${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: p.id })}</span>`));
         }
         svg.setAttribute("aria-describedby", "hover-card");
-        S.st.hover = { svg: svg, i: i };
-        void c;
+        S.st.hover = { svg: svg, i: i, pinned: !!pinned };
       }
+      /** Whether a card is pinned: the pointer passing over other dots, of any plot, leaves it. */
+      function pinned() { return !!(S.st.hover && S.st.hover.pinned); }
       function hide() {
         var old = document.getElementById("hover-card");
         if (old) old.remove();
-        svg.removeAttribute("aria-describedby");
+        (S.st.hover || { svg: svg }).svg.removeAttribute("aria-describedby");
         S.st.hover = null;
+        S.drawWaiting();
       }
-      svg.addEventListener("pointermove", function (ev) { if (ev.pointerType !== "touch") show(nearest(ev)); });
-      svg.addEventListener("pointerleave", function (ev) { if (ev.pointerType !== "touch") hide(); });
+      svg.addEventListener("pointermove", function (ev) { if (ev.pointerType !== "touch" && !pinned()) show(nearest(ev)); });
+      svg.addEventListener("pointerleave", function (ev) { if (ev.pointerType !== "touch" && !pinned()) hide(); });
       svg.addEventListener("click", function (ev) {
         var i = nearest(ev);
-        if (i == null) { hide(); return; }
-        if (EK.isPhone() || ev.pointerType === "touch") { show(i, true); return; }
-        choose(pts[i].id);
+        if (i == null) hide(); else show(i, true);
       });
       svg.addEventListener("keydown", function (ev) {
         if (!pts.length) return;
@@ -229,59 +237,26 @@
         else if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") { cursor = Math.max(0, cursor < 0 ? 0 : cursor - 1); show(cursor); ev.preventDefault(); }
         else if (ev.key === "Home") { cursor = 0; show(cursor); ev.preventDefault(); }
         else if (ev.key === "End") { cursor = pts.length - 1; show(cursor); ev.preventDefault(); }
-        else if ((ev.key === "Enter" || ev.key === " ") && cursor >= 0) { ev.preventDefault(); var id = pts[cursor].id; if (S.st.chosen === id) unchoose(); else choose(id); }
+        else if ((ev.key === "Enter" || ev.key === " ") && cursor >= 0) {
+          ev.preventDefault();
+          show(cursor, true);
+          var first = EK.$("#hover-card button[data-act='pick'], #hover-card button[data-act='unpick']");
+          if (first) first.focus({ preventScroll: true });
+        }
       });
-      svg.addEventListener("blur", function () { setTimeout(function () { if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest("#hover-card")) hide(); }, 0); });
+      svg.addEventListener("blur", function () { setTimeout(function () { if (!pinned() && (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest("#hover-card"))) hide(); }, 0); });
     });
   }
   function hoverEscape() {
-    var card = document.getElementById("hover-card");
+    var card = document.getElementById("hover-card"), of = S.st.hover;
     S.st.hover = null;
+    S.drawWaiting();
     if (!card) return false;
+    if (of && card.contains(document.activeElement)) of.svg.focus({ preventScroll: true });
     card.remove();
     return true;
   }
-  function choose(id) {
-    S.st.chosen = id; S.st.chosenSet = true;
-    S.st.lastPlot = "";
-    S.drawView();
-  }
-  function unchoose() { S.st.chosen = null; S.st.chosenSet = true; S.st.lastPlot = ""; S.drawView(); }
 
-  // ------------------------------------------------------------------ one combination in full
-  /** One combination in full: what it changed, how it did case by case, and the output of its failed runs. One that was never
-      measured is not among the tries: `row`, its row of the combinations, says its number, its round and why. */
-  function comboDrawer(id, row) {
-    var known = combo(id), c = known || (row && { id: id, n: row.n, round: row.round, cases: {}, diff_stat: row.diff_stat });
-    if (!c) return;
-    return EK.get(EK.studyPath(S.st.slug, "/tries/" + EK.q(id) + S.runQ())).then(function (d) {
-      var params = (d.parameters || []).filter(function (p) { return p.changed; }), kept = (d.parameters || []).filter(function (p) { return !p.changed; });
-      var per = c.cases[(S.st.tries || {}).full_stage] || c.cases[Object.keys(c.cases).slice(-1)[0]] || {};
-      var failed = (d.evaluations || []).filter(function (e) { return String(e.ok) === "false" || e.ok === false; });
-      var parent = d.parent_id && combo(d.parent_id);
-      var body = html`<p class="type-body strong">${!known ? row.why || "No result of it is kept." : c.base && !c.failed ? "What every combination is compared with." : c.excluded ? "Left out: " + c.excluded : c.failed || chipFigure(c).pct == null ? "Did not finish" : EK.capital(EK.change(chipFigure(c).pct, chipFigure(c).direction)) + " on the cases it learned from"
-          + (chipFigure(c).after ? "; the final check’s verdict is the answer" : ", not checked")}</p>
-        <p class="type-small ink-2">${known ? lookWords(c) + (parent ? " · " : "") : ""}${parent ? "comes from combination " + (parent.base ? (c.diff_stat ? "0, today’s code" : "0, today’s settings") : parent.n) : ""}</p>
-        <div class="sub-section"><h3 class="type-heading">What it changed</h3>
-          ${c.diff_stat ? html`<p class="type-small ink-2">${diffWords(c.diff_stat)}</p>` : ""}
-          ${d.diff ? diffView(d.diff) : d.diff === "" ? "" : params.length ? html`<div class="cases-wrap"><table class="changed-table"><thead><tr><th>Setting</th><th>Today</th><th>This one</th></tr></thead><tbody>
-            ${params.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.default)}</td><td class="new">${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>`
-            : html`<p class="type-small ink-2">${known ? "Nothing: these are today’s settings." : "The run kept no values of it."}</p>`}
-          ${!d.diff && kept.length ? html`<h4 class="type-label ink-2">As today</h4><div class="cases-wrap"><table class="changed-table"><tbody>
-            ${kept.map(function (p) { return html`<tr><td>${labelOf(p.name)}</td><td>${EK.valueText(p, p.value)}</td></tr>`; })}</tbody></table></div>` : ""}</div>
-        ${known && !c.base ? html`<div class="sub-section"><h3 class="type-heading">Case by case</h3><div class="cases-wrap"><table class="changed-table"><tbody>
-          ${Object.keys(per).sort().map(function (cs) { return html`<tr><td class="mono">${cs}</td><td>${EK.change(per[cs], chipFigure(c).direction)}</td></tr>`; })}</tbody></table></div></div>` : ""}
-        ${failed.length ? html`<div class="sub-section"><h3 class="type-heading">${EK.plural(failed.length, "failed run")}</h3>
-          ${failed.slice(0, 6).map(function (e) {
-            var out = (e.stderr_tail || e.stdout_tail || "").trim();
-            return html`<div class="sub-section"><p class="type-small"><span class="mono">${e.instance}</span> · ${e.stage} · ${e.failure || "failed"}${e.duration_s ? " after " + EK.duration(Number(e.duration_s)) : ""}</p>
-              ${out ? html`<pre class="code">${out}</pre>` : html`<p class="type-small ink-2">It printed nothing.</p>`}
-              ${e.argv ? html`<details class="more-detail"><summary>How it was started</summary><pre class="code">${Array.isArray(e.argv) ? e.argv.join(" ") : e.argv}</pre></details>` : ""}</div>`;
-          })}</div>` : ""}`;
-      EK.openDrawer({ title: c.base ? "The starting point" : "Combination " + c.n + (c.round != null ? " · round " + c.round : ""), wide: true, body: body });
-    }).catch(EK.fail);
-  }
-
-  Object.assign(S, { combo: combo, labelOf: labelOf, cardLines: cardLines, viewWidth: viewWidth, noTries: noTries, viewHtml: viewHtml,
-    chipHtml: chipHtml, drawPlots: drawPlots, hoverEscape: hoverEscape, choose: choose, unchoose: unchoose, comboDrawer: comboDrawer });
+  Object.assign(S, { combo: combo, triesNow: triesNow, labelOf: labelOf, cardLines: cardLines, viewWidth: viewWidth, noTries: noTries, viewHtml: viewHtml,
+    drawPlots: drawPlots, hoverEscape: hoverEscape, diffWords: diffWords, diffView: diffView });
 })();

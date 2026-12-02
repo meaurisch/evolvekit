@@ -597,7 +597,7 @@ def test_a_finished_run_says_how_it_ran_in_one_line(scene):
               final={"candidate": cid_of(3), "comparison": "confirm/final/comparison.json"})
     status = scene.status(60)
     count = sum(1 for r in tries.reading_of(scene.run_dir).rows if not r["rejected"])
-    assert status["ran"] == {"line": f"1 of 4 rounds · {count} combinations · 35 min", "rounds_done": 1, "rounds_planned": 4,
+    assert status["ran"] == {"line": f"1 of 4 rounds · {count} combinations tried · 35 min", "rounds_done": 1, "rounds_planned": 4,
                              "combinations": count, "used_s": 35 * 60, "used": "35 min"}
     assert count == combinations.core(scene.root, scene.run_dir, jobs.phase(scene.run_dir))["counts"]["all"] + 1 - 4, \
         "measured, the starting point among them; the table also has the four that were refused"
@@ -752,7 +752,7 @@ def test_the_line_of_a_run_and_how_it_ran_count_the_same_combinations(scene):
     ran = scene.status(60)["ran"]
     said = jobs.results(scene.root, RUN, lambda folder: build_status(folder, now=moment(60)))
     assert said["how_it_ran"] == f"Ran 1 of the 4 planned rounds ({ran['combinations']} combinations): the search time was used."
-    assert said["context"]["tried"] == ran["combinations"] and f" · {ran['combinations']} combinations · " in ran["line"]
+    assert said["context"]["tried"] == ran["combinations"] and f" · {ran['combinations']} combinations tried · " in ran["line"]
 
 
 def test_a_run_that_is_over_says_what_it_used_not_the_time_since(scene):

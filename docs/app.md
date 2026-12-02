@@ -478,8 +478,32 @@ Under the strip, the tabs:
   it runs, beside it what runs right now, the runs that failed and the AI's
   spend; with an answer, first what changes, the held-back cases and every
   measure on them. Then *What next*.
+- **Combinations** — every combination as a row (not on a bake-off): its state,
+  why it stopped, the goal's change as a bar around today, every other measure,
+  and every setting, tinted where it is not today's (a code study: the lines
+  added and removed). It opens sorted by the goal: full looks first, then quick
+  looks and what runs, then what failed or was left out, each in the goal's
+  order; a press on a head sorts by that column, plainly. Chips show one state,
+  or one reason; the (i) beside *All* says what it counts, and what the strip's
+  *combinations tried* does. *+ Filter* adds a condition on a measure or a
+  setting (*above*, *below*, *equal to*, *one of*; on the goal *at least* and
+  *at most* so many percent lower or higher). *Find a number* opens a
+  combination wherever it is. Tick up to two: they stay picked, are ringed in
+  every plot (in a code study marked in Code), and *Compare the two* puts them
+  side by side. *Save as .csv* has every combination, whatever the filter shows.
+  Other places lead here: *See them* (Overview: the full looks about as close as
+  the best, filtered by the goal), *Which* (Overview: those that failed), *All
+  settings of combination 98* (Overview: its drawer) and the reasons of *What
+  went wrong*. The address keeps the state, the reason, the sort and the
+  combination that is open; of a run per kind of case the links and the file are
+  of the kind that is shown. On a phone each combination is a card (its settings
+  that are not today's, as *today → value*; *Only changes* leaves out its line
+  of measures), *Sort* and *Filter* are sheets, *Show 25 more* adds to the list,
+  and what is picked stays on top of it, with a tray at the bottom.
 - **Cases** — a row per study case, a dot per try, and how many tries beat
-  today on it (*ahead of today*, never *better*: these are not checked).
+  today on it (*ahead of today*, never *better*: these are not checked). A dot
+  says what the row of its combination does, here, on Overview and in Settings:
+  filled a full look, hollow not one, a cross left out.
 - **Settings** — one panel per tuned setting: the value tried across, the
   result up, today's value dashed and the band of values that did well; the
   settings that moved the result most come first.
@@ -493,20 +517,39 @@ Under the strip, the tabs:
   `how_it_ran` nor `saved_line`), the rounds and
   combinations of the plan, the run to scale in time, the final check, and
   *Check again with more runs* where it is offered. *What went wrong*: each
-  reason with its runs, its combinations (a press lists them, each with its own
-  why and its drawer) and what to do about it, the runs of the final check that
+  reason with its runs, its combinations (a press shows them in Combinations)
+  and what to do about it, the runs of the final check that
   failed and the starting point's; *Nothing went wrong* only when none of these
   is there. *What it cost*: the time, the AI's spend, the search's runs. *Files*: the settings to use or to keep, the summary,
   the report, every download, the study as a zip (of a finished run only). *Figures*: the held-back
   cases, the cases it learned from and every measure, in folded tables. While
   the run goes the same cards say what ran so far.
 
-Hover, focus or tap a dot for its card; click it (or Enter) to follow that
-combination across the tabs. When the answer is *use it*, the checked
+Hover, focus or tap a dot for its card; click it (or Enter) to keep the card,
+with *Pick it* and *Details*. When the answer is *use it*, the checked
 combination and its family — the combinations it came from, back to today's
-settings — are marked on the chart. *Details* shows one combination in
-full: every setting it changed, its result case by case, and for a run that
-failed, what it printed and how it was started.
+settings — are marked on the chart. *Details*, a row of
+Combinations and a picked number open one combination in full, in a drawer
+(full screen on a phone): its state with its figure or its reason, and why;
+the combination it came from; *Case by case*, one cell per study case in the
+study's order, and the cases one by one; what it changed, today → this one on
+the range tried, and what is as today (a repeat, whose values the run did not
+keep: the one it is the same as, to open, or today's values); and what its
+failed runs printed and how each was started. *Compare with another* asks for a
+number and puts the two side by side; *Save its settings file* saves the file of
+its values (where the run has a settings file). The drawer stays open and up to
+date while the run goes and when it ends.
+
+Two that are picked stand **side by side** with *Compare the two* (*Compare* in
+a phone's tray), in a drawer of the same kind: in how many settings they
+differ; every measure, and each setting that differs, with the one (a dot), the
+other (a ring) and today (a line) on one axis, and the values; the settings
+that are the same in both, and the cases of both, on a press. Two that ran on
+different cases have a today each, and a line says so. *Compare with today
+instead* puts the starting point in the place of the second, and back. The
+accent marks only the one the final check says to use. In a code study the
+changes stand side by side, each with *Show the change*. Closing it leaves the
+table, what is picked and the focus as they were.
 
 In a code study a combination is a change to the source. Its card's last
 line says how big it is — *+3 −1 lines in solver.py*, or *No change: today's
@@ -588,11 +631,10 @@ whatever its format, and its `rule.md` keeps the sentence it was written
 with.
 
 Every figure for a combination is written as the report writes it: one
-decimal and the measure's own direction, never *better* — the chosen
-combination's chip reads *Combination 2 · 7.5 % lower on the cases it
-learned from, not checked*. Once the final check has decided, the chip shows
-no figure: on the combination it checked it says the decision (*Combination
-17 · final check: keep*), on any other just its number. The tabs' counts
+decimal and the measure's own direction, never *better* — a dot's card reads
+*7.5 % lower (not checked)*. Once the final check has decided, the combination
+it checked says the decision (*Combination 17 · final check: keep*; its row
+*Final check: keep*), and no other carries a judgement. The tabs' counts
 follow the run as it goes. The held-back table under *Figures* on The run gives
 each case's change as the verdict computes it, the mean of the paired runs.
 
@@ -826,7 +868,11 @@ yet, is answered from its events: its runs, no parameters),
 `combinations` (every combination of a run as one row, below), `download/{export}`
 (`download/report?view=1` opens the report in the browser; `download/study`
 is the study as a zip; `download/combinations` the combinations as a file, of a
-live run too) and `next`. On a run per kind of case, `status`, `tries`,
+live run too; `download/settings_json?combination=<id>` is the settings file of
+that combination, `<name>-combination-<number>.json` (of a run per kind of case
+`<name>-<kind>-combination-<number>.json`), written by the harness's own export, and the run's `downloads/` stay as they are: a 404 for an id the run
+does not have, for one whose values it did not keep, and for a run that tunes no
+settings) and `next`. On a run per kind of case, `status`, `tries`,
 `tries/{combination}`, `combinations`, `results` and `download/{export}` take
 `?group=<name>` and read that group's folder (without it, the group the run
 is on while it goes, else the first; a 404 for a group the run does not
@@ -880,7 +926,7 @@ Clocks are local, with an English weekday.
 | `best.found` | `{elapsed_s, round, rounds_since, words}`: when the best was found, the finished rounds since, and *flat since round 4 (1 h 12 min)* or, with none since, *found in round 6, the last one finished* on a live run and *found in round 6* on one that is over; `null` while the starting point is the best |
 | `best.steps` | `[{s, pct}]`, the best so far per finished round: `tries`' `best_line` on the timeline's seconds |
 | `kept` | `{rounds, combinations}` a stopped, silent or dead run keeps: the finished rounds, and the rows of `combinations` that are `full` or `quick` and that the run recorded (a round that was cut off is not: it is run again); `null` on a bake-off |
-| `ran` | on a run that is not live and searched, `{line, rounds_done, rounds_planned, combinations, used_s, used}`: *All 14 rounds · 163 combinations · 17 h 42 min*, *6 of 14 rounds · …* when it did not run them all; `combinations` are counted as `how_it_ran` counts them (those measured, the starting point among them, where the table also has those that were refused), and `used_s`, in words `used`, is what it ran; else `null` |
+| `ran` | on a run that is not live and searched, `{line, rounds_done, rounds_planned, combinations, used_s, used}`: *All 14 rounds · 163 combinations tried · 17 h 42 min*, *6 of 14 rounds · …* when it did not run them all; `combinations` are counted as `how_it_ran` counts them (those measured, the starting point among them, where the table also has those that were refused), and `used_s`, in words `used`, is what it ran; else `null` |
 | `spent` | as in the verdict document below |
 
 **`combinations`** (`evolvekit/app/combinations.py`) is `{run, live, bakeoff,
@@ -903,6 +949,7 @@ A row has `id`, `n` (the number people see), `round` and:
 | `state` | the first that holds: `running` (of the round a live search is in, and not yet measured), `out` (never measured, or measured and not counted), `failed` (its runs did not finish; a run that worked on its retry makes nothing failed), `quick` (stopped before every study case, or cut off by a stop with a result), `full` |
 | `why`, `why_kind` | one plain sentence (empty for `full` and `running`) and its kind: `time`, `error`, `rule`, `twin`, `quick`, `stopped` or `null` |
 | `reason` | the `key` of its reason in `status`' `runs.reasons`; `null` for `full`, `running` and `quick` |
+| `same_as` | of a repeat, the `{id, n}` of the combination whose values (in a code study, whose change) it has, the starting point's as `start` has them; `null` on every other row (a twin by its results has values of its own) and where the run does not say which |
 | `came_from`, `came_from_start` | the parent's `{id, n}`; `null` for a child of the starting point, and then `came_from_start` is `true` |
 | `by` | `search` for values drawn without a model, `ai` for a model's, else `null` (also an operator the engine does not know) |
 | `finished_s` | when its last run finished, in the seconds the run had been running (the time between sessions left out); `null` while it runs or when it never ran |
@@ -917,7 +964,8 @@ A row has `id`, `n` (the number people see), `round` and:
 | `diff_stat` | a code study only: `{added, removed, files}`, `files` a count; `null` when the change is not written yet or could not be applied |
 | `cases` | `{of, lower, higher, same, failed, by_case}` at the furthest stage it reached: `by_case` is `{case, outcome}` per study case in the study's order, `outcome` the goal's value against the starting point's (`lower`, `higher`, `same` below 0.05 %), `failed`, or `null` (not run); the counts count them |
 
-`download/combinations` is `<name>-combinations.csv`: the starting point first
+`download/combinations` is `<name>-combinations.csv` (of a run per kind of case
+`<name>-<kind>-combinations.csv`): the starting point first
 (its `state` is *starting point*), then every row: `number`, `state`, `why`,
 `round`, `came_from` (a number), one column per measure (`<name> (<unit>)`),
 `change_pct` and one per setting. UTF-8 with a byte order mark and a comma, so

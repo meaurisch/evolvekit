@@ -428,10 +428,11 @@
     return EK.kindChoice("service", "Service", services, selected, change, true);
   };
 
-  /** A drawer docked on the right (560 px for Set up, 420 px for Ask Pepper), full screen on a phone with Back. */
+  /** A drawer docked on the right (560 px for Set up, 420 px for Ask Pepper), full screen on a phone with Back; o.kicker: what it holds has
+      a headline of its own, so its title is a small label. */
   EK.drawer = function (o) {
     return html`<div class="drawer-head">${EK.iconButton("back", o.backLabel || "Back to the page", { act: "drawer-close", cls: "phone-only" })}
-      ${o.figure || ""}<div class="drawer-titles"><h2 class="type-heading" id="drawer-title" tabindex="-1">${o.title}</h2>${o.sub ? html`<span class="type-small ink-2">${o.sub}</span>` : ""}</div>
+      ${o.figure || ""}<div class="drawer-titles"><h2 class="${o.kicker ? "type-label ink-2" : "type-heading"}" id="drawer-title" tabindex="-1">${o.title}</h2>${o.sub ? html`<span class="type-small ink-2">${o.sub}</span>` : ""}</div>
       ${EK.iconButton("close", o.closeLabel || "Close", { act: "drawer-close", cls: "wide-only" })}</div>
       <div class="drawer-body"${attrs({ "aria-live": o.live ? "polite" : null })}>${o.body}</div>${o.foot ? html`<div class="drawer-foot">${o.foot}</div>` : ""}`;
   };
@@ -477,10 +478,14 @@
   /** InfoNote: the (i), a 24 px ring in a 44 px target, and its note in place while it is open. Pressing it
       is the page's act "note", with the note's id; `label` is what the button is called. */
   EK.infoNote = function (id, label, text, open) {
-    if (!text) return "";
-    return html`<button type="button" class="note-btn"${attrs({ "aria-label": label, "aria-expanded": open ? "true" : "false", "aria-controls": open ? "note-" + id : null,
-      "data-act": "note", "data-arg": id })}><span class="note-ring" aria-hidden="true">i</span></button>${open ? html`<span class="info-note type-small" role="note" id="note-${id}">${text}</span>` : ""}`;
+    return text ? html`${EK.infoButton(id, label, open)}${open ? EK.infoText(id, text) : ""}` : "";
   };
+  /** Its two parts, where they do not stand side by side. */
+  EK.infoButton = function (id, label, open) {
+    return html`<button type="button" class="note-btn"${attrs({ "aria-label": label, "aria-expanded": open ? "true" : "false", "aria-controls": open ? "note-" + id : null,
+      "data-act": "note", "data-arg": id })}><span class="note-ring" aria-hidden="true">i</span></button>`;
+  };
+  EK.infoText = function (id, text) { return html`<span class="info-note type-small" role="note" id="note-${id}">${text}</span>`; };
 
   /** Readouts: the strip's two to four figures. list: [{label, pre (a word before the value), value, of (smaller, after
       it), sub, info ({id, label, text, open}), tag, meter ([part, whole, mark]), dim (a value that says it is not known)}]; null
@@ -748,6 +753,47 @@
     return html`<div class="chg"><span class="chg-name"><span>${c.label || c.name}</span>${c.note || ""}</span>${track || html`<span></span>`}<span class="chg-vals"><span>${c.old_text}</span> → <b>${c.new_text}</b></span></div>`;
   };
 
+  /** PairRow: one measure or setting of two combinations side by side: its name, a marker each (a dot, a ring) and today's
+      line on one axis, and the values. A choice, or a switch, is its options; a value without a range is its words alone.
+      o: {label, points ([{key "a" or "b", name ("87"), value, text, use (the final check says to use it), kind ("good", "bad", or
+      "few": not a full look); the second is left out against today}], a missing value null and ""), todays ([{key, value, text}]: one, or with keys
+      one per side, above the line and below it), range (there is a declared one: low, high, log; else the axis reaches
+      as far as the values), choices, pct (a change from today: today is the 0), join (what is between the two is marked)}. */
+  EK.pairRow = function (o) {
+    var points = o.points.filter(function (p) { return p.value != null; }), todays = o.todays.filter(function (t) { return t.value != null; });
+    var all = points.concat(todays).map(function (p) { return p.value; }), track = "", apart = o.todays.length > 1 || todays.some(function (t) { return t.key; });
+    function is(p, v) { return p && String(p.value) === String(v); }
+    function todayFor(p) { return todays.filter(function (t) { return t.key === p.key && t.text; })[0]; }
+    var a = points.filter(function (p) { return p.key === "a"; })[0], b = points.filter(function (p) { return p.key === "b"; })[0];
+    var options = all.some(function (v) { return typeof v === "boolean"; }) ? [[false, "off"], [true, "on"]] : (o.choices || []).length && o.choices.length <= 6 ? o.choices.map(function (v) { return [v, EK.value(v)]; }) : null;
+    if (options) {
+      track = html`<div class="chg-options" aria-hidden="true">${options.map(function (v) {
+        var on = is(a, v[0]) ? a : is(b, v[0]) ? b : null, now = todays.some(function (t) { return is(t, v[0]); });
+        return html`<span class="opt-${on ? on.key : now ? "today" : "other"}${on && on.use ? " is-use" : ""}${now ? " is-today" : ""}">${v[1]}</span>`;
+      })}</div>`;
+    } else if (all.length && all.every(number) && (!o.range || number(o.low) && number(o.high) && o.high > o.low)) {
+      var ends = o.range ? o : { low: Math.min.apply(null, all), high: Math.max.apply(null, all) }, on = onRange(ends, all);
+      var at = o.range ? function (v) { return Number(on(v)); } : function (v) { return ends.high > ends.low ? 5 + 0.9 * Number(on(v)) : 50; };
+      var way = !o.join ? [] : (a && b ? [a, b] : points.concat(todays)).map(function (p) { return at(p.value); });
+      var left = Math.min.apply(null, way), under = a && b && Math.abs(at(a.value) - at(b.value)) < 4;
+      track = html`<div class="chg-track${o.range ? "" : " is-free"}" aria-hidden="true"><span class="trk-axis"></span>${way.length > 1 ? html`<span class="pr-way" style="left:${left.toFixed(2)}%;width:${(Math.max.apply(null, way) - left).toFixed(2)}%"></span>` : ""}
+        ${todays.map(function (t) { return html`<i class="pr-today${t.key ? " is-" + t.key : ""}" style="left:${at(t.value).toFixed(2)}%"></i>`; })}
+        ${b ? html`<i class="pr-b${under ? " is-under" : ""}${b.use ? " is-use" : ""}" style="left:${at(b.value).toFixed(2)}%"></i>` : ""}${a ? html`<i class="pr-a${a.use ? " is-use" : ""}" style="left:${at(a.value).toFixed(2)}%"></i>` : ""}
+        ${o.range ? html`<span class="trk-low">${endText(o.low)}</span><span class="trk-high">${endText(o.high)}</span>` : ""}</div>`;
+    }
+    // The values in the order of the names; where one is missing each says whose it is.
+    var named = points.length < o.points.length, one = !apart && todays[0] && todays[0].text;
+    var tail = !named && points.length > 1 && o.pct ? / % (lower|higher)$/.exec(points[0].text) : null;
+    if (tail && points.some(function (p) { return p.text.slice(-tail[0].length) !== tail[0]; })) tail = null;
+    function value(p, i) {
+      var sep = i < points.length - 1 || one && !o.pct ? " ·" : "", t = apart && !o.pct && todayFor(p), text = tail ? p.text.slice(0, -tail[0].length) : p.text;
+      return html`<span class="pr-val">${named ? p.name + ": " : ""}${i ? html`<span${attrs({ class: p.kind ? "is-" + p.kind : null })}>${text}</span>` : html`<b${attrs({ class: p.kind ? "is-" + p.kind : null })}>${text}</b>`}${t ? html` <span class="pr-now">(today ${t.text})</span>` : ""}${sep}</span>`;
+    }
+    var vals = points.map(value).concat(one && !o.pct ? [html`<span class="pr-val pr-now">${named ? "today " : ""}${one}</span>`] : []);
+    var said = points.map(function (p) { var t = apart && todayFor(p); return p.name + " " + p.text + (t ? ", today " + t.text : ""); }).concat(one ? ["today " + one] : []).join("; ");
+    return html`<div class="chg pair-row${apart ? " is-apart" : ""}"><span class="chg-name"><span>${o.label}</span></span>${track || html`<span></span>`}<span class="sr-only">${said}</span><span class="chg-vals" aria-hidden="true">${EK.join(vals, " ")}${tail ? tail[0] : ""}</span></div>`;
+  };
+
   /** CaseBars: a held-back case per row as a bar from *today*, right where it is better, the best first, those that failed
       last; the overall figure dashed. rows: the results' `by_case.held`. o: {direction, mean (the overall figure; none
       without), width (px, for the labels under the bars)}. */
@@ -788,12 +834,13 @@
 
   function reasonKind(r) { return r.kind === "time" || r.kind === "error" ? r.kind : "other"; }
   /** ReasonRow: one reason that runs failed, or combinations were left out, for: its words, its runs as a bar to the scale of
-      `o.most`, its combinations as a link (the page's act "reason", with its key), and what to do about it, folded (o.open).
+      `o.most`, its combinations as a link to them in the table (o.href, and the page's act "combinations"; words alone where
+      it names none), and what to do about it, folded (o.open).
       r: one of the status document's `runs.reasons`. */
   EK.reasonRow = function (r, o) {
     return html`<li class="wrong"><span class="wrong-words">${r.words || r.label}</span>
       <span class="wrong-runs">${r.runs ? html`<span aria-hidden="true"><i class="is-${reasonKind(r)}" style="width:${share(r.runs, o.most)}%"></i></span>${EK.plural(r.runs, "run")}` : ""}</span>
-      <span class="wrong-link">${r.combinations ? EK.link(EK.plural(r.combinations, "combination"), { act: "reason", arg: r.key }) : ""}</span>
+      <span class="wrong-link">${o.href && (r.ids || []).length ? EK.link(EK.plural(r.combinations, "combination"), { href: o.href, attrs: { "data-act": "combinations", "data-arg": r.state, "data-arg2": r.key } }) : r.combinations ? EK.plural(r.combinations, "combination") : ""}</span>
       ${EK.fold({ id: "todo-" + r.key, label: "What to do about it", open: o.open, cls: "is-small" }, r.todo)}</li>`;
   };
 
@@ -831,20 +878,275 @@
     return html`<div class="reserved-place"><p class="type-body">${sentence}</p></div>`;
   };
 
-  /** ChosenChip: the one chosen combination, carried across the views. */
-  /* The figure as the report says it: one decimal, the measure's direction (o.direction), and
-     o.pct the combination's one figure (`EK.changeOf`). */
-  EK.chosenChip = function (c, o) {
-    if (!c) return html`<span class="type-small ink-3 chip-hint">Click a dot to follow it</span>`;
+  // ------------------------------------------------------------------ Combinations
+  var STATE_WORDS = { running: "Running", full: "Full look", quick: "Quick look only", failed: "Failed", out: "Left out" };
+  var CHECKED_WORDS = { use: "use it", keep: "keep", worse: "worse", single: "one case" };
+  /** A combination's `state` as its word; with `checked`, the final check's decision on the one it checked ("final check: keep"). */
+  EK.stateWord = function (state) { return STATE_WORDS[state] || String(state || ""); };
+  EK.checkedWord = function (checked) { return checked ? "final check: " + (CHECKED_WORDS[checked] || checked) : ""; };
+  /** StateMark: a combination's state, a glyph and a word. o: {checked (the decision on the one the final check checked:
+      a pill in place of the state, the accent on *use it* alone), best (the best so far of a run that goes on: a pill)}. */
+  EK.stateMark = function (state, o) {
     o = o || {};
-    var pct = o.pct !== undefined ? o.pct : c.pct;
-    var said = c.failed || pct == null ? "did not finish" : EK.change(pct, o.direction);
-    // After the final check's decision (o.after): its word on the checked one, no figure on any.
-    var text = c.excluded ? html` · left out: ${c.excluded}` : o.after != null ? html`${o.after ? " · " + o.after : ""}`
-      : html` · ${said}<span class="wide-only"> on the cases it learned from, not checked</span>`;
-    return html`<div class="chip"><svg width="12" height="12" aria-hidden="true"><circle cx="6" cy="6" r="4.5" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.5"/></svg>
-      <span class="chip-text"><span class="wide-only">Combination </span><span class="phone-only">No. </span>${c.n}${text}</span>
-      <button type="button" class="chip-close" aria-label="Stop following combination ${c.n}" data-act="unchoose">${EK.gl("close", 14)}</button></div>`;
+    var pill = o.checked ? EK.capital(EK.checkedWord(o.checked)) : o.best ? "Best so far" : "";
+    if (pill) return html`<span class="pill state-pill is-${o.checked === "use" ? "use" : o.checked ? "checked" : "best"}"${attrs({ title: EK.stateWord(state) })}>${pill}</span>`;
+    return html`<span class="state"><i class="state-g is-${state}" aria-hidden="true"></i>${EK.stateWord(state)}</span>`;
+  };
+
+  /** GoalBar: the goal's change as a bar from *today* in the middle, right where it goes the goal's way, and its figure. o:
+      {direction, scale (the percent at either end; more is drawn to the end and says so by its shape), hollow (a quick
+      look, or fewer cases than all)}. */
+  EK.goalBar = function (pct, o) {
+    if (pct == null) return "";
+    var words = EK.change(pct, o.direction), kind = words === "the same" ? "same" : pct > 0 ? "good" : "bad", off = Math.abs(pct) > o.scale;
+    return html`<span class="goal-bar"><span class="goal-track${o.hollow ? " is-hollow" : ""}" aria-hidden="true">${kind === "same" ? "" : html`<i class="is-${kind}${off ? " is-off" : ""}" style="width:${(share(Math.abs(pct), o.scale) / 2).toFixed(1)}%"></i>`}</span><span class="goal-said is-${kind}">${words}</span></span>`;
+  };
+
+  /** What the starting point has in a column, in words: "8", a setting's in the document's own words, the goal's with its unit. */
+  function todayOf(col) { return col.today == null ? "" : col.today_text || EK.value(col.today) + (col.goal && col.unit ? " " + col.unit : ""); }
+  /** The tooltip of a measure's cell of a row on fewer cases than all: today's value on those very cases. */
+  function todayThere(col, row) {
+    var v = (row.today || {})[col.name];
+    return v == null ? null : "today " + EK.value(v) + (col.unit ? " " + col.unit : "") + (row.on === 1 ? " on this case" : row.on ? " on these " + EK.int(row.on) + " cases" : " on these cases");
+  }
+  /** Whether a row's measures are on fewer cases than a full look's. */
+  function fewer(row) { return row.state === "quick" || (row.on != null && !!row.cases && row.on < row.cases.of); }
+  /** ComboTable: the combinations as a table, `{head, rows, markup}`: the head's two rows, each row as `{id, cls, cells}`
+      (a poll replaces the cells that changed), and all of it whole. o: {cols (EK.study.table.columns, those on show),
+      rows, sort, picks (ids), onlyChanges (a setting as today is a dot), direction (the goal's), scale (goalBar's), live, waits
+      (the results are not there yet: no row carries a decision), href (a row's own link)}. */
+  EK.comboTable = function (o) {
+    var cols = o.cols;
+    function th(col) {
+      var on = o.sort.key === col.key, today = todayOf(col);
+      var cls = "c-" + col.group + (col.frozen ? " is-frozen c-" + col.key : "") + (col.align === "right" ? " is-right" : "") + (col.goal ? " c-goal" : "") + (col.first ? " is-first" : "") + (col.key === "why" ? " c-why" : "") + (on ? " is-sorted" : "");
+      return html`<th scope="col"${attrs({ class: cls, "aria-sort": on ? (o.sort.dir === "asc" ? "ascending" : "descending") : null, title: [col.label + (col.unit ? " (" + col.unit + ")" : ""), col.help].filter(Boolean).join(": ") })}>${col.sort ? html`<button type="button" class="c-sort" data-act="sort" data-arg="${col.key}">${col.label}${on ? html`<span aria-hidden="true"> ${o.sort.dir === "asc" ? "↑" : "↓"}</span>` : ""}</button>` : col.label}${today ? html`<span class="c-today">today ${today}</span>` : ""}</th>`;
+    }
+    // The first column of each group has a line before it, and the group's name over it.
+    var runs = [];
+    cols.forEach(function (col) {
+      var group = col.frozen ? "frozen" : col.group, last = runs[runs.length - 1];
+      col.first = !last || last.group !== group;
+      if (col.first) runs.push({ group: group, n: 0, code: col.code });
+      runs[runs.length - 1].n += 1;
+    });
+    var NAMES = { measure: html`Measures · on the cases it learned from`,
+      setting: o.onlyChanges ? html`Settings · a dot: as today` : html`Settings · <span class="c-tint">tinted</span> differs from today` };
+    var head = html`<tr class="c-groups">${runs.map(function (g) {
+      return html`<th${attrs({ scope: NAMES[g.group] && !g.code ? "colgroup" : null, colspan: g.n, class: g.group === "frozen" ? "is-frozen" : g.group === "fixed" ? "" : "is-first" })}>${NAMES[g.group] && !g.code ? html`<span>${NAMES[g.group]}</span>` : ""}</th>`;
+    })}</tr><tr>${cols.map(th)}</tr>`;
+
+    function cell(col, row, few) {
+      var value, cls = col.first ? "is-first" : "", title = null;
+      if (col.key === "pick") return html`<td class="is-frozen c-pick"><label><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: o.picks.indexOf(row.id) >= 0 })}></label></td>`;
+      if (col.key === "n") return html`<th scope="row" class="is-frozen c-n"><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a></th>`;
+      if (col.key === "state") return html`<td class="is-frozen c-state">${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, best: o.live && row.best })}</td>`;
+      if (col.key === "why") return html`<td class="c-why"><span${attrs({ title: row.why || null })}>${row.why || ""}</span></td>`;
+      if (col.group === "measure") {
+        value = (row.measures || {})[col.name];
+        title = few ? todayThere(col, row) : null;
+        if (few) cls += " is-few";
+        if (col.goal && row.change_pct != null) return html`<td${attrs({ class: cls + " c-goal", title: title })}>${EK.goalBar(row.change_pct, { direction: o.direction, scale: o.scale, hollow: few })}</td>`;
+        return html`<td${attrs({ class: (cls + " is-right" + (col.goal ? " c-goal" : "")).trim(), title: title })}>${value == null ? "" : EK.value(value) + (col.goal && col.unit ? " " + col.unit : "")}</td>`;
+      }
+      if (col.code) {
+        value = row.diff_stat;
+        return html`<td class="${cls} c-code">${value ? html`<span class="c-added">+${EK.int(value.added || 0)}</span> <span class="c-removed">−${EK.int(value.removed || 0)}</span>` : ""}</td>`;
+      }
+      if (col.group === "setting") {
+        value = (row.settings || {})[col.name];
+        var differs = (row.differs || []).indexOf(col.name) >= 0, text = (row.texts || {})[col.name] || EK.value(value), right = col.align === "right" ? " is-right" : "";
+        if (value == null && !(row.texts || {})[col.name]) return html`<td${attrs({ class: cls || null })}></td>`;
+        if (o.onlyChanges && !differs) return html`<td class="${cls + right} is-dot">·</td>`;
+        return html`<td${attrs({ class: cls + right + (differs ? " is-changed" : " is-same"), title: text.length > 18 ? text : null })}>${differs ? html`<span>${text}</span>` : text}</td>`;
+      }
+      return html`<td class="${cls} c-${col.key}">${col.key === "by" ? (row.by === "ai" ? "AI" : "") : row.round}</td>`;
+    }
+    var rows = o.rows.map(function (row) {
+      var few = fewer(row), cls = "is-" + row.state + (o.picks.indexOf(row.id) >= 0 ? " is-picked" : "");
+      return { id: row.id, cls: cls, cells: cols.map(function (col) { return String(cell(col, row, few)); }) };
+    });
+    return { head: String(head), rows: rows, markup: raw('<table class="combo-table"><thead id="combo-head">' + head + '</thead><tbody id="combo-rows">' + rows.map(EK.comboRow).join("") + "</tbody></table>") };
+  };
+  /** One row of it, as markup. */
+  EK.comboRow = function (r) { return '<tr data-act="row" data-arg="' + EK.esc(r.id) + '" class="' + EK.esc(r.cls) + '">' + r.cells.join("") + "</tr>"; };
+
+  /** ComboCard: a combination on a phone, `{id, cls, label, cells}`, its parts in an order of their own: the tick box, the number
+      and the state; the goal's bar and figure; its round and the other measures (not with `onlyChanges`); why it stopped; the
+      settings that are not today's, as *today → value* (a code study: the lines). A part that says nothing is there, and empty.
+      o: {cols (EK.study.table.columns, all of them), picks, onlyChanges, direction, scale, live, waits, href: as comboTable's}. */
+  EK.comboCard = function (row, o) {
+    var few = fewer(row), picked = o.picks.indexOf(row.id) >= 0, goal = o.cols.filter(function (c) { return c.goal; })[0];
+    function unit(col) { return col.unit ? " " + col.unit : ""; }
+    function there(col) { return few ? todayThere(col, row) : null; }
+    var value = goal && (row.measures || {})[goal.name], figure = !goal ? "" : row.change_pct != null ? EK.goalBar(row.change_pct, { direction: o.direction, scale: o.scale, hollow: few })
+      : value == null ? "" : html`<span class="goal-said">${EK.value(value) + unit(goal)}</span>`;
+    var line = [row.round == null ? "" : "Round " + row.round].concat(o.cols.filter(function (c) { return c.group === "measure" && !c.goal && (row.measures || {})[c.name] != null; }).map(function (c) {
+      return html`<span${attrs({ title: there(c) })}>${EK.uncapital(c.label)} ${EK.value(row.measures[c.name]) + unit(c)}</span>`;
+    }), [few && row.on ? "on " + EK.plural(row.on, "case") : ""]).filter(Boolean);
+    function change(col) {
+      var text = (row.texts || {})[col.name] || EK.value((row.settings || {})[col.name]), today = todayOf(col);
+      return text === "" ? "" : html`<span class="cc-chg">${col.label} ${today ? html`<span class="cc-today">${today}</span> → ` : ""}<b>${text}</b></span>`;
+    }
+    var changes = o.cols.filter(function (c) { return c.group === "setting" && (c.code || (row.differs || []).indexOf(c.name) >= 0); }).map(function (c) {
+      var d = row.diff_stat;
+      return !c.code ? change(c) : d ? html`<span class="cc-chg">${c.label} <b class="c-added">+${EK.int(d.added || 0)}</b> <b class="c-removed">−${EK.int(d.removed || 0)}</b></span>` : "";
+    });
+    return { id: row.id, label: "Combination " + row.n, cls: "combo-card is-" + row.state + (picked ? " is-picked" : "") + (few ? " is-few" : ""), cells: [
+      html`<div class="cc-top"><label class="c-pick"><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: picked })}></label><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a>${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, best: o.live && row.best })}</div>`,
+      html`<div class="cc-goal"${attrs({ title: goal ? there(goal) : null })}>${figure}</div>`,
+      html`<div class="cc-line">${o.onlyChanges ? "" : EK.join(line, " · ")}</div>`,
+      html`<div class="cc-why">${row.why || ""}</div>`,
+      html`<div class="cc-changes">${changes}</div>`].map(String) };
+  };
+  /** ComboCards: the combinations of a phone, as comboTable (`{head, rows, markup}`, each row of `rows` a card, or a line between
+      them): those picked on top, under their name, then the others. o: {picked, rest (rows), then (what the others are sorted
+      by), and comboCard's}. */
+  EK.comboCards = function (o) {
+    function line(id, cls, cell) { return { id: id, line: true, cls: cls, cells: [String(cell)] }; }
+    function card(row) { return EK.comboCard(row, o); }
+    var rows = o.picked.map(card);
+    if (rows.length) rows.unshift(line("#picked", "cards-picked", html`<h3 class="type-label">Picked</h3>`));
+    if (rows.length && o.rest.length) rows.push(line("#then", "cards-then", html`<p>Picked stay on top · then by ${o.then}</p>`));
+    rows = rows.concat(o.rest.map(card));
+    return { head: "", rows: rows, markup: raw('<div class="combo-cards" id="combo-rows" tabindex="-1" role="group" aria-label="Combinations">' + rows.map(EK.cardItem).join("") + "</div>") };
+  };
+  /** One item of it, as markup: a card, or a line. */
+  EK.cardItem = function (r) {
+    return r.line ? '<div data-arg="' + r.id + '" class="' + r.cls + '">' + r.cells.join("") + "</div>"
+      : '<article data-act="row" data-arg="' + EK.esc(r.id) + '" class="' + EK.esc(r.cls) + '" aria-label="' + EK.esc(r.label) + '">' + r.cells.join("") + "</article>";
+  };
+
+  /** Chips: one choice of a list, as pressed buttons. list: [{key, words, state (its glyph), count, on, hidden, title}]; o:
+      {label (what they choose), act, cls, then (`{key: markup}`, what stands after a chip)}. */
+  EK.chips = function (list, o) {
+    return html`<div class="seg-chips${o.cls ? " " + o.cls : ""}" role="group" aria-label="${o.label}">${list.map(function (c) {
+      return html`<button type="button" class="seg-chip"${attrs({ "data-act": o.act, "data-arg": c.key, "aria-pressed": c.on ? "true" : "false", hidden: !!c.hidden, title: c.title })}>${c.state ? html`<i class="state-g is-${c.state}" aria-hidden="true"></i>` : ""}<span>${c.words}</span> <b>${c.count == null ? "" : EK.int(c.count)}</b></button>${(o.then || {})[c.key] || ""}`;
+    })}</div>`;
+  };
+
+  /** FilterRow: the conditions in force, each with the press that takes it away, and all of them at once. list: [{words, title}]. */
+  EK.filterRow = function (list) {
+    if (!list.length) return "";
+    return html`<div class="filter-row">${list.map(function (f, i) {
+      return html`<span class="filter-on"${attrs({ title: f.title })}><span>${f.words}</span><button type="button" aria-label="Remove the filter ${f.words}" data-act="filter-remove" data-arg="${i}">${EK.gl("close", 14)}</button></span>`;
+    })}${EK.link("Clear", { act: "filters-clear" })}</div>`;
+  };
+  /** A popover is a sheet on a phone (`sheet`): over the page, which a press beside it goes back to. */
+  function sheetAttrs(sheet) { return attrs({ "aria-modal": sheet ? "true" : null }); }
+  function sheetBack(sheet) { return sheet ? html`<div class="sheet-back" data-act="pop-out"></div>` : ""; }
+  /** SortPanel: the sheet that sorts the cards, what a table's heads do: each column, and the way of the one that is on. o:
+      {groups ([[name, columns]]), sort, way ("best first")}. */
+  EK.sortPanel = function (o) {
+    return html`${sheetBack(true)}<div class="combo-pop" role="dialog" aria-label="Sort"${sheetAttrs(true)}><h3 tabindex="-1">Sort</h3>
+      <div class="pop-list" id="sort-list">${EK.sortRows(o)}</div><p class="card-note">Press it again to turn it round.</p>
+      <div class="actions">${EK.button("Done", { size: "s", act: "pop-close" })}</div></div>`;
+  };
+  /** Its columns. */
+  EK.sortRows = function (o) {
+    return o.groups.map(function (g) {
+      return g[1].length ? html`<div><h4 class="type-label">${g[0]}</h4>${g[1].map(function (c) {
+        var on = c.key === o.sort.key;
+        return html`<button type="button" class="sort-row" data-act="sort" data-arg="${c.key}" aria-pressed="${on ? "true" : "false"}"><span>${c.label}</span>${on ? html`<span class="sort-way">${o.way} <span aria-hidden="true">${o.sort.dir === "asc" ? "↑" : "↓"}</span></span>` : ""}</button>`;
+      })}</div>` : "";
+    });
+  };
+  /** FilterPanel: the popover that makes one condition: a column to find, the condition, the value. o: {cols, column (the
+      chosen one's key), find, condition (filterCondition's markup), sheet}. */
+  EK.filterPanel = function (o) {
+    return html`${sheetBack(o.sheet)}<form class="combo-pop" role="dialog" aria-label="Filter"${sheetAttrs(o.sheet)} data-submit="filter-add"><h3 tabindex="-1">Filter</h3>
+      <input type="text" class="input" id="filter-find" data-input="filter-find" placeholder="Find a setting or measure" aria-label="Find a setting or measure" autocomplete="off" value="${o.find || ""}">
+      <select class="input" id="filter-column" data-act="filter-take"${attrs({ size: o.sheet ? null : 6 })} aria-label="Setting or measure" data-change="filter-column">${EK.filterColumns(o)}</select>
+      <div id="filter-condition">${o.condition}</div>
+      <div class="actions">${EK.button("Cancel", { kind: "quiet", size: "s", act: "pop-close" })}${EK.button("Add filter", { size: "s", type: "submit" })}</div></form>`;
+  };
+  /** Its columns, those whose name has what was typed. */
+  EK.filterColumns = function (o) {
+    var find = String(o.find || "").toLowerCase();
+    return [["measure", "Measures"], ["setting", "Settings"]].map(function (g) {
+      var list = o.cols.filter(function (c) { return c.group === g[0] && c.label.toLowerCase().indexOf(find) >= 0; });
+      return list.length ? html`<optgroup label="${g[1]}">${list.map(function (c) { return html`<option value="${c.key}"${attrs({ selected: c.key === o.column })}>${c.label}</option>`; })}</optgroup>` : "";
+    });
+  };
+  /** The condition and the value of the chosen column. o: {col, ops ([{op, words}]), op, value (a text; of "one_of" a list), error}. */
+  EK.filterCondition = function (o) {
+    var col = o.col, control, msg = o.error ? "filter-error" : null;
+    if (!col) return html`<p class="type-small ink-2">No setting or measure of that name.</p>`;
+    function options(list) { return list.map(function (v) { return html`<option value="${v}"${attrs({ selected: String(o.value) === String(v) })}>${v}</option>`; }); }
+    if (o.op === "one_of") {
+      control = html`<div class="filter-values" role="group" aria-label="Values">${col.choices.map(function (v) {
+        return html`<label><input type="checkbox" class="ck" name="filter-value" value="${v}"${attrs({ checked: Array.isArray(o.value) && o.value.indexOf(String(v)) >= 0 })}> ${v}</label>`;
+      })}</div>`;
+    } else if (col.type === "bool" || (col.group === "setting" && (col.choices || []).length)) {
+      control = html`<select class="input" id="filter-value" aria-label="Value"${attrs({ "aria-describedby": msg })}><option value="">Choose…</option>${options(col.type === "bool" ? ["on", "off"] : col.choices)}</select>`;
+    } else {
+      var unit = col.goal ? "% " + (col.direction === "higher" ? "higher" : "lower") : col.unit;
+      control = html`<span class="nu-box${o.error ? " is-error" : ""}"><input type="text" id="filter-value" aria-label="Value"${attrs({ inputmode: col.group === "measure" || col.type === "int" || col.type === "float" ? "decimal" : null, value: Array.isArray(o.value) ? "" : o.value || "",
+        "aria-invalid": o.error ? "true" : null, "aria-describedby": msg })} autocomplete="off">${unit ? html`<span class="nu-unit">${unit}</span>` : ""}</span>`;
+    }
+    var choose = o.ops.length > 1 ? html`<select class="input" id="filter-op" aria-label="Condition" data-change="filter-op">${o.ops.map(function (x) { return html`<option value="${x.op}"${attrs({ selected: x.op === o.op })}>${x.words}</option>`; })}</select>`
+      : html`<span class="type-small ink-2">is</span>`;
+    return html`<div class="filter-line">${choose}${control}</div>${o.error ? html`<p class="field-msg is-error" id="filter-error" role="alert">${o.error}</p>` : ""}${col.goal ? html`<p class="card-note">Combinations without a percent are left out.</p>` : ""}`;
+  };
+
+  /** ColumnsPanel: the popover of which columns are on. o: {cols (those that can be off), off (their keys that are), settings (there are some, of which a row may have changed), onlyChanged}. */
+  EK.columnsPanel = function (o) {
+    var number = 0;
+    function part(title, group) {
+      var list = o.cols.filter(function (c) { return c.group === group; });
+      return list.length ? html`<div data-part="${group}"><h4 class="type-label">${title}</h4>${list.map(function (c) {
+        var n = group === "setting" ? ++number : null;
+        return html`<label data-name="${c.label.toLowerCase()}">${n ? html`<span class="pop-n" aria-hidden="true">${n}</span>` : ""}<input type="checkbox" class="ck" data-change="column" data-arg="${c.key}"${attrs({ checked: o.off.indexOf(c.key) < 0 })}><span>${c.label}</span></label>`;
+      })}</div>` : "";
+    }
+    return html`<div class="combo-pop" role="dialog" aria-label="Choose columns"><h3>Columns</h3>
+      <input type="text" class="input" id="column-find" data-input="column-find" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off">
+      ${o.settings ? html`<label><input type="checkbox" class="ck" id="column-changed" data-change="columns-changed"${attrs({ checked: !!o.onlyChanged })}><span>Only settings changed on this page</span></label>` : ""}
+      <div class="pop-list">${part("Measures", "measure")}${part("Settings", "setting")}${part("Other", "by")}</div>
+      <div class="actions">${EK.button("Show all", { kind: "secondary", size: "s", act: "columns-all" })}${EK.button("Done", { size: "s", act: "pop-close" })}</div></div>`;
+  };
+
+  var OUTCOME_WORDS = { lower: "lower", higher: "higher", same: "the same", failed: "did not finish" };
+  /** How a case's value went against the starting point's, in a word; "not run" without one. */
+  EK.outcomeWord = function (outcome) { return OUTCOME_WORDS[outcome] || "not run"; };
+  /** Which way an outcome is, by the goal's direction: "good", "bad", "same", "failed" or "none". */
+  function outcomeKind(outcome, direction) {
+    if (outcome === "lower" || outcome === "higher") return outcome === (direction === "higher" ? "higher" : "lower") ? "good" : "bad";
+    return outcome === "same" || outcome === "failed" ? outcome : "none";
+  }
+  /** The outcomes a combination has, the goal's way first: [[outcome, its count]]; *not run* without one, as the document has none. */
+  function outcomes(cases, direction) {
+    var way = direction === "higher" ? ["higher", "lower"] : ["lower", "higher"];
+    return way.concat(["same", "failed"]).filter(function (k) { return cases[k] > 0; }).map(function (k) { return [k, cases[k]]; })
+      .concat((cases.by_case || []).some(function (c) { return c.outcome == null; }) ? [[null, null]] : []);
+  }
+  function outcomeSaid(o) { return (o[1] == null ? "" : EK.int(o[1]) + " ") + EK.outcomeWord(o[0]); }
+  /** CaseCells: one cell per study case in the study's own order, its colour by the goal's direction, its word on it. cases: a
+      row's `cases`; o: {direction}. */
+  EK.caseCells = function (cases, o) {
+    var list = cases.by_case || [], said = outcomes(cases, o.direction), cut = said.length > 1 && said[said.length - 1][0] == null;
+    var words = said.map(function (x) { return cut && x[0] == null ? "the rest not run" : outcomeSaid(x); }).join(", ");
+    return html`<div class="case-cells${list.length > 60 ? " is-many" : ""}" role="img" aria-label="${EK.plural(cases.of, "case")}: ${words}" style="--n:${Math.min(list.length, list.length > 60 ? 24 : 12)}">${list.map(function (c) {
+      return html`<i class="is-${outcomeKind(c.outcome, o.direction)}" title="${c.case}: ${EK.outcomeWord(c.outcome)}"></i>`;
+    })}</div>`;
+  };
+  /** Its legend: the words, with the document's counts. */
+  EK.caseLegend = function (cases, o) {
+    return html`<div class="case-legend">${outcomes(cases, o.direction).map(function (x) { return html`<span><i class="is-${outcomeKind(x[0], o.direction)}" aria-hidden="true"></i>${outcomeSaid(x)}</span>`; })}</div>`;
+  };
+
+  /** PickedBar: what is picked, its numbers to open, the press that lets it go and, of two, the one that puts them side by side.
+      picks: [{id, n}]. */
+  EK.pickedBar = function (picks, href) {
+    if (!picks.length) return "";
+    var numbers = picks.map(function (p) { return html`<a class="link" href="${href(p)}" data-act="row" data-arg="${p.id}" aria-label="Open combination ${p.n}">${p.n}</a>`; });
+    return html`<div class="picked-bar"><p><b>${picks.length} picked:</b> ${EK.join(numbers, " and ")}</p><div class="actions">${EK.button("Clear", { kind: "secondary", size: "s", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare the two", { size: "s", act: "compare-two" }) : ""}</div></div>`;
+  };
+
+  /** PickedTray: the picked bar of a phone, at its bottom: how many, their numbers, and the presses on them. picks: [{id, n}]. */
+  EK.pickedTray = function (picks) {
+    if (!picks.length) return "";
+    return html`<div class="tray" role="region" aria-label="Picked combinations"><p>${picks.length} picked · ${picks.map(function (p) { return p.n; }).join(", ")}</p>${EK.button("Clear", { kind: "secondary", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare", { act: "compare-two" }) : ""}</div>`;
   };
 
   /** HoverCard: the combination under the pointer (or focus, or tap). */

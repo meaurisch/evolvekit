@@ -141,7 +141,7 @@ def test_tries_drawer_renders_diff():
     assert "diff-add" in view and "diff-del" in view and "diff-hunk" in view and "<pre" in view
     assert "hljs" not in js and "highlight" not in view, "no highlighting library: added and removed lines coloured"
     assert "diffWords(c.diff_stat)" in _function(js, "cardLines")
-    assert "d.diff ? diffView(d.diff)" in _function(js, "comboDrawer")
+    assert "S.diffView(diff)" in _function(js, "diffOf")
     css = (STATIC / "css" / "app.css").read_text(encoding="utf-8")
     assert ".diff-add" in css and "var(--good-tint)" in css[css.index(".diff-add"):][:200]
     assert ".diff-del" in css and "var(--critical-tint)" in css[css.index(".diff-del"):][:200]

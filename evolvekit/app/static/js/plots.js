@@ -1,7 +1,7 @@
 /* evolvekit app: the Study page's plots, drawn from GET …/tries.
    bestChart   every combination by when it finished and its % change vs the starting point, on the
                timeline's seconds; the best-so-far line (full looks only); rings for what runs now;
-               the final check's place and, once it decided, what it found; the chosen one and its family.
+               the final check's place and, once it decided, what it found, its family; those that are picked.
    chartLegend what the signs on it are.
    casesView   a row per study case, a dot per try, the tally of wins.
    settingsPanel  one panel per tuned setting: the value tried across, the
@@ -53,13 +53,17 @@
     return steps.filter(function (s) { return length / s <= lines; })[0] || length;
   }
   function label(x, y, text, cls, anchor) { return '<text class="' + cls + '" x="' + f(x) + '" y="' + f(y) + '"' + (anchor ? ' text-anchor="' + anchor + '"' : "") + ">" + esc(text) + "</text>"; }
+  /** The ring about a combination that is picked, the same in every plot. */
+  function ringed(x, y) { return '<circle class="pick-dot" cx="' + f(x) + '" cy="' + f(y) + '" r="4.5"/><circle class="pick-ring" cx="' + f(x) + '" cy="' + f(y) + '" r="10"/>'; }
+  /** The mark of the combination the final check checked, in Settings and Cases as in the chart; the accent on *use* alone. */
+  function checkedMark(x, y, use) { return '<circle class="bc-mark' + (use ? " is-use" : "") + '" cx="' + f(x) + '" cy="' + f(y) + '" r="5.5"/>'; }
   function cross(x, y) { return '<path class="bc-cross" d="M' + f(x - 3.5) + " " + f(y - 3.5) + 'l7 7m0-7l-7 7"/>'; }
 
   /** BestChart: every combination by when its last run finished (the timeline's active seconds) and by its one figure
       (`EK.changeOf`: the change against the starting point on the cases it learned from), with the best so far as a line.
-      d is the digest (GET …/tries). o: {W, H, phone, segments (the status document's `timeline`), now_s, eta, steps
+      d is the digest (GET …/tries), each combination as its row says (`EK.study.triesNow`). o: {W, H, phone, segments (the status document's `timeline`), now_s, eta, steps
       (`best.steps`; the digest's `best_line` without them), live, last_s, started, ended (the labels at the axis' ends), bestWords
-      (at the end of the line), chosen, family, checked ({id, n}: the combination the final check checked), use (the
+      (at the end of the line), picks (the ids of those that are ringed), family (draw the checked one's), checked ({id, n}: the combination the final check checked), use (the
       verdict says use: the accent), found (the label under the checked one), near ({floor, words}: the band of the close
       ones), check ({mean, range: [low, high], words}: what the final check found), decided (it has)}.
       Live it has a *now* edge, the time to come hatched, the check's place and the end's band. A run that is silent
@@ -87,7 +91,8 @@
       var own = said(c), s = own == null ? starts.filter(function (x) { return x.round === c.round && x.start_s != null && x.end_s != null; })[0] : null;
       return own != null ? own : s ? (s.start_s + s.end_s) / 2 : c.end_h != null && d.end_h > 0 ? Math.min(1, c.end_h / d.end_h) * end : null;
     }
-    var placed = combos.filter(function (c) { return time(c) != null; });
+    // One that is still being tried has no figure: what runs is a ring.
+    var placed = combos.filter(function (c) { return !c.running && time(c) != null; });
 
     var chk = o.check && check ? o.check : null, marked = o.checked && byId[o.checked.id];
     var must = [0].concat(steps.map(function (p) { return p.pct; }), chk ? [chk.mean].concat(chk.range || []) : [], o.near ? [o.near.floor] : [],
@@ -168,9 +173,9 @@
     });
 
     var family = {};
-    if (o.family && o.chosen && byId[o.chosen]) {
-      var members = lineage(byId, o.chosen, d.base).filter(function (c) { return time(c) != null && (c.base || EK.changeOf(c) != null); });
-      members.forEach(function (c) { if (!c.base && c.id !== o.chosen) family[c.id] = 1; });
+    if (o.family && marked) {
+      var members = lineage(byId, marked.id, d.base).filter(function (c) { return time(c) != null && (c.base || EK.changeOf(c) != null); });
+      members.forEach(function (c) { if (!c.base && c.id !== marked.id) family[c.id] = 1; });
       out.push('<polyline class="bc-family" points="' + members.map(function (c) { return f(X(time(c))) + "," + f(Math.max(top, Math.min(base, Y(c.base ? 0 : EK.changeOf(c))))); }).join(" ") + '"/>');
     }
     var tip = null;
@@ -198,9 +203,10 @@
     var placeOf = {};
     points.forEach(function (p) { placeOf[p.id] = p; dots.push(p); });
     Object.keys(family).forEach(function (id) { if (placeOf[id]) out.push('<circle class="bc-relative" cx="' + f(placeOf[id].x) + '" cy="' + f(placeOf[id].y) + '" r="4.6"/>'); });
-    var chosen = placeOf[o.chosen], halo = chosen && !(o.checked && o.checked.id === o.chosen);
-    if (chosen) out.push('<circle class="bc-chosen" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="5.5"/>' + (halo ? '<circle class="bc-halo" cx="' + f(chosen.x) + '" cy="' + f(chosen.y) + '" r="10"/>' : ""));
-    if (halo) boxes.push([chosen.x - 10, chosen.y - 10, chosen.x + 10, chosen.y + 10]);
+    (o.picks || []).map(function (id) { return placeOf[id]; }).filter(Boolean).forEach(function (p) {
+      out.push(ringed(p.x, p.y));
+      boxes.push([p.x - 11, p.y - 11, p.x + 11, p.y + 11]);
+    });
 
     // What the final check found, at its own place in time, with the range.
     var mark = "bc-mark" + (o.use ? " is-use" : ""), big = phone ? 5 : 7;
@@ -285,7 +291,7 @@
 
   /** What the chart's signs are: those that are on it. `o` is the chart's. */
   EK.chartLegend = function (d, o) {
-    var combos = (d.combinations || []).filter(function (c) { return !c.base; }), n = (d.cases || []).length, quick = d.quick_cases, it = [];
+    var combos = (d.combinations || []).filter(function (c) { return !c.base && !c.running; }), n = (d.cases || []).length, quick = d.quick_cases, it = [];
     function any(test) { return combos.some(test); }
     function cases(k) { return k ? ", " + EK.int(k) + (k === 1 ? " case" : " cases") : ""; }
     it.push(["full", "Full look" + (o.phone ? "" : cases(n))]);
@@ -309,7 +315,7 @@
     return EK.raw('<div class="plot-legend">' + it.map(function (x) { return "<span>" + g[x[0]] + esc(x[1]) + "</span>"; }).join("") + "</div>");
   };
 
-  /** The latest result per (try, case): a full look replaces a quick look. */
+  /** The latest result per (try, case): the last stage's replaces another's, and is `full` where the try is a full look. */
   EK.caseResults = function (d) {
     var out = {}, full = d.full_stage;
     d.combinations.forEach(function (c) {
@@ -320,8 +326,8 @@
           var v = per[cs];
           if (v == null) return;
           var k = c.id + "|" + cs;
-          if (out[k] && out[k].full && stage !== full) return;
-          out[k] = { c: c, cs: cs, pct: v, full: stage === full };
+          if (out[k] && out[k].last && stage !== full) return;
+          out[k] = { c: c, cs: cs, pct: v, last: stage === full, full: stage === full && !!c.full };
         });
       });
     });
@@ -369,18 +375,19 @@
       var p = res[k], i = cases.indexOf(p.cs);
       if (i < 0) return;
       var jit = ((p.c.n * 37) % 13 - 6) * (rowH / 34) * 1.3, x = X(p.pct), y = Y(i) + jit;
-      out.push(p.full ? '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="3.2" style="fill:var(--ink-1)" opacity=".85"/>'
+      out.push(p.c.excluded ? cross(x, y) : p.full ? '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="3.2" style="fill:var(--ink-1)" opacity=".85"/>'
         : '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/>');
       points.push({ id: p.c.id, x: x, y: y, cs: p.cs });
     });
-    if (o.chosen) {
-      var pts = Object.keys(res).map(function (k) { return res[k]; }).filter(function (p) { return p.c.id === o.chosen && cases.indexOf(p.cs) >= 0; })
+    /** One combination through its cases: a line, and a mark on each. */
+    function through(id, cls, mark) {
+      var pts = Object.keys(res).map(function (k) { return res[k]; }).filter(function (p) { return p.c.id === id && cases.indexOf(p.cs) >= 0; })
         .map(function (p) { return [X(p.pct), Y(cases.indexOf(p.cs))]; }).sort(function (a, b) { return a[1] - b[1]; });
-      if (pts.length) {
-        out.push('<polyline points="' + pts.map(function (q) { return f(q[0]) + "," + f(q[1]); }).join(" ") + '" fill="none" style="stroke:var(--accent-line)" stroke-width="2.5" stroke-linejoin="round"/>');
-        pts.forEach(function (q) { out.push('<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="5" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.5"/>'); });
-      }
+      if (pts.length) out.push('<polyline class="' + cls + '" points="' + pts.map(function (q) { return f(q[0]) + "," + f(q[1]); }).join(" ") + '"/>');
+      pts.forEach(function (q) { out.push(mark(q[0], q[1])); });
     }
+    if (o.checked) through(o.checked, "checked-line" + (o.use ? " is-use" : ""), function (x, y) { return checkedMark(x, y, o.use); });
+    (o.picks || []).forEach(function (id, i) { through(id, "pick-line" + (i ? " is-second" : ""), ringed); });
     var aria = "One row per study case; each dot is one try on that case, left behind today, right ahead of it (not checked). Use the arrow keys to go from try to try.";
     return { svg: '<svg class="plot" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="cases">' + out.join("") + "</svg>", points: points, tallies: tallies };
   };
@@ -455,15 +462,13 @@
       out.push('<line x1="' + f(t[0]) + '" y1="' + (H - b) + '" x2="' + f(t[0]) + '" y2="' + (H - b + 4) + '" style="stroke:var(--ink-2)" stroke-width="1"/>' +
         '<text x="' + f(t[0]) + '" y="' + (H - b + 17) + '" text-anchor="middle" style="fill:var(--ink-2);font:500 11px var(--mono)">' + esc(t[1]) + "</text>");
     });
-    pts.forEach(function (q) {
-      if (q[2].id === o.chosen) return;
-      out.push(q[2].full ? '<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="3.4" style="fill:var(--ink-1)" opacity=".85"/>'
+    var picks = o.picks || [];
+    function rank(q) { return picks.indexOf(q[2].id) >= 0 ? 2 : q[2].id === o.checked ? 1 : 0; }
+    pts.sort(function (a, b) { return rank(a) - rank(b); }).forEach(function (q) {
+      out.push(q[2].excluded ? cross(q[0], q[1]) : q[2].full ? '<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="3.4" style="fill:var(--ink-1)" opacity=".85"/>'
         : '<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="3" style="fill:var(--surface-page);stroke:var(--line-edge)" stroke-width="1.3"/>');
-      points.push({ id: q[2].id, x: q[0], y: q[1], setting: p.name });
-    });
-    pts.forEach(function (q) {
-      if (q[2].id !== o.chosen) return;
-      out.push('<circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="5.5" style="fill:var(--accent);stroke:var(--ink-1)" stroke-width="1.5"/><circle cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="10" fill="none" style="stroke:var(--ink-1)" stroke-width="2"/>');
+      if (q[2].id === o.checked) out.push(checkedMark(q[0], q[1], o.use));
+      if (picks.indexOf(q[2].id) >= 0) out.push(ringed(q[0], q[1]));
       points.push({ id: q[2].id, x: q[0], y: q[1], setting: p.name });
     });
     var label = o.label || p.name;

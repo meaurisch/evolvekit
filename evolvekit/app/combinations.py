@@ -18,7 +18,7 @@ own files (`GET .../combinations`, `docs/app.md` "For developers"):
 * `counts` -- `{all, running, full, quick, failed, out}`; every row has exactly
   one state, so they add up to `all`;
 * `rows` -- one per combination, the starting point left out:
-  `{id, n, round, state, why, why_kind, reason, came_from, came_from_start, by,
+  `{id, n, round, state, why, why_kind, reason, same_as, came_from, came_from_start, by,
   finished_s, best, checked, change_pct, measures, on, today, settings, texts,
   differs, cases}`.
 
@@ -45,7 +45,9 @@ A row's `state` is the first that holds:
 engine recorded and never invented; `why_kind` is `time`, `error`, `rule`,
 `twin`, `quick`, `stopped` or `None`, the kinds `reasons` counts. `reason` is
 the `key` of its reason (`reason_key`): the rows of a reason are its `ids`. A
-`full`, a `running` and a `quick` row have none.
+`full`, a `running` and a `quick` row have none. `same_as` is the `{id, n}` of the combination, or of the starting
+point, whose values (in a code study: whose change) a repeat has; `None` on every other row, and where the run does
+not say which. A twin by its results alone has none: its values are its own.
 
 `change_pct` is the one figure of a combination everywhere (`tries.change_of`),
 positive when better; `measures` are the averages on the same cases, a missing
@@ -79,7 +81,7 @@ from pathlib import Path
 from statistics import fmean
 from typing import Any
 
-from evolvekit.app import jobs, tries, verdict
+from evolvekit.app import AppError, jobs, tries, verdict
 from evolvekit.candidate import SEED_OPERATOR
 from evolvekit.config import KNOWN_OPERATORS, MODEL_FREE_OPERATORS
 from evolvekit.harness import HarnessError
@@ -89,7 +91,8 @@ from evolvekit.harness.manifest import load_harness
 from evolvekit.harness.study import resolve_kpi
 from evolvekit.leaderboard import replay_veto, seed_private
 
-__all__ = ["by_case", "core", "declared", "document", "failed_runs", "guardrail_text", "reason_key", "reasons", "to_csv"]
+__all__ = ["by_case", "core", "declared", "document", "failed_runs", "guardrail_text", "reason_key", "reasons", "to_csv",
+           "values_of", "written_params"]
 
 STATES = ("running", "full", "quick", "failed", "out")
 DECIDED = ("use", "keep", "worse", "single")
@@ -492,9 +495,7 @@ class _Run:
 
     def _written_params(self, cid: str) -> dict[str, Any] | None:
         """The settings the evaluation wrote for a combination that has no row yet."""
-        if self.code or Path(cid).name != cid:
-            return None
-        return jobs._read(self.run_dir / "work" / "candidates" / f"{cid}.params.json")
+        return None if self.code else written_params(self.run_dir, cid)
 
     # -- a row -------------------------------------------------------------
 
@@ -512,6 +513,7 @@ class _Run:
         out = {
             "id": cid, "n": tries.number_of(cid), "round": tries.round_of(row), "state": state, "why": why, "why_kind": kind,
             "reason": reason_key(kind, state, (error or {}).get("message", "")) if kind not in (None, "quick") else None,
+            "same_as": self.same_as(row) if kind == "twin" else None,
             "came_from": {"id": parent, "n": tries.number_of(parent)} if parent and parent not in self.starts else None,
             "came_from_start": bool(parent) and parent in self.starts, "by": _drawn_by(row.get("operator")),
             "finished_s": None if running or ended is None else round(ended, 3), "best": cid == best,
@@ -529,6 +531,13 @@ class _Run:
         if error:
             out[ERROR] = error
         return out
+
+    def same_as(self, row: dict[str, Any]) -> dict[str, Any] | None:
+        """`{id, n}` of what a repeat repeats: the starting point by the id the document gives it."""
+        twin = str(row.get("twin_id") or "") if row.get("novelty") in ("no_op", "duplicate") else ""
+        cid = self.start_id if twin and twin in self.starts else twin
+        number = tries.number_of(cid) if cid else None
+        return {"id": cid, "n": number} if number is not None else None
 
     def _diff_stat(self, row: dict[str, Any]) -> dict[str, int] | None:
         from evolvekit import tree  # only a code study reads a diff
@@ -639,6 +648,26 @@ def by_case(root: Path, run_dir: Path, job: dict[str, Any], cid: str) -> list[di
     return verdict._clean([{"case": case, "outcome": outcome, "change_pct": None if outcome in (None, "failed") else
                             _positive_zero(jobs._improvement(start, value, run.goal["direction"]))}
                            for case, outcome, start, value in run.cells(cid)])
+
+
+def values_of(run_dir: Path, cid: str) -> dict[str, Any]:
+    """The values a combination was run with, of every setting: its row's, or of one without a row what its evaluation
+    wrote. Empty where the run kept none (a repeat, a refused answer); a 404 for an id the run does not have."""
+    run_dir = Path(run_dir)
+    reading = tries.reading_of(run_dir)
+    row = next((r for r in reversed(reading.rows) if str(r.get("id")) == cid), None)
+    if row is not None:
+        values = row.get("params")
+    elif cid and (cid in reading.bred or cid in reading.begun_h):
+        values = written_params(run_dir, cid)
+    else:
+        raise AppError(f"there is no combination {cid!r} in this run", 404)
+    return dict(values) if isinstance(values, dict) else {}
+
+
+def written_params(run_dir: Path, cid: str) -> dict[str, Any] | None:
+    """The settings the evaluation wrote for a combination that has no row yet."""
+    return jobs._read(run_dir / "work" / "candidates" / f"{cid}.params.json") if Path(cid).name == cid else None
 
 
 def _positive_zero(value: float | None) -> float | None:
