@@ -1274,3 +1274,25 @@ def test_status_says_when_a_campaign_ran(tmp_path, capsys, monkeypatch):
     (root / scheduler.CAMPAIGN).write_text(json.dumps(campaign), encoding="utf-8")
     assert main(["study", "status", root.name, "--home", str(home.root)]) == 0
     assert "Ran in its windows: Sat 00:04 – Sun 09:27" in capsys.readouterr().out.splitlines()
+
+
+def test_study_check_says_a_plan_the_preview_already_blocks(tmp_path, capsys):
+    """A preview that took long leaves the search fewer than 3 rounds: `study
+    check` says so with the ways out, instead of "ready" before a start that fails."""
+    import json
+
+    _new(tmp_path, "Depot A", "--template", "tune", "--app", str(SOLVER))
+    assert main(["study", "cases", "depot-a", "--add", *map(str, SAMPLES), "--hold-back", "3", "--home", str(tmp_path)]) == 0
+    preview = tmp_path / "studies" / "depot-a" / "preview"
+    preview.mkdir(parents=True, exist_ok=True)
+    (preview / "preview.json").write_text(json.dumps({"ok": True, "wall_s": 60.0, "overhead_s": 58.0}), encoding="utf-8")
+    capsys.readouterr()
+    code = main(["study", "check", "depot-a", "--home", str(tmp_path)])
+    out, err = capsys.readouterr()
+    assert code == 2
+    assert "ready" not in out
+    assert err.startswith("plan: With these choices the search gets fewer than 3 rounds")
+    assert "Hold back at most" in err or "Allow at least" in err, "the ways out are said"
+
+    (preview / "preview.json").write_text(json.dumps({"ok": True, "wall_s": 2.4, "overhead_s": 0.4}), encoding="utf-8")
+    assert main(["study", "check", "depot-a", "--home", str(tmp_path)]) == 0, "a usual preview does not block it"
