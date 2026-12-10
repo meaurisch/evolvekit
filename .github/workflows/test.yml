@@ -8,6 +8,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.12"]
+        # pyproject declares requires-python >=3.11: test that floor too.
+        # Linux only; the Windows-only process code is covered at 3.12.
+        include:
+          - os: ubuntu-latest
+            python: "3.11"
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -15,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
-        with: {python-version: "3.12"}
+        with: {python-version: "${{ matrix.python }}"}
       # No fallback: a dev install that fails must fail here, not later as a
       # confusing "No module named ruff".
       - run: pip install -e ".[dev]"
