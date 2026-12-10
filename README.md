@@ -160,7 +160,7 @@ evolvekit study new "Demo tours" --harness demo-tour --template tune --app examp
 ```
 
 ```bash
-evolvekit study cases demo-tours --hold-back 3 --add "harnesses/demo-tour/samples/*.json"
+evolvekit study cases demo-tours --hold-back 2 --add "harnesses/demo-tour/samples/*.json"
 ```
 
 ```bash
