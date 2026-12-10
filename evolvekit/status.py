@@ -1561,7 +1561,7 @@ class _Run:
         from evolvekit.harness import picks
 
         try:
-            entries = picks.entries(self.directory.parent.parent)
+            entries = picks.entries(self.directory.resolve().parent.parent)  # also of "r1" or "." as given
         except picks.LedgerUnreadable:
             return {**found, "picks": None}
         if entries:

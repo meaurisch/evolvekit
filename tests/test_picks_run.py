@@ -1100,3 +1100,87 @@ def test_the_starting_point_s_run_noise_stays_whenever_the_process_died(root, wo
             pick(root)
     final_check(root, "r1", **QUIET)
     assert stored(root)["run_noise"] == stored(other)["run_noise"] == 0.05
+
+
+# -- found by the review of the stack (2026-12-10) ---------------------------------------------------------------
+
+def test_a_run_stopped_while_a_later_pick_is_checked_keeps_its_standing_pick_on_the_card_and_in_the_status(root, world):
+    """Pick 1 says use, the check of pick 2 is stopped: the card and the status said "stopped" and "not checked yet",
+    as if nothing had been proven. They keep the standing pick's answer and name the check that is not finished."""
+    from evolvekit.app import jobs
+    from evolvekit.status import build_status
+
+    one, two = points(root)[:2]
+    started(world, USE)
+    pick(root, one)
+    world.runs.clear()
+    world.on_run = lambda w: execute_stop(root) if len(w.runs) == 2 else None
+    assert pick(root, two)["phase"] == "stopped"
+    card = jobs.run_line(root, None, root / "runs" / "r1", build_status)
+    assert card["kind"] == "stopped" and card["check_stopped"] is False
+    assert card["pick_stopped"] == {"standing": 1, "unfinished": 2, "decision": "use"}
+    assert card["line"] == "stopped · the check of pick 2 is not finished · pick 1 stands: use"
+    status = jobs.status(root, "r1", build_status)
+    assert status["sentence"] == "Stopped while checking pick 2: the answer stays pick 1's."
+    assert status["can_check"] is True and status["pick_stopped"]["line"].startswith("Use: ")
+    assert {k: v for k, v in status["pick_stopped"].items() if k != "line"} == card["pick_stopped"]
+
+
+def test_a_run_whose_first_pick_s_check_was_stopped_has_no_standing_pick(root, world):
+    from evolvekit.app import jobs
+    from evolvekit.status import build_status
+
+    started(world, USE)
+    world.on_run = lambda w: execute_stop(root) if len(w.runs) == 2 else None
+    assert pick(root)["phase"] == "stopped"
+    card = jobs.run_line(root, None, root / "runs" / "r1", build_status)
+    assert card["check_stopped"] is True and "pick_stopped" not in card and card["line"] == "stopped"
+    assert "pick_stopped" not in jobs.status(root, "r1", build_status)
+
+
+def test_a_side_of_compare_that_is_a_pick_has_the_pick_s_own_range(root, world):
+    """Compare got a pick's figure without its range and said "One case: a number, no range." of a pick checked on
+    several held-back cases."""
+    from evolvekit.app import compare
+    from evolvekit.app.store import Home
+    from evolvekit.app.verdict import build_verdict
+    from evolvekit.status import build_status
+
+    started(world, USE)
+    pick(root)
+    side = compare.compare(Home(root.parents[1]), root.name, root.name, build_status)["a"]["final"]
+    verdict = build_verdict(root, "r1")
+    assert verdict["range_pct"] is not None and side["range_pct"] == verdict["range_pct"]
+    assert (side["range_name"], side["bound_pct"]) == (verdict["range_name"], verdict["bound_pct"])
+    assert (side["tied"], side["by_signs"]) == (False, False)
+
+
+def test_a_held_back_case_that_could_not_be_read_once_is_read_again(root, monkeypatch):
+    """A failed read was remembered under the file's stamp, so the page refused every pick until the app restarted."""
+    from evolvekit.app import verdict
+    from evolvekit.harness import memory
+
+    study = load_study(root)
+    real, failed = memory.case_digest, []
+
+    def once(path):
+        if not failed:
+            failed.append(path)
+            return None
+        return real(path)
+
+    monkeypatch.setattr(memory, "case_digest", once)
+    monkeypatch.setattr(verdict, "_DIGESTS", {})
+    assert [c["digest"] for c in verdict._held_cases(root, study)].count(None) == 1
+    assert None not in [c["digest"] for c in verdict._held_cases(root, study)]
+
+
+def test_the_status_of_a_run_named_by_a_relative_path_has_its_picks(root, world, monkeypatch):
+    """`build_status("r1")` from the study's `runs` folder looked for picks.json two folders above "r1": in `.`."""
+    from evolvekit.status import build_status
+
+    started(world, USE)
+    pick(root)
+    monkeypatch.chdir(root / "runs")
+    absolute = build_status(root / "runs" / "r1")["progress"]["tradeoff"]["picks"]
+    assert len(absolute["used"]) == 1 and build_status("r1")["progress"]["tradeoff"]["picks"] == absolute

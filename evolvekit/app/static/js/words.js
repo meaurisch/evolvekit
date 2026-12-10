@@ -204,6 +204,13 @@
       } else if (r.planned) {
         c.timeline = { rounds: r.planned, done: r.done || 0, stoppedAt: (r.done || 0) + 1 };
       }
+    } else if (s.kind === "stopped" && s.pick_stopped) {
+      // A later pick's check was stopped: the standing pick still answers (`jobs._pick_stands`).
+      var ps = s.pick_stopped;
+      c.kicker = "Check of pick " + ps.unfinished + " stopped";
+      c.head = "Pick " + ps.standing + " stands: " + EK.capital(ps.decision);
+      c.sub = "The runs so far are kept.";
+      c.timeline = { rounds: r.planned || Math.max(1, r.done || 1), done: r.done || 0, stoppedAt: (r.done || 0) + 1 };
     } else if (s.kind === "stopped") {
       c.kicker = s.check_stopped ? "Final check stopped" : "Stopped" + (r.done ? " · round " + (r.done + 1) : "");
       c.head = s.check_stopped ? "No answer yet" : s.tradeoff_says ? EK.capital(s.tradeoff_says) : s.best_says ? "Best so far: " + s.best_says : "Stopped by you";

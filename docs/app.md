@@ -1092,6 +1092,16 @@ search, from `started_at` to `search_finished_at` (of a search resumed or
 continued, its sessions' own active seconds), plus the active seconds of its
 picks' checks (`active_s`, each once, also of a check that died), not the days
 between.
+A run stopped while a later pick was checked keeps its standing pick's answer:
+its `status` and its card have `pick_stopped`, `{"standing", "unfinished",
+"decision"}` (the two picks by their place among the picks that count, and the
+standing pick's decision; the status adds its `line`), the status says "Stopped
+while checking pick 2: the answer stays pick 1's." and the card "stopped · the
+check of pick 2 is not finished · pick 1 stands: use"; `final-check` finishes
+that check (`can_check`). A side of `compare` that is a pick also has the
+pick's own range, `bound_pct`, `range_pct`, `range_name`, `tied` and `by_signs`,
+the verdict's: the page draws that range under its name, and says why there is
+none ("No range: read by the signs of its held-back cases.").
 A finished card of such a run has `picks_left` (`null` when `picks.json` cannot
 be read), and once a pick of it is checked `pick` and the line "finished ·
 probably better on the terms you set (pick 1)", "finished · not proven on the
