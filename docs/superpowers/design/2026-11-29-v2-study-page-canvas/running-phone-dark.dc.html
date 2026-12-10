@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Running: Overview, phone, dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0;background:#1A1219}
+a{color:#FF8A3D}a:hover{color:#F7EEF3}
+.ek{--page:#1A1219;--panel:#261B24;--raised:#2E212B;--wash:#45263A;--ink1:#F7EEF3;--ink2:#BFAEB9;--ink3:#A8969F;--rule:#3F2F3B;--edge:#86737F;--accent:#FF8A3D;--aink:#FF8A3D;--aline:#FF8A3D;--band:#4A2B22;--good:#7CD39C;--warn:#F1C55A;--crit:#FF8F80;--seg:#BFAEB9;--dot:#BFAEB9;--card:#261B24;--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:390px;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek p{margin:0}
+.ek button{font-family:inherit}
+.bar{display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--rule);min-height:56px}
+.logo{font:400 19px/24px var(--serif)}
+.nav{font:600 15px/20px var(--sans);color:var(--ink1);text-decoration:none;border-bottom:2px solid var(--aline);padding:4px 0}
+.sp{flex:1}
+.menu{width:44px;height:44px;display:grid;place-items:center;border:0;background:none;color:var(--ink1);cursor:pointer}
+.main{padding:16px 16px 32px;display:flex;flex-direction:column;gap:16px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.h1{font:400 24px/30px var(--serif);margin:2px 0}
+.h3{font:400 18px/23px var(--serif)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.mono{font-family:var(--mono);font-weight:500}
+.lnk{color:var(--aink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.btn{display:inline-flex;align-items:center;justify-content:center;font:600 15px/20px var(--sans);min-height:44px;padding:0 18px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);cursor:pointer;white-space:nowrap}
+.ib{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink2);font:400 13px/1 var(--serif);padding:0;vertical-align:middle}
+.tag{display:inline-flex;align-items:center;font:700 12px/16px var(--sans);border:1.5px solid currentColor;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.strip{background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:14px}
+.srow{display:flex;align-items:center;gap:10px}
+.pulse{width:11px;height:11px;border-radius:99px;background:var(--accent);box-shadow:0 0 0 4px var(--band);flex:none}
+.hero{font:400 40px/44px var(--serif)}
+.of{font:400 18px/22px var(--serif);color:var(--ink2)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0;border-top:1px solid var(--rule);padding-top:12px}
+.two>div{display:flex;flex-direction:column;gap:2px}
+.two>div+div{border-left:1px solid var(--rule);padding-left:14px}
+.mid{font:400 24px/28px var(--serif);white-space:nowrap}
+.tl{position:relative;height:70px}
+.tl .rider{position:absolute;left:0;top:0;width:100%;height:26px;overflow:visible}
+.tl .rider path{fill:none;stroke:var(--aline);stroke-width:2.5;vector-effect:non-scaling-stroke}
+.rdot{position:absolute;width:12px;height:12px;border-radius:99px;background:var(--accent);border:2px solid var(--ink1);transform:translate(-50%,-50%)}
+.seg{position:absolute;top:32px;height:14px;border-radius:2px;overflow:hidden}
+.seg.d{background:var(--seg)}
+.seg.c{border:1.5px solid var(--aline)}
+.seg.c i{position:absolute;left:0;top:0;bottom:0;background:var(--accent)}
+.seg.f{border:1.5px dashed var(--edge)}
+.seg.fc{border:1.5px solid var(--aline);background:repeating-linear-gradient(135deg,var(--band) 0 3px,transparent 3px 6px)}
+.eband{position:absolute;top:27px;height:24px;background:var(--band);border-radius:4px}
+.nowl{position:absolute;top:22px;height:34px;width:2px;background:var(--ink1);transform:translateX(-1px)}
+.tlab{position:absolute;top:54px;font:500 12px/16px var(--mono);color:var(--ink2);white-space:nowrap}
+.bestrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;border-top:1px solid var(--rule);padding-top:12px}
+.tabs{display:flex;gap:20px;border-bottom:1px solid var(--rule);overflow:hidden;margin:0 -16px;padding:0 16px}
+.tab{font:600 15px/20px var(--sans);color:var(--ink2);padding:12px 0 10px;border:0;border-bottom:3px solid transparent;background:none;display:inline-flex;gap:5px;align-items:baseline;white-space:nowrap;flex:none}
+.tab.on{color:var(--ink1);border-bottom-color:var(--aline)}
+.tab small{font:500 12px/16px var(--mono);color:var(--ink3)}
+.card{background:var(--card);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.chead{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.ch{width:100%;height:auto;display:block}
+.ch text{font-family:var(--mono)}
+.ch .ra{fill:var(--raised)}.ch .rb{fill:transparent}.ch .rfut{fill:transparent}
+.ch .rl{font-size:9px;fill:var(--ink3)}.ch .al{font-size:10px;fill:var(--ink2)}
+.ch .gl{stroke:var(--rule)}.ch .g0{stroke:var(--ink1);stroke-width:1.2}
+.ch .df{fill:var(--dot)}.ch .dq{fill:var(--card);stroke:var(--ink2);stroke-width:1.2}
+.ch .best{fill:none;stroke:var(--aline);stroke-width:2.5}
+.ch .tx{font-size:11px;fill:var(--ink1);font-weight:600}.ch .tx2{font-size:10px;fill:var(--ink2)}
+.ch .hl{stroke:var(--rule);stroke-width:1.5}
+.ch .fcr{fill:var(--band);stroke:var(--aline);stroke-dasharray:3 2}
+.ch .eb{fill:var(--accent)}
+.ch .nw{stroke:var(--ink1);stroke-width:1.2;stroke-dasharray:3 3}
+.ch .bdot{fill:var(--accent);stroke:var(--ink1);stroke-width:1.5}
+.lg{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;font:400 13px/18px var(--sans);color:var(--ink2)}
+.lg span{display:inline-flex;align-items:center;gap:6px}
+.gf{width:9px;height:9px;border-radius:99px;background:var(--dot)}
+.gq{width:9px;height:9px;border-radius:99px;border:1.5px solid var(--ink2)}
+.gl2{width:16px;height:3px;background:var(--aline)}
+.meter{height:8px;border-radius:99px;background:var(--rule);position:relative;overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;border-radius:99px;background:var(--accent)}
+.runrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:baseline}
+.runrow .meter{grid-column:1 / -1}
+.stack{display:flex;height:10px;border-radius:99px;overflow:hidden;gap:2px}
+.kv{display:flex;align-items:baseline;gap:8px}
+.bnum{font:400 26px/30px var(--serif)}
+</style>
+</helmet>
+<div class="ek">
+<header class="bar">
+<span class="logo">evolvekit</span><a class="nav" href="#" aria-current="page">Study</a><span class="sp"></span>
+<button class="menu" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button>
+</header>
+<main class="main">
+<div><div class="kick">Study · started Mon 20:00</div><h1 class="h1">Delivery tours, spring cases</h1><div class="sm">6 settings · 12 cases · 5 held back</div></div>
+
+<section class="strip" aria-label="Where the study is">
+<div class="srow"><span class="pulse" aria-hidden="true"></span><span class="kick" style="color:var(--ink1)">Searching</span><span class="xs">40 s ago</span><span class="sp"></span><button class="btn">Stop</button></div>
+<div><span class="lab">Ends</span><div class="hero">Tue 13:50</div><div class="sm">give or take 50 min <button class="ib" aria-label="How the end is estimated">i</button></div></div>
+<div class="two">
+<div><span class="lab">Now</span><span class="mid">Round 6 <span class="of">of 14</span></span><span class="xs">58 of 144 runs</span></div>
+<div><span class="lab">Left</span><span class="mid">10 h 40 min</span><span class="xs">7 h 10 min used</span></div>
+</div>
+<div class="tl" role="img" aria-label="Rounds 1 to 5 done, round 6 running, 8 rounds and the final check to come; ends Tue 13:50 give or take 50 min.">
+<svg class="rider" viewBox="0 0 100 26" preserveAspectRatio="none" aria-hidden="true"><path d="M0,24 H7.37 V17 H16.32 V10 H31.42 V3 H38.58"></path></svg>
+<span class="rdot" style="left:38.58%;top:3px"></span>
+<span class="eband" style="left:89.47%;width:8.74%"></span>
+<span class="seg d" style="left:0%;width:7.5%"></span><span class="seg d" style="left:7.89%;width:7.5%"></span><span class="seg d" style="left:15.79%;width:7.5%"></span><span class="seg d" style="left:23.68%;width:7.5%"></span><span class="seg d" style="left:31.58%;width:4.3%"></span>
+<span class="seg c" style="left:36.32%;width:5.5%"><i style="width:40%"></i></span>
+<span class="seg f" style="left:42.21%;width:5.4%"></span><span class="seg f" style="left:48.05%;width:5.4%"></span><span class="seg f" style="left:53.95%;width:5.4%"></span><span class="seg f" style="left:59.84%;width:5.4%"></span><span class="seg f" style="left:65.74%;width:5.4%"></span><span class="seg f" style="left:71.58%;width:5.4%"></span><span class="seg f" style="left:77.47%;width:5.4%"></span><span class="seg f" style="left:83.37%;width:5.4%"></span>
+<span class="seg fc" style="left:89.26%;width:4.58%"></span>
+<span class="nowl" style="left:38.58%"></span>
+<span class="tlab" style="left:0">Mon 20:00</span>
+<span class="tlab" style="left:38.58%;transform:translateX(-50%);color:var(--ink1);font-weight:600">now</span>
+<span class="tlab" style="right:0">check</span>
+</div>
+<div class="bestrow">
+<span class="lab" style="width:100%">Best so far</span>
+<span class="mid">3.8 % <span class="of">lower</span></span>
+<span class="tag" style="color:var(--aink)">Not checked yet</span>
+<span class="xs" style="width:100%">Tour length, on cases it learned from · flat since round 4</span>
+</div>
+</section>
+
+<nav class="tabs" aria-label="Study views">
+<button class="tab on" aria-current="page">Overview</button>
+<button class="tab">Combinations <small>61</small></button>
+<button class="tab">Settings <small>6</small></button>
+<button class="tab">Cases <small>12</small></button>
+<button class="tab">The run</button>
+</nav>
+
+<section class="card">
+<div class="chead"><h2 class="h3">Best so far, over time</h2><button class="ib" aria-label="Why is a higher dot not the best">i</button></div>
+<span class="xs">% lower tour length · cases it learned from</span>
+<svg class="ch" viewBox="0 0 358 226" role="img" aria-label="Best so far rises to 3.8 % by round 4, flat until now; rounds 7 to 14 and the final check still to come.">
+<defs><pattern id="hatchP" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hl" x1="0" y1="0" x2="0" y2="6"></line></pattern></defs>
+<rect class="ra" x="34" y="20" width="24.9" height="176"/><text class="rl" x="46.5" y="15" text-anchor="middle">1</text><rect class="rb" x="58.9" y="20" width="24.9" height="176"/><rect class="ra" x="83.9" y="20" width="24.9" height="176"/><rect class="rb" x="108.8" y="20" width="24.9" height="176"/><text class="rl" x="121.3" y="15" text-anchor="middle">4</text><rect class="ra" x="133.8" y="20" width="15" height="176"/><rect class="rb" x="148.8" y="20" width="18.6" height="176"/><text class="rl" x="176.6" y="15" text-anchor="middle">7</text><text class="rl" x="232.4" y="15" text-anchor="middle">10</text><text class="rl" x="288.2" y="15" text-anchor="middle">13</text>
+<rect x="153.2" y="20" width="162.9" height="176" fill="url(#hatchP)"/>
+<line class="gl" x1="34" x2="350" y1="174" y2="174"/><text class="al" x="28" y="178" text-anchor="end">-2 %</text><line class="g0" x1="34" x2="350" y1="130" y2="130"/><text class="al" x="28" y="134" text-anchor="end">0 %</text><line class="gl" x1="34" x2="350" y1="86" y2="86"/><text class="al" x="28" y="90" text-anchor="end">+2 %</text><line class="gl" x1="34" x2="350" y1="42" y2="42"/><text class="al" x="28" y="46" text-anchor="end">+4 %</text><circle class="df" cx="63.5" cy="153.9" r="2.6"/><circle class="df" cx="135.2" cy="120.8" r="2.6"/><circle class="dq" cx="93.9" cy="164.3" r="2.6"/><circle class="dq" cx="137.1" cy="140.4" r="2.6"/><circle class="df" cx="93.8" cy="154.5" r="2.6"/><circle class="df" cx="134.3" cy="118.3" r="2.6"/><circle class="dq" cx="138" cy="57.3" r="2.6"/><circle class="df" cx="77.2" cy="113.1" r="2.6"/><circle class="df" cx="105.6" cy="76.1" r="2.6"/><circle class="df" cx="87.9" cy="149" r="2.6"/><circle class="df" cx="68.5" cy="158.1" r="2.6"/><circle class="df" cx="83.4" cy="148.4" r="2.6"/><circle class="dq" cx="139.9" cy="108.5" r="2.6"/><circle class="df" cx="70.4" cy="122.5" r="2.6"/><circle class="df" cx="81.6" cy="162.8" r="2.6"/><circle class="dq" cx="54.3" cy="166.9" r="2.6"/><circle class="dq" cx="127.1" cy="149.6" r="2.6"/><circle class="dq" cx="89.2" cy="134.7" r="2.6"/><circle class="df" cx="36" cy="161.9" r="2.6"/><circle class="df" cx="71.3" cy="106.9" r="2.6"/><circle class="df" cx="82.1" cy="158.3" r="2.6"/><circle class="dq" cx="62.8" cy="121.4" r="2.6"/><circle class="df" cx="142.8" cy="145.8" r="2.6"/><circle class="dq" cx="92.5" cy="124.2" r="2.6"/><circle class="df" cx="45.1" cy="133.3" r="2.6"/><circle class="dq" cx="123.5" cy="103.4" r="2.6"/><circle class="dq" cx="144.7" cy="85.2" r="2.6"/><circle class="dq" cx="140.1" cy="98.4" r="2.6"/><circle class="dq" cx="150.1" cy="52.9" r="2.6"/><circle class="dq" cx="68.7" cy="78" r="2.6"/><circle class="dq" cx="59.6" cy="106.3" r="2.6"/><circle class="df" cx="107.3" cy="83.9" r="2.6"/><circle class="dq" cx="56.8" cy="96.5" r="2.6"/><circle class="dq" cx="81.3" cy="137.7" r="2.6"/><circle class="dq" cx="110.9" cy="151.5" r="2.6"/><circle class="df" cx="99" cy="148.2" r="2.6"/><circle class="dq" cx="51.8" cy="114.9" r="2.6"/><circle class="df" cx="84.7" cy="149" r="2.6"/><circle class="dq" cx="58.7" cy="150.9" r="2.6"/><circle class="dq" cx="141.1" cy="93.4" r="2.6"/><circle class="dq" cx="81" cy="154.3" r="2.6"/><circle class="df" cx="144.4" cy="146.1" r="2.6"/><circle class="dq" cx="48.5" cy="131.5" r="2.6"/><circle class="df" cx="111.8" cy="126.8" r="2.6"/><circle class="dq" cx="125.8" cy="136.6" r="2.6"/><circle class="df" cx="39.9" cy="133.3" r="2.6"/><circle class="df" cx="98.7" cy="129.6" r="2.6"/><circle class="df" cx="75.8" cy="155.7" r="2.6"/><circle class="dq" cx="111.9" cy="162.9" r="2.6"/><circle class="df" cx="128.3" cy="85.2" r="2.6"/><path class="best" d="M34,130H57.3V103.6H85.6V72.8H133.3V46.4H153.2V46.4"/>
+<rect class="fcr" x="316.1" y="20" width="14.4" height="176"/>
+<rect class="eb" x="316.7" y="196" width="27.6" height="5" rx="2.5"/>
+<line class="nw" x1="153.2" x2="153.2" y1="20" y2="200"/>
+<circle class="bdot" cx="153.2" cy="46.4" r="4.5"/>
+<text class="tx" x="160" y="50">3.8 %</text>
+<text class="tx2" x="34" y="218">Mon 20:00</text>
+<text class="tx" x="153.2" y="218" text-anchor="middle">now</text>
+<text class="tx2" x="350" y="218" text-anchor="end">Tue 13:50</text>
+</svg>
+<div class="lg"><span><i class="gf"></i>Full look</span><span><i class="gq"></i>Quick look</span><span><i class="gl2"></i>Best so far</span></div>
+</section>
+
+<section class="card">
+<div class="chead"><h2 class="h3">Right now</h2><span class="xs">3 at a time</span></div>
+<div class="runrow"><span class="sm" style="color:var(--ink1)">63 · Wed-11</span><span class="mono" style="font-size:12px">2:10 of 5:00</span><div class="meter"><i style="width:43%"></i></div></div>
+<div class="runrow"><span class="sm" style="color:var(--ink1)">64 · Mon-02</span><span class="mono" style="font-size:12px">3:40 of 5:00</span><div class="meter"><i style="width:73%"></i></div></div>
+<div class="runrow"><span class="sm" style="color:var(--ink1)">64 · Tue-03</span><span class="mono" style="font-size:12px">0:20 of 5:00</span><div class="meter"><i style="width:7%"></i></div></div>
+</section>
+
+<section class="card">
+<div class="chead"><h2 class="h3">Runs that failed</h2><a class="lnk sm" href="#">Which</a></div>
+<div class="kv"><span class="bnum">4</span><span class="sm">of 730 runs</span></div>
+<div class="stack" aria-hidden="true"><i style="flex:3;background:var(--warn)"></i><i style="flex:1;background:var(--crit)"></i></div>
+<div class="lg"><span><i style="width:10px;height:10px;border-radius:2px;background:var(--warn)"></i>3 out of time</span><span><i style="width:10px;height:10px;border-radius:2px;background:var(--crit)"></i>1 error</span></div>
+</section>
+
+<section class="card">
+<div class="chead"><h2 class="h3">AI so far</h2><a class="lnk sm" href="#">Proposals</a></div>
+<div class="kv"><span class="bnum">$0.61</span><span class="sm">of $2.00</span></div>
+<div class="meter"><i style="width:30.5%;background:var(--ink2)"></i></div>
+<span class="sm">212,400 tokens · 38 requests</span>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1700}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

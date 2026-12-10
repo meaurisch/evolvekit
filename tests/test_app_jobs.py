@@ -248,7 +248,7 @@ def test_a_run_stopped_before_it_began_offers_no_final_check(app):
         "search": {"stop_reason": "stopped on request before the search began", "generations": 0, "aborted": False}}), encoding="utf-8")
     status, answer = call(app, "GET", f"/api/studies/{slug}/status")
     assert status == 200 and answer["phase"] == "stopped" and answer["can_check"] is False, answer
-    assert answer["sentence"] == "Stopped. stopped on request before the search began."
+    assert answer["sentence"] == "Stopped on request before the search began."
     assert answer["can_resume"] is False, "nothing was searched: there is nothing to continue from"
 
 
@@ -516,6 +516,65 @@ def test_a_run_gets_the_api_keys_only_when_ai_help_is_on(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def test_home_reads_a_finished_runs_event_log_once_however_often_it_asks(tmp_path, monkeypatch):
+    from evolvekit.app import tries
+    from evolvekit.harness.study import load_study
+    from evolvekit.status import build_status
+    from test_per_group import _with_more, per_group_run
+    from test_verdict import _searched
+
+    kinds, run_dir = per_group_run(tmp_path / "kinds", {"small": ("use", 2), "large": ("keep", 2)})
+    for name in ("small", "large"):
+        _with_more(run_dir / "groups" / name)
+    studies = [kinds, *(_searched(tmp_path / str(n))[0] for n in range(4))]
+    read: list[str] = []
+    lines = tries._lines
+    monkeypatch.setattr(tries, "_lines", lambda path: read.append(str(path)) or lines(path))
+
+    def home() -> list[dict]:
+        return [jobs.state_line(root, load_study(root), build_status) for root in studies]
+
+    first = home()
+    assert home() == first and all(card["verdict"]["decision"] == "keep" for card in first)
+    logs = [path for path in read if path.endswith("events.jsonl")]
+    assert len(logs) == len(set(logs))
+
+
+def test_a_finished_cards_verdict_follows_its_run(tmp_path):
+    from evolvekit.harness.study import load_study
+    from evolvekit.status import build_status
+    from test_verdict import _edit, _searched
+
+    root, run = _searched(tmp_path)
+    run_dir = root / "runs" / run
+
+    def verdict() -> dict:
+        return jobs.state_line(root, load_study(root), build_status)["verdict"]
+
+    assert "how_it_ran" not in verdict()
+    _edit(run_dir / "job.json", lambda job: job["search"].update(generations=2, stop_reason="stopped on request"))
+    ran = verdict()["how_it_ran"]
+    assert ran.startswith("Ran 2 of the 3 planned rounds (")
+    rows = (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
+    (run_dir / "runs.jsonl").write_text("".join(rows[:-1]), encoding="utf-8")
+    assert verdict()["how_it_ran"] != ran, "one combination fewer"
+
+
+def test_a_finished_cards_verdict_is_made_again_when_what_names_its_measures_changes(tmp_path):
+    """A run from before runs kept their own study reads the study's, and the harness reads its templates too."""
+    from test_verdict import _searched
+
+    root, run = _searched(tmp_path)
+    run_dir = root / "runs" / run
+    key = jobs._card_key(root, run_dir, jobs.phase(run_dir))
+    for path in (root / "study.yaml", root / "harness" / "harness.yaml", root / "harness" / "templates" / "more.yaml"):
+        path.parent.mkdir(exist_ok=True)
+        with path.open("a", encoding="utf-8") as file:
+            file.write("# more\n")
+        before, key = key, jobs._card_key(root, run_dir, jobs.phase(run_dir))
+        assert key != before, path.name
+
+
 def test_home_card_campaign_line(tmp_path):
     from campaign_helpers import campaign_study, local, write_run
 
@@ -561,10 +620,132 @@ def test_a_resumed_campaign_session_says_its_own_time_left(tmp_path):
     run_dir = write_run(root, "r1", "search", alive=True, max_hours=1.0, used_s=1800)
     job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
     job.update(started_at="2026-11-07T00:00:00+01:00", resumed_at=local("2026-11-14 05:50").isoformat())
+    job["plan"]["final_check_s"] = 120.0
     (run_dir / "job.json").write_text(json.dumps(job), encoding="utf-8")
     status = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 05:50"))
     assert status["time"]["left_s"] == pytest.approx(600, abs=5), "the window's 10 min, not 0 from a week-old start"
     card = jobs.state_line(root, load_study(root), now=local("2026-11-14 05:50"))
     assert card["kind"] == "running" and card["left_s"] == pytest.approx(600, abs=5) and "10 min left" in card["line"]
     outside = jobs.status(root, "r1", lambda d: {}, now=local("2026-11-14 08:00"))
-    assert outside["time"]["left_s"] == pytest.approx(1800, abs=5), "outside a window: the search time left"
+    assert outside["time"]["left_s"] == pytest.approx(1800 + 120, abs=5), \
+        "outside a window: the search time left and, since the page has one end, the final check"
+
+
+# ---------------------------------------------------------------------------
+# the settings file of one combination
+# ---------------------------------------------------------------------------
+
+
+def _exportable(root: Path, run_dir: Path) -> None:
+    """What the harness's export reads of a run: its compiled study. The final check wrote the best's files."""
+    from evolvekit.harness.compile import STUDY_RUN
+    from evolvekit.harness.execute import write_exports
+    from evolvekit.harness.study import load_study, save_study
+
+    study = load_study(root)
+    study.application_path = str(SOLVER)
+    save_study(study, root)
+    tuned = ["neighbours", "restart_after", "accept_worse", "init"]
+    (run_dir / STUDY_RUN).write_text(json.dumps({"settings": {"base": {"or_opt": True}, "tuned": tuned}}), encoding="utf-8")
+    write_exports(root, run_dir, {"neighbours": 11, "restart_after": 2000, "accept_worse": 0.0, "init": "nearest"})
+
+
+def _files(folder: Path) -> dict[str, tuple[bytes, int]]:
+    return {str(p.relative_to(folder)): (p.read_bytes(), p.stat().st_mtime_ns) for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def test_the_download_of_one_combinations_settings_leaves_the_runs_downloads_as_they_are(tmp_path):
+    """`download/settings_json?combination=`: the file of that combination's values, by the harness's own export, and the
+    exports the final check wrote are the same bytes and the same files after it. Without the parameter it is the best's."""
+    from test_app_combinations import RUN, a_run, a_study, cid_of
+
+    root = a_study(tmp_path)
+    run_dir = a_run(root)
+    _exportable(root, run_dir)
+    before = _files(run_dir)
+    assert (run_dir / "downloads" / "settings_json.json").is_file() and (run_dir / "downloads" / "values.json").is_file()
+    server = AppServer(tmp_path / "home", port=0)
+    server.start()
+    try:
+        base = f"/api/studies/{root.name}/download"
+        status, body = call(server, "GET", f"{base}/settings_json?run={RUN}&combination={cid_of(5)}")
+        assert status == 200 and body == {"neighbours": 8, "restart_after": 3000, "accept_worse": 0.0, "init": "random", "or_opt": True}
+        assert _files(run_dir) == before, "nothing of the run was written, removed or touched"
+        status, second = call(server, "GET", f"{base}/settings_json?run={RUN}&combination={cid_of(2)}")
+        assert status == 200 and second["neighbours"] == 12 and _files(run_dir) == before
+        assert _disposition(server, f"{base}/settings_json?run={RUN}&combination={cid_of(5)}") == f'attachment; filename="{root.name}-combination-5.json"'
+        status, csv = call(server, "GET", f"{base}/combinations?run={RUN}")
+        assert call(server, "GET", f"{base}/combinations?run={RUN}&combination={cid_of(5)}") == (status, csv), "the file of them all is of them all"
+        status, flags = call(server, "GET", f"{base}/settings_flags?run={RUN}")
+        assert status == 200 and call(server, "GET", f"{base}/settings_flags?run={RUN}&combination={cid_of(5)}") == (200, flags)
+        status, best = call(server, "GET", f"{base}/settings_json?run={RUN}")
+        assert status == 200 and _disposition(server, f"{base}/settings_json?run={RUN}") == f'attachment; filename="{root.name}-settings.json"'
+        assert best == json.loads((run_dir / "downloads" / "settings_json.json").read_text(encoding="utf-8"))
+    finally:
+        server.stop()
+
+
+def test_the_download_of_one_combinations_settings_says_what_it_does_not_have(tmp_path):
+    """404 with a sentence: an id that is not in the run, one whose values were not kept (a repeat), a path in place of an
+    id, a run without a settings file (a study of data changes alone, a code study)."""
+    from dataclasses import replace
+
+    from test_app_code import RUN as CODE_RUN
+    from test_app_code import finished_code_run
+    from test_app_combinations import RUN, a_run, a_study, cid_of
+
+    from evolvekit.app import AppError
+    from evolvekit.harness.study import DataChange, load_study_file, save_study
+
+    root = a_study(tmp_path)
+    run_dir = a_run(root)
+    _exportable(root, run_dir)
+    before = _files(run_dir)
+
+    def said(study_root: Path, run: str, cid: str) -> str:
+        with pytest.raises(AppError) as refused:
+            jobs.download(study_root, run, "settings_json", lambda _d: {}, combination=cid)
+        assert refused.value.status == 404
+        return str(refused.value)
+
+    assert said(root, RUN, "g009-c0099") == "there is no combination 'g009-c0099' in this run"
+    assert said(root, RUN, "") == "there is no combination '' in this run"
+    assert "there is no combination" in said(root, RUN, "../../study")
+    assert said(root, RUN, cid_of(6)) == "the run kept no values of combination 6"
+    study = load_study_file(run_dir / "study.yaml")
+    save_study(replace(study, settings={}, data={"more": DataChange(lever="weights", mode="scale", low=0.9, high=1.1, start=1.0)}), run_dir)
+    assert said(root, RUN, cid_of(5)) == "this run has no settings file"
+    _, _, code_dir = finished_code_run(tmp_path / "code")
+    save_study(replace(study, settings={}), code_dir)
+    assert said(code_dir.parents[1], CODE_RUN, "c1") == "this run has no settings file"
+    assert {k: v for k, v in _files(run_dir).items() if k != "study.yaml"} == {k: v for k, v in before.items() if k != "study.yaml"}
+
+
+def test_the_download_of_one_combinations_settings_names_its_kind_of_case(tmp_path):
+    """A run per kind of case has a combination of each number in every kind."""
+    from test_per_group import per_group_run
+
+    root, run_dir = per_group_run(tmp_path, {"small": ("use", 2), "large haul": ("keep", 2)})
+    for folder in (run_dir / "groups").iterdir():
+        _exportable(root, folder)
+    names = {}
+    for group in ("small", "large haul"):
+        body, _, names[group] = jobs.download(root, "r1", "settings_json", lambda _d: {}, group, combination="c1")
+        assert json.loads(body)["restart_after"] == 13000
+    assert names == {"small": f"{root.name}-small-combination-1.json", "large haul": f"{root.name}-large-haul-combination-1.json"}
+
+
+def test_the_download_of_a_running_combinations_settings_is_of_what_its_runs_were_given(tmp_path, monkeypatch):
+    """One of the round in progress, or cut off with it, has no row yet; its evaluation wrote its values."""
+    from test_app_combinations import RUN, a_run, a_second_round, a_study, cid_of
+
+    root = a_study(tmp_path)
+    run_dir = a_run(root, phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
+    _exportable(root, run_dir)
+    written = run_dir / "work" / "candidates" / f"{cid_of(15, 2)}.params.json"
+    written.parent.mkdir(parents=True)
+    written.write_text(json.dumps({"neighbours": 9, "restart_after": 2000, "accept_worse": 0.0, "init": "sweep"}), encoding="utf-8")
+    body, kind, name = jobs.download(root, RUN, "settings_json", lambda _d: {}, combination=cid_of(15, 2))
+    assert json.loads(body)["init"] == "sweep" and kind == "application/json" and name == f"{root.name}-combination-15.json"
+    with pytest.raises(jobs.AppError, match="kept no values of combination 18"):
+        jobs.download(root, RUN, "settings_json", lambda _d: {}, combination=cid_of(18, 2))

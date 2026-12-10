@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reserved places: Trade-off and AI</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#A84400}a:hover{color:#1A1218}
+.ek{--page:#FDFBFC;--panel:#F5EEF2;--ink1:#1A1218;--ink2:#5E525A;--ink3:#73666E;--rule:#E2D7DD;--edge:#8C7F87;--accent:#FF8A3D;--aink:#A84400;--aline:#C65300;--band:#FFE8D9;--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:100%;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans)}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek h3,.ek p{margin:0}
+.ek button{font-family:inherit}
+.bar{display:flex;align-items:center;gap:28px;padding:14px 32px;border-bottom:1px solid var(--rule)}
+.logo{font:400 21px/24px var(--serif);margin-right:8px}
+.nav{font:600 15px/20px var(--sans);color:var(--ink2);text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+.nav.on{color:var(--ink1);border-color:var(--aline)}
+.sp{flex:1}
+.main{max-width:1280px;margin:0 auto;padding:20px 32px 48px;display:flex;flex-direction:column;gap:16px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.btn{display:inline-flex;align-items:center;font:600 14px/20px var(--sans);min-height:36px;padding:0 14px;border-radius:4px;border:1.5px solid #1A1218;background:#1A1218;color:#FFFFFF;white-space:nowrap}
+.cstrip{background:var(--accent);color:#1A1218;border-radius:12px;padding:12px 16px 12px 14px;display:flex;align-items:center;gap:16px}
+.cstrip .kick{color:#1A1218}
+.vmark{width:32px;height:32px;border-radius:99px;background:#1A1218;display:grid;place-items:center;flex:none}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--rule);align-items:flex-end}
+.tab{font:600 15px/20px var(--sans);color:var(--ink2);padding:12px 0 10px;border:0;border-bottom:3px solid transparent;background:none;display:inline-flex;gap:6px;align-items:baseline;white-space:nowrap}
+.tab.on{color:var(--ink1);border-bottom-color:var(--aline)}
+.tab small{font:500 12px/16px var(--mono);color:var(--ink3)}
+.tab em{font-style:normal;font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px dashed var(--edge);border-radius:99px;padding:1px 6px}
+.res{border:2px dashed var(--edge);border-radius:12px;padding:28px;display:flex;flex-direction:column;gap:18px;min-height:420px;background:repeating-linear-gradient(135deg,transparent 0 14px,rgba(140,127,135,.07) 14px 15px)}
+.name{font:400 34px/40px var(--serif)}
+.who{display:inline-flex;align-self:flex-start;font:700 12px/16px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1.5px solid var(--ink2);color:var(--ink2);border-radius:99px;padding:3px 10px}
+.door{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;align-items:start;padding:12px 0;border-top:1px solid var(--rule)}
+.door svg{margin-top:2px}
+.dt{font:600 15px/22px var(--sans)}
+</style>
+</helmet>
+<div class="ek">
+<header class="bar">
+<span class="logo">evolvekit</span>
+<a class="nav" href="#">Home</a><a class="nav" href="#">Start a study</a><a class="nav on" href="#" aria-current="page">Study</a>
+<span class="sp"></span><a class="nav" href="#">Settings</a>
+</header>
+<main class="main">
+<div><div class="kick">Study · Mon 20:00 to Tue 13:42</div><div style="font:400 24px/30px var(--serif)">Delivery tours, spring cases</div></div>
+
+<section class="cstrip" aria-label="The answer, short form">
+<span class="vmark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FF8A3D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg></span>
+<div style="flex:1;min-width:0"><span class="kick">Use it · final check on 5 cases</span><div style="font:400 15px/21px var(--sans)">Probably better: 3.1 % lower tour length, a chance of about 97 %; at least 0.9 % better than your starting point on average over 5 held-back cases.</div></div>
+<button class="btn">Save settings file</button>
+</section>
+
+<nav class="tabs" aria-label="Study views">
+<button class="tab">Overview</button>
+<button class="tab">Combinations <small>163</small></button>
+<button class="tab">Settings <small>6</small></button>
+<button class="tab">Cases <small>12</small></button>
+<button class="tab">The run</button>
+<button class="tab on" aria-current="page">Trade-off <em>reserved</em></button>
+<button class="tab" style="color:var(--ink3)">AI <em>reserved</em></button>
+</nav>
+
+<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px">
+<section class="res" aria-label="Reserved: Trade-off">
+<span class="who">Designed by the engine lane</span>
+<h2 class="name">Trade-off</h2>
+<p class="sm">Full width under the strip. Shown when a study has two or more goals.</p>
+<div>
+<div class="door"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A84400" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg><div><div class="dt">From Overview, “Every measure”</div><div class="sm">“See the trade-off” when a measure got worse.</div></div></div>
+<div class="door"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A84400" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10H7z"></path><path d="M3 12h4M17 12h4"></path></svg><div><div class="dt">Same numbers as Combinations</div><div class="sm">A point picked here is a row there.</div></div></div>
+<div class="door"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A84400" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h6"></path></svg><div><div class="dt">The strip names the chosen point</div><div class="sm">Only after the final check; before that, “Not checked yet”.</div></div></div>
+</div>
+</section>
+
+<section class="res" aria-label="Reserved: AI">
+<span class="who">Stage 4 · designed next</span>
+<h2 class="name">AI</h2>
+<p class="sm">Same place, its own tab. Shown when the study uses AI help.</p>
+<div>
+<div class="door"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A84400" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg><div><div class="dt">From Overview while running</div><div class="sm">“AI so far”: money, tokens, requests, one link.</div></div></div>
+<div class="door"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A84400" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v14H4z"></path><path d="M14 5v14"></path></svg><div><div class="dt">A column in Combinations</div><div class="sm">“Proposed by AI”, off by default.</div></div></div>
+<div class="door"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#A84400" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M7 8h7a3 3 0 010 6H8"></path></svg><div><div class="dt">Totals stay in The run</div><div class="sm">“What it cost” keeps money, requests, tokens.</div></div></div>
+</div>
+</section>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

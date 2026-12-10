@@ -30,7 +30,7 @@ import subprocess
 import threading
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1236,16 +1236,23 @@ def _time_left(job: Job, plan: Plan) -> Callable[[], float]:
     """Seconds of the study's hours left, counted from the run's start: the
     extension of the check stays inside the time the study was given. A run
     continued with more time counts the hours added from the continuation."""
-    moment, hours = job.state.get("started_at"), float(plan.hours)
-    if job.state.get("continued_at") and job.state.get("hours_added"):
-        moment, hours = job.state["continued_at"], float(job.state["hours_added"])
+    end = hours_end(job.state, plan.hours)
+    return (lambda: 0.0) if end is None else (lambda: (end - datetime.now(timezone.utc)).total_seconds())
+
+
+def hours_end(state: dict[str, Any], hours: float) -> datetime | None:
+    """When the study's `hours` are over, as `_time_left` counts them: `state` is the run's `job.json`.
+    None when it does not say when the run started."""
+    moment = state.get("started_at")
+    if state.get("continued_at") and state.get("hours_added"):
+        moment, hours = state["continued_at"], state["hours_added"]
     try:
         started = datetime.fromisoformat(str(moment))
     except (ValueError, TypeError):
-        return lambda: 0.0
+        return None
     if started.tzinfo is None:
         started = started.replace(tzinfo=timezone.utc)
-    return lambda: hours * 3600.0 - (datetime.now(timezone.utc) - started).total_seconds()
+    return started + timedelta(hours=float(hours))
 
 
 class ExportFailed(HarnessError):
@@ -1266,13 +1273,14 @@ def _best_values(run_dir: Path) -> dict[str, Any]:
 
 
 def write_exports(root: str | Path, run_dir: str | Path, values: dict[str, Any] | None = None, *,
-                  names: list[str] | None = None, case: str | None = None) -> list[Path]:
+                  names: list[str] | None = None, case: str | None = None, folder: Path | None = None) -> list[Path]:
     """The harness's exports of `values` (the run's best when None) into
     `runs/<id>/downloads/`, by the harness's runner: every export that applies
     to what the study tunes (settings, data), a per-case export (`requests`)
     once per case -- or only `names`, for `case` alone when given. Exports
     written from other values are removed first, so what is in the folder is
-    always of one set of values. Returns the files written; raises
+    always of one set of values. With `folder` they are written there, and the
+    run's own stay as they are. Returns the files written; raises
     `ExportFailed` when the runner does not write one."""
     root, run_dir = Path(root), Path(run_dir)
     study, harness = load_study(root), study_harness(root)
@@ -1287,7 +1295,7 @@ def write_exports(root: str | Path, run_dir: str | Path, values: dict[str, Any] 
         cases = [case] if case else []
     if values is None:
         values = _best_values(run_dir)
-    scratch = run_dir / DOWNLOADS
+    scratch = folder or run_dir / DOWNLOADS
     scratch.mkdir(exist_ok=True)
     stored = scratch / "values.json"
     try:
@@ -1303,7 +1311,7 @@ def write_exports(root: str | Path, run_dir: str | Path, values: dict[str, Any] 
     written = []
     for name in names:
         for one in (cases if name == "requests" else [case] if case else [None]):
-            out = export_path(run_dir, name, one)
+            out = scratch / export_path(run_dir, name, one).name
             argv = runner + ["export", "--format", name, "--values", str(stored), "--study", str(run_dir / STUDY_RUN),
                              "--out", str(out)]
             if one:

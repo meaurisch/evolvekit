@@ -121,7 +121,7 @@ interrupted or dead.
 
 | Section | Answers |
 |---|---|
-| `health` | `state`: `running`, `stalled` (alive, but the heartbeat went quiet or an evaluation is far past its timeout), `finished`, `interrupted`, `crashed` (a closing `run_crashed`, or a process that vanished without a word), `empty`, `missing`, `unknown` (a directory from before the event log). Then `detail` in a sentence, `stop_reason`, the generation of how many, evaluations `done` / `in_flight` / `failed` / `abandoned`, what is in flight and for how long against which timeout, the `stage` in progress (runs done of planned, candidates out, time left), `elapsed_s` across sessions, an `eta` that names its own basis, and how far along every stopping criterion is (`limits`). |
+| `health` | `state`: `running`, `stalled` (alive, but the heartbeat went quiet or an evaluation is far past its timeout), `finished`, `interrupted`, `crashed` (a closing `run_crashed`, or a process that vanished without a word), `empty`, `missing`, `unknown` (a directory from before the event log). Then `detail` in a sentence, `stop_reason`, the generation of how many, evaluations `done` / `in_flight` / `failed` / `abandoned`, what is in flight and for how long against which timeout, the `stage` in progress (runs done of planned, candidates out, time left), `elapsed_s` across sessions, an `eta` of the search that names its own basis (`seconds`, `at`, and `spread_s`: by how many seconds the rounds still to come may make it wrong, either way, from how much the finished ones differed in length; `null` until two have finished; the length of one when the time budget ends the run), and how far along every stopping criterion is (`limits`). Also `evaluations.total` (finished plus failed runs; a retried run counts both, a run stopped with the study neither), `longest` (`running_s` and `timeout_s` of the run in flight with the largest share of its own limit, else the longest running; `null` when none is in flight), `over_limit_s` (seconds the worst run in flight is past its limit, `null` when none is; it can be above 0 while `note` is `ok`, for a run only a little past its limit), `over_limit_of_s` (the limit of that run, `null` with it), `quiet_s` (seconds since the live session last finished a run, or since its first event; `null` when the run is not live), `typical_run_s` (the open stage's typical run, else the last stage's that has one, else `null`) and `note`, one of four: `gone` (`crashed`, or `interrupted`, unless a person stopped it), `silent` (`stalled`: the heartbeat went quiet or a run is far past its limit), `quiet` (running, with a typical run length, and nothing finished for more than twice that), else `ok`; while the AI writes a round's changes with nothing in flight the note is `ok`, since nothing can finish. |
 | `progress` | The baseline (the seed), the best, and the improvement **in percent of the baseline, in the objective's own units** — with `n`, `sd` and `sem` from the individual evaluator runs, and a `verdict`: `clear`, `worse`, `within noise`, or `unknown`. The verdict is a paired comparison over the runs both candidates made, averaged within each case (instance) first, and judged on the 95 % interval over those per-case mean gains — `clear` when it lies above zero, `worse` below, `within noise` when it includes zero (the search's own reading, not `confirm`'s rule, which is a chance of a gain) — with `ci95`, `mean_gain` and `n`, the number of cases — on a stage that runs once per instance `mean_gain` and `ci95` are in percent of the baseline (from log ratios, the same unit as `confirm`) and the spread is under `log` (`mean_gain`, `sd_gain`, `ci95` on the log scale), so no log spread sits beside a percent mean; `unknown` with fewer than two cases (one instance run on many seeds is one case). It says in words that those are the cases and seeds the search selected on. With [goals in order of importance](#goals-in-order-of-importance-evaluatescorelevels), `levels` gives every level's baseline, best, change and verdict, and names the level that decides. `noise` is the run's [noise estimate](#stochastic-evaluators-seeds-n) at the final `stage` (`work/noise.json`): `repeatable` (`null` until measured), `source` (`replicates`, `calibration`, `paired` or `none`: where `sd` came from), and per measure `sd` (the noise of one run, one side of a comparison, that the search reads), `sd_across` (the across-seed estimate, always), `cv` (relative), with `runs_per_candidate` (the stage's `seeds`); `source: none` with empty maps when nothing was measured. |
 | `best` | The best candidate's code, its unified diff against the seed, its lineage, its KPIs, `replicates` (how many final-stage runs its values are the mean of: the stage's `seeds`, plus one per [re-evaluation](#stochastic-evaluators-seeds-n); 0 for a row written before it), and each declared parameter's value beside its default. |
 | `parameters` | For every name on the seed's `# PARAMS:` line: every value tried with its score, a ten-bin coverage of the declared range, and an importance — a pointer to where to look, labelled as such. The importance compares **siblings**, children of one parent in one round: each child's change of the value from its parent's (along the scale the search samples on; the change of slot for a bool or a two-way choice; a child that kept the parent's value counts as a change of 0) against the change of its ranking score from the parent's, with each sibling group's own mean taken out. `importance.value` is the absolute rank correlation of the two, `importance.sign` its direction; for a choice of more than two, the share of the score changes' rank variance within sibling groups that lies between the values taken (square root). `importance.n` counts the children compared: fully evaluated, with at least one sibling, and not drawn anew (`param_lhs`, `param_lhs_typed`, `param_tpe` and `param_cross` children are left out: their change from the parent would carry the parent's own level back in). Raw values cannot be read this way: children of one elite share its value and its quality from the other settings, so a parameter that does nothing went with the score in 40–63 % of lineage-shaped searches (60 % measured, 19 % for a bool). `importance.p` is its permutation p: the share of `importance.shuffles` (999) shuffles of the score changes **within each sibling group** (`random.Random(0)`) whose correlation is at least as strong, as (1 + count) / 1000; `null` under five children compared. Under the null in lineage-shaped searches (10 rounds of 8), p < 0.1 in about 10 % (11.1 % ± 1.0 for a number, 10.1 % ± 1.0 for a bool; 6.9–12.0 % across the statistician's shapes); every run uses the same fixed set of shuffles, so the rate is about 10 %, not at most 10 %. One edge reads higher: a bool in a space of two or three settings searched almost only by local steps can read p < 0.1 in up to about 20 %, because each child there moves one setting, so flipping the switch is compared with moving another setting. Its power is modest: a number whose range moves the score by ten noise sds reads p < 0.1 in 39 % ± 2 of such searches, because a local move covers a tenth of the range; a bool worth one noise sd in 55 % ± 2. |
@@ -1085,8 +1085,8 @@ the round a re-evaluation was made in, the best is the pooled value, not an
 improvement either way, and earlier rounds keep the values they had. The hold-out
 veto's reference stays the starting point's hold-out score as first written,
 even when the starting point is the best that is run again. The Study page's
-*Tries* view draws each try from its own evaluator runs, so a re-evaluated best
-shows there with its first measurement. `runs.jsonl` keeps the row as it was written; each re-evaluation is one
+Overview chart shows a re-evaluated best with its pooled value, where it first
+finished; *Cases* draws its own evaluator runs. `runs.jsonl` keeps the row as it was written; each re-evaluation is one
 row of `reevaluations.jsonl` beside it (`id`, `generation`, `seed`, `stage`,
 `prior_runs` — the n above —, `kpis` and `score` of the new run alone,
 normalised against the run's reference like any other, and `at`), read back on
@@ -2384,8 +2384,8 @@ depot-a` prints the state line each time it changes; `study status depot-a`
 prints it once; `study stop depot-a` asks the run to stop. While a study with
 AI help searches, `study status` also says what its AI has spent (`AI: $0.42
 of $1.00`), and after the first round, when the time will not buy every
-planned round, how many will run (`At this pace about 2 of the 11 planned
-rounds will run.`). When the latest run does not say use and an earlier run
+planned round, how many it buys (`At this pace the time buys about 2 of the
+11 planned rounds.`). When the latest run does not say use and an earlier run
 did, `study status` adds `An earlier run (<id>) says use: <its verdict
 line>`, and for a run `study pr` made a branch for, `Branch <name> pushed to
 <remote>` (or `made, not pushed`). `study verdict` prints the verdict's own sentence and its
@@ -2505,8 +2505,8 @@ stops `wait` and `watch`, never the run.
   first round) and `measured` (`{"round_s", "ai_child_s"}`: the median
   round's evaluation seconds plus `children` times the AI's measured seconds
   per child, adopted and older rounds left out of that ratio; `null` until
-  the first round). The planned numbers stay; "At this pace about k of N
-  rounds" reads `rounds_done + rounds_left`. The search's own time stop
+  the first round). The planned numbers stay; "At this pace the time
+  buys about k of N planned rounds" reads `rounds_done + rounds_left`. The search's own time stop
   starts no round the longest of the last two would not let finish, so after
   a slow round it may run one round fewer than `rounds_left`, which counts the
   median round.
@@ -2548,16 +2548,15 @@ stops `wait` and `watch`, never the run.
   (40 000 studies, runs noisier than cases or pure run noise): under the
   rule's 10 %. The verdict's `converged` key says where the time went.
   `python -m evolvekit study stop depot-a` ends it cleanly.
-- **The Tries chart** compares each try with this run's starting point, including
-  a warm start, not necessarily the harness defaults. Changes are relative
-  percent, not percentage points. The best-so-far line and its best markers
-  count only eligible, completed full looks, using the ranking's eligibility
-  rules; a trial that breaks a guardrail remains visible as an excluded cross
-  and does not advance the line. The line averages each case's percent
-  change; the status figure compares the plain mean objective values, so their
-  magnitudes can differ. Selecting a dot does not check it: the chart calls
-  it checked only when it is the candidate of a completed final check, never
-  when that check was skipped, stopped or missing.
+- **The Overview chart** (*Best so far, over time*) compares each combination with
+  this run's starting point, including a warm start, not necessarily the harness
+  defaults. Changes are relative percent, not percentage points, and change of
+  the plain averages. The line is the status document's `best.steps`, so it ends
+  at the status figure: finished full looks that the ranking counts, a point per
+  finished round. A combination that breaks a rule is left out: it stays on the
+  chart as a cross and does not move the line. Selecting a dot does not check
+  it: the chart calls it checked only when it is the one a completed final check
+  compared, never when that check was skipped, stopped or missing.
 - **The final check** runs the best combination against the starting point
   on the held-back cases, several runs per case (the plan says how many),
   with the paired statistics of

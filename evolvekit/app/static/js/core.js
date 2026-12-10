@@ -71,6 +71,22 @@
     el.addEventListener("keydown", function (ev) { run("data-key", ev); });
   };
 
+  // What is inert besides a sheet, so that the same is let go.
+  var shut = [];
+  /** While `el` is over the page the rest cannot be reached, by keyboard or screen reader; what is spoken still is.
+      `null` lets the page go. What was inert before stays so. */
+  EK.alone = function (el) {
+    shut.forEach(function (x) { x.removeAttribute("inert"); });
+    shut = [];
+    for (var at = el; at && at !== document.body; at = at.parentElement) {
+      [].forEach.call(at.parentElement ? at.parentElement.children : [], function (x) {
+        if (x === at || x.hasAttribute("inert") || x.matches("[role=status], [aria-live], script")) return;
+        x.setAttribute("inert", "");
+        shut.push(x);
+      });
+    }
+  };
+
   // ------------------------------------------------------------------ the key and the API
   var TOKEN_KEY = "evolvekit.token";
   (function takeToken() {
@@ -158,6 +174,44 @@
   };
   /** An integer with thousands separators. */
   EK.int = function (v) { return v == null ? "" : Math.round(v).toLocaleString("en-GB"); };
+  /** A setting's value as people write it, by the server's `jobs._describe_value` rule (pinned against it by a
+      test): on/off, thousands (1,248,920), six significant digits (0.923184), three under 0.0001 (5e-05), text as
+      it is. A whole number is written whole below 1e15. A missing value (null) is "", never a word. */
+  EK.value = function (v) {
+    if (v == null) return "";
+    if (typeof v === "boolean") return v ? "on" : "off";
+    if (typeof v === "string") return v;
+    if (typeof v !== "number") return String(v);
+    if (isNaN(v)) return "nan";
+    if (!isFinite(v)) return v < 0 ? "-inf" : "inf";
+    var commas = function (digits) { return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","); };
+    if (Math.floor(v) === v && Math.abs(v) < 1e15) return (v < 0 ? "-" : "") + commas(String(Math.abs(v)));
+    var p = Math.abs(v) >= 1e-4 ? 6 : 3, x = Math.abs(v), digits, e;
+    // The exact decimal expansion rounded half to even, as Python does (toPrecision rounds a tie up).
+    if (x < 1e21 && x >= 1e-30) {
+      var exact = x.toFixed(100), dot = exact.indexOf("."), all = exact.slice(0, dot) + exact.slice(dot + 1), first = all.search(/[1-9]/);
+      e = dot - 1 - first;
+      digits = all.slice(first, first + p);
+      var rest = all.slice(first + p), up = rest.charAt(0) > "5" || (rest.charAt(0) === "5" && (/[1-9]/.test(rest.slice(1)) || Number(digits.charAt(p - 1)) % 2 === 1));
+      if (up) {
+        var next = String(Number(BigInt(digits) + 1n));
+        if (next.length > p) { e += 1; next = next.slice(0, p); }
+        digits = next;
+      }
+    } else {
+      var parts = x.toExponential(p - 1).split("e");
+      digits = parts[0].replace(".", ""); e = Number(parts[1]);
+    }
+    var body;
+    if (e >= -4 && e < p) {
+      var whole = e >= 0 ? digits.slice(0, e + 1) : "0", frac = (e >= 0 ? digits.slice(e + 1) : "0".repeat(-e - 1) + digits).replace(/0+$/, "");
+      body = commas(whole) + (frac ? "." + frac : "");
+    } else {
+      var tail = digits.slice(1).replace(/0+$/, "");
+      body = digits.charAt(0) + (tail ? "." + tail : "") + "e" + (e < 0 ? "-" : "+") + (Math.abs(e) < 10 ? "0" : "") + Math.abs(e);
+    }
+    return (v < 0 ? "-" : "") + body;
+  };
   /** A signed percentage as "1.23 %". */
   EK.pct = function (v, digits) { return EK.num(Math.abs(v), digits == null ? 2 : digits) + " %"; };
   /** An improvement in percent (positive = better) in words: "1.23 % better", "0.54 % worse", "about the same". */
@@ -168,12 +222,14 @@
     return EK.pct(v, d) + (v >= 0 ? " better" : " worse");
   };
   /** A change in percent of the starting point (positive = a gain) as the verdict and the report
-      write it: one decimal and the measure's own direction, "4.8 % lower", "0.3 % higher", "the same". */
-  EK.change = function (v, direction) {
+      write it: one decimal (`digits`: a range from before A1 has its own) and the measure's own direction,
+      "4.8 % lower", "0.3 % higher", "the same". */
+  EK.change = function (v, direction, digits) {
+    var d = digits == null ? 1 : digits;
     if (v == null || !isFinite(v)) return "-";
-    if (Math.abs(v) < 0.05) return "the same";
+    if (Math.abs(v) < 0.5 / Math.pow(10, d)) return "the same";
     var toward = direction === "higher" ? "higher" : "lower", away = toward === "higher" ? "lower" : "higher";
-    return Math.abs(v).toFixed(1) + " % " + (v > 0 ? toward : away);
+    return Math.abs(v).toFixed(d) + " % " + (v > 0 ? toward : away);
   };
   /** The chance of a gain in whole percent; under the rule's 95 % it never rounds up to read like a pass,
       and just over worse's 5 % it says so. A comparison written before A1 (`posterior === false`) guards
@@ -202,6 +258,12 @@
     if (h == null) return "";
     return h < 1 ? EK.duration(h * 3600) : (Math.round(h * 10) / 10).toLocaleString("en-GB") + " h";
   };
+  /** Seconds as a clock: "4:50", "1:08:00". */
+  EK.clock = function (seconds) {
+    if (seconds == null || !isFinite(seconds)) return "";
+    var s = Math.max(0, Math.round(seconds)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return (h ? h + ":" + two(m) : m) + ":" + two(s % 60);
+  };
   EK.when = function (stamp) {
     if (!stamp) return "";
     var t = typeof stamp === "number" ? new Date(stamp * 1000) : new Date(stamp);
@@ -223,6 +285,8 @@
     return isFinite(v) ? v : null;
   };
   EK.capital = function (s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); };
+  /** A name inside a sentence: "Tour length" is "tour length", "CO2" stays. */
+  EK.uncapital = function (s) { return String(s || "").replace(/^[A-Z](?=[a-z])/, function (c) { return c.toLowerCase(); }); };
   /** Figures inside a serif heading switch to Overpass 700 (the design's rule).
       The figures are found in the plain text and each piece escaped once, so an
       entity's digits (the 39 of &#39;) are never wrapped. */

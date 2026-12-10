@@ -1,8 +1,9 @@
 /* evolvekit app: the drawer on the right (Set up's drawers, Home's one-click
    sections, Ask Pepper), and Pepper the floating companion.
-   - EK.openDrawer({title, sub, body, foot, wide, dims, acts, onClose, figure})
+   - EK.openDrawer({title, sub, body, foot, wide, dims, acts, onClose, figure, back})
      docks a drawer on the right (full screen on a phone); Escape or Close
-     ends it and focus returns where it was.
+     ends it and focus returns where it was (`back()` gives it a place when
+     that is gone).
    - EK.askPepper() opens Ask Pepper for the study on screen.
    - EK.companion: Pepper over the page. Click = an update bubble; right-click,
      Shift+F10, the context-menu key or a long press = its menu. */
@@ -15,8 +16,10 @@
   EK.openDrawer = function (o) {
     var el = document.getElementById("drawer");
     if (open && open.onClose) open.onClose();
+    if (EK.isPhone() && EK.study && EK.study.st) EK.study.closePop();  // a sheet that is open would stay under it
+    EK.alone(null);
     var opener = open ? open.opener : document.activeElement;
-    open = { onClose: o.onClose, opener: opener, kind: o.kind || "", dims: !!o.dims };
+    open = { onClose: o.onClose, opener: opener, kind: o.kind || "", dims: !!o.dims, back: o.back };
     el.className = "drawer" + (o.wide ? " is-wide" : "");
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-modal", EK.isPhone() ? "true" : "false");
@@ -55,7 +58,9 @@
     el.innerHTML = "";
     document.body.classList.remove("drawer-open", "drawer-dims", "drawer-wide");
     if (was.onClose) was.onClose();
-    if (!opts.quiet && was.opener && document.contains(was.opener)) was.opener.focus();
+    if (opts.quiet) return;
+    if (was.opener && document.contains(was.opener)) was.opener.focus();
+    else if (was.back) was.back();
   };
   EK.onEscape = function () {
     if (EK.hoverEscape && EK.hoverEscape()) return true;

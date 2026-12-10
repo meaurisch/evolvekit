@@ -130,6 +130,37 @@ def test_a_study_runs_its_search_and_then_the_final_check(tmp_path):
         assert final["candidate"] in comparison["per_candidate"]
         assert final["decision"] in ("use", "keep", "worse", "single")
         assert isinstance(final.get("seeds"), int) and len(comparison["seeds"]) == final["seeds"]
+    _combinations_of_the_run(folder, run_dir)
+
+
+def _combinations_of_the_run(folder: Path, run_dir: Path) -> None:
+    """The combinations document of a real run: its rows less the starting point, and the strip's own figure."""
+    from evolvekit.app import combinations, jobs, tries
+    from evolvekit.app.verdict import best_so_far, build_verdict
+    from evolvekit.harness.manifest import load_harness
+
+    document = combinations.document(folder, "r1")
+    recorded = [r for r in read_jsonl(run_dir / "runs.jsonl") if r["operator"] != "human-seed"]
+    assert {r["id"] for r in document["rows"]} >= {r["id"] for r in recorded}
+    cut = {r["id"] for r in document["rows"]} - {r["id"] for r in recorded}
+    by_id = {r["id"]: r for r in document["rows"]}
+    assert all(by_id[cid]["state"] in ("quick", "out") for cid in cut), "a round the time limit cut short"
+    counts = dict(document["counts"])
+    assert counts.pop("all") == sum(counts.values()) == len(document["rows"]) and counts["running"] == 0
+    strip = best_so_far(run_dir, jobs._goal(load_study(folder), load_harness(folder / "harness")))
+    best = [r for r in document["rows"] if r["best"]]
+    line = tries.digest(run_dir)["best_line"]
+    assert (line[-1]["id"], line[-1]["change_pct"]) == (strip["id"], strip["pct"])
+    if strip["id"] == document["start"]["id"]:
+        assert best == [], "nothing beat the starting point"
+    else:
+        assert [(r["id"], r["change_pct"]) for r in best] == [(strip["id"], strip["pct"])]
+    full = [r for r in document["rows"] if r["state"] == "full"]
+    assert full and all(set(r["measures"]) == {m["name"] for m in document["measures"]} for r in full)
+    assert all(r["cases"]["of"] == 3 and None not in [c["outcome"] for c in r["cases"]["by_case"]] for r in full)
+    decision = build_verdict(folder, "r1")["decision"]
+    checked = {r["checked"] for r in document["rows"]} - {None}
+    assert checked == ({decision} if decision in ("use", "keep", "worse", "single") else set())
 
 
 @pytest.mark.slow
