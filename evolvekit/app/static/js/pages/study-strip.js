@@ -112,10 +112,12 @@
         acts: [s.can_resume ? { text: "Continue where it stopped", act: "resume" } : null, { text: "Start it again", kind: "secondary", act: "restart" }].filter(Boolean) });
     } else if (s.phase === "stopped" && f.state !== "stopped") {
       var ended = endedRead(), notCompared = S.isBakeoff() ? "The branches were not compared" : "";
-      x.sub = trades() && (s.best || {}).line ? s.best.line : s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.";
-      Object.assign(x, { word: "Stopped by you", kickerTone: "", place: ended ? lower(ended.value) : "", life: [x.sub, notCompared && ranFor()].filter(Boolean).join(" · "), head: notCompared || (trades() ? tradeHead() : best), title: notCompared,
+      // A later pick's check was stopped: the standing pick still answers, and the check is finished from here.
+      var ps = s.pick_stopped;
+      x.sub = ps ? "Pick " + ps.standing + " stands. " + (ps.line || EK.capital(ps.decision) + ".") : trades() && (s.best || {}).line ? s.best.line : s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.";
+      Object.assign(x, { word: ps ? "Check of pick " + ps.unfinished + " stopped" : "Stopped by you", kickerTone: "", place: ended ? lower(ended.value) : "", life: [x.sub, notCompared && ranFor()].filter(Boolean).join(" · "), head: notCompared || (trades() ? tradeHead() : best), title: notCompared,
         tag: notCompared ? "" : tag, found: foundWords(), reads: notCompared ? [] : [ended, keptRead(), bestRead()],
-        acts: [s.can_check ? { text: "Run the final check", act: "check" } : null, s.can_resume ? { text: "Carry on", kind: s.can_check ? "secondary" : "primary", act: "resume" } : null].filter(Boolean) });
+        acts: [s.can_check ? { text: ps ? "Finish the check of pick " + ps.unfinished : "Run the final check", act: "check" } : null, s.can_resume ? { text: "Carry on", kind: s.can_check ? "secondary" : "primary", act: "resume" } : null].filter(Boolean) });
     } else if (S.perGroup() && s.phase === "done") {
       // A run per kind of case: the run's own line and advice; each group's verdict is listed below.
       var pg = S.perGroup();

@@ -3568,3 +3568,52 @@ def test_compare_says_that_a_trade_off_has_no_checked_point():
     assert out == [["none", "No point of the trade-off has been checked", "Keep today’s settings for now."],
                    "Cost and speed: a trade-off", "Cost, lower", "No point of either trade-off has been checked.",
                    "The other number is on its own cases.", "Both numbers are on their own cases."]
+
+
+# -- found by the review of the stack (2026-12-10) ---------------------------------------------------------------
+
+def test_a_stopped_check_of_a_later_pick_keeps_the_standing_pick_on_the_card_and_the_strip():
+    """Pick 1 says use and the check of pick 2 was stopped: Home's card said "Not checked yet" and the strip "Run the
+    final check". Both keep the standing pick (`pick_stopped`, `jobs._pick_stands`) and name the check to finish."""
+    card = _node("""process.stdout.write(JSON.stringify(EK.cardOf({slug: "t", name: "T", kind: "stopped", check_stopped: false,
+      rounds: {done: 3, planned: 3}, tradeoff_says: "5 combinations on the trade-off",
+      pick_stopped: {standing: 1, unfinished: 2, decision: "use"}})));""")
+    assert (card["kicker"], card["head"], card["sub"]) == ("Check of pick 2 stopped", "Pick 1 stands: Use", "The runs so far are kept.")
+    plain = _node("""process.stdout.write(JSON.stringify(EK.cardOf({slug: "t", name: "T", kind: "stopped", check_stopped: false,
+      rounds: {done: 3, planned: 3}, tradeoff_says: "5 combinations on the trade-off"})));""")
+    assert (plain["head"], plain["sub"]) == ("5 combinations on the trade-off", "Not checked yet"), "a stop of the search: as before"
+    out = _study("""
+      var goal = {says: "cost and speed", first: "cost", direction: "lower", tradeoff: true};
+      function strip(o) {
+        study({status: Object.assign({phase: "stopped", goal: goal, can_check: true, best: {line: "The search found 5 combinations."}}, o)});
+        var x = S.strip();
+        return [x.word, x.sub, x.acts.map(function (a) { return a.text; })];
+      }
+      process.stdout.write(JSON.stringify({
+        stood: strip({pick_stopped: {standing: 1, unfinished: 2, decision: "use", line: "Use: cost gains at least 5.8 %."}}),
+        torn: strip({pick_stopped: {standing: 1, unfinished: 2, decision: "keep", line: null}}),
+        plain: strip({}) }));""")
+    assert out["stood"] == ["Check of pick 2 stopped", "Pick 1 stands. Use: cost gains at least 5.8 %.", ["Finish the check of pick 2"]]
+    assert out["torn"][1] == "Pick 1 stands. Keep."
+    assert out["plain"] == ["Stopped by you", "The search found 5 combinations.", ["Run the final check"]], "as before"
+
+
+def test_compare_draws_a_pick_s_own_range_and_never_calls_it_one_case():
+    """A pick checked on several held-back cases was said to be "One case: a number, no range." because its side came
+    without `range_pct`. With it the range is drawn under its own name; a pick without one says why."""
+    out = _node(_page_function(COMPARE_PAGE, "sideKind"), _page_function(COMPARE_PAGE, "checked"),
+                _page_function(COMPARE_PAGE, "rangeOf"), """
+      var f = {state: "confirmed", decision: "use", mean: 0.2, n: 3, range90: [-0.2, 0.5],
+               numbers_from: {measure: 2, kpi: "picked", role: "may_lose", unit: "percent"}};
+      function said(g) { return String(rangeOf({final: Object.assign({}, f, g), what: "settings", goal: {tradeoff: true}}, 200)); }
+      process.stdout.write(JSON.stringify({
+        ranged: said({range_pct: [-1.1, 1.4], range_name: "99.4 % bounds"}), signs: said({by_signs: true}),
+        tied: said({by_signs: true, tied: true}), units: said({mean: 0.2}),
+        one: String(rangeOf({final: {state: "single", decision: "single", mean: 1.2, n: 1}, what: "settings", goal: {}}, 200)) }));""")
+    assert "99.4 % bounds from 1.1 % worse to 1.4 % better" in out["ranged"]
+    assert "No range: read by the signs of its held-back cases." in out["signs"]
+    assert "No range: the same on every held-back case, read by the signs." in out["tied"]
+    assert "No range: this measure is compared in its own units." in out["units"]
+    for key in ("ranged", "signs", "tied", "units"):
+        assert "One case" not in out[key], key
+    assert "One case: a number, no range." in out["one"], "one held-back case of a one-measure study: as before"

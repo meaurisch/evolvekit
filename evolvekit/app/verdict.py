@@ -880,7 +880,11 @@ def _held_cases(root: Path, study: Any) -> list[dict[str, Any]]:
         if key not in _DIGESTS:
             if len(_DIGESTS) > 1024:
                 _DIGESTS.clear()
-            _DIGESTS[key] = memory.case_digest(path)
+            digest = memory.case_digest(path)
+            if digest is None:  # a read that failed once (a file held by another program) is asked again
+                cases.append({"name": name, "digest": None})
+                continue
+            _DIGESTS[key] = digest
         cases.append({"name": name, "digest": _DIGESTS[key]})
     return cases
 

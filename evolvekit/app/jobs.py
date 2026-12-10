@@ -1626,6 +1626,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
 
     waiting = _waiting_for(root) if job.get("phase") == "queued" else ""
     bakeoff_refs = bakeoff_refs_of(run_dir, job)
+    stood = _pick_stands(run_dir, job, picked) if goal.get("tradeoff") else None
     sentences = {
         "queued": f"Waiting for '{waiting}' to finish." if waiting else "Waiting for its turn.",
         "starting": "Starting.",
@@ -1641,6 +1642,8 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                  else "Finished: pick a point to check it on the held-back cases." if picked and picked["can_pick"]
                  else "Finished: no point has been checked."),
         "stopped": ("Stopped before the branches were compared." if bakeoff_refs else
+                    f"Stopped while checking pick {stood['unfinished']}: the answer stays pick {stood['standing']}'s."
+                    if stood is not None else
                     _stopped_says(str((job.get("search") or {}).get("stop_reason") or ""))),
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
     }
@@ -1715,6 +1718,11 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     }
     if picked is not None:  # a trade-off: the study's picks, and whether a point of this run can be picked now
         out.update({"picks": picked["picks"], "can_pick": picked["can_pick"]})
+    if stood is not None:
+        # A later pick's check was stopped: the standing pick still answers, in its own line (`picks.used`).
+        line = next((entry.get("line") for entry in (picked or {}).get("picks", {}).get("used") or []
+                     if entry.get("run") == run and entry.get("n") == (job.get("final") or {}).get("pick")), None)
+        out["pick_stopped"] = {**stood, "line": line}
     return out
 
 
@@ -3013,6 +3021,12 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · not proven on the held-back cases", **facts}
         return _with_verdict(root, run_dir, document_of, card, job)
     if state == "stopped":
+        stood = _pick_stands(run_dir, job, picked)
+        if stood is not None:
+            # A later pick's check was stopped: the standing pick's answer is still the run's (`final.pick`).
+            return {"kind": "stopped", "run": run_dir.name, **facts, "check_stopped": False, "pick_stopped": stood,
+                    "line": (f"stopped · the check of pick {stood['unfinished']} is not finished"
+                             f" · pick {stood['standing']} stands: {stood['decision']}")}
         return {"kind": "stopped", "run": run_dir.name, "line": "stopped", **facts,
                 "check_stopped": bool((job.get("final") or {}).get("stopped"))}
     return {"kind": "failed", "run": run_dir.name, "line": "failed · " + str(job.get("error") or "see the run")[:80], **facts,
@@ -3093,6 +3107,23 @@ def _kept_verdict(root: Path, run_dir: Path, job: dict[str, Any]) -> dict[str, A
                 _CARD_VERDICTS.clear()
             _CARD_VERDICTS[key] = kept
     return json.loads(json.dumps(kept))  # a copy: no caller changes the kept one
+
+
+def _pick_stands(run_dir: Path, job: dict[str, Any], picked: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Of a run that is not live whose answer is a checked pick (`final.pick` and its comparison) while a later
+    pick's check is not finished (`final.unfinished`): `{"standing", "unfinished", "decision"}`, the two picks by
+    their place among the picks that count (`ordinal`; their numbers when picks.json cannot be read) and the
+    standing pick's decision. None for any other run: the stop then left no answer behind."""
+    final = job.get("final") or {}
+    if job.get("phase") in ACTIVE or final.get("pick") is None or final.get("unfinished") is None:
+        return None
+    if final.get("skipped") or final.get("stopped") or verdict_doc._check_of(run_dir, final)[0] is None:
+        return None
+    used = ((picked or {}).get("picks") or {}).get("used") or []
+    place = {entry.get("n"): entry.get("ordinal") for entry in used if entry.get("run") == run_dir.name}
+    return {"standing": place.get(final["pick"]) or final["pick"],
+            "unfinished": place.get(final["unfinished"]) or final["unfinished"],
+            "decision": str(final.get("decision") or ("use" if final.get("confirmed") else "keep"))}
 
 
 def _with_verdict(root: Path, run_dir: Path, document_of: DocumentOf | None, card: dict[str, Any],

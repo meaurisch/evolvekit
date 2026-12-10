@@ -61,7 +61,9 @@ def _side(home: Any, ref: str, document_of: jobs.DocumentOf) -> dict[str, Any]:
                                                        "worst_pct", "posterior")},
                   # a pick's check: its chance in the verdict's own words, at the comparison's own level, and the
                   # pick and the study's picks, for its head ("Pick 2 of 3: Use")
-                  **({key: final.get(key) for key in ("chance_words", "numbers_from", "failed_more", "pick", "picks")}
+                  **({key: final.get(key) for key in ("chance_words", "numbers_from", "failed_more", "pick", "picks",
+                                                       # its range at its own level, or why it has none (`EK.shownRange`)
+                                                       "bound_pct", "range_pct", "range_name", "tied", "by_signs")}
                      if is_pick(final) else {})},
         "improvement_pct": data.get("improvement_pct"), "phase": data.get("phase"),
         "held": [{key: row.get(key) for key in ("case", "start", "best", "change_pct")} for row in data["by_case"]["held"]],
