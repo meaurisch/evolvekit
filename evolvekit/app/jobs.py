@@ -1801,13 +1801,11 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     """`(bytes, content type, file name)` of a download. A per-group run's
     `settings_by_group` and `rule` are the run's own (written now when they
     are missing); its other downloads are one group's (`group`, as `results`
-
     reads it). `combinations` is the run's combinations as a file
     (`combinations.to_csv`), of a live run too, and of a per-group run's group,
     whose name the file then carries, as one combination's settings file does.
     `settings_json` is the best's, or the one of `combination`."""
     run_dir = run_folder(root, run)
-
     slug = root.name
     if export == "combinations":
         from evolvekit.app import combinations  # it reads runs through this module
