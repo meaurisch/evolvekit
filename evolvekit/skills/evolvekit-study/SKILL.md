@@ -26,7 +26,7 @@ Use the engineer's words, not the keys. Go through this checklist against the re
 - [ ] What may change: settings, data? → `vary.settings` (`tune`, `{fixed: value}` or `default` per setting), `vary.data`.
 - [ ] What stays fixed? → `{fixed: value}`; what the request does not name stays as the template has it.
 - [ ] Where are the cases, which are representative, how many are held back? → `study cases --add … --hold-back H`; "the requests in cases/" means all of them.
-- [ ] The measure and its direction? → `kpis` and `goal.levels`: the harness measure whose label or help says what the engineer said ("shorter tours" → the tour length, `lower`). When two fit, ask.
+- [ ] The measure and its direction? → `kpis` and `goal.levels`: the harness measure whose label or help says what the engineer said ("shorter tours" → the tour length, `lower`). When two fit, ask. Two or three measures that pull against each other and no order between them → `goal.measures` (`references/evolvekit.md`).
 - [ ] How long per case? → `limits.time_per_case_s`; when the request does not say, keep the harness's default and name it in the plan line.
 - [ ] How much time in total? → `budget.hours`, the minutes ÷ 60 to three decimals (ten minutes → `0.167`). Never chosen by you.
 - [ ] The starting point: today's settings or a settings file? → today's settings are the harness's defaults (nothing to write); a settings file goes into `inputs` when the harness takes one.

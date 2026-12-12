@@ -50,6 +50,8 @@ CASES = [
      "same behaviour as g002-c0009, within the noise"),
     ("gated", dict(competes=False, gated="missed_required = 2 > 0", score=1.5), None,
      "broke the gate `missed_required = 2 > 0`"),
+    ("gives up too much of a traded measure", dict(competes=False, gated="gives up more than 12 % on costs", score=1.5), None,
+     "gives up more than 12 % on costs"),
     ("raced", dict(competes=False, raced_out="raced out after 4 of 20 instances: 7.10 % behind the best",
                    score=0.9), None, "raced out after 4 instances"),
     ("raced, older wording", dict(competes=False, raced_out="raced out after 3 instances: behind", score=0.9),

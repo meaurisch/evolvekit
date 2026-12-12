@@ -47,10 +47,13 @@ from statistics import fmean, median, stdev
 from typing import Any, Callable, Mapping, Sequence
 
 from evolvekit.economics import DEFAULT_WINDOW, series
+from evolvekit.evaluate.balance import HELD_OPEN, BalanceBook, described_measures, trades, unscored, viewed
 from evolvekit.evaluate.levels import K as LEVEL_STEPS
-from evolvekit.evaluate.noise import run_noise
+from evolvekit.evaluate.noise import NOISE_FILE, Noise, run_noise
+from evolvekit.evaluate.tradeoff import Measure, pct_of, unit_of
 from evolvekit.events import TERMINAL_EVENTS, _jsonable, read_events, read_heartbeat
 from evolvekit.leaderboard import (
+    RANKED,
     competes,
     fitness_of,
     rank,
@@ -58,6 +61,7 @@ from evolvekit.leaderboard import (
     read_rows,
     run_holdout_penalty,
     view_rows,
+    viewed_archive,
 )
 from evolvekit.ledger import read_jsonl
 from evolvekit.lock import lock_owner_alive, pid_alive
@@ -93,6 +97,8 @@ ROUNDS_VARY_MIN = 0.05
 """The least a round's length is taken to vary, as a share of the median round."""
 
 LOG_TAIL = 40
+TRADED = "the goal is a trade-off: see progress.tradeoff"
+"""Why nothing says by how much the best of a run that trades measures improved."""
 SEED_OPERATOR = "human-seed"
 
 
@@ -163,7 +169,17 @@ def build_status(
     # Pooled with the best's re-evaluations, and the hold-out veto as a resumed
     # run applies it: no view names a candidate the search keeps out. The
     # rounds read the rows as written, with each re-evaluation from its round on.
+    # Of a run that trades measures, every score is under its one view balance.
     raw = list(read_jsonl(directory / "runs.jsonl"))
+    book: BalanceBook | None = None
+    held = False
+    if trades(raw):
+        try:
+            book = BalanceBook.seen(directory)
+            raw = viewed(raw, book)
+        except OSError:  # held open by another program: no scores for now, and the document says so
+            raw, held = unscored(raw), True
+            document["errors"].append(HELD_OPEN)
     reevaluations = read_reevaluations(directory)
     penalty = run_holdout_penalty(directory) if reevaluations else 0.0
     rows = view_rows(raw, reevaluations, holdout_penalty=penalty)
@@ -171,7 +187,7 @@ def build_status(
     events = read_events(directory)
     run = _Run(directory, rows, usage, events, moment,
                written=view_rows(raw, []) if reevaluations else rows,
-               reevaluations=reevaluations, holdout_penalty=penalty)
+               reevaluations=reevaluations, holdout_penalty=penalty, book=book, held=held)
 
     sections: tuple[tuple[str, Callable[[], Any]], ...] = (
         ("objective", run.objective),
@@ -628,8 +644,13 @@ class _Run:
         written: list[dict[str, Any]] | None = None,
         reevaluations: Sequence[Mapping[str, Any]] = (),
         holdout_penalty: float = 0.0,
+        book: BalanceBook | None = None,
+        held: bool = False,
     ) -> None:
         self.directory = directory
+        self.book = book
+        """The balances of a run that trades measures (`work/balance.json`); `held`: it could not be read."""
+        self.held = held
         self.rows = rows
         """Pooled with the best's re-evaluations (`leaderboard.view_rows`)."""
         self.written = rows if written is None else written
@@ -663,6 +684,8 @@ class _Run:
             # With `normalize: baseline` every value of the objective is a mean
             # of per-instance percentages: the baseline is 100 by definition.
             "unit": "% of the baseline, per instance" if normalised else None,
+            # Of a trade-off the objective is its first measure.
+            **({"tradeoff": True} if self._traded else {}),
         }
 
     @property
@@ -672,6 +695,11 @@ class _Run:
     @property
     def _direction(self) -> str:
         return self.described.get("direction") or "maximize"
+
+    @cached_property
+    def _traded(self) -> bool:
+        """Whether the run trades measures: no score or number says by how much its best is ahead."""
+        return bool(self.described.get("measures")) or trades(self.rows)
 
     @property
     def _final_stage(self) -> str | None:
@@ -1304,6 +1332,8 @@ class _Run:
         """Is the improvement more than the dice? A paired comparison over the
         seeds both candidates were run on -- the same seeds, so most of what
         the instance and the seed contribute cancels out."""
+        if self._traded:
+            return {"verdict": "none", "why": TRADED}
         if not baseline or not best or baseline.get("id") == best.get("id"):
             return {"verdict": "none", "why": "the best candidate is the baseline"}
         samples = self._objective_samples()
@@ -1389,7 +1419,7 @@ class _Run:
 
     def progress(self) -> dict[str, Any]:
         baseline, best = self._measured(self.seed), self._measured(self.best_row)
-        direction = self._direction
+        direction, traded = self._direction, self._traded
         per_generation = []
         running: Mapping[str, Any] | None = None
         generations = sorted({int(r.get("generation", 0)) for r in self.rows if isinstance(r.get("generation"), int)})
@@ -1420,7 +1450,7 @@ class _Run:
                     "best_fitness": measured["fitness"] if measured else None,
                     "best_objective": measured["objective"] if measured else None,
                     "sem": measured["sem"] if measured else None,
-                    "improvement_pct": _improvement_pct(
+                    "improvement_pct": None if traded else _improvement_pct(
                         baseline["objective"] if baseline else None,
                         measured["objective"] if measured else None,
                         direction,
@@ -1431,13 +1461,13 @@ class _Run:
             "baseline": baseline,
             "best": best,
             "improvement": {
-                "pct": _improvement_pct(
+                "pct": None if traded else _improvement_pct(
                     baseline["objective"] if baseline else None,
                     best["objective"] if best else None,
                     direction,
                 ),
                 "objective_abs": (
-                    None if not baseline or not best or baseline["objective"] is None or best["objective"] is None
+                    None if traded or not baseline or not best or baseline["objective"] is None or best["objective"] is None
                     else (baseline["objective"] - best["objective"]) * (1 if direction == "minimize" else -1)
                 ),
                 "score_abs": (
@@ -1452,6 +1482,86 @@ class _Run:
             "screening": self._screening_agreement(),
             "levels": self._levels(),
             "noise": self._noise(),
+            "tradeoff": self._tradeoff(),
+        }
+
+    def _tradeoff(self) -> dict[str, Any]:
+        """`evaluate.score.measures`: the curve, i.e. the combinations with
+        full data no other beats on every measure beyond the noise, the best
+        gain on each measure over it against the starting point, and both as
+        they grew round by round. Rows are judged as the search and
+        `tradeoff.json` judge them (`BalanceBook.progress`); `gain` is in the
+        measure's `unit`, positive when better. No number of it is a score."""
+        def nothing(why: str) -> dict[str, Any]:
+            return {"available": False, "why": why, "measures": [], "curve": 0, "ids": [], "best": {}, "series": []}
+
+        if not self._traded:
+            return nothing("the run trades no measures (evaluate.score.measures)")
+        if self.held:
+            return nothing(HELD_OPEN)
+        unfinished = "the starting point has not finished the full cases yet"
+        if self._session_ended:
+            seed = self.seed or {}
+            broke = seed.get("gated") and not (seed.get("rejected") or seed.get("last_failure"))
+            unfinished = ("the starting point breaks a limit of the study" if broke else
+                          "the run ended before the starting point had finished the full cases")
+        if not any(row.get("stage_measures") for row in self.rows):
+            return nothing(unfinished)
+        book = self.book
+        if book is None:
+            return nothing("the run's balances (work/balance.json) are not on record, so its scores have no one scale and "
+                           "are not shown")
+        if book.view is None or book.start is None:
+            return nothing(unfinished)
+        book = book.of(described_measures(self.described.get("measures") or []), self._final_stage)
+        if book is None:
+            return nothing("the run's balances (work/balance.json) are of other measures than the run's")
+        measures, start = book.measures, book.start
+        gains, rounds = book.progress(self.rows, noise=Noise.load(self.directory / "work" / NOISE_FILE))
+
+        def pct(m: Measure, ids: Sequence[str]) -> float | None:
+            return pct_of(max((gains[i][m.kpi] for i in ids), default=None), m, start)
+
+        ids = rounds[-1][1] if rounds else ()
+        kpis, best = [m.kpi for m in measures], {}
+        for k, m in enumerate(measures):
+            if ids:  # of equal ones the one ahead on the next measure, as `tradeoff.suggested` names an end
+                end = max(ids, key=lambda i: tuple(gains[i][kpi] for kpi in kpis[k:] + kpis[:k]))
+                gain_pct = pct(m, [end])
+                best[m.kpi] = {"id": end, "gain": gain_pct if unit_of(m, start) == "log" else gains[end][m.kpi],
+                               "gain_pct": gain_pct}
+        return {
+            "available": True,
+            "why": "the combinations with full data that no other beats on every measure, beyond the noise; gains are "
+                   "against the starting point",
+            "measures": [
+                {"kpi": m.kpi, "says": m.says or m.kpi, "direction": m.direction,
+                 "unit": "%" if unit_of(m, start) == "log" else m.unit, "compared": unit_of(m, start)}
+                for m in measures
+            ],
+            "curve": len(ids),
+            "ids": list(ids),
+            "best": best,
+            "series": [
+                {"generation": number, "curve": len(on), "changed": self._curve_changed(number),
+                 "best_gain_pct": {m.kpi: pct(m, on) for m in measures}}
+                for number, on in rounds
+            ],
+        }
+
+    def _curve_changed(self, generation: int) -> bool | None:
+        """Whether a round added to the trade-off beyond the noise, as its
+        event says it, else as the book has it (a run killed in between);
+        None while the round is not closed."""
+        said = self._curve_flags.get(generation)
+        return said if said is not None or self.book is None else self.book.changed(generation)
+
+    @cached_property
+    def _curve_flags(self) -> dict[int, bool]:
+        """`generation -> curve_changed`, by the last event of each round that has it."""
+        return {
+            event["generation"]: event["curve_changed"] for event in self.events
+            if event.get("type") == "generation_finished" and isinstance(event.get("curve_changed"), bool)
         }
 
     def _noise(self) -> dict[str, Any]:
@@ -1705,7 +1815,8 @@ class _Run:
                 {
                     "generation": generation,
                     "state": state,
-                    "improved": bool(best_id) and previous_best is not None and best_id != previous_best,
+                    "improved": (generation > 0 and self._curve_changed(generation) is True if self._traded else
+                                 bool(best_id) and previous_best is not None and best_id != previous_best),
                     "duration_s": _number((event or {}).get("duration_s")),
                     "children": (event or {}).get("children"),
                     "failed": failed.get(generation, 0),
@@ -1966,6 +2077,8 @@ class _Run:
                 "With either, the breakdown appears here"
             ),
         }
+        if self._traded:  # of the first at equal weights, on the first measure alone
+            return {"available": False, "rows": [], "why": TRADED}
         if not self.seed or not self.best_row:
             if self._session_ended:
                 return {
@@ -2132,7 +2245,7 @@ class _Run:
         return result
 
     def archive(self) -> dict[str, Any]:
-        snapshot = _read_json(self.directory / "archive.json") or {}
+        snapshot = viewed_archive(_read_json(self.directory / "archive.json") or {}, self.rows)
         return {
             "occupancy": snapshot.get("occupancy"),
             "descriptors": snapshot.get("descriptors") or [],
@@ -2194,7 +2307,7 @@ def candidate_details(
     a time re-read `runs.jsonl` and the event log per candidate, which grew
     quadratically -- about 35 minutes for a run of 2,900 candidates."""
     directory = Path(run_dir)
-    rows = {str(r.get("id")): r for r in read_rows(directory)}
+    rows = {str(r.get("id")): r for r in read_rows(directory, strict=False)}
     seed = next((r for r in reversed(list(rows.values())) if r.get("operator") == SEED_OPERATOR), None)
     events = read_events(directory)
     finished: dict[str, list[dict[str, Any]]] = {}
@@ -2400,12 +2513,19 @@ def render_text(document: Mapping[str, Any]) -> str:
     improvement = progress.get("improvement") or {}
     label = f"{objective.get('name') or 'objective'} ({objective.get('direction') or '?'})"
     lines.append(f"objective    : {label}")
+    tradeoff = progress.get("tradeoff") or {}
+    if tradeoff.get("available"):
+        lines.append(f"trade-off    : {_tradeoff_words(tradeoff)}")
+        lines.append(f"ranked       : {RANKED}")
     lines.append(f"baseline     : {baseline.get('id', 'n/a')}  {_fmt(baseline.get('objective'))}  (n={baseline.get('n', 0)})")
-    lines.append(f"best         : {best.get('id', 'n/a')}  {_fmt(best.get('objective'))}  (n={best.get('n', 0)}, generation {best.get('generation', 'n/a')})")
+    traded = bool(objective.get("tradeoff"))  # nothing is the best of a trade-off, or has improved by so much
+    lines.append(f"{'first ' if traded else 'best  '}       : {best.get('id', 'n/a')}  {_fmt(best.get('objective'))}  "
+                 f"(n={best.get('n', 0)}, generation {best.get('generation', 'n/a')}{'; at equal weights' if traded else ''})")
     pct = _number(improvement.get("pct"))
-    lines.append(
-        f"improvement  : {'n/a' if pct is None else f'{pct:+.2f} %'}  [{improvement.get('verdict', 'unknown')}] {improvement.get('why', '')}"
-    )
+    if not traded:
+        lines.append(
+            f"improvement  : {'n/a' if pct is None else f'{pct:+.2f} %'}  [{improvement.get('verdict', 'unknown')}] {improvement.get('why', '')}"
+        )
     levels = progress.get("levels") or {}
     if levels.get("available"):
         lines.append(f"levels       : {levels.get('verdict')}")
@@ -2441,6 +2561,26 @@ def render_text(document: Mapping[str, Any]) -> str:
     for error in document.get("errors") or []:
         lines.append(f"view error   : {error}")
     return "\n".join(lines)
+
+
+def _tradeoff_words(tradeoff: Mapping[str, Any]) -> str:
+    """"11 combinations on the curve; deliveries per hour up to 4.1 % higher, cost up to 2.0 % lower than the starting point"."""
+    count, best = tradeoff.get("curve") or 0, tradeoff.get("best") or {}
+    size = f"{count} combination{'' if count == 1 else 's'} on the curve"
+    parts, without = [], []
+    for m in tradeoff.get("measures") or []:
+        end = best.get(m["kpi"]) or {}
+        gain, pct = _number(end.get("gain")), _number(end.get("gain_pct"))
+        if gain is None or not gain > 0:
+            without.append(str(m["says"]))
+        else:
+            said = f"{_fmt(gain, 3)} {m.get('unit') or ''}".rstrip() if pct is None else (
+                f"{pct:.1f} %" if pct >= 0.05 else f"{pct:.1g} %")
+            parts.append(f"{m['says']} up to {said} {m['direction']}")
+    if not parts:
+        return f"{size}; no gain on any measure yet"
+    return (f"{size}; {', '.join(parts)} than the starting point"
+            + (f"; no gain on {' or '.join(without)} yet" if without else ""))
 
 
 def _round_of(entry: Mapping[str, Any]) -> int:

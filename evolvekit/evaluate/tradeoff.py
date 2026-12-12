@@ -33,9 +33,12 @@ from evolvekit.evaluate.levels import level_score, make_anchor
 from evolvekit.stats import margin_log, pct_from_log, t_scale
 
 __all__ = [
-    "Measure", "Start", "MeasureNoise", "unit_of", "gain_of", "gains", "margin_of", "measure_noise",
-    "noise_from_rows", "beats", "curve", "ranges", "balance_score", "area", "area_share", "corner",
-    "Level", "Goal", "Row", "rank", "suggested", "document",
+    "Measure", "Start", "MeasureNoise", "unit_of", "gain_of", "gain_from", "gains", "margin_of", "measure_noise",
+    "noise_from_rows", "beats", "curve", "curve_by_round", "grows", "SETTLED_Z", "ranges", "balance_score", "area",
+    "area_share", "corner",
+    "Level", "Goal", "Row", "is_twin", "has_full_data", "over_limit", "loses_too_much",
+    "gives_up", "breaks_limit", "GIVES_UP", "gives_up_sentence", "unread_limit", "unread_limit_sentence", "rank", "suggested",
+    "pct_of", "document",
 ]
 
 SUM_SHARE = 0.05
@@ -44,6 +47,15 @@ worst-off measure, too little to choose against it."""
 
 LEAST_SHARE = 0.05
 """The least share of a balance a measure may have."""
+
+SETTLED_Z = 1.75
+"""The margin of `grows` in sd of one combination: by how much a new one must
+be ahead of each member of the curve to be more than noise. `BalanceBook`
+takes it of the estimate as it is, not widened to Student's t as the margins of
+`beats` and of a limit are: those guard what is said of a combination, where a
+margin too small errs. This one ends a search, where a margin too large does:
+at 2 degrees of freedom a search that gains 1 sd a round on one of two measures
+was called settled two to four times as often with the widening as without."""
 
 
 @dataclass(frozen=True)
@@ -119,12 +131,29 @@ def gain_of(m: Measure, start: Start, value: float | None) -> float | None:
     """The gain of `value` over the starting point's, positive when better.
     None where there is none: no finite value on either side or, in the log
     unit, a value at or below 0."""
-    sign, base, number = _sign(m), _base(m, start), _number(value)
-    if base is None or number is None:
+    base = _base(m, start)
+    return None if base is None else gain_from(m, start, base, value)
+
+
+def gain_from(m: Measure, start: Start, base: float, value: float | None) -> float | None:
+    """The gain of `value` over `base`, the starting point's value on other
+    cases (a screen's), in the study's one unit for the measure (`unit_of`:
+    `start` holds the values on all cases). In the log unit
+
+        s * (log v - log base)      base > 0; None for v <= 0
+        s * (v - base) / b          base <= 0, where there is no log: the first
+                                    order of the line above at b, the starting
+                                    point's value on all cases (above 0)
+
+    and `s * (v - base)` in the absolute one. At `base = b` it is `gain_of`."""
+    sign, whole, origin, number = _sign(m), _base(m, start), _number(base), _number(value)
+    if whole is None or origin is None or number is None:
         return None
     if unit_of(m, start) == "absolute":
-        return _number(sign * (number - base) + 0.0)  # + 0.0: never -0.0
-    return sign * (math.log(number) - math.log(base)) + 0.0 if number > 0 else None
+        return _number(sign * (number - origin) + 0.0)  # + 0.0: never -0.0
+    if origin <= 0:
+        return _number(sign * (number - origin) / whole + 0.0)
+    return sign * (math.log(number) - math.log(origin)) + 0.0 if number > 0 else None
 
 
 def gains(rows: Iterable[Any], measures: Sequence[Measure], start: Start) -> dict[str, dict[str, float | None]]:
@@ -139,17 +168,20 @@ def gains(rows: Iterable[Any], measures: Sequence[Measure], start: Start) -> dic
 # -- noise -----------------------------------------------------------------
 
 
-def margin_of(noise: MeasureNoise, runs: int) -> float:
-    """`2 * sigma / sqrt(runs)`, widened to Student's t at the estimate's
+def margin_of(noise: MeasureNoise, runs: int, z: float = 2.0) -> float:
+    """`z * sigma / sqrt(runs)`, widened to Student's t at the estimate's
     degrees of freedom: two equal combinations' means over `runs` runs differ
-    with an sd of `sqrt 2 * sigma / sqrt(runs)`, so the margin is `z = sqrt 2`
-    sd of the difference -- the form of `Cascade._noise_margin` -- and one
-    given one of them is ahead by more than it 7.9 % of the time. With unequal
-    run counts and the margin of the smaller, as a pair is compared, at most
-    that often (3.4 % at 1 run against 5). 0 without noise."""
+    with an sd of `sqrt 2 * sigma / sqrt(runs)`, so the margin is `z / sqrt 2`
+    sd of the difference -- at the default 2 the form of
+    `Cascade._noise_margin` -- and one given one of them is ahead by more than
+    it 7.9 % of the time (at the default; `1 - Phi(z / sqrt 2)`). The settled
+    rule takes `SETTLED_Z` at infinite degrees of freedom, so that nothing is
+    widened (10.8 % with a known noise, more with a poor estimate). With
+    unequal run counts and the margin of the smaller, as a pair is compared, at
+    most that often (3.4 % at 1 run against 5). 0 without noise."""
     if not noise.sigma > 0:
         return 0.0
-    return 2.0 * noise.sigma / math.sqrt(max(1, runs)) * t_scale(math.sqrt(2.0), noise.df)
+    return z * noise.sigma / math.sqrt(max(1, runs)) * t_scale(z * math.sqrt(0.5), noise.df)
 
 
 def measure_noise(
@@ -221,13 +253,13 @@ def _whole(gain: Mapping[str, float | None], kpis: Iterable[str]) -> bool:
     return all(_number(gain.get(kpi)) is not None for kpi in kpis)
 
 
-def _ahead(a: Mapping[str, float], b: Mapping[str, float], margins: Mapping[str, float]) -> bool:
-    """`beats` for two that have every measure."""
+def _ahead(a: Sequence[float], b: Sequence[float], margins: Iterable[float]) -> bool:
+    """`beats` for two that have every measure, measure by measure."""
     ahead = False
-    for kpi, margin in margins.items():
-        if a[kpi] < b[kpi]:
+    for mine, other, margin in zip(a, b, margins):
+        if mine < other:
             return False
-        if a[kpi] > b[kpi] + margin:
+        if mine > other + margin:
             ahead = True
     return ahead
 
@@ -236,7 +268,9 @@ def beats(a: Mapping[str, float | None], b: Mapping[str, float | None], margins:
     """Whether `a` is at least as good as `b` on every measure of `margins`
     and better on one by more than that measure's margin. False when either
     lacks a measure. At margins of 0 this is the literal rule."""
-    return _whole(a, margins) and _whole(b, margins) and _ahead(a, b, margins)
+    if not (_whole(a, margins) and _whole(b, margins)):
+        return False
+    return _ahead([a[kpi] for kpi in margins], [b[kpi] for kpi in margins], margins.values())
 
 
 def curve(
@@ -261,23 +295,97 @@ def curve(
     c: the relation is transitive, and irreflexive because a margin is at least
     0. A finite set ordered so has, above each beaten element, one that
     nothing beats."""
-    known: dict[int, Mapping[str, float]] = {}
+    kpis = list(margins(1))
+    known: dict[int, tuple[float, ...]] = {}
 
-    def at(n: int) -> Mapping[str, float]:
+    def at(n: int) -> tuple[float, ...]:
         if n not in known:
-            known[n] = margins(n)
+            margin = margins(n)
+            known[n] = tuple(margin[kpi] for kpi in kpis)
         return known[n]
 
-    kpis = list(at(1))
-    whole = {i: gain for i, gain in gains.items() if _whole(gain, kpis)}
+    whole = {i: tuple(gain[kpi] for kpi in kpis) for i, gain in gains.items() if _whole(gain, kpis)}
+    count = {i: runs.get(i, 1) for i in whole}
 
     def wins(a: str, b: str) -> bool:
-        return _ahead(whole[a], whole[b], at(min(runs.get(a, 1), runs.get(b, 1))))
+        return _ahead(whole[a], whole[b], at(min(count[a], count[b])))
 
-    on = [i for i in whole if not any(wins(other, i) for other in whole if other != i)]
-    members = set(on)
-    beaten = {i: next(top for top in on if wins(top, i)) for i in whole if i not in members}
+    # What beats a combination is at least as good on every measure and better
+    # on one, so it comes before it in this order, and so does the member of
+    # the curve that beats it: the members so far are all there is to ask.
+    members: list[str] = []
+    for i in sorted(whole, key=lambda i: whole[i], reverse=True):
+        if not any(wins(top, i) for top in members):
+            members.append(i)
+    chosen = set(members)
+    on = [i for i in whole if i in chosen]
+    beaten = {i: next(top for top in on if wins(top, i)) for i in whole if i not in chosen}
     return on, beaten
+
+
+def curve_by_round(
+    rounds: Iterable[Iterable[str]],
+    gains: Mapping[str, Mapping[str, float | None]],
+    margins: Callable[[int], Mapping[str, float]],
+    *,
+    runs: Mapping[str, int],
+) -> list[list[str]]:
+    """The curve as of each of `rounds` (the ids that came with it): `curve`
+    of everything up to it, grown. Every beaten combination has a member of
+    the curve that beats it (see there), so a new one is asked of the members
+    so far and of the new ones that stay, and a member that leaves is beaten
+    by one of those."""
+    kpis = list(margins(1))
+    known: dict[int, tuple[float, ...]] = {}
+    whole: dict[str, tuple[float, ...]] = {}
+
+    def wins(a: str, b: str) -> bool:
+        n = min(runs.get(a, 1), runs.get(b, 1))
+        if n not in known:
+            margin = margins(n)
+            known[n] = tuple(margin[kpi] for kpi in kpis)
+        return _ahead(whole[a], whole[b], known[n])
+
+    def beaten(i: str) -> bool:
+        for top in members:
+            if whole[top][0] < whole[i][0]:
+                break  # behind on the first measure, as are the rest: none of them beats it
+            if wins(top, i):
+                return True
+        return any(wins(top, i) for top in stay)
+
+    members: list[str] = []
+    """The highest first gain first."""
+    stay: list[str] = []
+    found = []
+    for names in rounds:
+        new = {i: tuple(gains[i][kpi] for kpi in kpis) for i in names if _whole(gains[i], kpis)}
+        whole.update(new)
+        stay = []
+        for i in sorted(new, key=lambda i: whole[i], reverse=True):
+            if not beaten(i):
+                stay.append(i)
+        members = [i for i in members if not any(wins(top, i) for top in stay)] + stay
+        members.sort(key=lambda i: whole[i], reverse=True)
+        chosen = set(members)
+        found.append([i for i in whole if i in chosen])
+    return found
+
+
+def grows(
+    new: Sequence[Mapping[str, float]], reference: Sequence[Mapping[str, float]], margins: Mapping[str, float]
+) -> bool:
+    """Whether a combination of `new` adds to the curve `reference` by more
+    than noise: no one member of it covers the combination, i.e. reaches its
+    gain within the margin on every measure (`p_k <= q_k + margins_k`). An
+    empty curve is grown by anything. One that lacks a measure of `margins` is
+    neither. At margins of 0: whether the curve gains a member that is no
+    exact duplicate of one."""
+    covering = [q for q in reference if _whole(q, margins)]
+    return any(
+        not any(all(p[kpi] <= q[kpi] + margin for kpi, margin in margins.items()) for q in covering)
+        for p in new if _whole(p, margins)
+    )
 
 
 # -- one number under a balance --------------------------------------------
@@ -517,35 +625,128 @@ def _start_row(rows: Sequence[Row], start: Start) -> Row | None:
     return next((row for row in rows if row.id == start.id and row.full_data), None)
 
 
-# -- what may be given up --------------------------------------------------
+# -- who counts --------------------------------------------------------------
 
 
-def _lowest_gain(m: Measure, start: Start, shown: float | None) -> float | None:
-    """The gain at which a combination has given up exactly `m.at_worst`;
-    None when there is no limit, when a share of a starting value of 0 is
-    asked for, or when all of a positive measure may be given up. `shown` is
-    the starting point's value in the measure's own units, which an absolute
-    `at_worst` is in (it differs from `start`'s for a normalised measure)."""
-    base = _base(m, start)
-    if m.at_worst is None or base is None:
+def is_twin(row: Mapping[str, Any]) -> bool:
+    """Whether a row of `runs.jsonl` was stopped because an earlier
+    combination gave the same results."""
+    return bool(row.get("rejected")) and row.get("behaviour_twin_id") is not None
+
+
+def has_full_data(row: Mapping[str, Any], final: str) -> bool:
+    """Whether the values of a row of `runs.jsonl` are of every case: it
+    finished the final stage. A twin that did (`is_twin`) counts: it was run
+    like any other. Whether it breaks a limit is another question
+    (`breaks_limit`)."""
+    kpis = row.get("kpis") or {}
+    return (final in (row.get("stages_reached") or []) and (not row.get("rejected") or is_twin(row))
+            and not row.get("last_failure") and not row.get("raced_out")
+            and bool(kpis) and all(_number(value) is not None for value in kpis.values()))
+
+
+# -- limits, and what may be given up ----------------------------------------
+
+
+def over_limit(row: Mapping[str, Any], final: str) -> bool:
+    """Whether a row of `runs.jsonl` says itself that it breaks a limit: it
+    was gated, or it is a twin with full data and a violation of its own -- a
+    twin is stopped before its limits are judged, and is judged by its own
+    numbers, not by the combination it repeats."""
+    if row.get("gated"):
+        return True
+    violation = _number((row.get("kpis") or {}).get("guardrail_violation")) or 0.0
+    return violation > 0 and is_twin(row) and has_full_data(row, final)
+
+
+def _lowest_gain(m: Measure, start: Start, base: float) -> float | None:
+    """The gain over `base` (`gain_from`) at which a combination has given up
+    exactly `m.at_worst`; None when there is no limit, when a share of a value
+    of 0 is asked for, or when all of a positive measure may be given up."""
+    whole = _base(m, start)
+    if m.at_worst is None or whole is None:
         return None
     value, relative = m.at_worst
-    if unit_of(m, start) == "absolute":
+    log = unit_of(m, start) == "log"
+    if log and base > 0:
         if not relative:
-            return -value
-        return -value * abs(base) if base != 0 else None
-    if not relative:
-        value /= shown if shown is not None and shown > 0 else base
-    if _sign(m) > 0 and value >= 1:
-        return None
-    return margin_log(100.0 * value, _STATS_DIRECTION[m.direction])
+            value /= base
+        if _sign(m) > 0 and value >= 1:
+            return None
+        return margin_log(100.0 * value, _STATS_DIRECTION[m.direction])
+    if relative:
+        if base == 0:
+            return None
+        value *= abs(base)
+    # A difference: in the log unit, over the starting point's value on all
+    # cases, as `gain_from` has it at a base at or below 0.
+    return -value / whole if log else -value
 
 
-def _gives_up(m: Measure) -> str:
+def loses_too_much(m: Measure, start: Start, base: float, gain: float, margin: float) -> bool:
+    """Whether a combination's `gain` over `base`, the starting point's value
+    on the cases asked about, is a loss beyond `m.at_worst` by more than the
+    noise `margin`. With `p` a share and `a` in the measure's own units:
+
+        log unit, base > 0    gain < -log(1 + p) - margin        lower is better
+                              gain <  log(1 - p) - margin        higher is better
+                              an `a` with p = a / base; never at p >= 1 when
+                              higher is better
+        any other             gain < -p * |base| - margin, gain < -a - margin
+
+    In the log unit the second form's `p * |base|` and `a` are over the
+    starting point's value on all cases, as the gain is (`gain_from`). A share
+    of a base of 0 is not applied."""
+    low = _lowest_gain(m, start, base)
+    return low is not None and gain < low - margin
+
+
+def gives_up(
+    measures: Sequence[Measure], start: Start, bases: Mapping[str, float | None], gain: Mapping[str, float | None],
+    margins: Mapping[str, float],
+) -> Measure | None:
+    """The first measure on which a combination's `gain` is a loss beyond its
+    `at_worst` (`loses_too_much` over the starting point's `bases`)."""
+    for m in measures:
+        mine, base = gain.get(m.kpi), bases.get(m.kpi)
+        if mine is not None and base is not None and loses_too_much(m, start, base, mine, margins[m.kpi]):
+            return m
+    return None
+
+
+def breaks_limit(
+    row: Mapping[str, Any], final: str, measures: Sequence[Measure], start: Start, bases: Mapping[str, float | None],
+    gain: Mapping[str, float | None], margins: Mapping[str, float],
+) -> bool:
+    """The one rule for a combination with full data that breaks a limit, and
+    so is not on the curve, in its ranges or ranked: `over_limit`, or it
+    `gives_up` too much -- which the starting point (`start.id`) never does.
+    (The document asks both halves apart: it says which.)"""
+    if over_limit(row, final):
+        return True
+    return row.get("id") != start.id and gives_up(measures, start, bases, gain, margins) is not None
+
+
+GIVES_UP = "gives up more than "
+"""How the sentence of a combination beyond an `at_worst` starts: it is whole, where another limit's is a name and a number."""
+
+
+def gives_up_sentence(m: Measure) -> str:
     """The sentence of a combination beyond `m.at_worst`."""
     value, relative = m.at_worst or (0.0, False)
     allowed = f"{100 * value:.10g} %" if relative else f"{value:.10g}"
-    return f"gives up more than {allowed} on {m.says or m.kpi}"
+    return f"{GIVES_UP}{allowed} on {m.says or m.kpi}"
+
+
+def unread_limit(m: Measure, base: float | None) -> bool:
+    """Whether the `at_worst` of `m` is a share of `base`, the starting
+    point's value, and that is 0: it is not applied (`loses_too_much`)."""
+    return m.at_worst is not None and m.at_worst[1] and base == 0
+
+
+def unread_limit_sentence(says: str) -> str:
+    """What is said of a limit that is not applied (`unread_limit`)."""
+    return f"the limit on {says} could not be read because the starting point has the value 0"
 
 
 def _broken(rows: Sequence[Row], goal: Goal, start: Start, noise: Mapping[str, MeasureNoise]) -> list[str | None]:
@@ -555,20 +756,21 @@ def _broken(rows: Sequence[Row], goal: Goal, start: Start, noise: Mapping[str, M
     smaller of its and the starting point's run counts, as in `curve`). The
     starting point never breaks an `at_worst`."""
     first = _start_row(rows, start)
-    lowest = {}
+    bases = {}
     for m in goal.measures:
+        # In its own units, which an absolute `at_worst` is in: a normalised
+        # measure's value there differs from the one it is compared in.
         shown = _number(first.shown.get(m.kpi)) if first else None
-        lowest[m.kpi] = _lowest_gain(m, start, _base(m, start) if shown is None else shown)
+        own = unit_of(m, start) == "absolute" or shown is None or not shown > 0
+        bases[m.kpi] = _base(m, start) if own else shown
     found = []
     for row in rows:
         broke = row.broke
         if broke is None and row.full_data and row.id != start.id:
             margins = _margins(goal, noise)(min(row.runs, first.runs) if first else row.runs)
-            for m in goal.measures:
-                gain, low = gain_of(m, start, row.kpis.get(m.kpi)), lowest[m.kpi]
-                if gain is not None and low is not None and gain < low - margins[m.kpi]:
-                    broke = _gives_up(m)
-                    break
+            gain = {m.kpi: gain_of(m, start, row.kpis.get(m.kpi)) for m in goal.measures}
+            lost = gives_up(goal.measures, start, bases, gain, margins)
+            broke = None if lost is None else gives_up_sentence(lost)
         found.append(broke)
     return found
 
@@ -712,7 +914,7 @@ def _bend(places: Mapping[str, tuple[float, ...]], ends: Sequence[tuple[float, .
 # -- the document ----------------------------------------------------------
 
 
-def _pct(gain: float | None, m: Measure, start: Start) -> float | None:
+def pct_of(gain: float | None, m: Measure, start: Start) -> float | None:
     """A gain (or a margin) in percent of the starting point's value; None
     where that says nothing (a starting value of 0) or is no finite number."""
     if gain is None:
@@ -799,7 +1001,7 @@ def document(
         for kpi, m in reading.items() if row.full_data else ():
             gain = gain_of(m, start, row.kpis.get(kpi))
             margin = margin_of(noise[kpi], row.runs) if gain is not None and kpi in noise else None
-            gain_pct[kpi], noise_pct[kpi] = _pct(gain, m, start), _pct(margin, m, start)
+            gain_pct[kpi], noise_pct[kpi] = pct_of(gain, m, start), pct_of(margin, m, start)
         stands = row.full_data and broke is None
         points.append({
             "id": row.id,
@@ -887,7 +1089,6 @@ def _notes(
                   for having, names in lacking.items())
         found.append(f"measures outside the goal that some combinations lack: {'; '.join(listed)}")
     for m in goal.measures:
-        if m.at_worst is not None and m.at_worst[1] and _base(m, start) == 0:
-            found.append(
-                f"the limit on {says[m.kpi]} could not be read because the starting point has the value 0")
+        if unread_limit(m, _base(m, start)):
+            found.append(unread_limit_sentence(says[m.kpi]))
     return found

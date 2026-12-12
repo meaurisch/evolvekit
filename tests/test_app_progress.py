@@ -282,6 +282,21 @@ def test_a_segment_for_the_check_needs_a_case_held_back(scene):
     assert not [s for s in live(scene)["timeline"] if "check" in s]
 
 
+def test_a_trade_off_plans_no_final_check_while_it_searches(scene):
+    """A study that trades measures ends after its search: no point of it is checked. Its timeline plans no check, its
+    end is the search's, and nothing says a final check is counted."""
+    from evolvekit.harness.study import GoalMeasure
+
+    study = load_study(scene.root)
+    save_study(replace(study, measures=[GoalMeasure("tour_length", "lower"), GoalMeasure("longest_leg", "lower")]),
+               scene.run_dir)
+    status = live(scene)
+    line = status["timeline"]
+    assert not [s for s in line if s.get("check")]
+    assert status["eta"]["at_s"] == line[-1]["end_s"] == 2640, "the end of the search: no check, no runs it may add"
+    assert "final check" not in status["eta"]["basis_words"]
+
+
 def test_a_resumed_runs_timeline_is_in_active_seconds(scene):
     """Continued a day later: no second between the sessions counts."""
     scene.round_2()

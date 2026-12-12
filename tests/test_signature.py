@@ -550,6 +550,56 @@ def test_among_equal_scores_the_twin_is_the_first_one_seen():
     assert verdict.reason == "behavioural duplicate of first at stage full"
 
 
+GOALS = {"cost": "lower", "speed": "higher"}
+
+
+def _measured(cost, speed, score=0.0):
+    """What the rule compares of a run that trades cost and speed, and its measures."""
+    numbers = {"cost": cost, "speed": speed}
+    return Behaviour(numbers, {}, score, dict(numbers))
+
+
+def test_with_goal_measures_a_twin_is_at_least_as_good_on_each_and_the_score_is_not_read():
+    """The stored scores are of other rounds' balances: one huge, one tiny."""
+    margins = {"cost": 2.0, "speed": 2.0}
+    index = BehaviourIndex()
+    index.add("far", "full", "", _measured(90.0, 60.0, score=5.0))
+    index.add("slower", "full", "", _measured(99.0, 49.0, score=1e9))
+    index.add("first", "full", "", _measured(99.5, 50.5, score=-1e9))
+    index.add("second", "full", "", _measured(99.0, 51.0, score=3.0))
+
+    def twin(child, **kw):
+        return index.check_values("full", child, margins, 9, goals=GOALS, **kw).twin_id
+
+    assert twin(_measured(100.0, 50.0)) == "first", "the first that is at least as good, not the best by score"
+    assert twin(_measured(99.2, 50.0)) == "second"
+    assert twin(_measured(99.0, 51.0)) == "second", "equal is as good"
+    assert twin(_measured(98.9, 50.0)) is None, "ahead of all that are within the noise on cost"
+    assert twin(_measured(100.0, 51.1)) is None, "ahead of them on speed"
+    assert twin(_measured(99.5, 50.5), exclude="first") == "second"
+    unread = Behaviour({"cost": 100.0, "speed": 50.0}, {}, -1e12)
+    assert index.check_values("full", unread, margins, 9, goals=GOALS).twin_id is None, "nothing to compare"
+
+
+def test_a_goal_measure_is_hashed_at_its_own_digits_in_both_spellings():
+    def three(cost, per_case, trucks=4.0):
+        return behaviour_signature({"cost": cost, "trucks": trucks}, {"cost_per_instance": per_case}, ignore=IGNORE,
+                                   digits=3, goals=("cost",), goal_digits=9)
+
+    start = three(10.0, [10.0])
+    assert three(9.998, [10.0]) != start and three(10.0, [9.998]) != start
+    assert three(10.0 - 1e-12, [10.0 + 1e-12], trucks=4.001) == start, "the others at three"
+    assert sig({"cost": 9.998}, digits=3) == sig({"cost": 10.0}, digits=3), "without goals as ever"
+
+
+def test_the_measures_of_an_entry_come_back_from_its_row_and_are_not_on_another_run_s():
+    entry = _measured(99.5, 50.5, score=1.5)
+    assert Behaviour.from_json(entry.to_json()) == entry
+    assert entry.to_json()["measures"] == {"cost": 99.5, "speed": 50.5}
+    assert set(Behaviour({"cost": 1.0}, {}, 2.0).to_json()) == {"kpis", "vectors", "score"}
+    assert Behaviour.from_json({**entry.to_json(), "measures": {"cost": "x"}}) is None
+
+
 def test_an_entry_without_values_is_only_a_hash():
     index = BehaviourIndex()
     index.add("legacy", "full", "h1")

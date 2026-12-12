@@ -48,6 +48,9 @@
     var says = b.says || EK.change(b.pct, goal.direction) + (goal.says ? " " + goal.says : "");
     return says + ", on cases it learned from";
   }
+  /** A study that trades measures has no best: its head names the trade-off, and its line (`best.line`) says what is on it. */
+  function trades() { return !!(S.goalOf() || {}).tradeoff; }
+  function tradeHead() { return "A trade-off between " + ((S.goalOf() || {}).says || "its measures"); }
   /** What a stopped run per kind of case says under its strip: it starts again (D37). */
   var PER_GROUP_STOPPED = "A run per kind of case cannot carry on yet: start the study again.";
   /** The phases in which a code study's strip offers "Compare branches": no run is live (of a finished one, What next offers it). */
@@ -79,6 +82,7 @@
       var again = (s.rounds || {}).done, what = again ? "Getting ready" : "Measuring " + keep.replace(/^Keep /, "");
       Object.assign(x, { word: "Starting", life: lifeWords() || s.now, head: what, sub: s.now || "Getting ready.",
         reads: [{ label: "Now", value: what, sub: again ? "Goes on after round " + again : S.isBakeoff() ? "Then " + branchCount() + " against it on the held-back cases, with no search"
+          : trades() ? "Then the search" + (plannedRounds() ? ", " + EK.plural(plannedRounds(), "round") : "")
           : plannedRounds() ? "Then " + EK.plural(plannedRounds(), "round") + " and the final check" : "Then the search and the final check" },
           endsRead() || takesRead()], acts: [stop] });
     } else if ((s.phase === "search" || s.phase === "check") && groupOver()) {
@@ -93,7 +97,7 @@
       if (s.phase === "check") Object.assign(x, { range: rangeSoFar(ch), caption: soFarWords("So far, on held-back cases", ch) });
     } else if (s.phase === "search") {
       var round = roundRead();
-      Object.assign(x, { word: searchWord(), place: lower(round.value) + (round.of ? " " + round.of : ""), life: lifeWords(), head: best, tag: tag, sub: s.now, found: foundWords(),
+      Object.assign(x, { word: searchWord(), place: lower(round.value) + (round.of ? " " + round.of : ""), life: lifeWords(), head: trades() ? tradeHead() : best, tag: tag, sub: s.now, found: foundWords(),
         reads: [nowRead(), leftRead(), endsRead(), bestRead()], acts: [stop] });
     } else if (s.phase === "check") {
       Object.assign(x, { word: S.isBakeoff() ? "Comparing branches" : "Final check", life: lifeWords(), head: "No answer yet", sub: EK.capital(checkSub()) + ".", found: foundWords(),
@@ -106,8 +110,8 @@
         acts: [s.can_resume ? { text: "Continue where it stopped", act: "resume" } : null, { text: "Start it again", kind: "secondary", act: "restart" }].filter(Boolean) });
     } else if (s.phase === "stopped" && f.state !== "stopped") {
       var ended = endedRead(), notCompared = S.isBakeoff() ? "The branches were not compared" : "";
-      x.sub = s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.";
-      Object.assign(x, { word: "Stopped by you", kickerTone: "", place: ended ? lower(ended.value) : "", life: [x.sub, notCompared && ranFor()].filter(Boolean).join(" · "), head: notCompared || best, title: notCompared,
+      x.sub = trades() && (s.best || {}).line ? s.best.line : s.can_check ? "Check it, or carry on searching." : s.can_resume ? "Carry on searching when you like." : "Tries up to the stop are kept.";
+      Object.assign(x, { word: "Stopped by you", kickerTone: "", place: ended ? lower(ended.value) : "", life: [x.sub, notCompared && ranFor()].filter(Boolean).join(" · "), head: notCompared || (trades() ? tradeHead() : best), title: notCompared,
         tag: notCompared ? "" : tag, found: foundWords(), reads: notCompared ? [] : [ended, keptRead(), bestRead()],
         acts: [s.can_check ? { text: "Run the final check", act: "check" } : null, s.can_resume ? { text: "Carry on", kind: s.can_check ? "secondary" : "primary", act: "resume" } : null].filter(Boolean) });
     } else if (S.perGroup() && s.phase === "done") {
@@ -325,6 +329,7 @@
       importance: no gain on the first). */
   function bestRead() {
     var best = S.st.status.best || {}, b = bestPct(), goal = S.goalOf() || {};
+    if (trades()) return null;  // no one best of a trade-off: its head and `best.line` say what is on it
     if (b == null) return best.found ? null : { label: "Best so far", value: "Nothing yet", at: "after" };
     var said = best.says || EK.change(b, goal.direction) + (goal.says ? " " + goal.says : "");
     var words = /^(\S+ %) (lower|higher) ?(.*)$/.exec(said) || [said, said, "", ""];

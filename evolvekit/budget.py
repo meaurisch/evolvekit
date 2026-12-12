@@ -256,6 +256,18 @@ class StopPolicy:
             )
         return self._verdict(economics)
 
+    def update_curve(self, changed: bool, economics: GenerationPoint | None = None) -> StopDecision:
+        """`update` for a run that trades measures (`evaluate.score.measures`),
+        whose rounds have no one best: a round is flat when it added no
+        combination to the trade-off (`changed` is false)."""
+        if changed:
+            self.stagnant = 0
+            self.big_steps_in_window = 0
+            self.big_steps_applied_in_window = 0
+        else:
+            self.stagnant += 1
+        return self._verdict(economics, "no combination added to the trade-off")
+
     # -- economics -------------------------------------------------------
 
     def economics_reason(self, point: GenerationPoint | None) -> str | None:
@@ -291,12 +303,13 @@ class StopPolicy:
             )
         return None
 
-    def _verdict(self, economics: GenerationPoint | None = None) -> StopDecision:
+    def _verdict(self, economics: GenerationPoint | None = None, flat: str | None = None) -> StopDecision:
+        """`flat`: what a flat round is, in words; without it, no improvement by more than the epsilon."""
         if self.stagnant >= self.config.patience:
             if self.big_steps_in_window >= self.config.min_big_steps:
                 return StopDecision(
                     True,
-                    f"stop.patience reached: no improvement > {self.epsilon_now():.3g} "
+                    f"stop.patience reached: {flat or f'no improvement > {self.epsilon_now():.3g}'} "
                     f"for {self.stagnant} generation(s)",
                     self.stagnant,
                     self.plateau,

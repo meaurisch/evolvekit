@@ -554,6 +554,8 @@ def confirm(
 
     `family`: the candidates are a choice among several (a bake-off), so each
     pays for it (`apply_holm`); `candidates="top:N"` with N > 1 always is."""
+    if config.evaluate.score.measures:
+        raise ValueError("this run's goal is a trade-off between several measures; its points cannot be confirmed yet")
     run_dir = Path(run_dir)
     # Pooled with the best's re-evaluations (the ranking `_select` reads); the
     # veto is `rank`'s, as before.

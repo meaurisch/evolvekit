@@ -35,14 +35,17 @@ from evolvekit.app.prices import price_of
 from evolvekit.app.store import safe_relative
 from evolvekit.app import verdict as verdict_doc
 from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py; callers read them here too
-    _better_word, _chance_of, _chance_words, _decision_of, _final_words, _pct,
+    NOT_CHECKED, _better_word, _chance_of, _chance_words, _decision_of, _final_words, _pct,
 )
 from evolvekit.confirm import BASELINE, read_on_row
+from evolvekit.evaluate.balance import HELD_OPEN
 from evolvekit.evaluate.process import scrubbed_environment
+from evolvekit.evaluate.tradeoff import GIVES_UP
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, GROUPS, STUDY_RUN
 from evolvekit.harness.execute import (
+    NOT_CHOSEN,
     BAKEOFF,
     JOB,
     PER_GROUP_ALONE,
@@ -767,6 +770,7 @@ def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None
     run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is running", 409)
+    _chosen(run_study_of(root, run_dir))
     job = phase(run_dir)
     if is_per_group(run_dir, job):
         raise AppError(PER_GROUP_ALONE, 409)
@@ -806,6 +810,20 @@ def _duration(seconds: float | None) -> str:
 
 
 def _goal(study: Study, harness: Harness) -> dict[str, Any]:
+    """The goal a run's numbers are in, and its words. Of a trade-off the first
+    measure (`kpi`, `direction`, `first` its words), with `says` and `label`
+    the words of all of them, and `tradeoff`: no `direction` goes with those."""
+    if study.measures:
+        words = []
+        for measure in study.measures:
+            try:
+                words.append(_in_sentence(resolve_kpi(study, harness, measure.kpi).get("says") or measure.kpi))
+            except KeyError:
+                words.append(measure.kpi)
+        says = ", ".join(words[:-1]) + (" and " if words[:-1] else "") + words[-1]
+        first = study.measures[0]
+        return {"kpi": first.kpi, "says": says, "label": says[:1].upper() + says[1:], "direction": first.direction,
+                "first": words[0], "tradeoff": True}
     level = study.goal[0] if study.goal else None
     if level is None:
         return {"kpi": "", "says": "the goal", "direction": "lower"}
@@ -814,6 +832,13 @@ def _goal(study: Study, harness: Harness) -> dict[str, Any]:
     except KeyError:
         says = level.kpi
     return {"kpi": level.kpi, "says": _in_sentence(says), "label": says, "direction": level.direction}
+
+
+def _card_goal(goal: dict[str, Any]) -> dict[str, Any]:
+    """The goal as a card has it: its words and, unless it is a trade-off
+    (`tradeoff`), the way that goes with them."""
+    return {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction"),
+            **({"tradeoff": True} if goal.get("tradeoff") else {})}
 
 
 def _in_sentence(label: str) -> str:
@@ -862,10 +887,11 @@ def _baseline(study: Study, harness: Harness, seed: dict[str, Any] | None) -> st
 def _rows(run_dir: Path) -> list[dict[str, Any]]:
     """`runs.jsonl`, pooled with the best's re-evaluations (`leaderboard.read_rows`):
     the best and its figure are the pooled ones. The veto is left to the readers
-    that rank (`rank` applies it), as before."""
+    that rank (`rank` applies it), as before. Of a run that trades measures,
+    under its view, and without scores while that cannot be read."""
     from evolvekit.leaderboard import read_rows
 
-    return read_rows(run_dir, veto=False)
+    return read_rows(run_dir, veto=False, strict=False)
 
 
 def _plan(run_dir: Path, job: dict[str, Any]) -> dict[str, Any]:
@@ -941,6 +967,62 @@ def _closest(run_dir: Path, finished: bool = False, rows: list[dict[str, Any]] |
     so_far = "" if finished else " so far"
     return (f" {len(tried)} tried{so_far}; the closest came within {gap:.1f} % of it." if gap > 0.05
             else f" {len(tried)} tried{so_far}; the closest matched it.")
+
+
+def _on_the_trade_off(progress: dict[str, Any]) -> int:
+    """How many combinations the search found on the curve (the status document's
+    `progress.tradeoff`): the starting point is none of them."""
+    start = (progress.get("baseline") or {}).get("id")
+    return sum(1 for i in (progress.get("tradeoff") or {}).get("ids") or [] if i != start)
+
+
+def _tradeoff_says(count: int) -> str:
+    return f"{count} combination{'s' if count != 1 else ''} on the trade-off"
+
+
+def _tradeoff_line(progress: dict[str, Any], start_words: str, learned: str, finished: bool, final: dict[str, Any]) -> str:
+    """What the search of a run that trades measures found, from the status
+    document's `progress`: how many combinations there are on the curve and how
+    far each measure goes along it, on the cases learned from. It claims no
+    more: nothing was checked."""
+    tradeoff = progress.get("tradeoff") or {}
+    if verdict_doc._not_run(final):
+        return f"Nothing on the trade-off: {final.get('skipped') or 'the search did not run'}."
+    if not tradeoff.get("available"):
+        why = tradeoff.get("why")
+        return f"Nothing on the trade-off: {why}." if finished and why else f"Nothing on the trade-off{'' if finished else ' yet'}."
+    count = _on_the_trade_off(progress)
+    if not count:
+        return (f"The search found no combination on the trade-off besides {start_words}. No point has been checked."
+                if finished else "Nothing on the trade-off yet.")
+    reached, without = [], []
+    for m in tradeoff.get("measures") or []:
+        end, way = (tradeoff.get("best") or {}).get(m["kpi"]) or {}, _better_word(m["direction"])
+        gain, pct, says = end.get("gain"), end.get("gain_pct"), _in_sentence(str(m["says"]))
+        if not isinstance(gain, (int, float)) or not gain > 0:
+            without.append(f"{way} on {says}")
+        elif pct is None:
+            size, unit = _number(gain), f" {m['unit']}" if m.get("unit") else ""
+            reached.append(f"{says} less than 0.0001{unit} {way}" if "e" in size else f"{says} up to {size}{unit} {way}")
+        else:
+            reached.append(f"{says} up to {pct:.1f} % {way}" if pct >= 0.05 else f"{says} less than 0.1 % {way}")
+    none = f"none is {' or '.join(without)}" if without else ""
+    far = f"{', '.join(reached)} than {start_words}, {learned}" if reached else f"{none} than {start_words}, {learned}"
+    found = f"{'The search found' if finished else 'So far'} {count} combination{'s' if count != 1 else ''}"
+    return (f"{found} no other beats on every measure: {far}" + (f"; {none}" if reached and none else "")
+            + ". No point has been checked.")
+
+
+def _gated_line(rows: list[dict[str, Any]]) -> str:
+    """The combinations that do not count, in a sentence for those that broke a
+    rule (a guardrail) and one for those that gave up more of a traded measure than the
+    study allows (`at_worst`)."""
+    gated = [str(r["gated"]) for r in rows if r.get("gated")]
+    gave = [reason for reason in gated if reason.startswith(GIVES_UP)]
+    on = list(dict.fromkeys(_in_sentence(reason.split(" on ", 1)[-1]) for reason in gave))
+    said = [(len(gated) - len(gave), "broke a rule"), (len(gave), f"gave up too much on {' or '.join(on)}")]
+    return " ".join(f"{n} combination{'s' if n != 1 else ''} {did} and {'do' if n != 1 else 'does'} not count."
+                    for n, did in said if n)
 
 
 def _resumed_search(job: dict[str, Any]) -> bool:
@@ -1134,7 +1216,11 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
     # The verdict's own test for "there is a final check": the comparison it reads must exist.
     checked = (job.get("phase") == "done" and bool(final_state) and not (final_state.get("skipped") or final_state.get("stopped"))
                and verdict_doc._check_of(run_dir, final_state)[0] is not None)
-    if pct is None or verdict in ("none", None) or (pct or 0) <= 0:
+    if HELD_OPEN in (document.get("errors") or []):
+        best_line = HELD_OPEN[:1].upper() + HELD_OPEN[1:] + "."
+    elif goal.get("tradeoff"):
+        best_line = _tradeoff_line(progress, start_words, learned, finished, final_state)
+    elif pct is None or verdict in ("none", None) or (pct or 0) <= 0:
         best_line = (f"No combination beat {start_words}." if finished
                      else f"No combination has beaten {start_words} yet.") + _closest(run_dir, finished, rows)
     elif not finished:
@@ -1148,8 +1234,9 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
                      + ("The final check's verdict is the answer on the cases the search never saw." if checked
                         else "It was not checked on cases the search never saw."))
     levels = (progress.get("levels") or {})
-    series = [[s.get("elapsed_s"), s.get("improvement_pct")] for s in progress.get("series") or []
-              if s.get("elapsed_s") is not None]
+    # Of a trade-off there is no one figure to draw.
+    series = [] if goal.get("tradeoff") else [[s.get("elapsed_s"), s.get("improvement_pct")]
+                                              for s in progress.get("series") or [] if s.get("elapsed_s") is not None]
 
     stage = health.get("stage") or {}
     written = writing(run_dir, job) if not stage else None
@@ -1189,10 +1276,11 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "starting": "Starting.",
         "search": ("Searching on, with more time." if _continued(job)
                    else "Searching again, from where it stopped." if job.get("resumed_at")
+                   else "Searching along the trade-off." if goal.get("tradeoff")
                    else "Searching for better " + ("code" if study.code is not None else _what(study)) + "."),
         "check": ("Checking each branch against the starting point on the held-back cases." if job.get("bakeoff")
                   else "Checking the best on the cases the search never saw."),
-        "done": "Finished.",
+        "done": "Finished: no point has been checked." if goal.get("tradeoff") else "Finished.",
         "stopped": ("Stopped before the branches were compared." if bakeoff_refs else
                     _stopped_says(str((job.get("search") or {}).get("stop_reason") or ""))),
         "failed": "It failed: " + str(job.get("error") or "no reason recorded") + ".",
@@ -1234,7 +1322,7 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         # What the run's AI spent so far, of its cap (`verdict.ai_spent`); None for a run without AI.
         "spent": verdict_doc.ai_spent(run_dir, study, job),
         # What to hear before and while the study runs, besides the plan: too few held-back cases for a firm answer.
-        "notes": plan_notes(len(study.test)),
+        "notes": plan_notes(len(study.test), traded=bool(study.measures)),
         # After the first round: how many of the planned rounds the pace so far buys, when fewer (`pace`).
         "pace": pace(progress.get("series") or [], plan, job),
         "now": now_line,
@@ -1247,16 +1335,16 @@ def _status_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], documen
         "failures": _failures_in_words((health.get("evaluations") or {}).get("failure_reasons") or [],
                                        float((_read(run_dir / STUDY_RUN) or {}).get("time_limit_s") or study.limits.time_per_case_s)),
         "gated": gated,
-        "gated_line": (f"{gated} combination{'s' if gated != 1 else ''} broke a rule and {'do' if gated != 1 else 'does'} not count."
-                       if gated else ""),
+        "gated_line": _gated_line(rows),
         "busy_line": ("Other programs kept this computer busy during the study. A run with a time limit then finds a "
                       "little less than it would alone, so close heavy programs while a study runs." if busy else ""),
         "final": job.get("final"),
         "bakeoff": job.get("bakeoff"),
         "bakeoff_refs": bakeoff_refs,
         # A run stopped before its search began has a `search` but no runs, and nothing to check.
+        # Nor has a trade-off, of which no point has been chosen.
         "can_check": (bool(job.get("search")) and job.get("phase") in ("stopped", "failed") and bool(study.test)
-                      and (run_dir / "runs.jsonl").is_file()),
+                      and not study.measures and (run_dir / "runs.jsonl").is_file()),
         "can_resume": can_resume(run_dir, job),
         "can_continue": can_continue(run_dir, job),
         "dashboard": f"/studies/{root.name}/runs/{run}/dashboard/",
@@ -1489,7 +1577,9 @@ def _summary_text(data: dict[str, Any]) -> str:
     lines += [
         f"Set-up: {_number(context['time_per_case_s'])} s per case, {_duration(context['hours'] * 3600)} in total; "
         f"the search learned from {len(learned)} case{'s' if len(learned) != 1 else ''}"
-        + (f" and was checked on {len(held)} held-back case{'s' if len(held) != 1 else ''}" if held else "") + "."
+        + ("" if not held else f"; {len(held)} held-back case{'s were' if len(held) != 1 else ' was'} not run"
+           if (data.get("goal") or {}).get("tradeoff") else
+           f" and was checked on {len(held)} held-back case{'s' if len(held) != 1 else ''}") + "."
         + (f" Compared with {context['compared_with']}." if context.get("compared_with") else ""),
         f"Search{of}: {data['headline']}",
         f"Final check{of}: {final['line']}",
@@ -1599,6 +1689,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     goal = _goal(study, harness)
     seed, best = _seed_and_best(run_dir, document)
+    if goal.get("tradeoff"):
+        best = None  # the first at equal weights is nobody's answer
     if best is None and job.get("bakeoff"):  # no search, so no status document: the branch the check chose
         best = verdict_doc._best_of(job, _rows(run_dir))
     # One search figure on every surface: `verdict._learned_pct` (the change of the plain averages on the
@@ -1618,6 +1710,8 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
         # Stopped before its first round (persona p5, J1): no search figure, and no "found nothing better".
         reason = str((job.get("final") or {}).get("skipped") or "the search did not run")
         headline = reason[0].upper() + reason[1:] + "."
+    elif goal.get("tradeoff"):
+        headline = NOT_CHECKED
     elif best is None or seed is None:
         headline = "The search has no finished result yet."
     elif best.get("id") == seed.get("id") or not pct or pct <= 0:
@@ -1668,10 +1762,14 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     guardrails = [{"kpi": g.kpi, "max": g.max, "min": g.min} for g in study.guardrails]
     rules = [c.says for c in study.constraints] + [combinations.guardrail_text(study, harness, g) for g in study.guardrails]
 
-    changed = verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best))
+    # Of a trade-off none: the starting point's settings are not what its search found.
+    changed = ([] if study.measures
+               else verdict_doc.with_ranges(root, run_dir, study, harness, verdict_doc._changed(root, study, harness, seed, best)))
     kinds = {"settings"} if study.tuned_settings() else set()
     if study.data:
         kinds.add("data")
+    if study.measures:
+        kinds = set()  # no combination is the study's answer
     downloads = [{"name": name, "label": export.label} for name, export in harness.exports.items() if export.applies_to in kinds]
     downloads.append({"name": "report", "label": "The report as a file (report.html)"})
     compiled = _read(run_dir / STUDY_RUN) or {}
@@ -1747,7 +1845,14 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
 # ---------------------------------------------------------------------------
 
 
-def _best_values(run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
+def _chosen(study: Study) -> None:
+    """Refuses a study that trades measures: no one combination is its answer."""
+    if study.measures:
+        raise AppError(NOT_CHOSEN, 409)
+
+
+def _best_values(root: Path, run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
+    _chosen(run_study_of(root, run_dir))
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     _, best = _seed_and_best(run_dir, document)
     if best is None:
@@ -1845,13 +1950,13 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
                             if d["name"] not in ("report", "requests", *per_group)), None)
             if primary:
                 try:
-                    attached = (harness.exports[primary].label, _export(root, run_dir, primary, _best_values(run_dir, document_of)).decode("utf-8", "replace"))
+                    attached = (harness.exports[primary].label, _export(root, run_dir, primary, _best_values(root, run_dir, document_of)).decode("utf-8", "replace"))
                 except AppError:
                     attached = None
         return report_html(data, attached).encode("utf-8"), "text/html; charset=utf-8", f"{slug}-report.html"
     if export not in harness.exports:
         raise AppError(f"the harness offers no download {export!r}", 404)
-    values = _best_values(run_dir, document_of)
+    values = _best_values(root, run_dir, document_of)
     if export == "requests":
         study = run_study_of(root, run_dir)
         buffer = io.BytesIO()
@@ -1897,13 +2002,22 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
         return ("<div class='card wrap'><table><thead><tr><th>Case</th><th class='n'>Start</th><th class='n'>Best</th>"
                 f"<th class='n'>Change</th></tr></thead><tbody>{body}</tbody></table></div>")
 
+    # A trade-off has no one combination that could be listed, or whose changes could be, and no final check.
+    traded = bool(goal.get("tradeoff"))
     kpi_rows = "".join(
         f"<tr><td>{esc(k['says'])}{' (' + esc(k['unit']) + ')' if k['unit'] else ''}"
         f"<div class='help'>{esc(k.get('help') or '')} {'Lower' if k['direction'] == 'lower' else 'Higher'} is better.</div></td>"
-        f"<td class='n'>{_number(k['training']['start'])}</td><td class='n'>{_number(k['training']['best'])}</td>"
-        f"<td class='n'>{_number(k['test']['start'])}</td><td class='n'>{_number(k['test']['best'])}</td></tr>"
+        f"<td class='n'>{_number(k['training']['start'])}</td>"
+        + ("" if traded else f"<td class='n'>{_number(k['training']['best'])}</td>"
+           f"<td class='n'>{_number(k['test']['start'])}</td><td class='n'>{_number(k['test']['best'])}</td>") + "</tr>"
         for k in data["kpis"]
     )
+    kpi_head = (
+        '<tr><th rowspan="2">Measure</th><th class="n group">Cases the search learned from</th></tr>\n'
+        '<tr><th class="n">Start</th></tr>' if traded else
+        '<tr><th rowspan="2">Measure</th><th class="n group" colspan="2">Cases the search learned from</th>'
+        '<th class="n group" colspan="2">Held-back cases</th></tr>\n'
+        '<tr><th class="n">Start</th><th class="n">Best</th><th class="n">Start</th><th class="n">Best</th></tr>')
     changed_rows = "".join(
         f"<tr><td>{esc(c['label'])} <code>{esc(c['name'])}</code><div class='help'>{esc(c['help'])}</div></td><td>{esc(c['old_text'])}</td>"
         f"<td>{'<b>' if c['changed'] else ''}{esc(c['new_text'])}{'</b>' if c['changed'] else ''}</td></tr>"
@@ -1970,9 +2084,15 @@ def report_html(data: dict[str, Any], attached: tuple[str, str] | None = None) -
                       + (f"<h3>Which cases get which settings</h3><div class='card'><ul>{rule}</ul></div>" if rule else "")
                       + f"<h2>The group {esc(kinds['group'])}</h2><p class='help'>Everything below is the group "
                       f"{esc(kinds['group'])}'s alone: its search, its final check and its figures.</p>")
+    changed_html = "" if traded else (
+        f"<h2>What changed{esc(of)}</h2>\n<div class=\"card wrap\"><table><thead><tr><th>What</th><th>Before</th><th>Now</th></tr>"
+        f"</thead><tbody>{changed_rows}</tbody></table></div>")
     # The verdict's line leads the page: the final check's card says it again only for one group of a run per
     # kind of case (whose own line it is), or when there is no account of the runs to give instead.
     final_words = esc(final["line"]) if kinds or not check_note else ""
+    check_html = "" if traded else (
+        f"<h2>The final check{esc(of)}</h2>\n"
+        f"<div class=\"card final\" data-state=\"{esc(str(final.get('state')))}\">{final_words}{check_note}</div>")
     # The file's own name only when the verdict says use it; else what it is (persona p5, J5).
     use_it = (str(kinds.get("decision")) == "use" if kinds
               else final.get("state") == "confirmed" and final.get("decision", "use") == "use")
@@ -2015,18 +2135,15 @@ pre {{ white-space:pre-wrap; word-break:break-word; margin:0; font:13px/1.5 ui-m
 {kinds_html}
 <div class="facts">{facts_html}</div>
 {f"<h2>The search{esc(of)}</h2>{search_html}" if search_html else ""}
-<h2>The final check{esc(of)}</h2>
-<div class="card final" data-state="{esc(str(final.get('state')))}">{final_words}{check_note}</div>
+{check_html}
 {by_case}
 <h2>Every measure{esc(of)}</h2>
-<div class="card wrap"><table><thead><tr><th rowspan="2">Measure</th><th class="n group" colspan="2">Cases the search learned from</th><th class="n group" colspan="2">Held-back cases</th></tr>
-<tr><th class="n">Start</th><th class="n">Best</th><th class="n">Start</th><th class="n">Best</th></tr></thead>
+<div class="card wrap"><table><thead>{kpi_head}</thead>
 <tbody>{kpi_rows}</tbody></table></div>
-<h2>What changed{esc(of)}</h2>
-<div class="card wrap"><table><thead><tr><th>What</th><th>Before</th><th>Now</th></tr></thead><tbody>{changed_rows}</tbody></table></div>
+{changed_html}
 {rules_html}
 {attached_html}
-<p class="meta">The search learned from: {esc(learned)}. Held back for the final check: {esc(held)}.</p>
+<p class="meta">The search learned from: {esc(learned)}. {"Held back, and not run" if traded else "Held back for the final check"}: {esc(held)}.</p>
 </main></body></html>
 """
 
@@ -2301,7 +2418,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     run gave exactly the starting point's result -- for a bake-off, every
     branch's; `branch`, what `study pr` made for it (`branch_of`); `check_stopped` for a final check
     stopped before it decided.
-    `best_pct` is `verdict.best_so_far`'s figure, `best_says` that figure in words."""
+    `best_pct` is `verdict.best_so_far`'s figure, `best_says` that figure in words; a run that trades
+    measures has neither, and `tradeoff_says` in their place, how many combinations its trade-off has."""
     state = job.get("phase")
     try:
         study = run_study_of(root, run_dir)
@@ -2315,7 +2433,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
     document = (document_of(run_dir) or {}) if wants and document_of is not None and (run_dir / "events.jsonl").exists() else {}
     last = ((document.get("health") or {}).get("generation") or {}).get("last_finished")
     facts: dict[str, Any] = {"phase": state, "what": _kind_of(study),
-                             "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
+                             "goal": _card_goal(goal),
                              "rounds": {"done": max(0, int(last)) if isinstance(last, int) else 0,
                                         "planned": int(plan.get("rounds") or 0)}}
     # The best so far as `study status`, the status document and the app's strip all say it.
@@ -2324,6 +2442,9 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
         facts["best_pct"] = pct
         if _best_says(pct, goal):
             facts["best_says"] = _best_says(pct, goal)
+    on = _on_the_trade_off(document.get("progress") or {}) if goal.get("tradeoff") else 0
+    if on:
+        facts["tradeoff_says"] = _tradeoff_says(on)
     if state == "queued":
         waiting = _waiting_for(root)
         return {"kind": "queued", "run": run_dir.name, "line": "queued" + (f" · after {waiting}" if waiting else ""),
@@ -2362,6 +2483,8 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
             if pct is not None and pct > 0:
                 # Not "better": nothing claims that before the final check does.
                 line += f" · {_best_says(pct, goal)} so far, not checked yet"
+            elif on:
+                line += f" · {_tradeoff_says(on)} so far, not checked yet"
         facts.update({"left_s": left, "hours": hours, "continued": _continued(job) or bool(job.get("resumed_at")),
                       "finish_at": finish_at,
                       # Which: more time asked for ("Continued: 10 min more"), or a restart after a stop or a
@@ -2472,7 +2595,7 @@ def _per_group_line(root: Path, study: Study | None, run_dir: Path, document_of:
     except Exception:  # noqa: BLE001 - a card must render even for a damaged study
         pinned, goal = study, {"says": "the goal", "direction": "lower"}
     card = {"kind": "finished", "run": run_dir.name, "line": line, "phase": state, "what": _kind_of(pinned),
-            "goal": {"says": goal.get("says"), "label": goal.get("label"), "direction": goal.get("direction")},
+            "goal": _card_goal(goal),
             "rounds": {"done": 0, "planned": 0}, "decision": decision, "mean": None, "ci95": None, "range90": None,
             "chance": None, "n": kept.get("cases") or 0, "group": words, "per_group": True}
     if tone:
@@ -2559,6 +2682,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
     from evolvekit.status import build_status
 
     run_dir = run_folder(root, run)
+    _chosen(run_study_of(root, run_dir))
     study = load_study(root)
     _, best = _seed_and_best(run_dir, build_status(run_dir))
     if best is None:

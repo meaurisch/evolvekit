@@ -699,6 +699,32 @@ def test_preflight_says_a_repeatable_evaluator_is_compared_by_seed(minimal_raw, 
     assert notes == ["stage full: the evaluator gives the same numbers for the same seed; comparisons are paired by seed"]
 
 
+def test_preflight_compares_a_goal_measure_although_it_is_in_the_ignore_list(minimal_raw, tmp_path):
+    """A trade-off's second measure varies from run to run, and is ignored by name: the stage is not repeatable.
+    With one measure the list holds, and it is."""
+    script = tmp_path / "varying.py"
+    script.write_text(
+        "import json, pathlib, sys\n"
+        "counter = pathlib.Path(__file__).with_suffix('.count')\n"
+        "n = int(counter.read_text()) + 1 if counter.exists() else 1\n"
+        "counter.write_text(str(n))\n"
+        "pathlib.Path(sys.argv[1]).write_text(json.dumps({'kpis': {'value': 2.0, 'other': 5.0 + 0.01 * n}}))\n",
+        encoding="utf-8",
+    )
+    minimal_raw["evaluate"]["stages"] = [
+        {"id": "static", "kind": "builtin-static"},
+        {"id": "full", "kind": "command", "timeout": 60,
+         "command": f'"{sys.executable}" "{script}" {{out}} {{seed}} {{candidate}}'}]
+    minimal_raw["evaluate"]["signature_ignore"] = ["other"]
+    said = {}
+    for name, score in (("one", {"objective": "value"}), ("two", {"measures": [
+            {"kpi": "value", "direction": "minimize"}, {"kpi": "other", "direction": "minimize"}]})):
+        minimal_raw["evaluate"]["score"] = score
+        notes = preflight(build_config(minimal_raw, base_dir=tmp_path)).notes
+        said[name] = any("gives the same numbers for the same seed" in note for note in notes)
+    assert said == {"one": True, "two": False}
+
+
 def test_preflight_reads_the_noise_of_a_stage_with_seeds_from_its_own_runs(minimal_raw, tmp_path):
     import re
 

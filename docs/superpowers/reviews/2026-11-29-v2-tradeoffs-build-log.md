@@ -45,3 +45,62 @@ the plan and its builder check, 25 to 32 from building it). Sections built: T2 (
   in a clone at the same head.
 - **What a reviewer should look at first**: the SDK's `_Aside` (about 100 lines for one rare case),
   decisions 27, 28 and 30.
+
+## Project 2 — a study that searches a trade-off (2026-12-01)
+
+Branch `v2/1b-search`, cut from `v2/1a-keep` (with its Linux fix merged), plan
+`docs/superpowers/plans/2026-11-29-v2-1b-search.md` (decisions 1 to 44 from the plan and its builder
+check, 45 and 46 from building and the statistician). Sections built: T1 (5, without `pick`),
+T3 (7), T4's `progress.tradeoff` and `tradeoff.json` at a run's end (8), the toys of 12.
+
+- **Built**: `goal.measures` in a study, `score.measures` in the config, `evaluate/balance.py` (the
+  rotating balance and `work/balance.json`), one balance per round in the driver (re-scored and
+  re-gridded in memory), the settled rule on the curve's growth, one fixed view balance for every
+  reader, `progress.tradeoff`, the app's and the report's words, `benchmarks/tradeoff_toys.py`.
+- **Reviews**: every task by a fresh reviewer, most with two rounds. Important findings, all fixed: a
+  round with usage records only reset the flat count; a gap in the records settled the search early;
+  memory pooled scores of two balances; the app promised a final check that does not exist yet; the
+  console named the starting point as the result. Resume: 270 fuzzed kills, no difference. The whole
+  branch one review, one fix wave, one clean re-review.
+- **Statistician**, round 1: one Important finding (the settled margin was widened by the t factor
+  in the wrong direction: at 2 degrees of freedom, with one of two measures 1 sd better, it called
+  the search settled in 48 % of cases); decision 46, not widened. Round 2: clean.
+- **`python benchmarks/operator_mixes.py --seeds 5`**, before and after: identical to the digit.
+
+  | problem | lhs only | local only | mix |
+  |---|--:|--:|--:|
+  | far | 1043.33 | 1098.02 | 1035.44 |
+  | mature | 102.52 | 100.30 | 99.89 |
+
+- **The toys**, about 160 runs per search, seeds 0–9 (mean ± SE; areas and arms in %; `area 0` is
+  the share of the true curve's area found, the bend gap is 0 on the true curve):
+
+  | toy, noise | score | area 0 | bend gap | arms |
+  |---|---|--:|--:|---|
+  | two, 0 | worst-off | 74.4 ± 2.5 | −0.0141 ± 0.0012 | 85.9 / 84.2 |
+  | two, 0 | weighted sum | 83.8 ± 3.5 | −0.0333 ± 0.0049 | 94.6 / 94.1 |
+  | two, 0.03 | worst-off | 64.1 ± 3.1 | −0.0347 ± 0.0065 | 83.5 / 81.6 |
+  | two, 0.03 | weighted sum | 72.0 ± 3.3 | −0.0438 ± 0.0069 | 92.5 / 89.8 |
+  | three, 0 | worst-off | 41.8 ± 3.2 | −0.0243 ± 0.0030 | 86.2 / 74.3 / 64.8 |
+  | three, 0 | weighted sum | 51.5 ± 5.1 | −0.0420 ± 0.0025 | 92.7 / 86.0 / 81.8 |
+  | three, 0.03 | worst-off | 30.1 ± 6.7 | −0.0397 ± 0.0035 | 87.4 / 69.4 / 53.5 |
+  | three, 0.03 | weighted sum | 38.6 ± 4.2 | −0.0401 ± 0.0028 | 93.7 / 75.3 / 73.2 |
+
+  Decided on seeds fixed beforehand. No noise, seeds 30–37: the worst-off score is nearer the bend
+  by 0.0255 ± 0.0075 (7 of 8 pairs, two measures). Noise 0.03, seeds 100–129: by 0.0229 ± 0.0035
+  (28 of 30, two measures) and 0.0065 ± 0.0032 (21 of 30, three: 2.0 SE, not settled).
+- **What the toys do not show**: the weighted sum finds at least as much area, and its arms are
+  longer. What the design's choice buys is the bend, and that is what the test asserts (paired). The
+  design's absolute bound on the weighted sum (gap below −0.03) did not hold and was dropped.
+- **Gate** (`python tasks.py check`, head 2f785a9), run twice as the session prompt says. Run 1
+  (1 h 09 min 54 s): **2 failed, 4431 passed, 5 skipped**. Run 2 (1 h 24 min 46 s): **2 failed, 4431
+  passed, 5 skipped**, the same two: the worktree's path (Step 0) and
+  `test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second`, a wall-clock bound of 1.0 s
+  (1.011 s and 1.261 s). That function is untouched by this branch. Right after run 2, alternating
+  three times on the same machine, `master`'s code (ddb4ef7) took 1.20–1.78 s and this branch's
+  1.32–1.89 s: the machine was slow that evening, for both. Not a green gate; the last gate of the
+  stack is run on a quiet machine.
+- **Left, on purpose**: the leaderboard's and the economics' "best" columns; the final-check words in
+  `start.js` and `store.py` before a goal exists; the setup page's goal drawer, which replaces a
+  trade-off without a word (the app lane's); `progress.tradeoff`'s `unit` is empty for an absolute
+  measure (project 4); ranges of an outlier (stage 2).

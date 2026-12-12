@@ -18,6 +18,10 @@ Three harnesses in this repository are the worked examples:
   with only a `code:` section to vary: a code study changes the prompt file
   the example pipeline reads.
 
+A fourth, [`examples/trade-off/`](../examples/trade-off/), is `kind: python` with a
+made-up program in its own `kit/`: the smallest one, with a template for a
+study that searches a trade-off (`goal.measures`).
+
 ## With an AI coding tool
 
 In the application's repository, install the skills:

@@ -34,17 +34,19 @@ from evolvekit.config import MAX_LEVELS, ConfigError, EvaluateConfig, StageConfi
 from evolvekit.evaluate import tradeoff
 from evolvekit.evaluate.noise import NOISE_FILE, Noise
 from evolvekit.evaluate.signature import round_significant
-from evolvekit.evaluate.tradeoff import Goal, Level, Measure, MeasureNoise, Row, Start
+from evolvekit.evaluate.tradeoff import (GIVES_UP, Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin,
+                                         over_limit)
 from evolvekit.events import read_events
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG
 from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, run_study_of, study_harness
 from evolvekit.harness.manifest import Harness
-from evolvekit.harness.study import Guardrail, Study, parse_within, resolve_kpi
+from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, finite_within, moved_by_data, resolve_kpi
 from evolvekit.leaderboard import read_reevaluations, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 
-__all__ = ["CANNOT", "Pool", "measures_of", "parse_goal", "pool", "rerank", "words"]
+__all__ = ["CANNOT", "NoStart", "Pool", "document_of", "measures_of", "parse_goal", "pool", "rerank", "study_goal",
+           "words", "write"]
 
 NO_START = "the starting point has no full-case results in this run, so nothing can be compared with it"
 BREAKS = "breaks a limit"
@@ -56,6 +58,10 @@ CANNOT = (
     "the held-back cases are the same.",
 )
 """What a re-rank cannot do, under the command's output."""
+
+
+class NoStart(HarnessError):
+    """The run's starting point has no full-case results (`NO_START`)."""
 
 
 # ---------------------------------------------------------------------------
@@ -90,12 +96,9 @@ def _amount(value: Any, path: str) -> float:
 
 def _within(value: Any, path: str) -> tuple[float, bool] | None:
     try:
-        found = parse_within(value)
-        if found is not None and not math.isfinite(found[0]):
-            raise ValueError(f"expected a finite number, got {value!r}")
-    except (ValueError, OverflowError) as exc:
+        return finite_within(value)
+    except ValueError as exc:
         raise HarnessError(f"{path}: {exc}") from None
-    return found
 
 
 def measures_of(study: Study, harness: Harness) -> dict[str, Measure]:
@@ -113,13 +116,6 @@ def measures_of(study: Study, harness: Harness) -> dict[str, Measure]:
         if name not in found and not reserved_kpi(name):
             found[name] = Measure(name, kpi.direction, kpi.label, kpi.unit, kpi.positive)
     return found
-
-
-def _changes_with_data(study: Study, harness: Harness, name: str) -> bool:
-    """Whether a data change of the study moves what `name` is measured with."""
-    own = study.kpis.get(name)
-    kpi = harness.kpis.get(name) if own is None or own.kind == "harness" else None
-    return bool(study.data) and kpi is not None and kpi.changes_with_levers
 
 
 def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list[Guardrail] | None]:
@@ -153,10 +149,8 @@ def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list
             m = measure(entry, path)
             if any(m.kpi == other.kpi for other, _ in found):
                 raise HarnessError(f"{path}.kpi: {m.kpi} is named twice")
-            if _changes_with_data(study, harness, m.kpi):
-                raise HarnessError(
-                    f"{path}.kpi: {m.says} changes with the data changes this study tries, so a gain in it may only mean "
-                    "that the application saw different data; take a measure of the untouched request")
+            if moved_by_data(study, harness, m.kpi):
+                raise HarnessError(f"{path}.kpi: {m.says} {MOVED_BY_DATA}")
             if entry.get("direction") not in ("lower", "higher"):
                 raise HarnessError(f"{path}.direction: must be 'lower' or 'higher', got {entry.get('direction')!r}")
             within = _within(entry.get(also), f"{path}.{also}")
@@ -206,6 +200,12 @@ def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list
     return goal, limits
 
 
+def study_goal(study: Study, harness: Harness) -> Goal:
+    """The goal of a study that trades measures, as a goal file that names the
+    same measures has it."""
+    return parse_goal({"goal": study.to_yaml()["goal"]}, study, harness)[0]
+
+
 def _goal_file(path: Path) -> Mapping[Any, Any]:
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
@@ -253,20 +253,6 @@ def _finite(value: Any) -> float | None:
     except OverflowError:
         return None
     return number if math.isfinite(number) else None
-
-
-def _is_twin(row: Mapping[str, Any]) -> bool:
-    """Stopped because an earlier combination gave the same results."""
-    return bool(row.get("rejected")) and row.get("behaviour_twin_id") is not None
-
-
-def _full_data(row: Mapping[str, Any], final: str) -> bool:
-    """Whether the row's values are of every case: it finished the final
-    stage. A twin that did (`_is_twin`) counts: it was run like any other."""
-    kpis = row.get("kpis") or {}
-    return (final in (row.get("stages_reached") or []) and (not row.get("rejected") or _is_twin(row))
-            and not row.get("last_failure") and not row.get("raced_out")
-            and bool(kpis) and all(_finite(value) is not None for value in kpis.values()))
 
 
 _Runs = dict[tuple[Any, Any], Mapping[str, Any]]
@@ -458,7 +444,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
     final, objective = config.final_stage, config.evaluate.score.objective
     try:
         raw = _written(run_dir)
-        pooled = {str(row["id"]): row for row in read_rows(run_dir)}  # refuses a damaged re-evaluation itself
+        pooled = {str(row["id"]): row for row in read_rows(run_dir, strict=False)}  # refuses a damaged re-evaluation itself
         again: dict[str, list[Mapping[str, Any]]] = {}
         for entry in read_reevaluations(run_dir):
             again.setdefault(str(entry.get("id")), []).append(_shaped(entry, "a re-evaluation", kpis=Mapping))
@@ -469,9 +455,9 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
     except (OSError, ValueError) as exc:
         raise HarnessError(f"run {run_dir.name}: its events cannot be read: {_line(exc)}") from None
     # The last written with full data: a later writing of it that failed hides nothing.
-    first = next((row for row in reversed(raw) if row.get("operator") == SEED_OPERATOR and _full_data(row, final.id)), None)
+    first = next((row for row in reversed(raw) if row.get("operator") == SEED_OPERATOR and has_full_data(row, final.id)), None)
     if first is None:
-        raise HarnessError(NO_START)
+        raise NoStart(NO_START)
     start_id, asked = str(first["id"]), _asked(final)
     written = {str(row["id"]): row for row in raw}
     normalised = objective if final.normalize == "baseline" else None
@@ -495,11 +481,12 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
         if limits is not None and full:
             breach, missing = _broken(own, limits, rules, asked)
             return breach or missing
-        violation = _finite((row.get("kpis") or {}).get("guardrail_violation")) or 0.0
-        if not row.get("gated") and not (full and _is_twin(row) and violation > 0):
+        if not over_limit(row, final.id):
             return None
         if limits is not None:
             return f"{BREAKS} of the study"  # what stopped it before the full cases, where `limits` cannot be judged
+        if str(row.get("gated") or "").startswith(GIVES_UP):
+            return str(row["gated"])  # an `at_worst` of the search's goal: a sentence of its own
         return (_broken(own, study.guardrails, rules, asked)[0] if full else None) or BREAKS
 
     rows, counted = [], []
@@ -509,9 +496,9 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
             if name != start_id:
                 continue  # the starting point, once more
             row, more = first, []
-        elif row.get("rejected") and not _is_twin(row):
+        elif row.get("rejected") and not is_twin(row):
             continue  # never run: a repeat of another combination, or refused before it ran
-        full = _full_data(row, final.id)
+        full = has_full_data(row, final.id)
         if full:
             counted.append(row)
         number = row.get("generation")
@@ -575,6 +562,24 @@ def _unguarded(goal: Goal, limits: Sequence[Guardrail], study: Study, harness: H
     return found
 
 
+def document_of(found: Pool, goal: Goal, *, study: str, limits: list[Guardrail] | None = None,
+                notes: Iterable[str] = ()) -> dict[str, Any]:
+    """The trade-off document of a pool read under `limits`, with `notes` after
+    its own."""
+    unguarded = _unguarded(goal, found.study.guardrails if limits is None else limits, found.study, found.harness, found.rules)
+    try:
+        return tradeoff.document(study=study, goal=goal, start=found.start, rows=found.rows, noise=found.noise,
+                                 rules=found.rules, per_case=found.per_case, notes=[*unguarded, *notes])
+    except ValueError as exc:
+        raise HarnessError(str(exc)) from None
+
+
+def write(path: Path, document: Mapping[str, Any]) -> Path:
+    """`document` at `path`, in one step."""
+    _atomic_write(path, json.dumps(document, indent=2, allow_nan=False) + "\n")
+    return path
+
+
 def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     """The run `run_id` of the study in `root` under the goal of `goal_file`:
     the document's path and the document. The path is
@@ -584,17 +589,9 @@ def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     run_dir = _run_dir(root, run_id)
     raw = _goal_file(goal_file)
     goal, limits = parse_goal(raw, _study(root, run_dir), _harness(root, run_dir))
-    found = pool(run_dir, limits=limits)
-    notes = _unguarded(goal, found.study.guardrails if limits is None else limits, found.study, found.harness, found.rules)
-    try:
-        document = tradeoff.document(study=root.name, goal=goal, start=found.start, rows=found.rows, noise=found.noise,
-                                     rules=found.rules, per_case=found.per_case, notes=notes)
-    except ValueError as exc:
-        raise HarnessError(str(exc)) from None
+    document = document_of(pool(run_dir, limits=limits), goal, study=root.name, limits=limits)
     stem = re.sub(r"[^A-Za-z0-9_-]", "", goal_file.stem) or "goal"
-    path = run_dir / f"tradeoff.{stem}.json"
-    _atomic_write(path, json.dumps(document, indent=2, allow_nan=False) + "\n")
-    return path, document
+    return write(run_dir / f"tradeoff.{stem}.json", document), document
 
 
 # ---------------------------------------------------------------------------

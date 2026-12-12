@@ -40,6 +40,11 @@ with AI, is what its AI spent (`ai_spent`): `{usd, cap_usd, line}`, or
 `{requests, line}` for a provider that counts requests; both with `requests`,
 `tokens_in`, `tokens_out` and `tokens`, the two together.
 
+`tradeoff`, only on a run that trades measures, is its trade-off document in
+the study folder (None while it has none): no point of it was checked, so once
+such a run is done its decision is `skipped`, `measure` is the first of its
+measures, there is no `rule`, and nothing here speaks for any point.
+
 What a finished run's page shows beside its answer is here too, all of it
 absent while the run is live and where its files do not say it: `found`
 (`found_of`), when the search found its best; `near` (`near_of`), how many
@@ -105,6 +110,8 @@ NUMBERS = ("mean_pct", "ci95_pct", "range90_pct", "worst_pct", "chance", "chance
 _NO_ANSWER = ("pending", "stopped", "skipped")
 _STAYED_BEST = "starting point stayed the best"
 """What `execute._final_check` records when no combination beat the start."""
+NOT_CHECKED = "No point of the trade-off has been checked."
+"""What a run that trades measures says of its final check (`execute.NOT_CHECKED`)."""
 _NOT_RUN = "the search did not run"
 """What `execute._final_check` records when the search stopped before its first round (`execute.NOT_RUN`)."""
 OUTCOMES = ("better", "worse", "same", "failed")
@@ -256,7 +263,10 @@ def rule_words(summary: dict[str, Any] | None = None) -> str:
 
 def rule_of(run_dir: Path, job: dict[str, Any], study: Any) -> str | None:
     """The rule that decides the run at `run_dir`, before its final check and after it (the status route's
-    `rule`); None when no case is held back and nothing was compared: then nothing decides."""
+    `rule`); None when no case is held back and nothing was compared: then nothing decides. A study that trades
+    measures has none: no point of it is checked, so no rule decides it."""
+    if getattr(study, "measures", None):
+        return None
     final = job.get("final") or {}
     comparison = None if final.get("skipped") or final.get("stopped") or job.get("phase") != "done" else _check_of(run_dir, final)[0]
     if comparison is None:
@@ -311,6 +321,9 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
     # Anything but "use" says the action outright, as the page does: keep today's settings, then why.
     keep = {"settings": "Keep today's settings", "data changes": "Keep today's data",
             "code change": "Keep today's code"}.get(what, "Keep today's settings and data")
+    if goal.get("tradeoff") and comparison is None and not (final.get("skipped") and _not_run(final)):
+        return {"state": "skipped" if final.get("skipped") else "missing", "line": NOT_CHECKED,
+                "advice": f"{keep} for now: choosing a point and checking it comes with a later version."}
     if baseline and what not in ("data changes", "code change"):
         keep += f" ({baseline})"
     if final.get("skipped") and _not_run(final):
@@ -680,6 +693,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     branch's held-back rows come from `check_runs`, the final check's runs)."""
     from evolvekit.app import jobs
 
+    from evolvekit.harness.execute import tradeoff_of
+
     final = job.get("final") or {}
     goal = jobs._goal(study, harness)
     decision = _decision_word(words, final)
@@ -722,7 +737,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     # A search that did not run learned nothing: no figure, not even "the same" (persona p5, J1).
     document["learned_from"] = {"cases": len(study.training),
                                 "pct": learned_pct if named and not words.get("not_run") else None}
-    document["rule"] = words.get("rule") or RULE_WORDS
+    if not goal.get("tradeoff"):  # whose rule decides nothing: no point of it is checked
+        document["rule"] = words.get("rule") or RULE_WORDS
     document["by_case"] = _held_rows(result, held)
     live = job.get("phase") in jobs.ACTIVE
     if named and not live:
@@ -743,10 +759,13 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     if named and seed_row is not None and best_row is not None and getattr(study, "code", None) is None:
         document["unchanged"] = [c["label"] for c in changed if not c["changed"]]
     if not live:
-        more = {"found": found_of(run_dir, job, seed_row, best_row, decision),
-                "near": near_of(root, run_dir, study, job, goal, decision),
+        # A trade-off has no best the search found, nor one others came close to: no point of it is the
+        # search's answer.
+        traded = bool(goal.get("tradeoff"))
+        more = {"found": None if traded else found_of(run_dir, job, seed_row, best_row, decision),
+                "near": None if traded else near_of(root, run_dir, study, job, goal, decision),
                 "measures": measures_of(study, harness, goal, document, candidate, check_runs or []),
-                "why_not_search": "" if job.get("bakeoff") else why_not_search(document, goal),
+                "why_not_search": "" if job.get("bakeoff") or traded else why_not_search(document, goal),
                 "check": check_of(run_dir, comparison, document["decision"])}
         document.update({key: value for key, value in more.items() if value})
     if not named:
@@ -754,6 +773,9 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
         # figures are in `candidates`, with its ref.
         document["by_case"], document["changed"] = [], []
     document["files"] = _files(root, run_dir)
+    if goal.get("tradeoff"):
+        name = tradeoff_of(run_dir, job)
+        document["tradeoff"] = (run_dir / name).relative_to(root).as_posix() if name else None
     document.update({"started_at": job.get("started_at") or (facts["started"].isoformat() if facts["started"] else None),
                      "finished_at": facts["finished_at"], "elapsed_s": facts["used_s"],
                      "rounds": (job.get("search") or {}).get("generations"), "combinations": facts["tried"]})
@@ -1118,7 +1140,8 @@ def how_it_ran(job: dict[str, Any], plan: dict[str, Any], tried: int | None, ai:
         flat = search.get("flat_rounds")
         flat = flat if isinstance(flat, int) and not isinstance(flat, bool) else search.get("window")
         span = f" for {flat} rounds in a row" if isinstance(flat, int) and not isinstance(flat, bool) else ""
-        return f"{rounds}{counts}: the search settled (no round gained beyond the noise{span}), so it ended early."
+        gained = "added to the trade-off" if "trade-off" in reason else "gained"
+        return f"{rounds}{counts}: the search settled (no round {gained} beyond the noise{span}), so it ended early."
     if reason.startswith("time limit reached"):
         return f"{rounds}{counts}: the search time was used."
     if reason.startswith("time limit"):
@@ -1370,11 +1393,13 @@ def best_so_far(run_dir: Path, goal: dict[str, Any], rows: list[dict[str, Any]] 
     evaluation finished on every case, pooled with its re-evaluations
     (`search.reevaluate_best_every`, `jobs._rows`): it moves while the best
     stays the same only when the best is run again. `pct` is None before there is a starting point and a best to
-    compare; 0.0 while the starting point is the best. `goal` is `jobs._goal`'s;
+    compare; 0.0 while the starting point is the best. Both are None of a run that trades measures. `goal` is `jobs._goal`'s;
     `rows` and `job` are the run's when the caller read them already."""
     from evolvekit.app import jobs
     from evolvekit.leaderboard import rank
 
+    if goal.get("tradeoff"):  # the first at equal weights is nobody's best
+        return {"id": None, "pct": None}
     rows = jobs._rows(run_dir) if rows is None else rows
     job = jobs.phase(run_dir) if job is None else job
     seed = next((r for r in rows if r.get("operator") == "human-seed"), None)
@@ -1394,6 +1419,8 @@ def _learned_pct(seed: dict[str, Any] | None, best: dict[str, Any] | None, goal:
         measured = (row or {}).get("kpis") or {}
         return measured.get(f"{goal['kpi']}_raw", measured.get(goal["kpi"]))
 
+    if goal.get("tradeoff"):
+        return None  # of several measures, one figure is none of the answer
     if seed is None or best is None or not goal.get("kpi"):
         return None
     return jobs._improvement(value(seed), value(best), goal.get("direction") or "lower")
@@ -1427,7 +1454,8 @@ def _verdict_at(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[s
 
     goal = jobs._goal(study, harness)
     rows = jobs._rows(run_dir)
-    seed, best = jobs._seed_and_best(run_dir, {}, rows)[0], _best_of(job, rows)
+    seed = jobs._seed_and_best(run_dir, {}, rows)[0]
+    best = None if goal.get("tradeoff") else _best_of(job, rows)  # nobody chose the first at equal weights
     final = job.get("final") or {}
     comparison, check_runs = _check_of(run_dir, final)
     baseline = jobs._baseline(study, harness, seed)

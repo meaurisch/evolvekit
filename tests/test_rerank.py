@@ -18,6 +18,7 @@ import yaml
 
 from evolvekit.cli import main
 from evolvekit.evaluate import tradeoff
+from evolvekit.evaluate.balance import BalanceBook
 from evolvekit.evaluate.noise import Noise
 from evolvekit.evaluate.tradeoff import Goal, Level, Measure, Row, Start
 from evolvekit.harness import HarnessError
@@ -327,6 +328,39 @@ def test_a_twin_that_reached_the_full_cases_counts_and_a_combination_never_run_d
     assert points[twin]["full_data"] and points[twin]["rank"]
     assert never not in points
     assert points[over]["full_data"] and points[over]["broke"].startswith("Total = ") and points[over]["rank"] is None
+
+
+AHEAD = {"total": 50.0, "picked_count": 99.0, "guardrail_violation": 0.0}
+WIDE = {"total": 50.0, "picked_count": 99.0, "guardrail_violation": 1.0}
+GAVE_UP = {"total": 120.0, "picked_count": 99.0, "guardrail_violation": 0.0}
+HELD = {"total": 108.0, "picked_count": 99.0, "guardrail_violation": 0.0}
+
+
+@pytest.mark.parametrize("change, kpis, on", [
+    ({}, AHEAD, True),
+    ({"gated": "guardrail_violation = 1 > 0"}, WIDE, False),
+    ({"rejected": True, "behaviour_twin_id": "over"}, AHEAD, True),  # a repeat of a gated one, with no violation itself
+    ({"rejected": True, "behaviour_twin_id": "over"}, WIDE, False),
+    ({"rejected": True, "behaviour_twin_id": "start"}, GAVE_UP, False),
+    ({"rejected": True, "behaviour_twin_id": "start"}, HELD, True),
+    ({}, GAVE_UP, False),
+])
+def test_the_search_and_the_document_have_the_same_curve_of_the_same_pool(home, capsys, change, kpis, on):
+    rows = _rows(home)
+    ids = {"over": next(r["id"] for r in rows if r["gated"] and _full(r)),
+           "start": next(r["id"] for r in rows if r["operator"] == "human-seed")}
+    mine = next(r["id"] for r in rows if _full(r) and not r["gated"] and r["id"] != ids["start"])
+    change = {**change, **({"behaviour_twin_id": ids[change["behaviour_twin_id"]]} if "behaviour_twin_id" in change else {})}
+    _rewrite(home, lambda r: {**r, **change, "kpis": {**r["kpis"], **kpis}} if r["id"] == mine else r)
+    goal = {"goal": {"measures": [{"kpi": "total", "direction": "lower", "at_worst": "10 %"}, *TWO["goal"]["measures"][1:]]}}
+    doc = _document(home, goal, capsys)
+    measures = (Measure("total", "lower", "Total", "", True, (0.1, True)), PICKED)
+    book = BalanceBook(home / "balance.json", measures, 1, "full")
+    rows = [{**r, "stage_measures": {"full": {m.kpi: r["kpis"].get(m.kpi) for m in measures}}} for r in _rows(home)]
+    book.set_start("full", next(r for r in rows if r["id"] == ids["start"])["stage_measures"]["full"])
+    front = book.open_round(99, rows, noise=Noise.load(_run_dir(home) / "work" / "noise.json")).front
+    assert list(front) == [p["id"] for p in doc["points"] if p["on_curve"]]
+    assert (mine in front) is on
 
 
 def test_a_row_written_twice_is_one_point(home, capsys):
@@ -763,6 +797,20 @@ def test_a_measure_the_data_changes_distort_cannot_be_a_goal_of_a_study_that_tri
         with pytest.raises(HarnessError) as said:
             parse_goal(goal, study, harness)
         assert str(said.value).startswith(f"{where}: Value moved changes with the data changes this study tries")
+
+
+def test_a_sum_with_a_measure_the_data_changes_distort_cannot_be_a_goal_either(loaded):
+    from evolvekit.harness.study import MOVED_BY_DATA, DataChange, StudyKpi
+
+    study, harness = loaded
+    study.kpis = {**study.kpis, "value_moved": StudyKpi("harness"),
+                  "both": StudyKpi("weighted", says="Both", weighted={"total": 1.0, "value_moved": 0.5})}
+    raw = {"goal": {"measures": [{"kpi": "both", "direction": "lower"}]}}
+    assert [m.kpi for m in parse_goal(raw, study, harness)[0].measures] == ["both"]
+    study.data = {"a": DataChange("item_values", "scale", 0.5, 2.0, 1.0, column="value")}
+    with pytest.raises(HarnessError) as said:
+        parse_goal(raw, study, harness)
+    assert str(said.value) == f"goal.measures[0].kpi: Both {MOVED_BY_DATA}"
 
 
 def test_the_study_s_own_measures_come_first_and_a_reserved_name_is_none(loaded):

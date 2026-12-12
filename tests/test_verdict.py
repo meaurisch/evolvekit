@@ -1327,6 +1327,21 @@ def test_a_later_defaults_study_is_not_measured_when_the_chains_root_held_back_t
     assert got == {"measured": False, "why": reason, "line": f"Against the harness defaults: not measured ({reason})."}
 
 
+@pytest.mark.parametrize("what, keep", [("settings", "Keep today's settings"), ("data changes", "Keep today's data"),
+                                        ("combination of settings and data changes", "Keep today's settings and data")])
+def test_a_trade_off_says_that_no_point_was_checked_and_to_keep_todays(what, keep):
+    from evolvekit.app.verdict import _final_words
+
+    goal = {"kpi": "cost", "says": "cost and speed", "direction": "lower", "tradeoff": True}
+    advice = f"{keep} for now: choosing a point and checking it comes with a later version."
+    line = "No point of the trade-off has been checked."
+    skipped = {"final": {"skipped": "no point of the trade-off has been checked", "tradeoff": "tradeoff.json"}}
+    assert _final_words(skipped, None, goal, what, "Toy's own defaults") == {"state": "skipped", "line": line, "advice": advice}
+    assert _final_words({}, None, goal, what, "Toy's own defaults") == {"state": "missing", "line": line, "advice": advice}
+    not_run = {"final": {"skipped": NOT_RUN, "not_run": True}}
+    assert _final_words(not_run, None, goal, what)["line"].startswith("The search did not run")
+
+
 # -- the keys the Study page reads (stage 3a): when the best was found, how many came near, why keep
 
 

@@ -55,6 +55,9 @@ def test_the_big_step_says_which_trigger_fired():
     assert big_step_reason(scheduled=False, every=0, stagnant=2) == (
         "This big step is due because the search has not improved for 2 generation(s)."
     )
+    assert big_step_reason(scheduled=False, every=0, stagnant=2, traded=True) == (
+        "This big step is due because nothing was added to the trade-off for 2 generation(s)."
+    )
     assert big_step_reason(scheduled=True, every=3, stagnant=4) == big_step_reason(
         scheduled=True, every=3, stagnant=0
     ), "scheduled wins when both triggers fire"
