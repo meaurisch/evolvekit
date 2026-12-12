@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from evolvekit.app.verdict import RANGE_NAME, number_text
+from evolvekit.app.verdict import RANGE_NAME, is_pick, number_text
 
 
 def _number(value: Any) -> str:
@@ -41,6 +41,13 @@ def _change(pct: Any, direction: str) -> str:
         return "the same"
     toward, away = _lower(direction)
     return f"{abs(pct):.1f} % {toward if pct > 0 else away}"
+
+
+def _sensed(pct: Any, direction: str) -> str:
+    """`_change`, with whether it is better or worse in the goal's sense: "9.8 % lower (better)". A pick's
+    words, where "must gain" may sit beside "lower"."""
+    said = _change(pct, direction)
+    return said if pct is None or abs(pct) < 0.05 else f"{said} ({'better' if pct > 0 else 'worse'})"
 
 
 def _between(low: float, high: float, direction: str) -> str:
@@ -107,11 +114,47 @@ def _without_empty(lines: list[str]) -> list[str]:
     return out
 
 
+def _measures_judged(measures: list[dict[str, Any]]) -> list[str]:
+    """The judged measures of a pick's check (the verdict's `measures`), one row each: its role, its change
+    on the held-back cases in the words of its direction (in its own units where it is compared so), its
+    range at the pick's own level (`range_pct`, named `range_name`; "read by its signs" for a measure read by
+    the signs of its held-back cases, which has none) and the chance the answer reads. A document written
+    before a pick's range had one keeps its 90 % range. No rows, no section."""
+    from evolvekit.confirm import _allowed_words
+
+    own = any("range_name" in m for m in measures)
+    name = next((m["range_name"] for m in measures if m.get("range_name")), "Range") if own else RANGE_NAME
+    rows = []
+    for m in measures:
+        if not m.get("judged"):
+            continue
+        direction, unit = m.get("direction") or "lower", str(m.get("unit") or "")
+        role = ("must gain" if m.get("role") == "must_gain" else
+                f"may lose up to {_allowed_words(m['allowed'], unit)}" if m.get("allowed") else str(m.get("role") or ""))
+        if m.get("compared_in") == "percent":
+            change = _sensed(m.get("mean_pct"), direction)
+            shown = m.get("range_pct") if own else m.get("range90_pct")
+            span = (_between(*shown, direction) if shown else "read by its signs" if m.get("by_signs") else "-")
+        else:
+            difference, (toward, away) = m.get("difference"), _lower(direction)
+            change = ("-" if difference is None else "the same" if difference == 0 else
+                      f"{_number(abs(difference))}{' ' + unit if unit else ''} {toward if difference > 0 else away} "
+                      f"({'better' if difference > 0 else 'worse'})")
+            span = "read by its signs" if m.get("by_signs") else "-"
+        rows.append([m.get("label") or m.get("kpi") or "", role, change, span, m.get("chance_words") or "-"])
+    if not rows:
+        return []
+    return ["", "## Measures judged", ""] + _table(
+        ["Measure", "Role", "Change on the held-back cases", name, "Chance"], rows)
+
+
 def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None,
                   root: Path | str | None = None, *, notes: list[str] | tuple[str, ...] = (),
                   drop_empty: bool = False) -> str:
     """The report as Markdown: the verdict, the held-back cases, what changed,
-    how it ran, the rule and the files. `results` (the page's document) adds
+    how it ran, the rule and the files; of a pick's check also its judged
+    measures (`_measures_judged`) and a line per pick of the study, each its
+    own check's line. `results` (the page's document) adds
     the study's name and the application; `root`, the study folder, says
     where the files' paths start. `notes` follow the verdict's own sentences,
     each "Note: …" (a PR's body: a thin final check, `plan.check_notes`);
@@ -137,19 +180,38 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
     # (decision 15); a comparison written before A1 has only its 95 % interval, and keeps it.
     shown, range_name = ((verdict["range90_pct"], RANGE_NAME) if verdict.get("range90_pct") else
                          (verdict.get("ci95_pct"), "95 % interval"))
+    # A pick by its own marks (`is_pick`), never by `measures`, which every finished document lists.
+    pick, ranged = is_pick(verdict), "range_name" in verdict
+    if ranged:  # a pick: its range at its own level, whose low end is its sentence's "at least"
+        shown, range_name = verdict.get("range_pct"), verdict.get("range_name") or "range"
+        if not shown and verdict.get("by_signs") and verdict.get("mean_pct") is not None:
+            facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
+                         f"{_sensed(verdict.get('mean_pct'), direction)}, read by the signs of its held-back cases: "
+                         "no range.")
     if shown:
         low, high = shown
+        change = _sensed(verdict.get("mean_pct"), direction) if ranged else _change(verdict.get("mean_pct"), direction)
         facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
-                     f"{_change(verdict.get('mean_pct'), direction)}, {_between(low, high, direction)} ({range_name}).")
+                     f"{change}, {_between(low, high, direction)} ({range_name}).")
     if verdict.get("chance_words"):
-        facts.append(f"Chance of a gain: {verdict['chance_words']}.")
+        # A pick reads the smallest of its judged measures' chances: that each gains, or loses no more than allowed.
+        chance = "Smallest chance among the judged measures" if pick else "Chance of a gain"
+        facts.append(f"{chance}: {verdict['chance_words']}.")
     reason = verdict.get("reason") or ""
     if reason and reason.lower() not in verdict.get("line", "").lower():
         facts.append(reason[0].upper() + reason[1:] + ".")
     if facts:
         out += [""] + [f"- {fact}" for fact in facts]
     if verdict.get("rule"):
-        out += ["", f"The rule: {verdict['rule']}"]
+        out += ["", f"The rule: {verdict['rule']}"] + (["", verdict["chance_is"]] if verdict.get("chance_is") else [])
+    out += _measures_judged(verdict.get("measures") or []) if pick else []
+    used = (verdict.get("picks") or {}).get("used") or []
+    if used:
+        # Every pick of the study that counts, whichever run it was of, each in its own check's line.
+        out += ["", "## Picks of this study", ""] + [
+            f"- Pick {u.get('ordinal') or u.get('n')} ({u.get('id')}, run {u.get('run')}): "
+            + str(u.get("line") or ("its check is not finished" if not u.get("decision") else "its check cannot be read"))
+            for u in used]
 
     kinds = verdict.get("groups") or {}
     if kinds:
@@ -185,8 +247,13 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
         runs = (verdict.get("held_back") or {}).get("runs_per_case")
         of = f" (mean of {runs} run{'s' if runs != 1 else ''})" if runs else " (mean)"
         kind = ["Kind of case"] if kinds else []  # a per-group run: each row against its own group's best
-        out += _table([*kind, "Case", f"Start{of}", f"Best{of}",
-                       f"Change in {measure.get('label') or 'the measure'} (mean of the paired runs)", "Outcome"],
+        # A pick's column is the picked point, by its place; its outcome is on the measure the answer is read on.
+        used = (verdict.get("picks") or {}).get("used") or []
+        place = next((u.get("ordinal") or u.get("n") for u in used if u.get("n") == verdict.get("pick")), verdict.get("pick"))
+        best = f"Pick {place}" if pick and place else "Best"
+        outcome = f"Outcome on {measure.get('label') or 'the measure'}" if pick else "Outcome"
+        out += _table([*kind, "Case", f"Start{of}", f"{best}{of}",
+                       f"Change in {measure.get('label') or 'the measure'} (mean of the paired runs)", outcome],
                       [[*([r.get("group") or ""] if kinds else []), r["name"], _number(r.get("start")),
                         _number(r.get("best")), _change(r.get("change_pct"), direction),
                         _OUTCOME.get(r.get("outcome"), r.get("outcome") or "")] for r in rows])
@@ -207,7 +274,8 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
                  "the group's own line does not say use."]
     else:
         found = ["Nothing changed."]
-    if "tradeoff" not in verdict:  # a trade-off has no one combination whose changes could be listed
+    # A trade-off has no one combination whose changes could be listed, until a pick of it is its answer.
+    if "tradeoff" not in verdict or verdict.get("pick") is not None:
         out += ["", "## What changed (recommended)" if verdict.get("decision") == "use"
                 else "## What changed (found, not recommended)", "", *found]
 

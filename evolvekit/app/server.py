@@ -83,6 +83,10 @@ STATUS_FILES = ("events.jsonl", "runs.jsonl", "heartbeat.json", "reevaluations.j
 """The files of a run the status document is built from; a change to any
 of them is a reason to build it again."""
 
+PICKS_FILE = "picks.json"
+"""The study's picks (`harness.picks`), two folders up from a run: the status document's
+`progress.tradeoff.picks` is read from it."""
+
 STATUS_FRESH_S = HEARTBEAT_INTERVAL_S
 """A run that is alive (running or stalled) is built again once its document is
 this old, whether or not a file changed: a process that dies writes nothing
@@ -91,14 +95,14 @@ heartbeat, which is a file that changes: shorter than that, every poll of an
 open page would build again what a long run takes a second to."""
 
 RunStamp = tuple[tuple[int, int] | None, ...]
-"""`(size, mtime_ns)` of each of `STATUS_FILES`, or `None` where the file is missing."""
+"""`(size, mtime_ns)` of each of `STATUS_FILES` and of the study's `PICKS_FILE`, or `None` where the file is missing."""
 
 
 def _run_stamp(run_dir: Path) -> RunStamp:
     stamp: list[tuple[int, int] | None] = []
-    for name in STATUS_FILES:
+    for path in (*(run_dir / name for name in STATUS_FILES), run_dir.parent.parent / PICKS_FILE):
         try:
-            found = (run_dir / name).stat()
+            found = path.stat()
         except OSError:
             stamp.append(None)
         else:

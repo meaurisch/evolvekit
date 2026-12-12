@@ -56,7 +56,8 @@
     if (d === "worse") return { head: EK.better(mean) + on, sub: EK.keepWords(s) + "." };
     if (d === "single") return { head: (mean != null ? EK.better(mean) : "A number") + on + " on one case", sub: "One case gives no range, so no answer." };
     if (d === "skipped" && s.not_run) return { head: "The search did not run", sub: (s.verdict && s.verdict.line) || "Continue it to give the search its time." };
-    if (d === "skipped" && (s.goal || {}).tradeoff) return { head: "No point of the trade-off has been checked", sub: EK.keepWords(s) + " for now." };
+    // A trade-off no point of which was checked: the verdict's own words, which say why (a pick refused) and what to do.
+    if (d === "skipped" && (s.goal || {}).tradeoff) return { head: ((s.verdict && s.verdict.line) || "No point of the trade-off has been checked").replace(/\.$/, ""), sub: (s.verdict && s.verdict.advice) || EK.keepWords(s) + " for now." };
     if (d === "skipped") return { head: "Nothing beat the starting point", sub: EK.keepWords(s) + "." };
     return { head: "No answer", sub: s.line || "" };
   };
@@ -77,6 +78,31 @@
     if (s.decision === "keep" && s.failed_more) return EK.failedMoreWords(s.failed_more) + " · " + range;
     if (s.decision === "keep" && s.chance != null && s.chance < rule) return (legacy ? "Chance under 90 % · " : "Chance under 95 % · ") + range;
     return s.chance != null ? EK.capital(EK.chanceWords(s.chance, s.posterior)) + " · " + range : range;
+  };
+
+  /** Whether a `final` is a pick's check: its `numbers_from` names the role of the measure the answer is
+      read on (goals in order name a level instead). */
+  EK.isPick = function (f) { return !!(f && f.numbers_from && "role" in f.numbers_from); };
+
+  /** A pick's chance (`EK.isPick`): the smallest of its judged
+      measures' chances in the server's own words (`chance_words`, at the comparison's own level), never
+      a level or a rounding made here; "" without them. */
+  EK.pickChance = function (f) {
+    return f && f.chance_words ? "Smallest chance among the judged measures: " + f.chance_words : "";
+  };
+
+  /** The caption under a pick's range: `pickChance`, or, on a keep that failed more runs than the
+      starting point, that the chance does not decide; then the range at the pick's own level when it has
+      one (`EK.shownRange`: a measure compared in percent), whose low end is the sentence's "at least"; for
+      a measure read by the signs of its held-back cases (`by_signs`), that, and no range: the amount when
+      every case moved the same (`tied`). */
+  EK.pickCaption = function (f) {
+    var r = EK.shownRange(Object.assign({}, f, { mean: f.mean != null ? f.mean : 0 }));
+    var said = f.decision === "keep" && f.failed_more ? "The chance does not decide: it failed " + f.failed_more + " run" + (f.failed_more === 1 ? "" : "s") + " the starting point finished" : EK.pickChance(f);
+    var cases = f.n ? " of its " + EK.plural(f.n, "held-back case") : "";
+    var signs = f.tied && f.mean != null ? "The same on every held-back case: " + EK.better(f.mean, 1) + ", read by the signs" + cases
+      : f.by_signs ? "Read by the signs" + cases + ": no range" : "";
+    return [said, r ? EK.rangeWords(r[1], r[2], r[3], r[4]) : signs].filter(Boolean).join(" · ");
   };
 
   /** What a start of a scheduled study says (POST /start's `scheduled` answer): "Scheduled: next window
@@ -178,6 +204,13 @@
       } else if (r.planned) {
         c.timeline = { rounds: r.planned, done: r.done || 0, stoppedAt: (r.done || 0) + 1 };
       }
+    } else if (s.kind === "stopped" && s.pick_stopped) {
+      // A later pick's check was stopped: the standing pick still answers (`jobs._pick_stands`).
+      var ps = s.pick_stopped;
+      c.kicker = "Check of pick " + ps.unfinished + " stopped";
+      c.head = "Pick " + ps.standing + " stands: " + EK.capital(ps.decision);
+      c.sub = "The runs so far are kept.";
+      c.timeline = { rounds: r.planned || Math.max(1, r.done || 1), done: r.done || 0, stoppedAt: (r.done || 0) + 1 };
     } else if (s.kind === "stopped") {
       c.kicker = s.check_stopped ? "Final check stopped" : "Stopped" + (r.done ? " · round " + (r.done + 1) : "");
       c.head = s.check_stopped ? "No answer yet" : s.tradeoff_says ? EK.capital(s.tradeoff_says) : s.best_says ? "Best so far: " + s.best_says : "Stopped by you";

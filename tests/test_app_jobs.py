@@ -557,11 +557,11 @@ def test_a_finished_cards_verdict_follows_its_run(tmp_path):
 
     assert "how_it_ran" not in verdict()
     _edit(run_dir / "job.json", lambda job: job["search"].update(generations=2, stop_reason="stopped on request"))
-    ran = verdict()["how_it_ran"]
-    assert ran.startswith("Ran 2 of the 3 planned rounds (")
+    how = verdict()["how_it_ran"]
+    assert how.startswith("Ran 2 of the 3 planned rounds (")
     rows = (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines(keepends=True)
     (run_dir / "runs.jsonl").write_text("".join(rows[:-1]), encoding="utf-8")
-    assert verdict()["how_it_ran"] != ran, "one combination fewer"
+    assert verdict()["how_it_ran"] != how, "one combination fewer"
 
 
 def test_a_finished_cards_verdict_is_made_again_when_what_names_its_measures_changes(tmp_path):
@@ -704,6 +704,398 @@ def test_a_combination_that_gave_up_too_much_broke_no_guardrail():
         "3 combinations gave up too much on waiting on site or cost and do not count.")
 
 
+# -- a pick of a trade-off, through the API and the app's process (task 8 of plan v2-1c) -------------------------
+
+from evolvekit.app import job as job_process  # noqa: E402
+from evolvekit.harness import picks  # noqa: E402
+from evolvekit.status import build_status  # noqa: E402
+from test_picks import ran, snapshot  # noqa: E402,F401  (a fixture)
+from test_picks_run import USE, a_root, points, set_to, world  # noqa: E402,F401  (a fixture)
+
+TOY = "toy-depot"
+BODY = {"gain": ["total"], "may_lose": {"picked_count": "3 %"}}
+
+
+@pytest.fixture
+def toy(ran, tmp_path):  # noqa: F811 - `ran` is the imported fixture
+    """The study `toy-depot` of a home, finished, with a run of two measures and three held-back cases."""
+    return a_root(ran, tmp_path)
+
+
+@pytest.fixture
+def toy_app(toy):
+    """The app on the home of a finished study of two measures with three held-back cases."""
+    server = AppServer(toy.parents[1], port=0)
+    server.start()
+    yield server
+    server.stop()
+
+
+def launched_here(monkeypatch) -> list[list[str]]:
+    """`jobs._launch` as the process it starts, run in this one (`job.py` with its arguments); what it was told."""
+    launched: list[list[str]] = []
+
+    def launch(home, toy, run_dir, extra, **_how):
+        launched.append(extra)
+        job_process.main([str(toy), run_dir.name, *extra])
+        return 4242
+
+    monkeypatch.setattr(jobs, "_launch", launch)
+    return launched
+
+
+def home_of(toy: Path):
+    from evolvekit.app.store import Home
+
+    return Home(toy.parents[1])
+
+
+def ledger_and_job(toy: Path) -> tuple[bytes | None, bytes]:
+    ledger = toy / "picks.json"
+    return ledger.read_bytes() if ledger.exists() else None, (toy / "runs" / "r1" / "job.json").read_bytes()
+
+
+def test_the_plan_of_a_pick_is_asked_for_and_spends_nothing(toy_app, toy):
+    point = points(toy)[0]
+    before = snapshot(toy)
+    status, plan = call(toy_app, "GET", f"/api/studies/{TOY}/pick?run=r1&id={point}")
+    assert status == 200, plan
+    assert plan == json.loads(json.dumps(jobs.pick_plan(toy, "r1", point)))
+    assert plan["id"] == point and plan["pick"] == {"n": 1, "ordinal": 1, "allowed": 3, "finishes": False}
+    assert call(toy_app, "GET", f"/api/studies/{TOY}/pick?id={point}")[1] == plan, "the latest run by default"
+    start = json.loads((toy / "runs" / "r1" / "tradeoff.json").read_text(encoding="utf-8"))["start"]["id"]
+    assert call(toy_app, "GET", f"/api/studies/{TOY}/pick?run=r1&id=c-none") == (
+        404, {"error": "this run has no point c-none"})
+    assert call(toy_app, "GET", f"/api/studies/{TOY}/pick?run=r9&id={point}")[0] == 404
+    assert call(toy_app, "GET", f"/api/studies/{TOY}/pick?run=r1&id={start}") == (409, {"error": "that is the starting point"})
+    assert call(toy_app, "GET", f"/api/studies/{TOY}/pick?run=r1")[0] == 400
+    assert call(toy_app, "GET", f"/api/studies/nobody/pick?id={point}")[0] == 404
+    assert snapshot(toy) == before
+
+
+def test_a_pick_is_launched_and_checked_by_the_app_s_process(toy_app, toy, world, monkeypatch):  # noqa: F811
+    set_to(world, USE)
+    launched = launched_here(monkeypatch)
+    point = points(toy)[0]
+    status, answer = call(toy_app, "POST", f"/api/studies/{TOY}/pick", {"run": "r1", "id": point, **BODY})
+    assert (status, answer) == (200, {"run": "r1", "pick": 1})
+    assert launched == [["--pick", point, "--gain=total", "--may-lose=picked_count=3 %"]]
+    entry, = picks.entries(toy)
+    assert (entry["n"], entry["id"], entry["state"], entry["decision"]) == (1, point, "done", "use")
+    assert entry["roles"] == {"total": {"role": "must_gain", "value": None, "relative": True},
+                              "picked_count": {"role": "may_lose", "value": 0.03, "relative": True}}
+    before = snapshot(toy)
+    status, said = call(toy_app, "POST", f"/api/studies/{TOY}/pick", {"id": point, **BODY})
+    assert (status, said) == (409, {"error": "pick 1 checked that point with these roles"}) and snapshot(toy) == before
+
+
+def test_a_pick_of_the_api_may_report_a_measure(toy_app, toy, world, monkeypatch):  # noqa: F811
+    set_to(world, USE)
+    launched = launched_here(monkeypatch)
+    point = points(toy)[0]
+    status, answer = call(toy_app, "POST", f"/api/studies/{TOY}/pick", {"run": "r1", "id": point, "gain": ["total"],
+                                                                        "report": ["picked_count"]})
+    assert (status, answer) == (200, {"run": "r1", "pick": 1})
+    assert launched == [["--pick", point, "--gain=total", "--report=picked_count"]]
+    assert picks.entries(toy)[0]["roles"]["picked_count"]["role"] == "report"
+    assert call(toy_app, "POST", f"/api/studies/{TOY}/pick", {"id": point, "report": "picked_count"})[0] == 400
+
+
+@pytest.mark.parametrize("body, status", [
+    ({}, 400), ({"id": 3}, 400), ({"id": "P", "gain": "total"}, 400), ({"id": "P", "may_lose": ["picked_count"]}, 400),
+    ({"id": "P", "may_lose": {"picked_count": True}}, 400), ({"id": "P", "goal": 2}, 400),
+    ({"id": "P", "goal": "../elsewhere.yaml"}, 404), ({"id": "P", "goal": "no-such-goal.yaml"}, 409),
+    ({"id": "P", "run": "r9"}, 404), ({"id": "c-none"}, 404),
+])
+def test_a_pick_the_api_refuses_spends_nothing(toy_app, toy, monkeypatch, body, status):
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    body = {k: points(toy)[0] if v == "P" else v for k, v in body.items()}
+    before = snapshot(toy)
+    answer = call(toy_app, "POST", f"/api/studies/{TOY}/pick", body)
+    assert answer[0] == status and "\n" not in answer[1]["error"], answer
+    said = {"r9": "there is no run 'r9' in this study", "c-none": "this run has no point c-none",
+            "../elsewhere.yaml": "not a file of this study"}
+    asked = body.get("run") or body.get("goal") or body.get("id")
+    assert answer[1]["error"] == said.get(asked, answer[1]["error"])
+    assert snapshot(toy) == before
+
+
+def test_a_pick_waits_for_no_other_study(toy_app, toy, monkeypatch):
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    monkeypatch.setattr(jobs, "active_run", lambda home: ("other", "20260101-000000"))
+    before = snapshot(toy)
+    status, said = call(toy_app, "POST", f"/api/studies/{TOY}/pick", {"id": points(toy)[0], **BODY})
+    assert (status, said) == (409, {"error": "'other' is running: continue this one when it has finished"})
+    assert snapshot(toy) == before
+
+
+def test_a_launch_that_raced_is_refused_by_the_process_and_leaves_job_json_as_it_was(toy, world, monkeypatch):  # noqa: F811
+    set_to(world, USE)
+    point, other = points(toy)[:2]
+    found = []
+
+    def raced(home, toy, run_dir, extra, **_how):
+        with picks.study_lock(toy):  # another session declared a pick between the plan and the process
+            picks.declare(toy, run_dir, picks.plan_pick(toy, "r1", other, **{"gain": ["total"],
+                                                                                  "may_lose": {"picked_count": "3 %"}}),
+                          by="person")
+        before = ledger_and_job(toy)
+        found.append((job_process.main([str(toy), run_dir.name, *extra]), ledger_and_job(toy) == before))
+        return 4242
+
+    monkeypatch.setattr(jobs, "_launch", raced)
+    assert jobs.pick(home_of(toy), toy, "r1", point, gain=["total"], may_lose={"picked_count": "3 %"}) == {
+        "run": "r1", "pick": 1}
+    assert found == [(1, True)]
+    assert [e["id"] for e in picks.entries(toy)] == [other] and not (toy / "picks.lock").exists()
+
+
+def test_a_pick_whose_check_was_not_finished_is_the_final_check_s(toy, world, monkeypatch):  # noqa: F811
+    set_to(world, USE)
+    point = points(toy)[0]
+    with picks.study_lock(toy):
+        picks.declare(toy, toy / "runs" / "r1", picks.plan_pick(toy, "r1", point, gain=["total"],
+                                                                  may_lose={"picked_count": "3 %"}), by="person")
+    assert jobs.status(toy, "r1", build_status)["can_check"] is True
+    launched = launched_here(monkeypatch)
+    with pytest.raises(jobs.AppError) as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1", seeds=6)
+    assert (said.value.status, str(said.value)) == (400, "a pick's runs per case are fixed by the study") and not launched
+    assert jobs.resume_final_check(home_of(toy), toy, "r1") == {"run": "r1"} and launched == [["--check"]]
+    entry, = picks.entries(toy)
+    assert (entry["state"], entry["decision"]) == ("done", "use")
+    assert jobs.status(toy, "r1", build_status)["can_check"] is False
+    with pytest.raises(jobs.AppError, match="every pick of run r1 is finished, so no check of it is waiting") as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert said.value.status == 409
+
+
+def test_a_torn_ledger_finishes_no_check(toy, monkeypatch):
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    (toy / "picks.json").write_text("{", encoding="utf-8")
+    with pytest.raises(jobs.AppError, match="picks.json cannot be read") as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert said.value.status == 409
+    with pytest.raises(jobs.RefusedPick, match="picks.json cannot be read") as said:
+        jobs.pick(home_of(toy), toy, "r1", points(toy)[0])
+    assert said.value.status == 409
+
+
+def test_the_next_study_starts_from_the_standing_pick(toy, world, monkeypatch):  # noqa: F811
+    from evolvekit.app.store import Home
+    from evolvekit.harness.study import load_study
+
+    set_to(world, USE)
+    launched_here(monkeypatch)
+    home = Home(toy.parents[1])
+    with pytest.raises(jobs.AppError, match="no combination has been chosen yet"):
+        jobs.next_study(home, toy, "r1")
+    point = points(toy)[0]
+    jobs.pick(home, toy, "r1", point, gain=["total"], may_lose={"picked_count": "3 %"})
+    settings = picks.answer(toy, "r1")["settings"]
+    own = home.create_study  # the toy harness is the study's own, not one of the library's
+    monkeypatch.setattr(home, "create_study", lambda harness, template, name: own(harness, template, name,
+                                                                                  folder=toy / "harness"))
+    slug = jobs.next_study(home, toy, "r1", "Toy depot, next")
+    tuned = {k: v for k, v in settings.items() if k in load_study(toy).tuned_settings()}
+    started = json.loads((home.study_root(slug) / "inputs" / "start-settings.json").read_text(encoding="utf-8"))
+    assert tuned and {k: started[k] for k in tuned} == tuned, "the toy harness takes its starting settings as a file"
+
+
+# -- fix round 1 ---------------------------------------------------------------------------------------------------
+
+ASKED = {"gain": ["total"], "may_lose": {"picked_count": "3 %"}}
+
+
+def declared(toy: Path, point: str) -> dict:
+    """A pick of `point` recorded and not checked, as a process that died before its first run leaves it."""
+    with picks.study_lock(toy):
+        return picks.declare(toy, toy / "runs" / "r1", picks.plan_pick(toy, "r1", point, **ASKED), by="person")
+
+
+def test_of_two_sessions_that_launch_a_pick_at_once_the_second_is_refused(toy, monkeypatch):
+    point, other = points(toy)[:2]
+    launched, second = [], []
+    own = jobs.running
+
+    def running(root):  # the first session is between its question and its launch
+        if not second:
+            with pytest.raises(jobs.AppError) as said:
+                jobs.pick(home_of(toy), toy, "r1", other, **ASKED)
+            second.append((said.value.status, str(said.value)))
+        return own(root)
+
+    monkeypatch.setattr(jobs, "running", running)
+    monkeypatch.setattr(jobs, "_launch", lambda home, root, run_dir, extra, **how: launched.append(extra) or 4242)
+    assert jobs.pick(home_of(toy), toy, "r1", point, **ASKED) == {"run": "r1", "pick": 1}
+    assert second == [(409, "another check of this study is being started; wait for it (evolvekit study wait toy-depot)")]
+    assert [extra[1] for extra in launched] == [point] and not (toy / jobs.PICK_CLAIM).exists()
+
+
+def test_a_claim_left_by_a_session_that_died_is_taken_over(toy, monkeypatch):
+    import os
+
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: 4242)
+    claim = toy / jobs.PICK_CLAIM
+    claim.write_text("{}", encoding="utf-8")
+    with pytest.raises(jobs.AppError, match="another check of this study is being started"):
+        jobs.pick(home_of(toy), toy, "r1", points(toy)[0], **ASKED)
+    old = claim.stat().st_mtime - 2 * jobs.LAUNCH_SLACK_S
+    os.utime(claim, (old, old))
+    assert jobs.pick(home_of(toy), toy, "r1", points(toy)[0], **ASKED)["pick"] == 1 and not claim.exists()
+
+
+def test_a_refused_process_puts_back_the_launch_it_replaced(toy, monkeypatch):
+    """The real `_launch`, with a process that runs in this one, refused before it began: `launch.json`, the latest run
+    and the run's sessions are as they were."""
+    import threading
+
+    from evolvekit.app import scheduler
+
+    point, other = points(toy)[:2]
+    run_dir = toy / "runs" / "r1"
+    (run_dir / "launch.json").write_text(json.dumps({"pid": 7, "started_at": "2026-01-01T00:00:00+00:00", "launch": 1}),
+                                         encoding="utf-8")
+    before = (run_dir / "launch.json").read_bytes()
+    threads, racing = [], picks.plan_pick(toy, "r1", other, **ASKED)
+
+    def spawn(env, argv, root, run_dir):
+        with picks.study_lock(toy):  # the race: another pick is declared before the process plans this one
+            picks.declare(toy, run_dir, racing, by="person")
+        for key in (jobs.LAUNCH_TOKEN, jobs.LAUNCH_PREVIOUS):
+            monkeypatch.setenv(key, env[key])
+        thread = threading.Thread(target=lambda: job_process.main(argv[-6:]))  # STUDY RUN --pick ID and the roles
+        thread.start()
+        threads.append(thread)
+        return 4242
+
+    monkeypatch.setattr(jobs, "_spawn", spawn)
+    jobs.pick(home_of(toy), toy, "r1", point, **ASKED)
+    threads[0].join(30)
+    assert (run_dir / "launch.json").read_bytes() == before and scheduler.session_of(run_dir) == 1
+    assert [e["id"] for e in picks.entries(toy)] == [other]
+
+
+def test_a_pick_finished_meanwhile_is_not_finished_again(toy, world, monkeypatch):  # noqa: F811
+    from evolvekit.harness.execute import final_check
+
+    set_to(world, USE)
+    point = points(toy)[0]
+    declared(toy, point)
+    found = []
+
+    def launch(home, root, run_dir, extra, **_how):
+        final_check(root, "r1", log=lambda _m: None)  # the app's final check finished it first
+        before = ledger_and_job(root)
+        found.append((extra, job_process.main([str(root), run_dir.name, *extra]), ledger_and_job(root) == before))
+        return 4242
+
+    monkeypatch.setattr(jobs, "_launch", launch)
+    jobs.pick(home_of(toy), toy, "r1", point)
+    assert found == [(["--pick", point, "--finish", "1"], 1, True)]
+
+
+def test_a_torn_ledger_says_so_to_the_next_study(toy):
+    (toy / "picks.json").write_text("{", encoding="utf-8")
+    with pytest.raises(jobs.AppError, match="toy-depot/picks.json cannot be read") as said:
+        jobs.next_study(home_of(toy), toy, "r1")
+    assert said.value.status == 409
+
+
+def test_the_plan_of_a_pick_to_finish_is_the_plan_it_was_declared_with(toy):
+    point = points(toy)[0]
+    plan = picks.plan_pick(toy, "r1", point, **ASKED)
+    declared(toy, point)
+    again = jobs.pick_plan(toy, "r1", point)
+    expected = json.loads(json.dumps(plan.to_json()))
+    assert again["pick"] == {"n": 1, "ordinal": 1, "allowed": 3, "finishes": True}
+    assert {k: v for k, v in again.items() if k not in ("pick", "prefilled", "notes")} == {
+        k: v for k, v in expected.items() if k not in ("prefilled", "notes")}
+    assert again["prefilled"] == again["roles"] and again["notes"] == [], "its roles are no longer changed"
+
+
+# -- fix round 2 ---------------------------------------------------------------------------------------------------
+
+
+def test_the_final_check_of_a_pick_is_launched_under_the_study_s_claim(toy, monkeypatch):
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    declared(toy, points(toy)[0])
+    (toy / jobs.PICK_CLAIM).write_text("{}", encoding="utf-8")  # another session is launching a pick
+    with pytest.raises(jobs.AppError) as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert (said.value.status, str(said.value)) == (409, jobs.LAUNCHING.format(study=TOY))
+    (toy / jobs.PICK_CLAIM).unlink()
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: 4242)
+    assert jobs.resume_final_check(home_of(toy), toy, "r1") == {"run": "r1"} and not (toy / jobs.PICK_CLAIM).exists()
+
+
+def test_a_launch_that_cannot_be_put_back_leaves_the_refusal_said(toy, monkeypatch, capsys):
+    point, other = points(toy)[:2]
+    declared(toy, other)
+
+    def held(_run_dir):
+        raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+
+    monkeypatch.setattr(jobs, "put_back_launch", held)
+    before = ledger_and_job(toy)
+    assert job_process.main([str(toy), "r1", "--pick", point, "--gain=total"]) == 1
+    err = capsys.readouterr().err
+    assert err.splitlines()[0] == f"error: pick 1 ({other}) is not finished: finish its check first"
+    assert "Traceback" not in err and "r1/launch.json could not be put back" in err
+    assert ledger_and_job(toy) == before
+
+
+# -- the final review ----------------------------------------------------------------------------------------------
+
+
+def test_the_final_check_of_a_run_whose_picks_are_finished_says_so(toy, world, monkeypatch):  # noqa: F811
+    """M2: "no combination has been chosen yet" is said before any pick; once every pick of the run is finished, the
+    sentence that says so."""
+    from evolvekit.harness.execute import ALL_FINISHED, NOT_CHOSEN, final_check
+
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    with pytest.raises(jobs.AppError) as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert (said.value.status, str(said.value)) == (409, NOT_CHOSEN)
+    set_to(world, USE)
+    declared(toy, points(toy)[0])
+    final_check(toy, "r1", log=lambda _m: None)  # the pick is finished
+    with pytest.raises(jobs.AppError) as said:
+        jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert (said.value.status, str(said.value)) == (409, ALL_FINISHED.format(run="r1"))
+
+
+def test_the_final_check_of_a_pick_is_launched_to_put_back_its_launch_when_refused(toy, monkeypatch):
+    """M3b: a `--check` child that refuses before it begins (the pick was finished meanwhile) leaves `launch.json` as
+    it was, as a pick's own launch does."""
+    found = []
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **how: found.append(how) or 4242)
+    declared(toy, points(toy)[0])
+    jobs.resume_final_check(home_of(toy), toy, "r1")
+    assert found == [{"with_keys": False, "restore": True}]
+
+
+def test_a_refusal_once_the_check_has_begun_leaves_its_launch_recorded(toy, monkeypatch, capsys):
+    """M5: `launch.json` is put back only for a refusal before anything ran; one after the check began (its job
+    written) leaves the launch, a session of the run, recorded."""
+    from evolvekit.harness.execute import Job, read_job
+
+    put_back = []
+    monkeypatch.setattr(jobs, "put_back_launch", lambda run_dir: put_back.append(run_dir) or True)
+
+    def began_then_refused(root, run, plan, **how):
+        run_dir = root / "runs" / run
+        Job.resume(run_dir, read_job(run_dir), "check").finish("failed", error="PickRefused: the lock was taken away")
+        raise picks.PickRefused("the lock of this study was taken away")
+
+    monkeypatch.setattr(job_process, "check_pick", began_then_refused)
+    assert job_process.main([str(toy), "r1", "--pick", points(toy)[0], "--gain=total"]) == 1
+    assert put_back == [] and capsys.readouterr().err.startswith("error: the lock of this study was taken away")
+    monkeypatch.setattr(job_process, "check_pick", lambda *a, **k: (_ for _ in ()).throw(picks.PickRefused("refused")))
+    assert job_process.main([str(toy), "r1", "--pick", points(toy)[0], "--gain=total"]) == 1
+    assert put_back == [toy / "runs" / "r1"], "refused before anything ran: put back"
+
+
 # ---------------------------------------------------------------------------
 # the settings file of one combination
 # ---------------------------------------------------------------------------
@@ -822,3 +1214,28 @@ def test_the_download_of_a_running_combinations_settings_is_of_what_its_runs_wer
     assert json.loads(body)["init"] == "sweep" and kind == "application/json" and name == f"{root.name}-combination-15.json"
     with pytest.raises(jobs.AppError, match="kept no values of combination 18"):
         jobs.download(root, RUN, "settings_json", lambda _d: {}, combination=cid_of(18, 2))
+
+
+# -- a pick launched for real --------------------------------------------------------------------------------------
+
+
+def test_a_launched_pick_is_not_refused_by_its_own_launch(toy, monkeypatch):
+    """The real `_launch`: `job.py --pick` as a detached process of its own. While it plans, its own launch is the
+    run's only sign of life (`launch.json`, pending or recorded), and that is not a run that has not ended."""
+    from evolvekit.lock import pid_alive
+
+    here = str(Path(__file__).resolve().parents[1])  # the launched process starts in the study folder
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(filter(None, [here, os.environ.get("PYTHONPATH")])))
+    run_dir = toy / "runs" / "r1"
+    point = points(toy)[0]
+    assert jobs.pick(home_of(toy), toy, "r1", point, **ASKED) == {"run": "r1", "pick": 1}
+    pid = json.loads((run_dir / "launch.json").read_text(encoding="utf-8"))["pid"]
+    deadline = time.monotonic() + 120
+    while pid_alive(pid) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    log = (run_dir / "job.log").read_text(encoding="utf-8", errors="replace")
+    assert not pid_alive(pid), log
+    entries = picks.entries(toy)
+    assert [(e["n"], e["id"], e["state"]) for e in entries] == [(1, point, "done")], log
+    assert entries[0]["decision"], log
+    assert jobs.phase(run_dir)["phase"] == "done", log

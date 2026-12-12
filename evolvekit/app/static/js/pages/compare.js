@@ -13,14 +13,16 @@
   function checked(s) { var f = s.final || {}; return !(f.state === "missing" || f.state === "skipped" || f.state === "stopped"); }
   function answer(s) {
     var f = s.final || {}, kind = sideKind(s);
-    if (!checked(s) && s.goal.tradeoff) return [kind, "No point of the trade-off has been checked", EK.keepWords({ what: s.what }) + " for now."];
+    if (!checked(s) && (s.goal || {}).tradeoff) return [kind, "No point of the trade-off has been checked", EK.keepWords({ what: s.what }) + " for now."];
     if (!checked(s)) {
       return [kind, (s.improvement_pct != null ? EK.capital(EK.better(s.improvement_pct)) : "A number") + ", not checked", "On its own study cases"];
     }
     // No run told the change from today's: the verdict's own line, and no figure.
     if (f.state === "same") return [kind, f.line, EK.keepWords({ what: s.what }) + "."];
     var w = EK.answerWords({ decision: f.decision, mean: f.mean, ci95: f.ci95, chance: f.chance, what: s.what, goal: s.goal });
-    var sub = (EK.capital(EK.chanceWords(f.chance, f.posterior)) || "") + (f.n ? (f.chance != null ? " · " : "") + EK.plural(f.n, "held-back case") : "");
+    // A pick's chance in the server's own words (`chance_words`, at its comparison's own level), never the 95 % rule's.
+    var chance = EK.isPick(f) ? EK.pickChance(f) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
+    var sub = chance + (f.n ? (chance ? " · " : "") + EK.plural(f.n, "held-back case") : "");
     return [kind, w.head, sub];
   }
   function overlap(a, b) { return a && b && a[0] <= b[1] && b[0] <= a[1]; }
@@ -30,6 +32,11 @@
     var f = s.final || {};
     if (f.state === "same") return html`<p class="type-small ink-2">No range: every run gave today’s result.</p>`;
     if (!checked(s) || f.mean == null) return html`<p class="type-small ink-2">No range: no final check.</p>`;
+    // A pick has the range of its own level, or none (read by signs, or compared in its own units): never "one case".
+    if (EK.isPick(f) && !EK.shownRange(f)) {
+      return html`<p class="type-small ink-2">${f.tied ? "No range: the same on every held-back case, read by the signs."
+        : f.by_signs ? "No range: read by the signs of its held-back cases." : "No range: this measure is compared in its own units."}</p>`;
+    }
     var r = EK.shownRange(f) || [f.mean, null, null];
     return html`${EK.rangeStrip(r, { width: w })}<p class="type-small ink-2">${EK.rangeWords(r[1], r[2], r[3], r[4])}</p>`;
   }
@@ -43,10 +50,10 @@
   function verdictHead(d) {
     var A = d.a, B = d.b, ka = sideKind(A), kb = sideKind(B);
     if (!d.same_goal) return ["Compare · different goals", "Different goals: no winner", "Each gain is against its own starting point."];
-    if (checked(A) && !checked(B)) return ["Compare · one side unchecked", "Only A has a final check", B.goal.tradeoff ? "No point of B’s trade-off has been checked." : "B’s number may not hold on new cases."];
-    if (!checked(A) && checked(B)) return ["Compare · one side unchecked", "Only B has a final check", A.goal.tradeoff ? "No point of A’s trade-off has been checked." : "A’s number may not hold on new cases."];
-    if (!checked(A) && !checked(B)) return ["Compare · not checked", "Neither has a final check", A.goal.tradeoff && B.goal.tradeoff ? "No point of either trade-off has been checked."
-      : A.goal.tradeoff || B.goal.tradeoff ? "The other number is on its own cases." : "Both numbers are on their own cases."];
+    if (checked(A) && !checked(B)) return ["Compare · one side unchecked", "Only A has a final check", (B.goal || {}).tradeoff ? "No point of B’s trade-off has been checked." : "B’s number may not hold on new cases."];
+    if (!checked(A) && checked(B)) return ["Compare · one side unchecked", "Only B has a final check", (A.goal || {}).tradeoff ? "No point of A’s trade-off has been checked." : "A’s number may not hold on new cases."];
+    if (!checked(A) && !checked(B)) return ["Compare · not checked", "Neither has a final check", (A.goal || {}).tradeoff && (B.goal || {}).tradeoff ? "No point of either trade-off has been checked."
+      : (A.goal || {}).tradeoff || (B.goal || {}).tradeoff ? "The other number is on its own cases." : "Both numbers are on their own cases."];
     var both = ka === kb ? (ka === "use" ? "both say use it" : ka === "keep" ? "both say keep" : "both say the same") : null;
     var ra = EK.shownRange(A.final), rb = EK.shownRange(B.final), fa = ra && ra.slice(1, 3), fb = rb && rb.slice(1, 3);
     if (both && overlap(fa, fb)) return ["Compare · same goal", "About the same: " + both, "Their ranges overlap."];

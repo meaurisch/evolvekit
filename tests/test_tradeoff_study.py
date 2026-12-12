@@ -40,7 +40,8 @@ TWO = [LOWER_TOTAL, MORE_PICKED]
 CAPPED = [{**LOWER_TOTAL, "at_worst": "8 %"}, MORE_PICKED]
 THREE = [*TWO, {"kpi": "value_moved", "direction": "lower"}]
 LINE = "No point of the trade-off has been checked."
-ADVICE = "Keep today's settings for now: choosing a point and checking it comes with a later version."
+ADVICE = "Keep today's settings: a point is checked on at least two held-back cases, and this study holds back one."
+"""What to do: of this study, which holds back one case, no point can be picked (`verdict.pick_state`)."""
 SKIPPED = "no point of the trade-off has been checked"
 QUIET = {"log": lambda _m: None}
 
@@ -130,7 +131,7 @@ def test_the_study_ends_with_its_curve_and_nothing_checked_or_exported(root):
     assert (document["schema"], document["study"]) == (1, SLUG)
     assert [(m["kpi"], m["says"], m["direction"], m["at_worst"]) for m in document["goal"]["measures"]] == [
         ("total", "Total", "lower", {"value": 0.08, "relative": True}), ("picked_count", "Items picked", "higher", None)]
-    assert document["picks"] == {"allowed": 3, "used": []}
+    assert document["picks"] == {"allowed": 3, "used": [], "left": 3}
     assert len(on_curve(document)) >= 2 and document["suggested"]
 
 
@@ -272,7 +273,7 @@ def test_the_engine_s_words_promise_no_check_of_a_trade_off(root, capsys, monkey
         assert main(["study", *command, "--home", str(home)]) == 0
         said = capsys.readouterr().out
         assert "is unlikely" not in said and "a final check" not in said, said
-    assert "kept for checking a point on 1 held-back case (no point is checked yet)" in said
+    assert "kept for checking a point you pick on 1 held-back case (no point is checked yet)" in said
     plan = execute.plan_for(load_study(root), study_harness(root), {})
     assert plan.notes == [] == plan.to_json()["notes"] and "a final check" not in plan.summary()
     logged: list[str] = []

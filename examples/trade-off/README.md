@@ -59,9 +59,36 @@ run, with its settings, its value of every measure and its gain on each against
 the starting point, and which are on the curve. `python -m evolvekit status
 --run-dir <the run>` shows the same curve while the search goes
 (`progress.tradeoff` with `--json`). The numbers are of the cases the search
-learned from. No point of the curve is checked on the held-back cases, and the
-starting point's settings stay the ones to keep: choosing a point and checking
-it comes with a later version.
+learned from, and `suggested` names a few points worth a look: the best on each
+measure, and the bend.
+
+## Pick a point and check it
+
+The run ends waiting for you: nothing on the curve has been checked on the
+held-back cases yet, and the starting point's settings stay the ones to keep.
+Pick a point by its `id` (ID below; the bend is a fair first look), see what its
+check would judge, then check it:
+
+```
+python -m evolvekit study pick deliveries ID --show
+python -m evolvekit study pick deliveries ID --wait
+```
+
+`--show` prints which pick it is ("pick 1 of 3") and each measure's role,
+pre-filled from the search's numbers: at least one must gain, and any other may
+lose up to an amount. `--gain` and `--may-lose cost=3%` change them before the check starts;
+after that they are fixed. The check runs the point against the starting point
+on the held-back cases, and `--wait` says its answer: *Use*, *Keep* or *Worse*,
+at the level its own comparison was declared with. A study checks at most three
+points, and a pick cannot be taken back.
+
+With two held-back cases, as here, that level is the stricter one and a real
+gain is rarely shown: the example is for seeing the way through, not for an
+answer (a study that trades measures wants six held-back cases;
+[the level of a pick](../../docs/reference.md#the-level-of-a-pick)). To let the
+search pick its bend by itself when it ends, uncomment `pick: bend` in
+`templates/trade-off.yaml` before `study new`, or write it into the study's
+`study.yaml`.
 
 ## Three measures, and a limit on one
 

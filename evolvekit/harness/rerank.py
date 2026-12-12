@@ -37,16 +37,16 @@ from evolvekit.evaluate.signature import round_significant
 from evolvekit.evaluate.tradeoff import (GIVES_UP, Goal, Level, Measure, MeasureNoise, Row, Start, has_full_data, is_twin,
                                          over_limit)
 from evolvekit.events import read_events
-from evolvekit.harness import HarnessError
+from evolvekit.harness import HarnessError, picks
 from evolvekit.harness.compile import CONFIG
-from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, run_study_of, study_harness
+from evolvekit.harness.execute import BAKEOFF, JOB, is_per_group, read_job, run_study_of, study_harness
 from evolvekit.harness.manifest import Harness
 from evolvekit.harness.study import MOVED_BY_DATA, Guardrail, Study, finite_within, moved_by_data, resolve_kpi
 from evolvekit.leaderboard import read_reevaluations, read_rows
 from evolvekit.ledger import _atomic_write, read_jsonl
 
-__all__ = ["CANNOT", "NoStart", "Pool", "document_of", "measures_of", "parse_goal", "pool", "rerank", "study_goal",
-           "words", "write"]
+__all__ = ["CANNOT", "NoStart", "Pool", "document_name", "document_of", "measures_of", "parse_goal", "pool", "rerank",
+           "study_goal", "words", "write"]
 
 NO_START = "the starting point has no full-case results in this run, so nothing can be compared with it"
 BREAKS = "breaks a limit"
@@ -201,8 +201,9 @@ def parse_goal(raw: Mapping, study: Study, harness: Harness) -> tuple[Goal, list
 
 
 def study_goal(study: Study, harness: Harness) -> Goal:
-    """The goal of a study that trades measures, as a goal file that names the
-    same measures has it."""
+    """The goal of a study that trades measures, or of one whose goals in
+    order are searched as a trade-off of their levels (`study.fold`), as a
+    goal file that names the same measures or levels has it."""
     return parse_goal({"goal": study.to_yaml()["goal"]}, study, harness)[0]
 
 
@@ -242,6 +243,8 @@ class Pool:
     study: Study
     harness: Harness
     per_case: dict[str, list[float]] = field(default_factory=dict)
+    unchanged: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """By combination, the measures whose every run at the last stage gave exactly the starting point's value."""
 
 
 def _finite(value: Any) -> float | None:
@@ -429,10 +432,14 @@ def _harness(root: Path, run_dir: Path) -> Harness:
         raise HarnessError(f"run {run_dir.name}: its harness cannot be read: {_line(exc)}") from None
 
 
-def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
+def pool(run_dir: Path, *, limits: list[Guardrail] | None, own_at_worst: bool = False) -> Pool:
     """The run in `run_dir` as a pool, under `limits` (None: the study's, as
-    the search judged them). A `HarnessError` in a sentence when it cannot be
-    read, or has no starting point to compare with."""
+    the search judged them). `own_at_worst`: the pool is read under a goal
+    that says itself what may be given up, so a combination with full data
+    whose one fault is the search's `at_worst` breaks nothing here
+    (`tradeoff._broken` judges it by that goal's). A `HarnessError` in a
+    sentence when it cannot be read, or has no starting point to compare
+    with."""
     run_dir = Path(run_dir)
     root = run_dir.parent.parent
     study, harness = _study(root, run_dir), _harness(root, run_dir)
@@ -485,9 +492,12 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
             return None
         if limits is not None:
             return f"{BREAKS} of the study"  # what stopped it before the full cases, where `limits` cannot be judged
+        alone = False
         if str(row.get("gated") or "").startswith(GIVES_UP):
-            return str(row["gated"])  # an `at_worst` of the search's goal: a sentence of its own
-        return (_broken(own, study.guardrails, rules, asked)[0] if full else None) or BREAKS
+            if not (own_at_worst and full):
+                return str(row["gated"])  # an `at_worst` of the search's goal: a sentence of its own
+            alone = not (_finite((row.get("kpis") or {}).get("guardrail_violation")) or 0.0) > 0
+        return (_broken(own, study.guardrails, rules, asked)[0] if full else None) or (None if alone else BREAKS)
 
     rows, counted = [], []
     for name, row in pooled.items():
@@ -516,7 +526,15 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None) -> Pool:
         known = [value for value in values if value is not None]
         if len(known) == len(asked):
             per_case[kpi] = [fmean(known[i:i + final.seeds]) for i in range(0, len(known), final.seeds)]
-    return Pool(rows, start, noise, rules, study, harness, per_case)
+    unchanged: dict[str, tuple[str, ...]] = {}
+    for row in rows:
+        own, base = runs.get(row.id, {}), runs.get(start_id, {})
+        same = tuple(kpi for kpi in rules if asked and all(
+            (a := _finite(own.get(key, {}).get(kpi))) is not None and (b := _finite(base.get(key, {}).get(kpi))) is not None
+            and abs(a - b) <= 1e-12 * max(1.0, abs(a), abs(b)) for key in asked))
+        if same and row.id != start_id:
+            unchanged[row.id] = same
+    return Pool(rows, start, noise, rules, study, harness, per_case, unchanged)
 
 
 def _run_dir(root: Path, run: str) -> Path:
@@ -529,6 +547,10 @@ def _run_dir(root: Path, run: str) -> Path:
     except AppError as exc:
         raise HarnessError(str(exc)) from None
     study, job = _study(root, run_dir), jobs.phase(run_dir)
+    if job.get("phase") == "starting" and jobs.launched_here(run_dir):
+        # This process is the launch under way (`job.py --pick`): its own start is no sign that the run goes.
+        # "starting" stands only for a run without a job or one whose job ended, so job.json says the rest.
+        job = read_job(run_dir) or {}
     if job.get("bakeoff") or (run_dir / BAKEOFF).is_file():
         raise HarnessError(f"run {run} compared branches without a search, so it has no combinations to rank again")
     if study.code is not None:
@@ -563,13 +585,13 @@ def _unguarded(goal: Goal, limits: Sequence[Guardrail], study: Study, harness: H
 
 
 def document_of(found: Pool, goal: Goal, *, study: str, limits: list[Guardrail] | None = None,
-                notes: Iterable[str] = ()) -> dict[str, Any]:
-    """The trade-off document of a pool read under `limits`, with `notes` after
-    its own."""
+                picks: Mapping[str, Any] | None = tradeoff.NO_PICKS, notes: Iterable[str] = ()) -> dict[str, Any]:
+    """The trade-off document of a pool read under `limits`, with the study's
+    `picks` (`picks.used`) and with `notes` after its own."""
     unguarded = _unguarded(goal, found.study.guardrails if limits is None else limits, found.study, found.harness, found.rules)
     try:
         return tradeoff.document(study=study, goal=goal, start=found.start, rows=found.rows, noise=found.noise,
-                                 rules=found.rules, per_case=found.per_case, notes=[*unguarded, *notes])
+                                 rules=found.rules, per_case=found.per_case, picks=picks, notes=[*unguarded, *notes])
     except ValueError as exc:
         raise HarnessError(str(exc)) from None
 
@@ -580,18 +602,26 @@ def write(path: Path, document: Mapping[str, Any]) -> Path:
     return path
 
 
+def document_name(goal_file: Path) -> str:
+    """The file name of the trade-off document under `goal_file`:
+    `tradeoff.<stem>.json`, the goal file's name reduced to letters, digits,
+    `_` and `-` (none left: `goal`)."""
+    return f"tradeoff.{re.sub(r'[^A-Za-z0-9_-]', '', goal_file.stem) or 'goal'}.json"
+
+
 def rerank(root: Path, run_id: str, goal_file: Path) -> tuple[Path, dict]:
     """The run `run_id` of the study in `root` under the goal of `goal_file`:
-    the document's path and the document. The path is
-    `runs/<id>/tradeoff.<stem>.json`, the goal file's name reduced to letters,
-    digits, `_` and `-` (none left: `goal`), written over when it is there."""
+    the document's path (`document_name`, in the run's folder, written over
+    when it is there) and the document. What the goal says may be given up
+    decides, not what the search's goal said."""
     root, goal_file = Path(root), Path(goal_file)
     run_dir = _run_dir(root, run_id)
     raw = _goal_file(goal_file)
-    goal, limits = parse_goal(raw, _study(root, run_dir), _harness(root, run_dir))
-    document = document_of(pool(run_dir, limits=limits), goal, study=root.name, limits=limits)
-    stem = re.sub(r"[^A-Za-z0-9_-]", "", goal_file.stem) or "goal"
-    return write(run_dir / f"tradeoff.{stem}.json", document), document
+    study = _study(root, run_dir)
+    goal, limits = parse_goal(raw, study, _harness(root, run_dir))
+    document = document_of(pool(run_dir, limits=limits, own_at_worst=True), goal, study=root.name, limits=limits,
+                           picks=picks.used(root, study))
+    return write(run_dir / document_name(goal_file), document), document
 
 
 # ---------------------------------------------------------------------------

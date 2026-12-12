@@ -94,12 +94,14 @@ distinguishable" is the likely outcome even for a real gain; "Hold back more
 instances than that for a claim"."""
 
 
-def plan_notes(test_cases: int, *, traded: bool = False) -> list[str]:
+def plan_notes(test_cases: int, *, traded: bool = False, pick: str = "") -> list[str]:
     """What a study should hear before it runs, besides the plan: with fewer
     than THIN_CHECK_CASES held-back cases (but some), that a "use" is unlikely.
     A note, not a warning: the study may run as it is. One that trades measures
-    (`traded`) hears none of it: no point of a trade-off is checked yet."""
-    if traded or not 0 < test_cases < THIN_CHECK_CASES:
+    (`traded`) and waits for a person to pick a point (`pick` "wait" or "")
+    hears none of it: no point of it is checked before one is picked. One whose
+    search picks the first point itself (`pick` "bend" or "levels") does."""
+    if (traded and pick not in ("bend", "levels")) or not 0 < test_cases < THIN_CHECK_CASES:
         return []
     return [f"With {test_cases} held-back case{'s' if test_cases != 1 else ''} a 'use' is unlikely: the worst case "
             "stays wide. Hold back more cases for a firmer answer."]
@@ -159,12 +161,14 @@ class Plan:
     measured_ai_child_s: float | None = None
     """The AI's seconds per child as the rounds so far measured them (`replan`)."""
     traded: bool = False
-    """The study trades measures: the final check's time is kept for checking a point, and none is checked yet."""
+    """The study trades measures: the final check's time is kept for checking a point."""
+    pick: str = ""
+    """Who picks the first point of a trade-off (`study.pick`): "wait" or "" a person, "bend" or "levels" the search."""
 
     @property
     def notes(self) -> list[str]:
         """`plan_notes` for this plan's held-back cases."""
-        return plan_notes(self.test_cases, traded=self.traded)
+        return plan_notes(self.test_cases, traded=self.traded, pick=self.pick)
 
     @property
     def max_hours(self) -> float:
@@ -188,7 +192,8 @@ class Plan:
         """The plan in words, for the study's Limits step. A study with AI says
         the time it assumes for each AI change, and a study with too few
         held-back cases for a firm answer ends with that note (`notes`); one that
-        trades measures says what its check's time is kept for (`traded`).
+        trades measures says what its check's time is kept for (`traded`), or,
+        when its search picks the first point itself (`pick`), what it checks.
         `when` replaces "done around 17:34": a study with a schedule says when
         it starts and ends on its windows (`scheduler.plan_window`)."""
         if self.blocked:
@@ -200,9 +205,15 @@ class Plan:
             f"with {self.check_seeds} run{'s' if self.check_seeds != 1 else ''} each (≈ {_minutes(self.final_check_s)})"
             if self.test_cases else "no final check (no case is held back)"
         )
-        if self.traded:
+        if self.traded and self.pick in ("bend", "levels"):
             check = (
-                f"{_minutes(self.final_check_s)} kept for checking a point on {self.test_cases} held-back "
+                f"a final check of the point picked on {self.test_cases} held-back case{'s' if self.test_cases != 1 else ''} "
+                f"with {self.check_seeds} run{'s' if self.check_seeds != 1 else ''} each (≈ {_minutes(self.final_check_s)})"
+                if self.test_cases else "no point can be checked (no case is held back)"
+            )
+        elif self.traded:
+            check = (
+                f"{_minutes(self.final_check_s)} kept for checking a point you pick on {self.test_cases} held-back "
                 f"case{'s' if self.test_cases != 1 else ''} (no point is checked yet)"
                 if self.test_cases else "no point can be checked (no case is held back)"
             )
@@ -406,13 +417,14 @@ def make_plan(
     overrides: Mapping[str, Any] | None = None,
     operators: Mapping[str, float] | None = None,
     traded: bool = False,
+    pick: str = "",
 ) -> Plan:
     """The plan for a study (see the module docstring). `overhead_s` is what a
     run takes beyond its time limit (loading the case, starting the
     interpreter), from the preview; `measured_s` is the preview's whole run,
     for an application that does not stop itself; `operators` the search's
     operator shares, whose AI time each round pays (`ai_seconds`); `traded`
-    changes the plan's words only (`Plan.traded`)."""
+    and `pick` change the plan's words only (`Plan.traded`, `Plan.pick`)."""
     n, m, r = max(1, training), max(0, test), max(1, runs_per_case)
     overrides = dict(overrides or {})
     if workers is None:
@@ -487,6 +499,7 @@ def make_plan(
         check_seeds=check_seeds, hours=shape.hours, test_cases=m, blocked=blocked, ways_out=ways_out,
         way_fixes=way_fixes,
         adjusted=tuple(adjusted), ai_change_s=ai_seconds(operators)[1], ai_child_s=shape.ai_s, traded=traded,
+        pick=pick,
     )
     return plan
 

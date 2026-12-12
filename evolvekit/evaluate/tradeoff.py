@@ -961,6 +961,9 @@ def _plain(value: Any) -> Any:
     return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
+NO_PICKS: Mapping[str, Any] = {}
+
+
 def document(
     *,
     study: str,
@@ -970,13 +973,14 @@ def document(
     noise: Mapping[str, MeasureNoise],
     rules: Mapping[str, Measure],
     per_case: Mapping[str, Sequence[float]] | None = None,
-    picks: Mapping[str, Any] | None = None,
+    picks: Mapping[str, Any] | None = NO_PICKS,
     notes: Iterable[str] = (),
 ) -> dict[str, Any]:
     """The trade-off document, schema 1: JSON-ready, without a NaN or an
     infinity. Every row is a point, the starting point's included (one row per
     id; that row as written, like `start`, and with full data: without it
-    `start` has no values here, see `rank`). `rules` says how each measure the
+    `start` has no values here, see `rank`). `picks` is what the study's picks
+    are (None: they cannot be read). `rules` says how each measure the
     study and the harness declare is read, by name: a point with full data
     holds exactly those and the goal's. One without has no values: its cases
     and time limit were others. It is never on the curve, ranked or suggested,
@@ -1040,7 +1044,7 @@ def document(
         "start": {"id": start.id, "values": _values(_start_row(rows, start), reading)},
         "points": points,
         "suggested": suggested(on, found, goal, spans, says),
-        "picks": {"allowed": 3, "used": []} if picks is None else _plain(picks),
+        "picks": None if picks is None else _plain(picks) if picks else {"allowed": 3, "used": []},
         "notes": [*_notes(goal, start, rows, full, reading, says, noise, len(on)), *notes],
     }
 

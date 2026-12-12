@@ -156,7 +156,13 @@ gets the full budget.
   one to give for the other? `evaluate.score.measures` instead of an
   `objective` searches along the whole trade-off and ends with its curve
   ([A trade-off](reference.md#a-trade-off-evaluatescoremeasures)). It takes no
-  weights, penalties, hold-out or race, and no one combination is its answer.
+  weights, penalties, hold-out or race, and no one combination is its answer:
+  `confirm` refuses such a run. In a study (`goal.measures`, or goals in order
+  searched as a trade-off of their levels) a point of the curve is picked, by
+  you, at its bend or first in the goals' order, and checked on the held-back
+  cases, at most three per study, each at the level its own comparison is
+  declared with; hold back six cases for a firm answer
+  ([picks of a trade-off](reference.md#picks-of-a-trade-off)).
   `examples/trade-off/` is a worked one, as a harness and a study.
 - `search.archive.descriptors`: one or two axes describing *what a candidate
   does*, not how well it scores (`complexity` comes free; a declared

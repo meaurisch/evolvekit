@@ -1192,6 +1192,162 @@ def test_the_pages_range_is_the_90_range_and_its_low_end_is_the_sentences_at_lea
     assert "range90: f.range90" in STUDY_PAGE and "EK.shownRange(f)" in STUDY_PAGE
 
 
+def test_a_pick_s_held_back_cases_are_of_the_measure_its_answer_is_read_on_in_its_direction():
+    """A pick's held-back rows and their counts are of the measure its answer is read on (`results.measure`), which
+    need not be the trade-off's first: the Overview's card names it, and says a case's change in its direction. A
+    one-measure study's card keeps its title and the goal's direction."""
+    overview = (STATIC / "js" / "pages" / "study-overview.js").read_text(encoding="utf-8")
+    out = _node(_page_function(overview, "heldCard"), _page_function(overview, "heldMeasure"), """
+      var r = {held_back: {cases: 3, better: 1, worse: 0, same: 2, failed: 0}, check: {runs_per_case: 3},
+               by_case: {held: [{case: "s3", change_pct: 0.42, outcome: "better"}]},
+               measure: {kpi: "picked_count", label: "Items picked", direction: "higher"}};
+      var f = {decision: "use", numbers_from: {measure: 2, kpi: "picked_count", role: "may_lose"}};
+      function results() { return r; }
+      function goalDirection() { return "lower"; }
+      function checkedMean() { return null; }
+      function wide() { return true; }
+      S.viewWidth = function () { return 900; }; EK.isPhone = function () { return false; };
+      S.finalOf = function () { return f; };
+      var pick = String(heldCard());
+      f = {decision: "use"}; r.measure = {kpi: "length", label: "Tour length", direction: "lower"};
+      r.by_case.held[0].change_pct = 4.2;
+      process.stdout.write(JSON.stringify({pick: pick, one: String(heldCard())}));""")
+    assert "Held-back cases, on items picked" in out["pick"] and "0.4 % higher" in out["pick"], out["pick"]
+    assert "0.4 % lower" not in out["pick"]
+    assert ">Held-back cases<" in out["one"] and "on tour length" not in out["one"] and "4.2 % lower" in out["one"]
+
+
+def test_a_pick_s_rule_note_says_what_its_chance_is_and_what_its_check_runs_once():
+    """The strip's rule line of a pick shows the pick's own rule; behind its (i) stand what a pick's chance is and what
+    its check runs (the picked point, never "the best combination"), not the rule a second time. A one-measure
+    study's note keeps its words."""
+    strip = (STATIC / "js" / "pages" / "study-strip.js").read_text(encoding="utf-8")
+    out = _node(_page_function(strip, "openNote"), _page_function(strip, "checkWords"), _page_function(strip, "ruleLine"), """
+      var f = {decision: "use", rule: "Use when every judged measure passes: at least 99 %.", rule_note: "The chance is how sure.",
+               numbers_from: {measure: 1, kpi: "total", role: "must_gain"}};
+      S.st = {status: {rule_note: "The status's note."}, openNotes: {rule: true}};
+      S.finalOf = function () { return f; };
+      S.whatOf = function () { return "settings"; };
+      function words(m) { return String(m).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); }
+      var pick = words(ruleLine({told: ""}, ""));
+      f = {decision: "use", rule: "Use when the chance of a gain is at least 95 %.", rule_note: "The chance of a gain is how likely."};
+      process.stdout.write(JSON.stringify({pick: pick, one: words(ruleLine({told: ""}, ""))}));""")
+    assert out["pick"].count("Use when every judged measure passes") == 1, out["pick"]
+    assert "The chance is how sure." in out["pick"] and "the picked point and today’s settings" in out["pick"]
+    assert "best combination" not in out["pick"]
+    assert out["one"] == ("The rule: use it at a 95 % chance or better. i Use when the chance of a gain is at least 95 %. "
+                          "The chance of a gain is how likely. The final check runs the best combination and today’s "
+                          "settings on the held-back cases, which the search never saw."), out["one"]
+
+
+def test_after_a_pick_the_hand_over_names_the_picked_point_not_what_the_search_found():
+    """After a checked pick the changes are the standing pick's (`changed`, `next`): the card lists them and What next
+    offers a new study from them, as of any answer; on a keep its words name the picked point, not a search's find. A
+    one-measure keep keeps its words."""
+    overview = (STATIC / "js" / "pages" / "study-overview.js").read_text(encoding="utf-8")
+    out = _node(_page_function(overview, "whatChanges"), """
+      var f = {decision: "keep", numbers_from: {measure: 1, kpi: "total", role: "must_gain"}};
+      var r = {changed: [{name: "a", changed: true}], unchanged: [], context: {}};
+      function results() { return r; }
+      function answer() { return "keep"; }
+      function unpicked() { return false; }
+      function changedRows() { return {markup: "rows", tracks: false}; }
+      S.st = {results: r, openNotes: {keep: true}};
+      S.isCode = function () { return false; }; S.unread = function () { return false; }; S.combo = function () { return null; };
+      S.finalOf = function () { return f; }; S.whatOf = function () { return "settings"; }; S.perGroup = function () { return null; };
+      S.openNote = function (id, label, text) { return EK.infoNote(id, label, text, true); };
+      function words(m) { return String(m).replace(/<[^>]*>/g, " ").replace(/\\s+/g, " ").trim(); }
+      var pick = words(whatChanges());
+      f = {decision: "keep"};
+      process.stdout.write(JSON.stringify({pick: pick, one: words(whatChanges())}));""")
+    assert "Settings picked, not recommended" in out["pick"] and "Below them is the picked point: not proven" in out["pick"]
+    assert "the search found" not in out["pick"] and "Settings found" not in out["pick"], out["pick"]
+    assert "Settings found, not recommended" in out["one"] and "Below them is what the search found: not proven" in out["one"]
+    assert "!s.group && !unpicked()" in _page_function(STUDY_PAGE, "nextSteps"), "a checked pick may start a new study"
+
+
+def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
+    """I2 of the final review: a pick's chance is the smallest of its judged measures' chances at its comparison's
+    own level (99 % or 99.4 %). The Study strip and a side of Compare say the server's `chance_words`, never the
+    one-measure rule's "chance under 95 %" or a rounding made on the page; a one-measure check keeps its words."""
+    from evolvekit.confirm import chance_pct
+
+    said = chance_pct(0.989, level=0.99, worse=0.05)
+    pick = json.dumps({"decision": "keep", "chance": 0.989, "chance_words": said, "range90": [-0.5, 4.2],
+                       "range_pct": [-0.9, 4.6], "range_name": "98 % range", "bound_pct": -0.9,
+                       "posterior": True, "n": 4, "mean": 1.8,
+                       "numbers_from": {"measure": 1, "kpi": "total", "role": "must_gain", "allowed": None,
+                                        "unit": "percent"}})
+    out = _node(_page_function(COMPARE_PAGE, "sideKind"), _page_function(COMPARE_PAGE, "checked"),
+                _page_function(COMPARE_PAGE, "answer"), f"""
+      var f = {pick};
+      var low = Object.assign({{}}, f, {{ chance: 0.93, chance_words: "93 %" }});
+      var levels = Object.assign({{}}, f, {{ numbers_from: {{ level: 1, kpi: "total", unit: "percent", deciding: true }} }});
+      process.stdout.write(JSON.stringify({{
+        strip: EK.pickCaption(f), low: EK.pickCaption(low),
+        failed: EK.pickCaption(Object.assign({{}}, f, {{ failed_more: 2 }})),
+        none: EK.pickCaption(Object.assign({{}}, f, {{ range_pct: null }})),
+        compare: answer({{ final: f, what: "settings", goal: {{ tradeoff: true }} }})[2],
+        levels: EK.isPick(levels), one: answer({{ final: levels, what: "settings", goal: {{}} }})[2] }}));""")
+    assert said == "98.9 %"
+    assert out["strip"] == "Smallest chance among the judged measures: 98.9 % · 98 % range from 0.9 % worse to 4.6 % better"
+    assert out["low"].startswith("Smallest chance among the judged measures: 93 % · ") and "95 %" not in out["low"]
+    assert out["failed"].startswith("The chance does not decide: it failed 2 runs the starting point finished · ")
+    assert out["none"] == "Smallest chance among the judged measures: 98.9 %", "a measure in its own units has no range"
+    assert out["compare"] == "Smallest chance among the judged measures: 98.9 % · 4 held-back cases"
+    assert out["levels"] is False and out["one"] == "Chance about 99 % · 4 held-back cases", "goals in order keep their words"
+    body = _strip_branches(STUDY_PAGE)
+    assert body.count("told: toldOf(f, ") == 2 and body.count('told: same ? "" : toldOf(f, ') == 1, "the use, keep and worse strips"
+    assert "return EK.isPick(f) ? EK.pickCaption(f) : " in _page_function(STUDY_PAGE, "toldOf")
+
+
+def test_a_pick_s_range_starts_at_its_sentence_s_at_least():
+    """Statistician 2, J2: the low end a pick's strip and caption draw is the bound its sentence says "gains at
+    least" of, at the comparison's own level (`bound_pct`, the 98 % range of a 99 % pick), never the one-measure
+    90 % range's; a measure that moved the same on every held-back case shows no range, and says so. The Study
+    strip and a side of Compare both draw `EK.shownRange`."""
+    import math
+    import re
+
+    from test_confirm_measures import _at_least, measure
+    from test_verdict import _pick_words
+
+    # Read on the measure that must gain, at 98.33 %: its range is between its 98.33 % bounds.
+    words, _ = _pick_words([measure("rate")], {"rate": _at_least(2.1, "maximize")})
+    tied, _ = _pick_words([measure("rate")], {"rate": [math.log(1.02)] * 4}, level=0.99)
+    assert words["decision"] == "use" and words["range_name"] == "98.33 % bounds"
+    assert words["range_pct"][0] == words["bound_pct"] != words["range90"][0]
+    out = _node(f"""var f = {json.dumps(words)}, t = {json.dumps(tied)};
+      process.stdout.write(JSON.stringify({{ caption: EK.pickCaption(f), shown: EK.shownRange(f),
+        tied: EK.pickCaption(t), tiedShown: EK.shownRange(t),
+        one: EK.shownRange({{ mean: 2, range90: [1, 3] }}) }}));""")
+    at_least = re.search(r"gains at least (\d+\.\d) %", words["line"]).group(1)
+    assert f"98.33 % bounds from {at_least} % better to " in out["caption"], (words["line"], out["caption"])
+    assert out["shown"][1:4] == [*words["range_pct"], "98.33 % bounds"]
+    assert tied["tied"] is True and tied["range_pct"] is None and out["tiedShown"] is None
+    assert out["tied"] == ("Smallest chance among the judged measures: 94 % · The same on every held-back case: 2.0 % "
+                           "better, read by the signs of its 4 held-back cases")
+    assert out["one"] == [2, 1, 3, "90 % range", 1], "a one-measure check keeps its 90 % range"
+    assert "var r = EK.shownRange(f) || [f.mean, null, null];" in COMPARE_PAGE
+
+
+def test_a_pick_read_by_its_signs_draws_no_range_and_says_so_as_its_line_does():
+    """Statistician 3, L2: a measure read by the signs of its held-back cases has no posterior bound or range
+    (`bound_pct`, `range_pct` and `range_name` null, `by_signs` true); the page draws none and its caption says
+    what the line says: read by the signs of its 8 held-back cases."""
+    from test_confirm_measures import measure
+    from test_verdict import _pick_words
+
+    words, _ = _pick_words([measure("rate")], given={"rate": [(4.0, 5.0)] * 7 + [(4.0, 13.0)]}, level=0.99)
+    assert words["decision"] == "use" and words["by_signs"] is True and words["tied"] is False
+    assert (words["bound_pct"], words["range_pct"], words["range_name"]) == (None, None, None)
+    out = _node(f"""var f = {json.dumps(words)};
+      process.stdout.write(JSON.stringify({{ caption: EK.pickCaption(f), shown: EK.shownRange(f) }}));""")
+    assert out["shown"] is None and "range" not in out["caption"].replace("no range", "")
+    assert out["caption"] == "Smallest chance among the judged measures: over 99 % · Read by the signs of its 8 held-back cases: no range"
+    assert "read by the signs of its 8 held-back cases" in words["line"]
+
+
 def test_a_range_written_before_a1_keeps_its_own_name_and_digits():
     """Decision 15: a comparison written before A1 has only `ci95`: its 95 % range, in its own two decimals."""
     out = _node("""process.stdout.write(JSON.stringify({
@@ -3307,9 +3463,9 @@ def test_the_study_page_of_a_trade_off_names_the_measure_of_a_figure_and_no_best
         "searching and stopped"
     assert "trades() && (s.best || {}).line ? s.best.line : " in strip, "a stopped trade-off says what is on it"
     assert "if (trades()) return null;" in _page_function(STUDY_PAGE, "bestRead"), "no one best of a trade-off"
-    assert "!s.group && !trades()" in _page_function(STUDY_PAGE, "nextSteps"), "no result to start a study from"
+    assert "!s.group && !unpicked()" in _page_function(STUDY_PAGE, "nextSteps"), "no result to start a study from"
     rows = _page_function(STUDY_PAGE, "changedRows")
-    assert rows.index('if (!ch.length && trades()) return { markup: "" };') < rows.index("No changes."), \
+    assert rows.index('if (!ch.length && unpicked()) return { markup: "" };') < rows.index("No changes."), \
         "nothing changed is a claim about a result"
     plots = (STATIC / "js" / "plots.js").read_text(encoding="utf-8")
     assert '(o.of ? "up by its change in " + o.of : "up by how much "' in plots
@@ -3327,3 +3483,52 @@ def test_compare_says_that_a_trade_off_has_no_checked_point():
     assert out == [["none", "No point of the trade-off has been checked", "Keep today’s settings for now."],
                    "Cost and speed: a trade-off", "Cost, lower", "No point of either trade-off has been checked.",
                    "The other number is on its own cases.", "Both numbers are on their own cases."]
+
+
+# -- found by the review of the stack (2026-12-10) ---------------------------------------------------------------
+
+def test_a_stopped_check_of_a_later_pick_keeps_the_standing_pick_on_the_card_and_the_strip():
+    """Pick 1 says use and the check of pick 2 was stopped: Home's card said "Not checked yet" and the strip "Run the
+    final check". Both keep the standing pick (`pick_stopped`, `jobs._pick_stands`) and name the check to finish."""
+    card = _node("""process.stdout.write(JSON.stringify(EK.cardOf({slug: "t", name: "T", kind: "stopped", check_stopped: false,
+      rounds: {done: 3, planned: 3}, tradeoff_says: "5 combinations on the trade-off",
+      pick_stopped: {standing: 1, unfinished: 2, decision: "use"}})));""")
+    assert (card["kicker"], card["head"], card["sub"]) == ("Check of pick 2 stopped", "Pick 1 stands: Use", "The runs so far are kept.")
+    plain = _node("""process.stdout.write(JSON.stringify(EK.cardOf({slug: "t", name: "T", kind: "stopped", check_stopped: false,
+      rounds: {done: 3, planned: 3}, tradeoff_says: "5 combinations on the trade-off"})));""")
+    assert (plain["head"], plain["sub"]) == ("5 combinations on the trade-off", "Not checked yet"), "a stop of the search: as before"
+    out = _study("""
+      var goal = {says: "cost and speed", first: "cost", direction: "lower", tradeoff: true};
+      function strip(o) {
+        study({status: Object.assign({phase: "stopped", goal: goal, can_check: true, best: {line: "The search found 5 combinations."}}, o)});
+        var x = S.strip();
+        return [x.word, x.sub, x.acts.map(function (a) { return a.text; })];
+      }
+      process.stdout.write(JSON.stringify({
+        stood: strip({pick_stopped: {standing: 1, unfinished: 2, decision: "use", line: "Use: cost gains at least 5.8 %."}}),
+        torn: strip({pick_stopped: {standing: 1, unfinished: 2, decision: "keep", line: null}}),
+        plain: strip({}) }));""")
+    assert out["stood"] == ["Check of pick 2 stopped", "Pick 1 stands. Use: cost gains at least 5.8 %.", ["Finish the check of pick 2"]]
+    assert out["torn"][1] == "Pick 1 stands. Keep."
+    assert out["plain"] == ["Stopped by you", "The search found 5 combinations.", ["Run the final check"]], "as before"
+
+
+def test_compare_draws_a_pick_s_own_range_and_never_calls_it_one_case():
+    """A pick checked on several held-back cases was said to be "One case: a number, no range." because its side came
+    without `range_pct`. With it the range is drawn under its own name; a pick without one says why."""
+    out = _node(_page_function(COMPARE_PAGE, "sideKind"), _page_function(COMPARE_PAGE, "checked"),
+                _page_function(COMPARE_PAGE, "rangeOf"), """
+      var f = {state: "confirmed", decision: "use", mean: 0.2, n: 3, range90: [-0.2, 0.5],
+               numbers_from: {measure: 2, kpi: "picked", role: "may_lose", unit: "percent"}};
+      function said(g) { return String(rangeOf({final: Object.assign({}, f, g), what: "settings", goal: {tradeoff: true}}, 200)); }
+      process.stdout.write(JSON.stringify({
+        ranged: said({range_pct: [-1.1, 1.4], range_name: "99.4 % bounds"}), signs: said({by_signs: true}),
+        tied: said({by_signs: true, tied: true}), units: said({mean: 0.2}),
+        one: String(rangeOf({final: {state: "single", decision: "single", mean: 1.2, n: 1}, what: "settings", goal: {}}, 200)) }));""")
+    assert "99.4 % bounds from 1.1 % worse to 1.4 % better" in out["ranged"]
+    assert "No range: read by the signs of its held-back cases." in out["signs"]
+    assert "No range: the same on every held-back case, read by the signs." in out["tied"]
+    assert "No range: this measure is compared in its own units." in out["units"]
+    for key in ("ranged", "signs", "tied", "units"):
+        assert "One case" not in out[key], key
+    assert "One case: a number, no range." in out["one"], "one held-back case of a one-measure study: as before"

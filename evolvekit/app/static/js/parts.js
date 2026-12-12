@@ -219,10 +219,14 @@
   };
   /** What a person is shown of a final check's range: `range90` (A1's 90 % range) as
       `[mean, low, high, name, digits]`; a comparison written before A1, which has only its 95 %
-      interval (`ci95`), keeps it in its own words; null without a range. */
+      interval (`ci95`), keeps it in its own words; null without a range. A pick's check (`EK.isPick`)
+      shows the server's range at its own level (`range_pct`, named `range_name`, "98 % range"), whose low
+      end is its sentence's "at least" (`bound_pct`), and none for a measure that moved the same on every
+      held-back case (`tied`). */
   EK.RANGE_NAME = "90 % range";
   EK.shownRange = function (f) {
     if (!f || f.mean == null) return null;
+    if (EK.isPick && EK.isPick(f)) return f.range_pct ? [f.mean, f.range_pct[0], f.range_pct[1], f.range_name || "Range", 1] : null;
     if (f.range90) return [f.mean, f.range90[0], f.range90[1], EK.RANGE_NAME, 1];
     if (f.ci95) return [f.mean, f.ci95[0], f.ci95[1], "95 % range", 2];
     return null;

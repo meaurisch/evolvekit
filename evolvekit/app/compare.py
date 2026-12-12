@@ -51,10 +51,18 @@ def _side(home: Any, ref: str, document_of: jobs.DocumentOf) -> dict[str, Any]:
     return {
         "slug": slug, "name": data["study"], "run": run, "harness": data["harness"], "what": what,
         "goal": {key: goal[key] for key in ("says", "direction", "tradeoff") if key in goal},
-        "_goal_kpi": sorted((m.kpi, m.direction) for m in study.measures) or goal.get("kpi", ""),
+        # A trade-off is its measures in any order; goals in order searched as a trade-off, their levels in order.
+        "_goal_kpi": (sorted((m.kpi, m.direction) for m in study.measures) if study.measures else
+                      [("levels", ""), *((m.kpi, m.direction) for m in study.traded)] if study.trades else
+                      goal.get("kpi", "")),
         "headline": data["headline"],
-        "final": {key: final.get(key) for key in ("state", "decision", "line", "advice", "chance", "ci95", "range90", "mean", "n", "worst_pct",
-                                                    "posterior")},
+        "final": {**{key: final.get(key) for key in ("state", "decision", "line", "advice", "chance", "ci95", "range90", "mean", "n",
+                                                       "worst_pct", "posterior")},
+                  # a pick's check: its chance in the verdict's own words, at the comparison's own level
+                  **({key: final.get(key) for key in ("chance_words", "numbers_from", "failed_more",
+                                                       # its range at its own level, or why it has none (`EK.shownRange`)
+                                                       "bound_pct", "range_pct", "range_name", "tied", "by_signs")}
+                     if "role" in (final.get("numbers_from") or {}) else {})},
         "improvement_pct": data.get("improvement_pct"), "phase": data.get("phase"),
         "held": [{key: row.get(key) for key in ("case", "start", "best", "change_pct")} for row in data["by_case"]["held"]],
         "changes": [{key: change.get(key) for key in ("name", "label", "old_text", "new_text", "changed")}
