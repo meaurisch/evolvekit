@@ -289,7 +289,8 @@ def run_test(root: str | Path, *, models: dict[str, Any] | None = None) -> dict[
     started = time.perf_counter()
     report = preflight(loaded, work_dir=folder / "work")
     stages = [s for s in report.stages if s.kind == "command"]
-    kpis = dict(stages[-1].kpis) if stages else {}
+    # The study's own measures: a kept one is for the record, not for this screen's first few.
+    kpis = {k: v for k, v in stages[-1].kpis.items() if k not in loaded.evaluate.kept_kpis} if stages else {}
     return {
         "ok": not report.failures,
         "case": single.training[0],

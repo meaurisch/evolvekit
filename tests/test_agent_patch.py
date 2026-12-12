@@ -12,6 +12,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -610,3 +611,20 @@ def test_agent_patch_with_copilot_is_refused_until_verified(project, tmp_path):
     raw["search"]["operators"] = {"agent_patch": 1.0}
     raw["models"]["strong"] = {"provider": "claude-cli", "model": "m"}
     assert build_config(raw, base_dir=tmp_path).search.operators["agent_patch"] == 1.0
+
+
+def test_the_brief_shows_no_kept_measure(tmp_path):
+    best = Candidate(id="g001-c0001", generation=1, block="", source="", operator="diff",
+                     kpis={"value": 8.0, "a_kept_one": 9.0})
+    said = write_brief(tmp_path / "b.md", description="Make it fast.", brief="", open_files=["a.py"], parent_diff="",
+                       best=best, worst=None, failures=[], kept=("a_kept_one",))
+    assert "- The best so far: g001-c0001 (value 8)" in said and "a_kept_one" not in said
+
+
+def test_an_agent_s_brief_leaves_the_config_s_kept_measures_out(ctx, config, parent):
+    best = Candidate(id="g001-c0001", generation=1, block="", source="", operator="diff",
+                     kpis={"value": 8.0, "a_kept_one": 9.0})
+    kept = replace(config, evaluate=replace(config.evaluate, kept_kpis=("a_kept_one",)))
+    _act(FakeAgentProvider({"solver.py": "VALUE = 1\n"}), config=kept, parent=parent, ctx=ctx, best=best)
+    said = _brief_path(ctx).read_text(encoding="utf-8")
+    assert "g001-c0001 (value 8)" in said and "a_kept_one" not in said

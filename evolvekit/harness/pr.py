@@ -97,7 +97,7 @@ class _Run:
             self.run = run or jobs.latest_run(self.root)
             if not self.run:
                 raise HarnessError("the study has not been started yet")
-            self.dir = jobs._run_dir(self.root, self.run)  # noqa: SLF001 - the one check of a run's name
+            self.dir = jobs.run_folder(self.root, self.run)  # the one check of a run's name
         except AppError as exc:
             raise HarnessError(str(exc)) from None
         self.study = run_study_of(self.root, self.dir)

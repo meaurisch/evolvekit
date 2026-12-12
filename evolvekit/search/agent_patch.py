@@ -89,10 +89,10 @@ INTERNAL = frozenset({"static_problems", "complexity"})
 """The static check's own counts: not measures of the program."""
 
 
-def _measures(candidate: Candidate) -> str:
+def _measures(candidate: Candidate, kept: Sequence[str] = ()) -> str:
     shown = []
     for name, value in candidate.kpis.items():
-        if name.startswith("_") or name.endswith("_raw") or name in INTERNAL:
+        if name.startswith("_") or name.endswith("_raw") or name in INTERNAL or name in kept:
             continue
         shown.append(f"{name} {value:g}" if isinstance(value, (int, float)) else f"{name} {value}")
     return ", ".join(shown)
@@ -108,12 +108,14 @@ def write_brief(
     best: Candidate | None,
     worst: Candidate | None,
     failures: Sequence[str],
+    kept: Sequence[str] = (),
 ) -> str:
     """Write the agent's brief to `path` and return it: design §5.4's list, in order.
+    A measure in `kept` (`evaluate.kept_kpis`) is not among them.
     Lone surrogates (bytes of an open file that are not UTF-8) become U+FFFD."""
     from evolvekit.tree_prompts import for_model
 
-    measured = [f"- The {which} so far: {c.id} ({_measures(c)})"
+    measured = [f"- The {which} so far: {c.id} ({_measures(c, kept)})"
                 for which, c in (("best", best), ("worst", worst)) if c is not None]
     tails = "\n\n".join(failure[-FAILURE_LIMIT:] for failure in failures if failure) or "(none)"
     diff = parent_diff.rstrip("\n") or "(none: this is the starting point)"
@@ -229,7 +231,7 @@ def agent_patch(
         path = brief_path(context.run_dir, context.draft_id)
         write_brief(path, description=description, brief=wants, open_files=context.open,
                     parent_diff=trees.relative_diff(parent.block, context.repo.prefix), best=best, worst=worst,
-                    failures=failures)
+                    failures=failures, kept=config.evaluate.kept_kpis)
         prompt = brief_prompt(path)
         messages = [{"role": "user", "content": prompt}]
         try:

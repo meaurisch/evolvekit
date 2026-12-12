@@ -785,6 +785,28 @@ region is not proposed again.
   anything is bred, and `preflight` reports it as a failure.
 - The gates are part of what a run directory is a run of: changing them on resume is refused.
 
+### Measures that are only recorded (`evaluate.kept_kpis`)
+
+```yaml
+evaluate:
+  kept_kpis: [vehicles, longest_route_s]
+```
+
+A measure named here is recorded on every run (`runs.jsonl`, the events, the final check's runs, the
+noise file) and read by nothing that decides: it is never scored, gated, compared or shown to a model.
+The behaviour signature, the noise rule's comparison and the repeatability check leave it out, its
+per-case values with it (`signature_ignore` is a separate list, and is not changed). Preflight leaves
+it out of its noise note. Every compiled study has the list: the measures its harness declares beside
+the study's own ([what a run writes](#harnesses-and-studies)).
+
+- A run that does not report it does not fail. It is then absent: a stage's value of a kept measure is
+  there only when every run of the stage reported it, and a value of an earlier stage (a screen) never
+  stays on a row of a later one.
+- The objective, a level, a weight, a penalty's or a gate's KPI cannot be named here, nor a KPI that
+  an axis of `search.archive.descriptors` names, nor
+  `guardrail_violation`, `solve_s`, `runtime_s`, `complexity`, `static_problems`, or a name that ends
+  in `_raw`, `_per_instance` or `_pct_of_baseline`: the config is refused with a sentence.
+
 ### Goals in order of importance: `evaluate.score.levels`
 
 "First the most deliveries per hour, two plans within 1 % counting as equal; then the least
@@ -1301,9 +1323,10 @@ series all pick the spend up without knowing embeddings exist.
 **Behavioural**, after every *command* stage. The stage's KPIs are rounded to
 `evaluate.signature_digits` significant digits (default `9`), the KPIs named in
 `evaluate.signature_ignore` (default `[runtime_s, complexity, static_problems]`
-— anything timing- or size-related) are dropped, and what is left is hashed into
-a **behaviour signature**. If any candidate in the run, the seed included, has
-the same signature at the same stage, the child is a **behavioural duplicate**:
+— anything timing- or size-related) and those in `evaluate.kept_kpis` are
+dropped, and what is left is hashed into a **behaviour signature**. If any
+candidate in the run, the seed included, has the same signature at the same
+stage, the child is a **behavioural duplicate**:
 `rejected: true`, a `behaviour_twin_id`, and `reject_reason: "behavioural
 duplicate of <id> at stage <stage>"`. Its KPIs and its score stay in
 `runs.jsonl` for the record, but it is not promoted to the next stage, it never
@@ -1324,7 +1347,7 @@ seed run again) and that has a
 a twin of an earlier candidate when every measure the evaluator reports — per
 case on a stage with `instances` (the `<kpi>_per_instance` values, in the
 evaluator's own units; nothing derived, no percent of the seed), every scalar
-and list otherwise, minus `signature_ignore` — is within
+and list otherwise, minus `signature_ignore` and `kept_kpis` — is within
 `c · σ̂ · √(2/seeds)` of that candidate's, **and** that candidate scored at
 least as well at the stage. It is then a twin *of the best such* (ties: the
 first seen). A child within the noise of everything it resembles but ahead of
@@ -2416,6 +2439,7 @@ Every command:
 | `study wait SLUG [--timeout S] [--json]` | returns when the run has ended: exit 0 with the verdict when it is done, 1 when it stopped or failed, 4 on timeout; starts a queued run. On a scheduled study, when the campaign has its answer: 0 with the verdict, 1 when it paused or ended without a finished run |
 | `study verdict SLUG [--run ID] [--json]` | the verdict and what to do about it; `--json` the verdict document |
 | `study report SLUG [--run ID] [--markdown \| --json]` | the report: Markdown for people, else the verdict document |
+| `study rerank SLUG --goal FILE [--run ID] [--json]` | a finished run's combinations ranked again under the goal in `FILE`, without a run ([below](#re-ranking-a-finished-study)): the curve, its notes and where the document is; `--json` the trade-off document. Exit 2 when the goal file or the run cannot be read, or the run cannot be ranked again |
 | `study export SLUG --diff [--run ID] [--json]` | a code study: the best combination's change as `runs/<id>/best.patch`, and its path; exit 2 for a settings study, or when the starting point stayed the best or the search did not run |
 | `study pr SLUG [--run ID] [--base BRANCH] [--draft] [--yes] [--json]` | a code study: prints what it will do; with `--yes` makes the branch, pushes it and opens the PR. Exit 0 printed or done, 1 failed while doing it, 2 refused |
 | `study open SLUG [--no-browser]` | prints the study's address in the app, starting the app (`app --service`) when none runs, and opens it |
@@ -2462,7 +2486,15 @@ stops `wait` and `watch`, never the run.
   more on about 91 % of the time
   ([`promote.adapt`](#how-it-works), *A screen that checks itself*).
 - **The run** is an ordinary run directory, `runs/<id>/`, with
-  `study-run.json` (what the harness's runner reads), a copy of `study.yaml`
+  `study-run.json` (what the harness's runner reads: the study's own measures
+  under `kpis`, and every other measure the harness declares under
+  `kept_kpis`, which the runner reports on every run too; they are computed
+  after the study's own, within 2 seconds together (less when the run is
+  closer than that to the limit it is stopped at; the runner knows the limit
+  from `--time-limit`, else from `time_limit_s`, so a stage `timeout` set by
+  hand below either is not seen), and one that cannot be computed is left out and fails nothing; a name
+  [`evaluate.kept_kpis`](#measures-that-are-only-recorded-evaluatekept_kpis)
+  refuses is not among them), a copy of `study.yaml`
   as it was when the run started (its results and any later final check
   read that copy, so editing the study afterwards changes nothing about the
   run) and `job.json`, which says where the job is: `search`, `check`,
@@ -2553,6 +2585,77 @@ saw. The harness marks those KPIs (`changes_with_levers`: PyVRP's
 `solver_cost`), and a study that varies data must judge success by a KPI of
 the untouched request instead (`real_cost`, `deliveries_per_hour`).
 `harness check` warns when a study template gets this wrong.
+
+### Re-ranking a finished study
+
+```
+python -m evolvekit study rerank depot-a --goal cost-and-vehicles.yaml
+```
+
+Every run of a study records every measure its harness declares, so a finished
+run can be ranked under another goal without running anything. The goal file:
+
+```yaml
+goal:
+  measures:                                  # 1 to 3
+    - {kpi: cost, direction: lower, at_worst: "2 %"}
+    - {kpi: vehicles, direction: lower}
+  balance: {cost: 2, vehicles: 1}            # optional: how much each counts
+guardrails:                                  # optional
+  - {kpi: late_stops, max: 0}
+```
+
+| Key | Says |
+|---|---|
+| `goal.measures` | one to three measures, each `{kpi, direction, at_worst}`. `direction` (`lower` or `higher`) is the goal's own, whatever the harness says. `at_worst` (`"2 %"` of the starting point's value, or a number in the measure's units) is how much may be given up: a combination that gives up more, by more than the noise, breaks a limit |
+| `goal.balance` | a weight above 0 per measure of `goal.measures`, each at least 5 % of their sum: the combinations are then ranked by the measure that is worst off under these weights, each read over the range the curve spans. Without it, two or three measures give a curve and no order |
+| `goal.levels` | instead of `measures`: one to four measures in order of importance, `{kpi, direction, equal_within}` as in `study.yaml` (`direction` is required here); the first three are the measures of the curve |
+| `guardrails` | the limits in force, as in `study.yaml`, in place of the study's (`[]`: none); without the key, the study's, as the search judged them |
+
+Every `kpi` is a measure of the study or of its harness. A measure the harness
+marks `changes_with_levers` cannot be a goal of a study with data changes.
+Unknown keys are refused by name.
+
+- **Where the numbers come from.** The run's rows with their re-evaluations
+  (`runs.jsonl`, `reevaluations.jsonl`), the starting point as its row was
+  written. Full data means: the final stage was finished, and nothing failed,
+  was raced out or is missing. A combination that was stopped because it gave
+  an earlier one's results has full data when it finished the final stage. One
+  that was never run (a repeat, or refused before it ran) is not in the
+  document. A measure the search compared case by case, each case counting the
+  same, is compared so here; a goal with levels reads each measure in its own
+  units.
+- **The curve** holds the combinations no other one beats: at least as good on
+  every measure and ahead on one by more than the noise. The noise is the
+  run's own estimate per measure at the final stage (`work/noise.json`); a run
+  without one is read from the spread its rows record. With one run per case,
+  where the same combination gave the same numbers again, the study's own
+  measures have none; the harness's others were not part of that check, and have
+  none when the starting point's extra runs say they repeat too, else what
+  those runs spread. A measure nothing was estimated of counts as having none:
+  its `noise_pct` is `null`, and a note says so when it is in the goal. A
+  combination run again counts the runs of the measure that has the fewest.
+- **Changed limits** are judged on every run of every case the run's events
+  have: a combination that breaks one says `Late stops = 3 on depot-7 (limit:
+  at most 0)`, and one whose runs lack the measure says `Late stops was not
+  recorded`. Later runs of the best (`reevaluations.jsonl`) have no events, so
+  they are not judged again. When a measure of the goal does not count broken
+  rules (its `guard` in the harness) and no limit in force is on the measure
+  that does, a note names the limit to add.
+- **The document** is `runs/<id>/tradeoff.<name>.json`, `<name>` the goal
+  file's name without its ending, reduced to letters, digits, `_` and `-`
+  (`goal` when nothing is left); the same name writes it again, and two names
+  that reduce to the same one (`a b.yaml`, `ab.yaml`) write the same file. Its keys are in
+  [app.md](app.md#for-developers) (*The trade-off document*). No other file is
+  written.
+- **What it cannot do.** It reorders what the search found under its own goal.
+  Combinations that only reached the quick look have no full-case results, so
+  they cannot be on the curve. A combination picked from it needs a final check
+  of its own, which counts as one of the study's three picks, because the
+  held-back cases are the same.
+- **Refused**, in one sentence (exit 2): a run that has not ended, a bake-off,
+  a campaign's run, a run per kind of case, a code study, a run whose starting
+  point has no full-case results, and a goal file that cannot be read.
 
 ### Code studies
 

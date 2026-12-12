@@ -67,7 +67,8 @@ from evolvekit.stopping import STOP_REQUEST
 
 __all__ = ["active_run", "branch_of", "can_continue", "can_resume", "continue_run", "download", "earlier_use",
            "latest_run", "launch_queued",
-           "check_refs", "next_study", "phase", "report_html", "results", "resume_final_check", "run_alive", "run_line",
+           "check_refs", "next_study", "phase", "report_html", "results", "resume_final_check", "run_alive",
+           "run_folder", "run_line",
            "running", "runs",
            "start", "state_line", "status", "stop"]
 
@@ -172,7 +173,9 @@ def _run_dirs(root: Path) -> list[Path]:
     return sorted(found, key=lambda p: (started(p), p.name))
 
 
-def _run_dir(root: Path, run: str) -> Path:
+def run_folder(root: Path, run: str) -> Path:
+    """The folder of the study's run `run`: the one check of a run's name. An
+    `AppError` (404) when there is no such run."""
     if not isinstance(run, str) or not _RUN.match(run) or not (root / "runs" / run).is_dir():
         raise AppError(f"there is no run {run!r} in this study", 404)
     return root / "runs" / run
@@ -518,7 +521,7 @@ def continue_run(home: Any, root: Path, run: str, hours: float | None = None) ->
     """A finished run searched on for `hours` more (the study's hours when not
     said), then checked again (`job.py --continue --hours H`). Launched at
     once, so not while any study's run has the computer."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is already running", 409)
     if is_per_group(run_dir):
@@ -650,7 +653,7 @@ def start(home: Any, root: Path, *, resume: str | None = None, bakeoff: list[str
     if bakeoff is not None:
         return _start_bakeoff(home, root, bakeoff)
     if resume is not None:
-        run_dir = _run_dir(root, resume)
+        run_dir = run_folder(root, resume)
         if not can_resume(run_dir, phase(run_dir)):
             raise AppError("this run cannot be continued: start the study again", 409)
         with _launch_guard:
@@ -737,7 +740,7 @@ def launch_queued(home: Any) -> str | None:
 
 
 def stop(root: Path, run: str) -> dict[str, Any]:
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     state = phase(run_dir).get("phase")
     if state == "queued":
         # It never started: nothing to keep. The dequeue claims the run as a
@@ -761,7 +764,7 @@ def stop(root: Path, run: str) -> dict[str, Any]:
 
 
 def resume_final_check(home: Any, root: Path, run: str, seeds: int | None = None) -> dict[str, Any]:
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     if running(root):
         raise AppError("the study is running", 409)
     job = phase(run_dir)
@@ -1028,7 +1031,7 @@ def status(root: Path, run: str, document_of: DocumentOf, *, now: datetime | Non
     from one group's folder (`group`, else the current one while it runs,
     else the first: `_group_folder`), with the run's own phase, a `group`
     (`_group_words`), and no check again, resume or continuation (D37)."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     job = phase(run_dir)
     from evolvekit.app.progress import process_gone
 
@@ -1534,7 +1537,7 @@ def results(root: Path, run: str, document_of: DocumentOf, group: str | None = N
     first: `_group_folder`), with `per_group`: the group shown, the run's
     order, its own decision, line, advice and rule, and each group's name,
     cases, decision and line (the verdict document's)."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     job = phase(run_dir)
     if not is_per_group(run_dir, job):
         return _results_at(root, run, run_dir, job, document_of)
@@ -1802,7 +1805,7 @@ def download(root: Path, run: str, export: str, document_of: DocumentOf,
     (`combinations.to_csv`), of a live run too, and of a per-group run's group,
     whose name the file then carries, as one combination's settings file does.
     `settings_json` is the best's, or the one of `combination`."""
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     slug = root.name
     if export == "combinations":
         from evolvekit.app import combinations  # it reads runs through this module
@@ -2555,7 +2558,7 @@ def next_study(home: Any, root: Path, run: str, name: str = "") -> str:
 
     from evolvekit.status import build_status
 
-    run_dir = _run_dir(root, run)
+    run_dir = run_folder(root, run)
     study = load_study(root)
     _, best = _seed_and_best(run_dir, build_status(run_dir))
     if best is None:

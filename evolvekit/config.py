@@ -24,6 +24,7 @@ __all__ = [
     "ConfigError",
     "DEFAULT_SIGNATURE_DIGITS",
     "DEFAULT_SIGNATURE_IGNORE",
+    "reserved_kpi",
     "Config",
     "ProblemConfig",
     "TreeConfig",
@@ -180,6 +181,15 @@ DEFAULT_SIGNATURE_IGNORE: tuple[str, ...] = (
 How long a candidate took and how big its block is are not part of what it
 *did* -- and a re-expression of the parent usually differs in exactly those
 two numbers and in nothing else."""
+
+RESERVED_KPIS = ("guardrail_violation", "solve_s", *DEFAULT_SIGNATURE_IGNORE)
+RESERVED_KPI_SUFFIXES = ("_raw", "_per_instance", "_pct_of_baseline")
+
+
+def reserved_kpi(name: str) -> bool:
+    """Whether `name` is one the engine or a harness's runner gives a meaning of
+    its own, so that no kept measure (`evaluate.kept_kpis`) can have it."""
+    return name in RESERVED_KPIS or name.endswith(RESERVED_KPI_SUFFIXES)
 
 
 # --------------------------------------------------------------------------
@@ -1101,6 +1111,9 @@ class EvaluateConfig:
     signature_ignore: tuple[str, ...] = DEFAULT_SIGNATURE_IGNORE
     """The behaviour signature: which KPIs it is built from and how precisely.
     See `evolvekit/evaluate/signature.py`."""
+    kept_kpis: tuple[str, ...] = ()
+    """Measures recorded on every run; never scored, gated, compared or shown
+    to a model. A run that lacks one does not fail."""
     cache: bool = True
     """Keep every successful evaluator run under `work/cache/` and look an
     identical one up instead of running it again (`evaluate/cache.py`). Off for
@@ -1138,6 +1151,7 @@ class EvaluateConfig:
                 "holdout_veto",
                 "signature_digits",
                 "signature_ignore",
+                "kept_kpis",
                 "cache",
                 "gates",
             },
@@ -1216,19 +1230,43 @@ class EvaluateConfig:
                     f"evaluate.stages[{i}].promote.adapt: the next stage ({stages[i + 1].id}) is not a "
                     "command stage, so it gives no score to check this stage's ranking against"
                 )
+        penalties = tuple(
+            PenaltyConfig.parse(p, i)
+            for i, p in enumerate(
+                _as_list(data.get("penalties"), "evaluate.penalties")
+            )
+        )
+        gates = tuple(
+            GateConfig.parse(g, i)
+            for i, g in enumerate(_as_list(data.get("gates"), "evaluate.gates"))
+        )
+        kept_kpis = tuple(
+            _as_str(v, f"evaluate.kept_kpis[{i}]")
+            for i, v in enumerate(_as_list(data.get("kept_kpis"), "evaluate.kept_kpis"))
+        )
+        read = {
+            score.objective,
+            *score.weights,
+            *(level.kpi for level in score.levels),
+            *(penalty.kpi for penalty in penalties),
+            *(gate.kpi for gate in gates),
+        }
+        for i, name in enumerate(kept_kpis):
+            if name in read:
+                raise ConfigError(
+                    f"evaluate.kept_kpis[{i}]: {name!r} is scored or gated; a kept measure is only "
+                    "recorded, so leave it out of the list"
+                )
+            if reserved_kpi(name):
+                raise ConfigError(
+                    f"evaluate.kept_kpis[{i}]: {name!r} is a name evolvekit gives a meaning of its own; "
+                    "leave it out of the list"
+                )
         return EvaluateConfig(
             stages=stages,
             score=score,
-            penalties=tuple(
-                PenaltyConfig.parse(p, i)
-                for i, p in enumerate(
-                    _as_list(data.get("penalties"), "evaluate.penalties")
-                )
-            ),
-            gates=tuple(
-                GateConfig.parse(g, i)
-                for i, g in enumerate(_as_list(data.get("gates"), "evaluate.gates"))
-            ),
+            penalties=penalties,
+            gates=gates,
             failure_score=_as_float(
                 data.get("failure_score", -1000.0), "evaluate.failure_score"
             ),
@@ -1241,6 +1279,7 @@ class EvaluateConfig:
                 minimum=1,
             ),
             signature_ignore=signature_ignore,
+            kept_kpis=tuple(dict.fromkeys(kept_kpis)),
         )
 
 
@@ -1735,7 +1774,7 @@ PARAMETER_AXES = 2
 
 
 def _default_parameter_axes(config: "Config") -> "Config":
-    """`search.archive.descriptors` against `problem.parameters`.
+    """`search.archive.descriptors` against `problem.parameters` and `evaluate.kept_kpis`.
 
     Given: every `param` axis must name a declared parameter. Not given, with a
     declared space: the first two parameters (one when there is one), 4 fixed
@@ -1748,6 +1787,11 @@ def _default_parameter_axes(config: "Config") -> "Config":
     if archive.descriptors_given:
         for index, axis in enumerate(archive.descriptors):
             if axis.param is None:
+                if axis.kpi in config.evaluate.kept_kpis:
+                    raise ConfigError(
+                        f"search.archive.descriptors[{index}].kpi: {axis.kpi!r} is in evaluate.kept_kpis; "
+                        "a kept measure is only recorded, so it cannot shape the search"
+                    )
                 continue
             path = f"search.archive.descriptors[{index}].param"
             if space is None:

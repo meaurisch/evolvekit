@@ -60,7 +60,7 @@ from pathlib import Path
 from statistics import fmean, variance
 from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
 
-from evolvekit.evaluate.signature import round_significant
+from evolvekit.evaluate.signature import kept_names, round_significant
 from evolvekit.ledger import _atomic_write
 
 if TYPE_CHECKING:  # annotations only: this module stays a leaf
@@ -594,6 +594,17 @@ class Noise:
         value = self._kpi_pool(key, kpi).across()
         return math.sqrt(value) if value is not None else 0.0
 
+    def calibration(self, key: str, kpi: str) -> tuple[float, int, list[float]] | None:
+        """What the seed's extra runs alone say of `kpi`, whatever the stage's
+        repeatability: the sd of one run of the stage-level value, its degrees
+        of freedom, and the runs' values; `None` when they were not made."""
+        entry = self._stages.get(key, {}).get("kpis", {}).get(kpi, {})
+        across = entry.get("across", {}).get(CALIBRATION_ID)
+        if across is None or across["runs"] < 2:
+            return None
+        values = entry["runs"].get(CALIBRATION_ID, {}).get("values", [])
+        return math.sqrt(across["var"]), across["runs"] - 1, list(values)
+
     def vector_sd(self, key: str, vector_key: str, index: int) -> float | None:
         """`sd` for one element of a vector KPI, in that vector's units;
         `None` when nothing is known about that element."""
@@ -1001,13 +1012,15 @@ def record_check(
     objective: str,
     digits: int,
     ignore: Iterable[str] = (),
+    kept: Iterable[str] = (),
 ) -> Check | None:
     """Compare the seed's first run on seed 0 (`first`, its outcome at
     `stage`) with the repeat (`extra`, the outcome of `check_seeds(stage)` on
     `check_stage(stage, first)`), and record what that says in `noise`.
 
     Repeatable iff every KPI the repeat reported (but `ignore`d ones, which
-    are not about behaviour: a run time) equals the first run's after
+    are not about behaviour: a run time, and `kept` ones, which nothing
+    compares; their noise is calibrated with the others') equals the first run's after
     `round_significant(·, digits)`; set on `key` and `key/private` (the same
     command). At `seeds: 1` the three runs -- first, repeat, seed 1 --
     calibrate `key` (`Noise.calibrate`). `None`, and nothing recorded, when
@@ -1017,7 +1030,8 @@ def record_check(
         return None
     j0, e0 = first.seed_list.index(0), extra.seed_list.index(0)
     index = _median_index(stage, first)
-    skip = set(ignore)
+    dropped = kept_names(kept)
+    skip = set(ignore) | dropped
     names = list(first.instance_names)
     m = len(names) if index is not None else 1
 
@@ -1050,6 +1064,8 @@ def record_check(
         # An evaluator's own lists on a stage without instances are part of
         # what it does, as in the behaviour signature.
         for name, rows in extra.seed_vectors.items():
+            if name in dropped:
+                continue
             base_rows = first.seed_vectors.get(name)
             if not base_rows or len(base_rows) <= j0 or len(rows) <= e0 or len(rows[e0]) != len(base_rows[j0]):
                 continue

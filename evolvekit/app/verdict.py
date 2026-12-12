@@ -1412,7 +1412,7 @@ def build_verdict(root: Path, run: str | None = None) -> dict[str, Any]:
     run = run or jobs.latest_run(root)
     if run is None:
         raise AppError("the study has no run yet", 404)
-    run_dir = jobs._run_dir(root, run)
+    run_dir = jobs.run_folder(root, run)
     study, harness = run_study_of(root, run_dir), load_harness(root / "harness")
     job = jobs.phase(run_dir)
     if is_per_group(run_dir, job):

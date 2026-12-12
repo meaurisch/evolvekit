@@ -527,6 +527,13 @@ def build_parser() -> argparse.ArgumentParser:
     form = s_report.add_mutually_exclusive_group()
     form.add_argument("--markdown", action="store_true", help="the report as Markdown")
     form.add_argument("--json", action="store_true", help="the verdict document (the default)")
+    s_rerank = study.add_parser("rerank", help="rank a finished run's combinations again under another goal; runs nothing")
+    s_rerank.add_argument("slug", help="the study's name in the library home")
+    s_rerank.add_argument("--goal", required=True, metavar="FILE",
+                          help="a YAML file with the goal (measures or levels) and, when they change, the limits")
+    s_rerank.add_argument("--run", help="a run's id (default: the latest)")
+    s_rerank.add_argument("--home", help=home_help)
+    s_rerank.add_argument("--json", action="store_true", help="print the trade-off document and nothing else")
     s_export = study.add_parser("export", help="a code study's result as a file: --diff writes the best combination's patch")
     s_export.add_argument("slug", help="the study's name in the library home")
     s_export.add_argument("--diff", action="store_true", help="the best combination's change, as runs/<id>/best.patch")
@@ -1447,6 +1454,25 @@ def _verdict_command(command: str, args: argparse.Namespace) -> int:
     return 0
 
 
+def _rerank_command(args: argparse.Namespace) -> int:
+    """`study rerank`: the trade-off document of a run under the goal of a file."""
+    from evolvekit.harness import rerank
+
+    root = _home(args).study_root(args.slug)
+    try:
+        run = _run_of(root, args.run)
+    except AppError as exc:
+        raise HarnessError(str(exc)) from None
+    path, document = rerank.rerank(root, run, Path(args.goal))
+    if args.json:
+        print(json.dumps(document))
+        return 0
+    for line in rerank.words(document):
+        print(line)
+    print(f"written to {path}")
+    return 0
+
+
 def _change_command(command: str, args: argparse.Namespace) -> int:
     """`study export --diff` and `study pr` (design §5.6): a code study's best change as a
     patch, or as a branch, a push and a PR -- the last two only with `--yes`. A refusal
@@ -1515,7 +1541,7 @@ def _wait(home, slug: str, timeout: float | None, as_json: bool, args: argparse.
         if (scheduler.read_campaign(root) or {}).get("state") == "armed":
             return _wait_campaign(home, slug, root, study, timeout, as_json, args)
     run = _run_of(root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+    run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     deadline = None if timeout is None else time.monotonic() + timeout
     said = None
     try:
@@ -1572,7 +1598,7 @@ def _watch(home, slug: str, every: float, as_json: bool) -> int:
 
     root, study, _ = home.load(slug)
     run = _run_of(root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the one check of a run's name
+    run_dir = jobs.run_folder(root, run)  # the one check of a run's name
     said = None
     try:
         while True:
@@ -1719,7 +1745,7 @@ def _wait_campaign(home, slug: str, root: Path, study, timeout: float | None, as
         print(f"stopped waiting; the campaign of {slug} goes on", file=sys.stderr)
         return 130
     run = scheduler.campaign_run(root)  # the campaign's own: a new campaign's, not the last one's
-    job = jobs.phase(jobs._run_dir(root, run)) if run else {}  # noqa: SLF001 - the one check of a run's name
+    job = jobs.phase(jobs.run_folder(root, run)) if run else {}  # the one check of a run's name
     state = job.get("phase")
     campaign = scheduler.campaign_state(root, study, now=scheduler.clock_of(home).now())
     if campaign is None:  # the schedule was taken out while it waited: the tick paused the campaign
@@ -1804,7 +1830,7 @@ def _study_run_command(command: str, args: argparse.Namespace) -> int:
             document["campaign"] = campaign
         print(json.dumps(document))
     else:
-        card = (jobs.run_line(root, study, jobs._run_dir(root, args.run), build_status) if args.run  # noqa: SLF001
+        card = (jobs.run_line(root, study, jobs.run_folder(root, args.run), build_status) if args.run
                 else jobs.state_line(root, study, build_status))
         print(card["line"])
         if campaign is not None and card.get("kind") != "campaign":
@@ -1914,6 +1940,8 @@ def cmd_study(args: argparse.Namespace) -> int:
         return _study_run_command(command, args)
     if command in ("verdict", "report"):
         return _verdict_command(command, args)
+    if command == "rerank":
+        return _rerank_command(args)
     if command in ("export", "pr"):
         return _change_command(command, args)
     if command == "open":

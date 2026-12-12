@@ -14,7 +14,8 @@ import statistics
 
 import pytest
 
-from evolvekit.evaluate.noise import CALIBRATION_ID, Noise
+from evolvekit.config import StageConfig
+from evolvekit.evaluate.noise import CALIBRATION_ID, Noise, record_check
 from evolvekit.evaluate.types import StageOutcome
 
 
@@ -865,3 +866,34 @@ def test_a_noisy_run_hands_its_noise_to_the_stop_policy_and_the_archive_and_stat
     resumed.resume()
     _noise_is_handed_over(resumed, config)
     assert resumed.stop_policy.noise_sd == driver.stop_policy.noise_sd, "the estimate is read back"
+
+
+# -- kept measures (`evaluate.kept_kpis`) ------------------------------------------
+
+
+def _kept_check(kept):
+    stage = StageConfig(id="full", kind="command", command="x {seed}", seeds=1)
+    first = StageOutcome(stage_id="full", ok=True, kpis={"cost": 5.0, "speed": 1.0},
+                         seed_runs={"cost": [5.0], "speed": [1.0]}, seed_list=(0,),
+                         vector_kpis={"speed_per_instance": [1.0]}, seed_vectors={"speed_per_instance": [[1.0]]})
+    extra = StageOutcome(stage_id="full", ok=True, kpis={"cost": 5.0, "speed": 2.0},
+                         seed_runs={"cost": [5.0, 6.0], "speed": [2.0, 3.0]}, seed_list=(0, 1),
+                         vector_kpis={"speed_per_instance": [2.0]},
+                         seed_vectors={"speed_per_instance": [[2.0], [3.0]]})
+    noise = Noise()
+    return noise, record_check(noise, "full", stage, first, extra, objective="cost", digits=9, kept=kept)
+
+
+def test_a_kept_measure_has_no_say_in_whether_a_stage_repeats_itself():
+    _, check = _kept_check(())
+    assert check is not None and not check.repeatable
+    noise, check = _kept_check(("speed",))
+    assert check is not None and check.repeatable and noise.repeatable("full")
+    assert noise.sd_across("full", "speed") == pytest.approx(1.0), "its noise is measured all the same"
+
+
+def test_a_kept_measure_alone_is_nothing_to_compare():
+    stage = StageConfig(id="full", kind="command", command="x {seed}", seeds=1)
+    first = StageOutcome(stage_id="full", ok=True, seed_runs={"speed": [1.0]}, seed_list=(0,))
+    extra = StageOutcome(stage_id="full", ok=True, seed_runs={"speed": [1.0, 1.0]}, seed_list=(0, 1))
+    assert record_check(Noise(), "full", stage, first, extra, objective="cost", digits=9, kept=("speed",)) is None
