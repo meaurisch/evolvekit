@@ -19,7 +19,7 @@ entra = ["azure-identity>=1.27.1"]
 # CI should not turn red without a code change. Raise the bound on purpose.
 # optuna is for benchmarks/search_quality only (the search it is compared
 # with) and its tests; evolvekit itself never imports it.
-dev = ["pytest>=9.2.0", "ruff>=0.17.5,<0.18", "optuna>=5.1.0"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.6,<0.18", "optuna>=5.1.0"]
 # The PyVRP configuration-search example only. The core suite never imports
 # pyvrp: tests/test_pyvrp_example.py is skipped when it is absent.
 pyvrp = ["pyvrp>=0.14.1"]
