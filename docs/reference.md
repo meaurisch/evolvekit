@@ -88,7 +88,7 @@ live run is built from:
 
   | `type` | When | Carries |
   |---|---|---|
-  | `run_started` | once per session, after resume | what the run *is*: objective and direction, the stages with their timeouts and seeds, the caps and stop rules, `first_generation`, `generations_planned`, `resumed`, the config path; of a run that trades measures, and of no other, `measures` (each `kpi`, `direction`, `positive`, `says`, `at_worst`; the identity a resumed run is checked against has them without `says`). A run directory describes itself; no config file is needed to read it. |
+  | `run_started` | once per session, after resume | what the run *is*: objective and direction, the stages with their timeouts and seeds, the caps and stop rules, `first_generation`, `generations_planned`, `resumed`, the config path; of a run that trades measures, and of no other, `measures` (each `kpi`, `direction`, `positive`, `says`, `unit`, `at_worst`; the identity a resumed run is checked against has them without `says` and `unit`). A run directory describes itself; no config file is needed to read it. |
   | `generation_started` / `generation_finished` | around each generation, the seed's included | `children_planned` and `plateau` (whether the generation was planned on a plateau; a resumed run reads it back to space its big steps, and an event from before it was recorded falls back to replaying the stop policy); then `duration_s`, `children`, `rejected`, `best_id`, `best_fitness`, `spent_usd`, and the stop policy after the generation: `flat_generations` (generations without an improvement, what `status`'s `stop.patience` limit shows) and `stop_epsilon` (the epsilon in force); and what a study re-plans from: `round_best` (the best's fitness as the generation measured it, before a re-evaluation pooled it; `best_fitness` is after), `breed_s` (the wall seconds of writing the generation's children, 0 for the seed and for children adopted from `pending.json`), `adopted` (`true` when the generation's children were adopted from `pending.json`, written by an earlier session: `replan` leaves it out of the AI's seconds per child), `noise_sd` (the noise sd the stop policy judged it with), `tpe_ratio` (the largest log density ratio among the generation's TPE proposals, `null` without one; recorded, not read), `big_steps` (its children planned as big steps: what a settled search waits for under `stop.min_big_steps`) and `breadth_at_ceiling` (whether `adaptive_children` ended the generation at its `max`; `null` without it). An event from before these fields reads as a generation with no writing time and no noise, its best `best_fitness`. In [a run that trades measures](#a-run-that-trades-measures) `best_id`, `best_fitness`, `round_best` and `stop_epsilon` are `null`, and it has `balance_round`, `curve_changed` and `curve` |
   | `candidate_bred` | one per child | `operator`, `parent_id`, `attempts`, `ok`, and the `novelty` verdict and `reason` when it was refused |
   | `eval_started` / `eval_finished` | around every evaluator run — one pair per seed, hold-out runs included | `candidate_id`, `stage`, `seed`, `private`, `timeout_s` — and on a [per-instance stage](#one-run-per-instance-instances-workers-retries) `instance` and `attempt`; then `ok`, `duration_s`, `kpis`, `argv`, `host_busy` (how busy the whole machine was meanwhile), `cached`, and the log paths relative to the run directory. A failure adds `failure`, `stderr_tail` and `stdout_tail`. |
@@ -190,7 +190,9 @@ progress.tradeoff: {available, why,
   before it had), when the starting point breaks a limit of the study, and while
   the balances are not on record or cannot be read;
 * `measures`: `compared` is `log` (as a percentage; `unit` is then `%`) or
-  `absolute` (as a difference; `unit` is empty, the measure's own), fixed per
+  `absolute` (as a difference in the measure's own `unit`, as
+  `tradeoff.json`'s `goal.measures` words it; empty when the measure has none,
+  and in a run started before the run's description carried it), fixed per
   measure by the starting point;
 * `curve` and `ids`: the combinations on the curve, the starting point among
   them while it is. They are judged as the search and `tradeoff.json` judge
@@ -980,6 +982,7 @@ the noise. A study writes this with [`goal.measures`](#a-study-from-the-command-
 | `direction` | `maximize` or `minimize`; there is no default |
 | `positive` | default `false`; `true`: its value is above 0 by its nature, and a gain on it is a ratio, `log(value / seed's)`, shown in percent. Otherwise, or when the seed's value on the full cases is 0 or below, a gain is a difference in the measure's units. One unit per measure for the whole run, decided by the seed |
 | `says` | the words for people (`status`, the log, the limit's sentence); default: the KPI's name. Changing them on resume is no change of problem |
+| `unit` | the measure's own unit, words for people too: a gain in its own units is said in it (`progress.tradeoff.measures[].unit`, `study status`); default: none. A study compiles it from its measure's `unit`. Changing it on resume is no change of problem |
 | `at_worst` | default: no limit. `{value, relative}`: the most a candidate may lose on this measure against the seed. With `relative` (default `false`) the `value` is a share of the seed's (0.2 is 20 %); otherwise it is in the measure's units. It must be above 0; a share of 1 or more on a `positive` measure to maximise limits nothing. Changing it on resume is a change of problem |
 
 **A round's score.** Every round has a balance, weights `w` of at least 0.05 that sum to 1, and
@@ -2953,7 +2956,27 @@ stops `wait` and `watch`, never the run.
   held-back cases (only while no pick of the run is finished), how many rounds the
   search ran and how it ended, and how many combinations broke a limit. Once a
   pick of the run is checked ([below](#picks-of-a-trade-off)), `final` is its
-  standing pick and the run has that point's exports. It is written whenever a search ends, also one that
+  standing pick and the run has that point's exports. The app serves it, as
+  written, at `GET /api/studies/<slug>/tradeoff` (`?run=`, and `?goal=` for a
+  re-ranked one) whenever it is on disk, with the study's picks now (`picks`,
+  as the verdict document has them), each point's and the start's number in the
+  Combinations table (`n`), the run's re-ranked documents (`others`), whether a
+  point can be picked now and why not (`can_pick`, `why_not`; never from a
+  re-ranked one) and `served` (`run`, `goal`, `written`, `searching`: true only
+  while a search after the run's search ended is launched, before it begins);
+  `picks` is `null` when `picks.json` cannot be read or the run trades no
+  measures (a re-rank of a one-measure run). Without one it answers in one
+  sentence why ([app.md](app.md#for-developers)). While a pick is checked the
+  file stays; a run that searches again (more time, a resume) removes it when
+  that search begins, so the tab says "The trade-off is drawn when the search
+  ends." again until it ends. The
+  study page's Trade-off tab offers *Pick this point* where `can_pick` is true
+  (a point with full-case data, no limit broken, a gain of every measure, not the
+  starting point), and says `why_not` above its table otherwise; its panel shows
+  the plan of `GET …/pick` and sends the roles a person changed to `POST …/pick`.
+  In the Combinations table (`GET …/combinations`) each combination with a
+  finished pick of the run has `checked`, the decision of its latest pick (by its
+  `n`). `tradeoff.json` is written whenever a search ends, also one that
   was stopped, resumed or given more time, but not when it was aborted, its
   starting point has no full-case results or nothing but the starting point ran;
   a search that goes on first removes the one of its earlier end. A document that
@@ -3326,11 +3349,54 @@ before a point is picked. Nothing is spent or written.
   `can_pick` (whether a point of it can be picked now), and `can_check` while a pick
   of it is not finished; a finished card has `picks_left` and, once one is checked,
   `pick`. `results`' `final` has `roles`, `pick` and `picks`; a side of `compare`
-  whose answer is a pick's check also has `final.chance_words`, `numbers_from` and
-  `failed_more`. The Study and Compare pages caption a pick's chance with
+  whose answer is a pick's check (by `numbers_from.role` or `pick`) also has
+  `final.chance_words`, `numbers_from`, `failed_more`, `pick` and `picks`, the
+  verdict's. The Study and Compare pages caption a pick's chance with
   `chance_words` ("Smallest chance among the judged measures: 98.9 %"), never with
-  a one-measure check's 95 % words. The time such a run
+  a one-measure check's 95 % words, and Compare heads such a side with the pick's
+  place and its decision ("Pick 2 of 3: Use"; "The pick: Use" when `picks` cannot
+  say its place), never one measure's figure. The time such a run
   took is its search plus the active seconds of its picks' checks.
+
+#### On the Study page: the Trade-off tab
+
+In the app a person sees the curve and picks on the Study page's **Trade-off**
+tab, of a study whose goal trades two or three measures (`goal.measures`) or has
+two or more goals in order of importance ([app.md](app.md#trade-off)).
+It draws the run's trade-off document as `GET /api/studies/<slug>/tradeoff`
+serves it and calculates nothing: on top the curve's sentence, "Each point is a
+combination no other beats on every measure. Moving along it trades one measure
+for another.", and the document's `notes`; one chart of the points, two
+measures across and up (with three, a switch picks the two and the third is the
+dots' colour), the starting point among them as "Starting point"; a table of
+the points on the curve, each measure in percent against the starting point as
+the search found it (not checked), the suggested ones with their `why`, the
+points off the curve on request and those without full-case data apart; and,
+per point, its picks of this run with their decisions ("pick 2: Use"). A point
+is picked from its row, its card on a phone or its dot ("Pick this point"):
+only where the served `can_pick` is `true`, never the starting point, a point
+without full-case data, one that broke a limit nor one without a gain of every
+measure; otherwise the tab says `why_not` as the server
+words it. The panel under the table shows what `study pick --show` shows
+(`GET …/pick`: "Pick 1 of 3: …", the roles pre-filled, what each measure may
+lose; where the points carry measures the goal does not trade, "The check
+judges only these measures; … not part of it.") and *Check this pick on the
+held-back cases* starts its check (`POST
+…/pick`); a refusal, another session's pick among them, is said in the server's
+sentence and the tab redraws with the ledger's picks. A re-ranked document
+(`study rerank`, `tradeoff.<goal>.json`) can be shown from the tab's *Goal*
+list, read-only: "A pick is checked under the study's own goal; to pick under
+this one, use evolvekit study pick --goal FILE." While no document is written
+(the search runs, or runs again after more time or a resume; the run was
+stopped before its search ended; the file is torn; an older run; a run of goals
+in order not searched as a trade-off, with the reason) the tab says why in one
+sentence; while a pick is checked the curve stays. Where the points carry a
+measure the goal does not trade, the table's first line says "The curve is on
+…; … shown, not traded.". On Compare, a side whose check
+is a pick heads with its place and decision ("Pick 2 of 3: Use"); a pick's range
+is of the measure it is read on (`numbers_from.kpi`), so two sides not read on
+the same measure are not ranked by their ranges: Compare says each side's answer
+and "Each pick is read on its own measure: read each side below."
 
 #### The level of a pick
 

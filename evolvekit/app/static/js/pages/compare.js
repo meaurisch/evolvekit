@@ -17,13 +17,17 @@
     if (!checked(s)) {
       return [kind, (s.improvement_pct != null ? EK.capital(EK.better(s.improvement_pct)) : "A number") + ", not checked", "On its own study cases"];
     }
+    // A pick's check, as `verdict.is_pick` knows it: by `numbers_from.role` or by the pick it checks, never by `measures`.
+    var pick = EK.isPick(f) || f.pick != null;
     // No run told the change from today's: the verdict's own line, and no figure.
-    if (f.state === "same") return [kind, f.line, EK.keepWords({ what: s.what }) + "."];
-    var w = EK.answerWords({ decision: f.decision, mean: f.mean, ci95: f.ci95, chance: f.chance, what: s.what, goal: s.goal });
+    if (f.state === "same") return pick ? [kind, EK.pickHead(f), f.line] : [kind, f.line, EK.keepWords({ what: s.what }) + "."];
+    // A pick is judged on several measures: its head is its own words, never one measure's figure.
+    var head = pick ? EK.pickHead(f)
+      : EK.answerWords({ decision: f.decision, mean: f.mean, ci95: f.ci95, chance: f.chance, what: s.what, goal: s.goal }).head;
     // A pick's chance in the server's own words (`chance_words`, at its comparison's own level), never the 95 % rule's.
-    var chance = EK.isPick(f) ? EK.pickChance(f) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
+    var chance = pick ? EK.pickChance(f) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
     var sub = chance + (f.n ? (chance ? " · " : "") + EK.plural(f.n, "held-back case") : "");
-    return [kind, w.head, sub];
+    return [kind, head, sub];
   }
   function overlap(a, b) { return a && b && a[0] <= b[1] && b[0] <= a[1]; }
   /** A side's range -- the 90 % range, or a run written before A1's own 95 % range -- the band and its
@@ -54,11 +58,17 @@
     if (!checked(A) && checked(B)) return ["Compare · one side unchecked", "Only B has a final check", (A.goal || {}).tradeoff ? "No point of A’s trade-off has been checked." : "A’s number may not hold on new cases."];
     if (!checked(A) && !checked(B)) return ["Compare · not checked", "Neither has a final check", (A.goal || {}).tradeoff && (B.goal || {}).tradeoff ? "No point of either trade-off has been checked."
       : (A.goal || {}).tradeoff || (B.goal || {}).tradeoff ? "The other number is on its own cases." : "Both numbers are on their own cases."];
+    var says = "A says " + (ka === "use" ? "use it" : ka) + ", B says " + (kb === "use" ? "use it" : kb);
+    // A pick's range is of the measure it is read on (`numbers_from.kpi`): two ranges on different measures (or on one
+    // not said) are not put against each other.
+    var fA = A.final || {}, fB = B.final || {}, kpiA = (fA.numbers_from || {}).kpi, kpiB = (fB.numbers_from || {}).kpi;
+    if ((EK.isPick(fA) || fA.pick != null || EK.isPick(fB) || fB.pick != null) && (!kpiA || !kpiB || kpiA !== kpiB))
+      return ["Compare · same goal", says, "Each pick is read on its own measure: read each side below."];
     var both = ka === kb ? (ka === "use" ? "both say use it" : ka === "keep" ? "both say keep" : "both say the same") : null;
     var ra = EK.shownRange(A.final), rb = EK.shownRange(B.final), fa = ra && ra.slice(1, 3), fb = rb && rb.slice(1, 3);
     if (both && overlap(fa, fb)) return ["Compare · same goal", "About the same: " + both, "Their ranges overlap."];
     if (fa && fb && !overlap(fa, fb)) return ["Compare · same goal", (fa[0] > fb[1] ? "A" : "B") + " did better", "Their ranges do not overlap."];
-    return ["Compare · same goal", "A says " + (ka === "use" ? "use it" : ka) + ", B says " + (kb === "use" ? "use it" : kb), "Read each range below."];
+    return ["Compare · same goal", says, "Read each range below."];
   }
 
   /** The goal and its way; a trade-off's measures each have their own. */

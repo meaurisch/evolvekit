@@ -474,7 +474,7 @@
   /** Every part of the tab that a poll may change. */
   function parts() {
     var t = own(), d = rowsDoc(), phone = EK.isPhone(), list = T.rows(d, t, study()), all = allColumns(), sort = sorted(), goal = T.goalOf(d) || {}, none = noRows();
-    var words = T.sortWords(d, sort, { code: S.isCode(), rows: list }).replace(/, best first(?=,|$)/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live && S.isLive(), waits: S.unread(), href: rowHref };
+    var words = T.sortWords(d, sort, { code: S.isCode(), rows: list }).replace(/, best first(?=,|$)/, ""), drawn = { picks: picks(), onlyChanges: t.onlyChanges, direction: goal.direction, scale: barScale(d.rows), live: !!d.live && S.isLive(), waits: S.unread(), href: rowHref, pickOf: S.pickNameOf };
     var of = phone ? cards(list, all, words, drawn) : table(list, all, sort, words, drawn), why = reasons();
     return { phone: phone, none: none, table: of.table, columns: columnsWords(all), sort: sortButton(),
       slots: { "combo-all": String(EK.infoButton(NOTE, "What All counts", noteOpen())), "combo-all-note": noteOpen() ? String(EK.infoText(NOTE, allWords())) : "",

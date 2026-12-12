@@ -357,6 +357,8 @@ def compile_study(
             entry: dict[str, Any] = {
                 "kpi": measure.kpi, "direction": "maximize" if measure.direction == "higher" else "minimize",
                 "positive": bool(said["positive"]), "says": said["says"],
+                # its own unit, for the words of a gain in it (`progress.tradeoff`), as `tradeoff.json` says it
+                **({"unit": said["unit"]} if said.get("unit") else {}),
             }
             within = parse_within(measure.at_worst)
             if within is not None:

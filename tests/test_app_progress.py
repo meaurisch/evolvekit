@@ -316,6 +316,19 @@ def test_a_trade_off_whose_search_picks_its_first_point_plans_that_check_as_its_
     assert not [s for s in status["timeline"] if s.get("check")] and status["eta"]["at_s"] == 2640
 
 
+@pytest.mark.parametrize("pick, planned", [("bend", True), ("levels", True), ("wait", False), ("", False)])
+def test_a_starting_trade_off_s_timeline_plans_the_check_its_strip_says(scene, pick, planned):
+    """Task 4 of plan v2-1d: the Study strip's starting line ("Then the search, 4 rounds, and the final check") reads the
+    timeline's planned check. A starting run whose search picks its first point itself has it before it wrote anything;
+    one that waits for a pick has none."""
+    trading(scene, pick)
+    for name in ("events.jsonl", "runs.jsonl"):
+        (scene.run_dir / name).unlink()
+    scene.job(phase="starting")
+    checks = [s for s in scene.status(1)["timeline"] if s.get("check")]
+    assert [s["state"] for s in checks] == (["planned"] if planned else [])
+
+
 def test_a_resumed_runs_timeline_is_in_active_seconds(scene):
     """Continued a day later: no second between the sessions counts."""
     scene.round_2()

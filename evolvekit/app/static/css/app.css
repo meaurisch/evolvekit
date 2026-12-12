@@ -1234,6 +1234,59 @@ td.is-changed span { display: inline-block; max-width: 100%; padding: 0 6px; fon
 .changed-table th { font: var(--type-label); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); border-top: 0; }
 .changed-table .new { font-weight: 700; }
 .changed-table tr.is-picked td { background: color-mix(in srgb, var(--accent-band) 45%, var(--surface-page)); }
+
+/* The Trade-off tab: the sentence, the chart of two measures (a third as colour), the table of its points. */
+.tc-sentence { margin: 0 0 4px; max-width: 72ch; }
+.tc-notes { margin: 0 0 12px; padding-left: 18px; }
+.tc-goal { display: inline-flex; gap: 8px; align-items: center; margin: 4px 0 12px; }
+.tc-goal .input { width: auto; min-height: 36px; }
+.tc-why { margin: 0 0 12px; }
+.tc-axes { margin-bottom: 8px; }
+.tradeoff-chart { height: auto; }
+.tradeoff-chart text { font-family: var(--mono); }
+.tc-curve { fill: none; stroke: var(--accent-line); stroke-width: 2.5; stroke-linejoin: round; }
+.tc-dot { fill: var(--ink-1); }
+[data-shade="dark"] .tc-dot { fill: var(--ink-2); }
+.tc-dot.is-off { opacity: .4; }
+.tc-dot.tc-c0 { fill: var(--surface-page); stroke: var(--ink-2); stroke-width: 1.4; }
+.tc-dot.tc-c1, .tc-dot.tc-c2, .tc-dot.tc-c3, .tc-dot.tc-c4, .tc-dot.tc-c5 { fill: var(--accent); stroke: var(--accent-line); stroke-width: 1; }
+.tc-dot.tc-c1 { fill-opacity: .12; }
+.tc-dot.tc-c2 { fill-opacity: .32; }
+.tc-dot.tc-c3 { fill-opacity: .55; }
+.tc-dot.tc-c4 { fill-opacity: .78; }
+.tc-dot.tc-c5 { fill-opacity: 1; }
+.tc-start { fill: var(--surface-page); stroke: var(--ink-1); stroke-width: 2; }
+.tc-ring { fill: none; stroke: var(--ink-1); stroke-width: 1.5; }
+.tc-scroll { overflow-x: auto; }
+.tc-table, .tc-apart { width: 100%; font: var(--type-small); border-collapse: collapse; }
+.tc-table td, .tc-table th, .tc-apart td, .tc-apart th { padding: 8px 12px 8px 0; border-top: 1px solid var(--line-rule); text-align: left; vertical-align: top; }
+.tc-table thead th, .tc-apart thead th { font: var(--type-label); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); border-top: 0; }
+.tc-table tbody th, .tc-apart tbody th { font-weight: 600; white-space: nowrap; }
+.tc-table .num { font-family: var(--mono); white-space: nowrap; }
+.tc-table tr.is-off td, .tc-table tr.is-off th { color: var(--ink-2); }
+.tc-settings { min-width: 12em; }
+.th-sort { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; min-height: 36px; text-align: left; }
+.th-sort:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.tc-apart-head { margin: 24px 0 4px; }
+.tc-sort { margin: 8px 0; }
+.tc-cards { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tc-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 14px 12px; border: 1px solid var(--line-rule); border-radius: var(--radius-2); background: var(--surface-page); overflow-wrap: anywhere; }
+.tc-card.is-off { color: var(--ink-2); }
+.tc-card p { margin: 0; }
+.tc-card-top { font: var(--type-small); }
+.tc-gains { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2px 16px; font: var(--type-small); }
+.tc-gains .num { font-family: var(--mono); white-space: nowrap; }
+.tc-picked { display: block; margin-bottom: 4px; }
+.tc-pick { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-top: 24px; padding: 18px 20px; border: 1px solid var(--line-rule); border-radius: var(--radius-2); background: var(--surface-page); overflow-wrap: anywhere; }
+.tc-pick h3 { margin: 0; }
+.tc-pick p, .tc-pick .tc-notes { margin: 0; }
+.tc-roles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.tc-role { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; }
+.tc-role-name { min-width: 12em; }
+.tc-role .num { font-family: var(--mono); white-space: nowrap; }
+.tc-role-ask { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.tc-role-ask .input { width: auto; max-width: 100%; }
+.tc-role-ask .tc-lose { width: 8em; }
 .more-row { display: flex; gap: 4px 28px; flex-wrap: wrap; border-top: 1px solid var(--line-rule); padding-top: 6px; }
 .run-list { list-style: none; margin: 0; padding: 0; }
 .run-row { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 6px 8px; color: var(--ink-1); text-decoration: none; border-radius: var(--radius-1); flex-wrap: wrap; }

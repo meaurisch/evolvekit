@@ -748,3 +748,57 @@ a rule whose false *use* on such measures reached 14 %:
 
 The reference copies the first table into "What three picks cost" and advises eight or more held-back
 cases when a judged measure is a count, or `--report` for a count that is only a side effect.
+
+## Project 4 — the trade-off on the study page (2026-12-02)
+
+Branch `v2/1d-view`, cut from `v2/1c-pick`, plan `docs/superpowers/plans/2026-11-29-v2-1d-view.md`
+(decisions 1 to 13; 7's half about a continued search withdrawn). Sections built: 8 (T4) and 16 of the
+design; the app lane's reserved place (6.9) and *See the trade-off* (6.4).
+
+- **Master first.** The Trade-off tab exists only on the study page the app lane merged on 2026-12-02
+  (stage 3), so the branch begins by merging master (4b7e104) into the stack: 16 files in conflict,
+  resolved in one merge commit (ebda0d1), reviewed (1 Critical: a one-measure report took master's new
+  `measures` for a pick's; 4 Important), fixed in one round and re-reviewed clean. The pull requests
+  #94, #98 and #100 were left as they were.
+- **Built**: `GET /api/studies/{slug}/tradeoff` (the run's `tradeoff.json` as written, with the study's
+  picks now, the table's numbers, the re-ranked documents and whether a pick can be made, served and
+  never written); the Trade-off tab (the curve's sentence, one chart with the starting point, the curve,
+  each point's noise on hover, the suggested points and the picks; three measures as colour with a switch
+  of axes; a table of the points with every measure kept, cards on a phone; points off the curve and
+  without full-case data apart); a point picked from the tab (the server's pre-filled roles, its refusals
+  shown as they are); each checked pick's answer on its row, in the tab and in Combinations; Compare's
+  words for a pick; `progress.tradeoff`'s unit; the strip's starting line names the automatic pick's
+  check; the docs.
+- **Reviews**: every task by a fresh reviewer (Task 2: one fix round, the table's every measure and its
+  phone cards); the whole branch: 3 Important (the goal's words, the docs of a continued search, Compare
+  across picks), one fix wave of 6 items, a clean re-review. Deferred Minors: 33, each triaged (kept, with
+  its reason, in the review).
+- **Found by running it by hand**, both fixed with tests that fail without them:
+  - every pick *launched* (`study pick`, the page's pick) was refused, "run … has not ended yet": the
+    launched process plans the pick again and read its own launch as another one starting. Project 3's
+    tests checked picks in-process. Fixed on `v2/1c-pick` (ec67ef5, pushed to #100) and here (81fe7c2);
+    the test launches a real pick.
+  - project 3's gate failed two simulation tests "in the environment": the cause was test order. A test
+    that runs the frozen entry while an empty `pythonw.exe` stands in for `sys.executable` imported
+    `multiprocessing.spawn` first, and every later process pool started that file. `tests/conftest.py`
+    imports it first (95115f2).
+- **Outside this session**: an automatic repair sweep merged master into `v2/1b-search` (#98) and
+  `v2/1c-pick` (#100) at 15:32 and committed the conflict markers (137 collection errors). Both repaired
+  forward, without a force or a revert: #100 with this branch's reviewed resolution of the same merge
+  (642f524), #98 with a resolution made from it without project 3 (e349fca, its review's fix f0f50d1, re-reviewed clean).
+- **Acceptance**: a made-up two-measure study (the example's five days and four more, four held back),
+  searched (12 of 37 combinations on the curve), its bend picked through the real launch (Keep, chance
+  13 %), served from this branch and read in a browser: the tab draws, no console errors, the pick panel
+  opens and closes, a phone does not scroll sideways. A fresh reader, given the page only, said what the
+  curve is, picked combination 36 (the bend) for gaining on all four measures, and read its Keep as
+  "do not change the settings; not sure; hold back more cases for a firmer answer". The words that
+  stopped them and were this project's were changed (the goal's words, which measures are judged); the
+  rest is in "Left".
+- **`python benchmarks/operator_mixes.py --seeds 5`**: identical to the digit (far: lhs only 1043.33, local only 1098.02, mix 1035.44; mature: 102.52, 100.30, 99.89)
+- **Gate**: (`python tasks.py check`, head ae20ac3, 1 h 17 min): lint clean; 1 failed, **5940 passed**, 5 skipped. The one failure is the known `test_check_a_sample_that_fails_names_the_engineer_s_program` (the worktree's path contains "trees"; passes in a clone). Nothing of this session ran beside it; the app lane's own app processes did.
+- **Left, on purpose**: the words the fresh reader stumbled on that are not this project's (the bounds
+  row, "Continue for … more" beside "hold back more cases", "Settings picked, not recommended" with
+  "Nothing to change", 37 / 36 / 34 combinations, the curve's third note, "chance 13 %" of what); the
+  Combinations table's compare column is also called "Pick"; on a phone the chart's labels can collide;
+  a pick from a re-ranked curve is made with the CLI; the panel says "judges only these measures" also of
+  one set to only shown.

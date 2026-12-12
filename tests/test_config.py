@@ -632,8 +632,8 @@ def test_the_measures_of_a_trade_off_are_read(tmp_path):
     assert config.evaluate.required_kpis == ("cost", "late")
     assert config.evaluate.stages[1].normalize == "none", "the default with measures"
     assert [m.describe() for m in score.measures] == [
-        {"kpi": "cost", "direction": "minimize", "positive": True, "says": "Real cost", "at_worst": None},
-        {"kpi": "late", "direction": "maximize", "positive": False, "says": "",
+        {"kpi": "cost", "direction": "minimize", "positive": True, "says": "Real cost", "unit": "", "at_worst": None},
+        {"kpi": "late", "direction": "maximize", "positive": False, "says": "", "unit": "",
          "at_worst": {"value": 0.1, "relative": True}},
     ]
     matching = build(_traded(score={"objective": "cost", "direction": "minimize"}), tmp_path)
@@ -642,6 +642,21 @@ def test_the_measures_of_a_trade_off_are_read(tmp_path):
     assert absolute.evaluate.score.measures[1].at_worst == (3.0, False)
     three = build(_traded(COST, LATE, {"kpi": "solve_s", "direction": "minimize"}), tmp_path)
     assert three.evaluate.required_kpis == ("cost", "late", "solve_s")
+
+
+def test_a_measure_s_unit_is_words_only(tmp_path):
+    """Task 4 of plan v2-1d: `unit` is the measure's own unit, for people (`progress.tradeoff.measures[].unit` of a
+    measure compared in its own units); default empty; it is in the run's description, not in its identity."""
+    config = build(_traded(COST, {**LATE, "unit": " stops "}), tmp_path)
+    late = config.evaluate.score.measures[1]
+    assert late.unit == "stops" and late.describe()["unit"] == "stops"
+    assert config.evaluate.score.measures[0].unit == ""
+    told = _driver(_traded(COST, {**LATE, "unit": "stops"}), tmp_path / "a")
+    assert told._problem_identity() == _driver(_traded(COST, LATE), tmp_path / "b")._problem_identity(), (
+        "a run goes on when only the unit's words changed")
+    assert told._describe_run(first_generation=1, planned=2)["measures"][1]["unit"] == "stops"
+    with pytest.raises(ConfigError, match=r"evaluate\.score\.measures\[1\]\.unit: expected words"):
+        build(_traded(COST, {**LATE, "unit": 3}), tmp_path)
 
 
 def test_a_config_without_measures_has_none(minimal_raw, tmp_path):

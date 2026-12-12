@@ -84,7 +84,7 @@
       var again = (s.rounds || {}).done, what = again ? "Getting ready" : "Measuring " + keep.replace(/^Keep /, "");
       Object.assign(x, { word: "Starting", life: lifeWords() || s.now, head: what, sub: s.now || "Getting ready.",
         reads: [{ label: "Now", value: what, sub: again ? "Goes on after round " + again : S.isBakeoff() ? "Then " + branchCount() + " against it on the held-back cases, with no search"
-          : trades() ? "Then the search" + (plannedRounds() ? ", " + EK.plural(plannedRounds(), "round") : "")
+          : trades() ? "Then the search" + (plannedRounds() ? ", " + EK.plural(plannedRounds(), "round") + (checkPlanned() ? "," : "") : "") + (checkPlanned() ? " and the final check" : "")
           : plannedRounds() ? "Then " + EK.plural(plannedRounds(), "round") + " and the final check" : "Then the search and the final check" },
           endsRead() || takesRead()], acts: [stop] });
     } else if ((s.phase === "search" || s.phase === "check") && groupOver()) {
@@ -279,6 +279,9 @@
     var s = S.st.status, g = s.group;
     return !!g && g.name !== g.current && g.phase !== "done" && !(s.rounds || {}).done && !(s.timeline || []).some(function (t) { return !t.check; });
   }
+  /** Whether the server plans a check after the search (`timeline`'s planned check): of a trade-off only the search's
+      own first pick's (`pick: bend` or `levels`, `progress._Now.plans_check`), none while it waits for a person's pick. */
+  function checkPlanned() { return (S.st.status.timeline || []).some(function (t) { return t.check && t.state === "planned"; }); }
   /** The rounds of the plan; null when the timeline has rounds to come beyond them (the time buys more). */
   function plannedRounds() {
     var s = S.st.status, planned = (s.rounds || {}).planned;
@@ -477,10 +480,12 @@
       link: short ? { text: "The answer", act: "view", arg: "overview" } : null });
   }
   /** The measure that decided, or will: the results document's, else the goal; `says` is what a sentence calls it: the
-      goal's words, else the measure's label, which is no sentence's beginning ("longest leg"). */
+      goal's words (of a trade-off its first measure's, `goal.first`, whose direction it has), else the measure's label,
+      which is no sentence's beginning ("longest leg"). */
   function measureOf() {
-    var goal = S.goalOf() || {}, measure = (S.st.results || {}).measure || goal;
-    return { direction: measure.direction, says: measure.says || (!measure.kpi || measure.kpi === goal.kpi ? goal.says : "") || String(measure.label || "").replace(/^[A-Z](?=[a-z ])/, lower) };
+    var goal = S.goalOf() || {}, read = (S.st.results || {}).measure, measure = read || goal;
+    var own = goal.tradeoff ? goal.first : goal.says;
+    return { direction: measure.direction, says: (read && read.says) || (!measure.kpi || measure.kpi === goal.kpi ? own : "") || String(measure.label || "").replace(/^[A-Z](?=[a-z ])/, lower) };
   }
   /** The verdict's two figures, "3.1 % lower · about 97 %": its `mean` in the direction of the measure that decided, and
       its `chance_words`. None without a mean, nor when they are those of another level than the goal (`numbers_from`). */

@@ -860,6 +860,15 @@ def combinations_of(req: Request) -> dict[str, Any]:
     return combinations.document(root, _run(req, root), _group(req))  # a per-group run: one group's (`?group=`)
 
 
+def tradeoff_of(req: Request) -> dict[str, Any]:
+    """`?run=&goal=`: the trade-off document of a run (else the latest), or with `goal` its re-ranked one, as the
+    Trade-off tab draws it (`jobs.tradeoff`); a 404 with the sentence why there is none, a 409 for one that
+    cannot be read. Nothing is written."""
+    root, _, _ = req.home.load(req.params["slug"])
+    return jobs.tradeoff(root, _run(req, root), goal=req.query.get("goal") or None,
+                         document_of=req.server.status_document)
+
+
 def try_of(req: Request) -> dict[str, Any]:
     """One combination of a run in full: what it set, every run of it, and what a
     failed run printed (the last lines of its output) and was started with; in a
@@ -971,6 +980,7 @@ ROUTES = [
     route("GET", "/api/studies/{slug}/tries")(tries_of),
     route("GET", "/api/studies/{slug}/tries/{combination}")(try_of),
     route("GET", "/api/studies/{slug}/combinations")(combinations_of),
+    route("GET", "/api/studies/{slug}/tradeoff")(tradeoff_of),
     route("GET", "/api/studies/{slug}/download/{export}")(download),
     route("POST", "/api/studies/{slug}/next")(next_study),
 ]

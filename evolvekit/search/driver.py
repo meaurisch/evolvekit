@@ -372,8 +372,8 @@ class Driver:
             ],
         }
         if config.evaluate.score.measures:  # only for a trade-off, so any other run's identity reads as it always did
-            # Not the words: a run goes on when only they changed.
-            identity["measures"] = [{k: v for k, v in measure.describe().items() if k != "says"}
+            # Not the words (its unit among them): a run goes on when only they changed.
+            identity["measures"] = [{k: v for k, v in measure.describe().items() if k not in ("says", "unit")}
                                     for measure in config.evaluate.score.measures]
         if tree_problem is not None:
             # Only for a tree, so a skeleton run's identity reads as it always did.

@@ -106,7 +106,7 @@ def balance_weights(seed: int, round: int, kpis: Sequence[str]) -> dict[str, flo
 def measures_of(score: "ScoreConfig") -> tuple[Measure, ...]:
     """The measures of a trade-off as `tradeoff` reads them; none without one."""
     return tuple(
-        Measure(m.kpi, _DIRECTION[m.direction], says=m.says, positive=m.positive, at_worst=m.at_worst)
+        Measure(m.kpi, _DIRECTION[m.direction], says=m.says, unit=m.unit, positive=m.positive, at_worst=m.at_worst)
         for m in score.measures
     )
 
@@ -117,7 +117,8 @@ def described_measures(described: Iterable[Mapping[str, Any]]) -> tuple[Measure,
     for m in described:
         worst = m.get("at_worst")
         found.append(Measure(
-            str(m["kpi"]), _DIRECTION[m["direction"]], says=str(m.get("says") or ""), positive=m.get("positive") is True,
+            str(m["kpi"]), _DIRECTION[m["direction"]], says=str(m.get("says") or ""), unit=str(m.get("unit") or ""),
+            positive=m.get("positive") is True,
             at_worst=None if worst is None else (_finite(worst["value"]), worst.get("relative") is True),
         ))
     return tuple(found)
