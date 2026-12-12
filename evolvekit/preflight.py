@@ -345,7 +345,8 @@ def _check_noise(
     objective = config.evaluate.score.objective
     check = (
         record_check(noise, stage.id, stage, outcome, extra, objective=objective,
-                     digits=config.evaluate.signature_digits, ignore=config.evaluate.signature_ignore)
+                     digits=config.evaluate.signature_digits, ignore=config.evaluate.ignored_kpis,
+                     kept=config.evaluate.kept_kpis)
         if extra.ok else None
     )
     if check is None:
@@ -592,11 +593,14 @@ def _check_budget(config: Config, report: PreflightReport) -> None:
             f"{_duration(projected)}, excluding model latency."
         )
 
-    noisy = [s for s in report.stages if s.kpi_cv]
-    for stage in noisy:
-        ratios = [v for v in stage.kpi_cv.values() if v is not None]
+    kept = config.evaluate.kept_kpis
+    for stage in report.stages:
+        kpi_cv = {name: v for name, v in stage.kpi_cv.items() if name not in kept}
+        if not kpi_cv:
+            continue
+        ratios = [v for v in kpi_cv.values() if v is not None]
         # A measure whose mean is zero has no ratio to take: n/a, not 0.00 %.
-        no_ratio = sorted(name for name, v in stage.kpi_cv.items() if v is None)
+        no_ratio = sorted(name for name, v in kpi_cv.items() if v is None)
         varied = f"the noisiest measure varied by {max(ratios) * 100:.2f}% across them" if ratios else (
             "no measure's variation across them can be put as a percentage"
         )
@@ -779,7 +783,8 @@ def format_report(
             for said in stage.said.splitlines()[-SAID_LINES:]:
                 lines.append(f"            | {said[:200]}")
         if stage.kpis:
-            lines.append("    kpis    : " + _kpi_line(stage, first=config.evaluate.score.objective))
+            lines.append("    kpis    : " + _kpi_line(
+                stage, first=config.evaluate.score.objective, last=config.evaluate.kept_kpis))
         if stage.feedback:
             head = stage.feedback.splitlines()
             for line in head[:8]:
@@ -820,10 +825,10 @@ def format_report(
     return "\n".join(lines)
 
 
-def _kpi_line(stage: StageReport, limit: int = 6, first: str = "") -> str:
+def _kpi_line(stage: StageReport, limit: int = 6, first: str = "", last: Sequence[str] = ()) -> str:
     # The objective leads: a solver that reports thirty numbers must not push
-    # the one the run is about off the end of the line.
-    items = sorted(stage.kpis.items(), key=lambda item: (item[0] != first, item[0]))[:limit]
+    # the one the run is about off the end of the line. Kept measures come last.
+    items = sorted(stage.kpis.items(), key=lambda item: (item[0] != first, item[0] in last, item[0]))[:limit]
     parts = []
     for name, value in items:
         cv = stage.kpi_cv.get(name)

@@ -10,16 +10,17 @@ from __future__ import annotations
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from evolvekit.candidate import Candidate
-from evolvekit.config import StageConfig
+from evolvekit.config import StageConfig, load_config
 from evolvekit.evaluate import run_command_stage
 from evolvekit.evaluate.stages import FEEDBACK_LIMIT
 from evolvekit.evaluate.types import EvalResult
-from evolvekit.prompts import latest_feedback, user_prompt
+from evolvekit.prompts import build_messages, latest_feedback, user_prompt
 
 
 def _writer(tmp_path: Path, payload: str) -> str:
@@ -218,3 +219,25 @@ def test_circle_packing_reports_the_gap_the_contacts_and_the_budget_it_used(
     assert "essentially none of it" in note
     assert payload["kpis"]["min_pairwise_gap"] == pytest.approx(0.0, abs=1e-9)
     assert payload["kpis"]["boundary_contacts"] == 16.0
+
+
+# -- kept measures (`evaluate.kept_kpis`) are never shown to a model --------
+
+
+def test_a_prompt_shows_no_kept_measure():
+    result = EvalResult(score=-5.0, kpis={"cost": 5.0, "cost_raw": 6.0, "speed": 9.0}, stages_reached=["proxy"])
+    plain = EvalResult(score=-5.0, kpis={"cost": 5.0, "cost_raw": 6.0}, stages_reached=["proxy"])
+    assert "speed=9" in user_prompt(_parent(), result, "diff")
+    shown = user_prompt(_parent(), result, "diff", kept=("speed",))
+    assert shown == user_prompt(_parent(), plain, "diff"), "the prompt of a study without it, byte for byte"
+    parent = _parent(score=-5.0, kpis={"speed": 9.0})
+    assert "kpis:" not in user_prompt(parent, None, "diff", kept=("speed",)), "nothing left to list"
+
+
+def test_the_messages_of_a_call_leave_the_config_s_kept_measures_out(example_config_path):
+    plain = load_config(example_config_path)
+    config = replace(plain, evaluate=replace(plain.evaluate, kept_kpis=("a_kept_one",)))
+    result = EvalResult(score=-5.0, kpis={"cost": 5.0, "a_kept_one": 9.0}, stages_reached=["proxy"])
+    args = dict(skeleton_prefix="", skeleton_suffix="", parent=_parent(), result=result, operator="diff")
+    assert "a_kept_one" not in build_messages(config, **args)[1]["content"]
+    assert "a_kept_one=9" in build_messages(plain, **args)[1]["content"]

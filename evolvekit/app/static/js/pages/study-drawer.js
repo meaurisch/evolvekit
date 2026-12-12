@@ -33,9 +33,11 @@
   function todays() { return EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, ""); }
 
   // ------------------------------------------------------------------ the state, and why
-  /** Its one figure in the goal's direction word; where no percent can be said, the goal's value. */
+  /** Its one figure in the goal's direction word -- of a study that trades measures its first measure's, which it
+      names; where no percent can be said, the goal's value. */
   function figure(row) {
-    if (row.change_pct != null) return EK.change(row.change_pct, direction());
+    var g = S.goalOf() || {};
+    if (row.change_pct != null) return EK.change(row.change_pct, direction()) + (g.tradeoff && g.first ? " " + g.first : "");
     var goal = S.table.goalOf(S.st.combos || {}), value = goal && (row.measures || {})[goal.name];
     return value == null ? "" : EK.value(value) + (goal.unit ? " " + goal.unit : "");
   }
@@ -63,7 +65,7 @@
     var measured = row.state === "out" ? figure(row) : "", origin = item.base ? [] : [cameFrom(row), row.by === "ai" ? "Proposed by AI" : ""].filter(Boolean);
     return html`${d.gone ? EK.notice("info", "It is no longer in this run. This is what it last said.") : ""}
       <h3 class="one-state">${item.base ? "" : html`<i class="state-g is-${row.state}" aria-hidden="true"></i>`}<span>${EK.figures(headline(item))}</span></h3>
-      ${decided || best ? html`<p>${EK.stateMark(row.state, { checked: decided, best: best })}</p>` : ""}
+      ${decided || best ? html`<p>${EK.stateMark(row.state, { checked: decided, pick: S.pickNameOf(item.id, decided), best: best })}</p>` : ""}
       ${row.why ? html`<p class="type-small">${row.why}</p>` : ""}
       ${measured ? html`<p class="type-small ink-2">${EK.capital(measured)} on the cases it ran${unchecked(row)}</p>` : ""}
       ${origin.length ? html`<p class="type-small ink-2">${EK.join(origin, " · ")}</p>` : ""}

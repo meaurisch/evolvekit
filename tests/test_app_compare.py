@@ -108,3 +108,12 @@ def test_a_side_whose_every_run_equals_today_has_its_line_and_no_figures(tmp_pat
     assert side["what"] == "settings"
     assert side["final"]["state"] == "same" and side["final"]["line"] == SAME_SETTINGS
     assert side["final"]["mean"] is None and side["final"]["ci95"] is None and side["final"]["chance"] is None
+
+
+def test_a_one_measure_side_has_no_pick_keys(tmp_path):
+    """Task 4 of plan v2-1d: only a side whose check is a pick carries `pick` and `picks`; a one-measure side keeps
+    master's keys."""
+    root, home = study_with_runs(tmp_path, "Tours A")
+    finished_run(root / "runs" / "20260101-000000", decision="use")
+    final = compare.compare(home, root.name, root.name, document_of)["a"]["final"]
+    assert not {"pick", "picks", "numbers_from", "chance_words"} & set(final)

@@ -6,6 +6,8 @@
    casesView   a row per study case, a dot per try, the tally of wins.
    settingsPanel  one panel per tuned setting: the value tried across, the
                result up; the band of good values; today's value dashed.
+   tradeoffChart  the Trade-off tab's chart, from GET …/tradeoff: two measures' served gains, the curve, the
+               starting point, the suggested points and the picks; a third measure as the dots' colour.
    Each returns {svg, points}: points are the dots, in the SVG's own
    coordinates, for hover cards, taps and the keyboard. */
 (function () {
@@ -472,8 +474,138 @@
       points.push({ id: q[2].id, x: q[0], y: q[1], setting: p.name });
     });
     var label = o.label || p.name;
-    var aria = label + ": each dot is a try, across the value it used, up by how much " + (o.direction === "higher" ? "higher" : "lower") + ", not checked; dashed is today’s value";
+    // Of a study that trades measures (o.of, the first measure's words): its change in that one, never "better".
+    var aria = label + ": each dot is a try, across the value it used, " + (o.of ? "up by its change in " + o.of : "up by how much " + (o.direction === "higher" ? "higher" : "lower")) + ", not checked; dashed is today’s value";
     var good = g0 != null ? "Good: " + valueText(p, g0) + " to " + valueText(p, g1) : "";
     return { svg: '<svg class="plot" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="setting" data-setting="' + esc(p.name) + '">' + out.join("") + "</svg>", points: points, good: good };
+  };
+
+  /** A served gain against the starting point, in percent, positive when better: "+3.1 %", "−0.4 %", "0.0 %"; "–"
+      without one. */
+  EK.gainWords = function (v) {
+    if (typeof v !== "number" || !isFinite(v)) return "–";
+    var t = Math.abs(v).toFixed(1);
+    return (t === "0.0" ? "" : v > 0 ? "+" : "−") + t + " %";
+  };
+
+  /** TradeoffChart: the served trade-off document (GET …/tradeoff) as one chart of two of its measures. One dot per
+      point with full-case data and both measures' `gain_pct`, across by `o.x`'s and up by `o.y`'s, as served; the
+      starting point at (0, 0), marked and named; the points `on_curve` joined in order of x; those off it lighter; each
+      `suggested` point ringed and named by its `why`; each pick of the run (`picks.used`) marked with its words ("pick 2:
+      Use" once it has a decision). With `o.colour` (a third measure) the dots' colour is its `gain_pct`, in five steps
+      from the lowest to the highest that is drawn. It computes nothing: it places the served numbers. o: {W, phone, x,
+      y, colour (a kpi or null), marked (an id, ringed, or null)}. Returns {svg, points, legend}: points ({id, x, y}) are
+      the dots and the start in the SVG's own coordinates, for hover cards, taps and the keyboard. */
+  EK.tradeoffChart = function (doc, o) {
+    var W = o.W, phone = !!o.phone, H = phone ? 300 : 380, l = phone ? 46 : 58, r = phone ? 10 : 20, top = 30, base = H - 46;
+    var said = {}, start = (doc.start || {}).id, all = doc.points || [];
+    (((doc.goal || {}).measures) || []).forEach(function (m) { if (m && m.kpi) said[m.kpi] = m.says || m.kpi; });
+    function gain(p, k) { var v = k ? (p.gain_pct || {})[k] : null; return typeof v === "number" && isFinite(v) ? v : null; }
+    var dots = all.filter(function (p) { return p.id !== start && p.full_data && gain(p, o.x) != null && gain(p, o.y) != null; });
+    var own = all.filter(function (p) { return p.id === start; })[0] || { id: start, on_curve: false };
+    function span(values) {
+      var lo = Math.min.apply(null, values), hi = Math.max.apply(null, values), pad = Math.max(0.5, (hi - lo) * 0.08);
+      return [lo - pad, hi + pad];
+    }
+    var sx = span([0].concat(dots.map(function (p) { return gain(p, o.x); }))), sy = span([0].concat(dots.map(function (p) { return gain(p, o.y); })));
+    function X(v) { return l + (v - sx[0]) / (sx[1] - sx[0]) * (W - l - r); }
+    function Y(v) { return top + (sy[1] - v) / (sy[1] - sy[0]) * (base - top); }
+    function at(p) { return p.id === start ? [X(0), Y(0)] : [X(gain(p, o.x)), Y(gain(p, o.y))]; }
+    var out = [], points = [], boxes = [], marks = [];
+
+    function tick(v, step) { return Math.abs(v) < step / 2 ? "0" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(step < 0.1 ? 2 : step < 1 ? 1 : 0) + " %"; }
+    var stepX = stepOf(sx[1] - sx[0], phone ? 4 : 7), stepY = stepOf(sy[1] - sy[0], phone ? 5 : 6), g;
+    for (g = Math.ceil(sx[0] / stepX); g * stepX <= sx[1]; g++) {
+      out.push('<line class="bc-grid' + (g ? "" : " is-start") + '" x1="' + f(X(g * stepX)) + '" y1="' + top + '" x2="' + f(X(g * stepX)) + '" y2="' + base + '"/>' +
+        label(X(g * stepX), base + 16, tick(g * stepX, stepX), "bc-axis", "middle"));
+    }
+    for (g = Math.ceil(sy[0] / stepY); g * stepY <= sy[1]; g++) {
+      out.push('<line class="bc-grid' + (g ? "" : " is-start") + '" x1="' + l + '" y1="' + f(Y(g * stepY)) + '" x2="' + (W - r) + '" y2="' + f(Y(g * stepY)) + '"/>' +
+        label(l - 6, Y(g * stepY) + 4, tick(g * stepY, stepY), "bc-axis", "end"));
+    }
+    var against = phone ? " %, better" : ", % against the starting point, better";
+    out.push(label(W - r, H - 8, said[o.x] + against + " →", "bc-small", "end"), label(l, top - 12, said[o.y] + against + " ↑", "bc-small"));
+
+    // The curve, through its points in order of x; the starting point among them when it is on it.
+    var curve = dots.filter(function (p) { return p.on_curve; }).concat(own.on_curve ? [own] : []).map(at)
+      .sort(function (a, b) { return a[0] - b[0] || b[1] - a[1]; });
+    if (curve.length > 1) out.push('<polyline class="tc-curve" points="' + curve.map(function (q) { return f(q[0]) + "," + f(q[1]); }).join(" ") + '"/>');
+
+    // Its colour: where the third measure's gain falls between the lowest and the highest drawn.
+    var shades = o.colour ? dots.map(function (p) { return gain(p, o.colour); }).filter(function (v) { return v != null; }) : [];
+    var c0 = Math.min.apply(null, [0].concat(shades)), c1 = Math.max.apply(null, [0].concat(shades));
+    function tone(p) {
+      if (!o.colour) return "";
+      var v = gain(p, o.colour);
+      return v == null ? " tc-c0" : " tc-c" + (c1 > c0 ? Math.min(5, 1 + Math.floor((v - c0) / (c1 - c0) * 5)) : 3);
+    }
+    var used = {}, run = (doc.served || {}).run;
+    (((doc.picks || {}).used) || []).forEach(function (u) {
+      if (!u || (run && u.run !== run)) return;
+      (used[u.id] = used[u.id] || []).push(u);
+    });
+    var small = phone ? 4 : 5;
+    dots.slice().sort(function (a, b) { return (a.on_curve ? 1 : 0) - (b.on_curve ? 1 : 0); }).forEach(function (p) {
+      var q = at(p);
+      if (used[p.id]) used[p.id].forEach(function (u) { out.push('<circle class="bc-mark' + (u.decision === "use" ? " is-use" : "") + '" cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="' + (small + 3) + '"/>'); });
+      out.push('<circle class="tc-dot' + (p.on_curve ? "" : " is-off") + tone(p) + '" cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="' + small + '"/>');
+      points.push({ id: p.id, x: q[0], y: q[1] });
+      marks.push(q);
+    });
+    var s0 = at(own);
+    out.push('<rect class="tc-start" x="' + f(s0[0] - 5) + '" y="' + f(s0[1] - 5) + '" width="10" height="10"/>');
+    points.push({ id: start, x: s0[0], y: s0[1] });
+    marks.push(s0);
+    var placeOf = {};
+    points.forEach(function (p) { placeOf[p.id] = [p.x, p.y]; });
+    (doc.suggested || []).forEach(function (s) {
+      var q = placeOf[s.id];
+      if (q) out.push('<circle class="tc-ring" cx="' + f(q[0]) + '" cy="' + f(q[1]) + '" r="' + (small + 5) + '"/>');
+    });
+    if (o.marked && placeOf[o.marked]) out.push(ringed(placeOf[o.marked][0], placeOf[o.marked][1]));
+
+    // The names: beside the point, where they stand on nothing else, else beside it all the same.
+    function free(b) {
+      return b[0] >= 0 && b[2] <= W && b[1] >= 0 && b[3] <= base + 2 && !boxes.some(function (x) { return x[0] < b[2] && x[2] > b[0] && x[1] < b[3] && x[3] > b[1]; })
+        && !marks.some(function (q) { return q[0] > b[0] - 4 && q[0] < b[2] + 4 && q[1] > b[1] - 4 && q[1] < b[3] + 4; });
+    }
+    function name(q, text, cls) {
+      var w = text.length * (cls === "bc-strong" ? 7.3 : 6.8) + 8, gap = small + 7;
+      var spots = [[q[0] + gap, q[1] + 4], [q[0] - gap - w, q[1] + 4], [q[0] - w / 2, q[1] - gap - 2], [q[0] - w / 2, q[1] + gap + 12],
+        [q[0] + gap, q[1] - 12], [q[0] + gap, q[1] + 20], [q[0] - gap - w, q[1] - 12], [q[0] - gap - w, q[1] + 20]];
+      var spot = spots.filter(function (s) { return free([s[0], s[1] - 13, s[0] + w, s[1] + 5]); })[0];
+      if (!spot) spot = [Math.max(0, Math.min(W - w, q[0] + gap)), q[1] + 4];
+      boxes.push([spot[0], spot[1] - 13, spot[0] + w, spot[1] + 5]);
+      return '<rect class="bc-ground" x="' + f(spot[0]) + '" y="' + f(spot[1] - 13) + '" width="' + f(w) + '" height="18" rx="3"/>' + label(spot[0] + 4, spot[1], text, cls);
+    }
+    var named = [[start, ["Starting point"]]];
+    (doc.suggested || []).forEach(function (s) {
+      var had = named.filter(function (n) { return n[0] === s.id; })[0];
+      if (had) had[1].push(s.why); else named.push([s.id, [s.why]]);
+    });
+    Object.keys(used).forEach(function (id) {
+      var words = used[id].map(function (u) { return "pick " + (u.ordinal || u.n) + (u.decision ? ": " + EK.capital(u.decision) : ""); });
+      var had = named.filter(function (n) { return n[0] === id; })[0];
+      if (had) had[1] = had[1].concat(words); else named.push([id, words]);
+    });
+    named.forEach(function (n) {
+      var q = placeOf[n[0]], text = n[1].filter(Boolean).join(" · ");
+      if (q && text) out.push(name(q, text, /pick \d/.test(text) ? "bc-strong" : "bc-small"));
+    });
+
+    var legend = '<div class="plot-legend tc-marks"><span><svg width="12" height="12" aria-hidden="true"><circle class="tc-dot" cx="6" cy="6" r="4"/></svg>on the curve</span>' +
+      '<span><svg width="12" height="12" aria-hidden="true"><circle class="tc-dot is-off" cx="6" cy="6" r="4"/></svg>off the curve</span>' +
+      '<span><svg width="12" height="12" aria-hidden="true"><rect class="tc-start" x="1.5" y="1.5" width="9" height="9"/></svg>starting point</span>' +
+      ((doc.suggested || []).length ? '<span><svg width="20" height="20" aria-hidden="true"><circle class="tc-ring" cx="10" cy="10" r="8"/></svg>suggested</span>' : "") + "</div>";
+    if (o.colour) {
+      var swatches = [1, 2, 3, 4, 5].map(function (k) { return '<rect class="tc-dot tc-c' + k + '" x="' + ((k - 1) * 14) + '" y="1" width="12" height="10" rx="2"/>'; }).join("");
+      legend += '<div class="plot-legend tc-colour"><span>Colour: ' + esc(said[o.colour]) + ", % against the starting point</span><span>" + esc(EK.gainWords(c0)) +
+        '<svg width="70" height="12" aria-hidden="true">' + swatches + "</svg>" + esc(EK.gainWords(c1)) + ", better</span></div>";
+    }
+    var aria = "Each dot is a combination with full-case data, across by its change in " + said[o.x] + " and up by its change in " + said[o.y] +
+      " against the starting point, as the search found it (not checked)" + (o.colour ? "; its colour is its change in " + said[o.colour] : "") +
+      "; the line joins the points on the curve; ringed are the suggested points. Use the arrow keys to go from one to the next.";
+    return { svg: '<svg class="plot tradeoff-chart" viewBox="0 0 ' + W + " " + H + '" width="100%" role="img" tabindex="0" aria-label="' + esc(aria) + '" data-plot="tradeoff">' + out.join("") + "</svg>",
+      points: points, legend: legend };
   };
 })();

@@ -15,9 +15,10 @@ its harness and says, in sentences naming the key, what is missing or wrong
 
 from __future__ import annotations
 
+import math
 import re
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Mapping, Sequence
 
@@ -37,6 +38,7 @@ __all__ = [
     "Constraint",
     "DataChange",
     "GoalLevel",
+    "GoalMeasure",
     "Guardrail",
     "Limits",
     "SettingChoice",
@@ -44,6 +46,8 @@ __all__ = [
     "StudyKpi",
     "Warm",
     "check_templates",
+    "fold",
+    "fold_problem",
     "load_study",
     "load_study_file",
     "parse_within",
@@ -56,6 +60,14 @@ STUDY_FORMAT = 1
 PER_GROUP_CODE = "per_group: tunes settings per kind of case; a code study changes one source for every case"
 PER_GROUP_SCHEDULE = "per_group: a campaign runs one search; leave out schedule, or per_group, for now"
 PER_GROUP_TUNE = "per_group: tune at least one setting"
+MOVED_BY_DATA = ("changes with the data changes this study tries, so a gain in it may only mean that the application "
+                 "saw different data; take a measure of the untouched request")
+"""Why a measure the study's own data changes move (`moved_by_data`) is no goal; `<measure> <this>`."""
+PICKS = ("wait", "bend", "levels")
+"""`pick`: who picks the first point of a trade-off to check: a person (`wait`), the search by itself at the bend of
+the curve (`bend`) or first in the goal's order of levels (`levels`)."""
+TRADED_LEVELS = 3
+"""How many of a goal's levels a study of goals in order trades: the rest are recorded and ranked by, never traded."""
 _NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -114,6 +126,17 @@ def parse_within(text: Any) -> tuple[float, bool] | None:
     if not value > 0:
         raise ValueError(f"a tolerance must be above 0, got {text!r}")
     return value, relative
+
+
+def finite_within(text: Any) -> tuple[float, bool] | None:
+    """`parse_within`, refusing a number that is not finite as well."""
+    try:
+        found = parse_within(text)
+        if found is None or math.isfinite(found[0]):
+            return found
+    except OverflowError:  # a whole number no float holds
+        pass
+    raise ValueError(f"expected a finite number, got {text!r}")
 
 
 # ---------------------------------------------------------------------------
@@ -300,6 +323,17 @@ class GoalLevel:
 
 
 @dataclass
+class GoalMeasure:
+    """One measure of a trade-off (`goal.measures`)."""
+
+    kpi: str
+    direction: str
+    at_worst: Any = None
+    """The most a combination may lose on it against the starting point: `"10 %"`
+    or a number in the measure's units; `None` for no limit."""
+
+
+@dataclass
 class Guardrail:
     kpi: str
     max: float | None = None
@@ -406,6 +440,9 @@ class Study:
     constraints: list[Constraint] = field(default_factory=list)
     kpis: dict[str, StudyKpi] = field(default_factory=dict)
     goal: list[GoalLevel] = field(default_factory=list)
+    """`goal.levels`: one measure, or several in order of importance; empty for a trade-off."""
+    measures: list[GoalMeasure] = field(default_factory=list)
+    """`goal.measures`: the two or three measures of a trade-off; empty for a goal of levels."""
     guardrails: list[Guardrail] = field(default_factory=list)
     limits: Limits = field(default_factory=Limits)
     budget: Budget = field(default_factory=Budget)
@@ -418,6 +455,8 @@ class Study:
     """Where `study new --warm` took its starting values from; `None` for a plain start."""
     per_group: bool = False
     """`per_group: true`: one search and one final check per group of cases (design §6.4)."""
+    pick: str = ""
+    """`pick`: who picks the first point of a trade-off (`PICKS`); "" when the study does not say (`fold` decides)."""
 
     # -- reading and writing -----------------------------------------------
 
@@ -427,7 +466,7 @@ class Study:
         _known(
             data,
             {"study", "name", "harness", "template", "application", "cases", "inputs", "vary", "constraints",
-             "kpis", "goal", "guardrails", "limits", "budget", "plan", "step", "schedule", "warm", "per_group"},
+             "kpis", "goal", "pick", "guardrails", "limits", "budget", "plan", "step", "schedule", "warm", "per_group"},
             "<study>",
         )
         if data.get("study") != STUDY_FORMAT:
@@ -441,7 +480,9 @@ class Study:
         vary = _mapping(data.get("vary"), "vary")
         _known(vary, {"settings", "data", "code"}, "vary")
         goal = _mapping(data.get("goal"), "goal")
-        _known(goal, {"levels"}, "goal")
+        _known(goal, {"levels", "measures"}, "goal")
+        if goal.get("levels") and goal.get("measures"):
+            raise HarnessError("goal.measures: cannot be written together with goal.levels; keep one of them")
         limits = _mapping(data.get("limits"), "limits")
         _known(limits, {"time_per_case_s", "retries", "runs_per_case"}, "limits")
         budget = _mapping(data.get("budget"), "budget")
@@ -455,6 +496,15 @@ class Study:
             _known(level, {"kpi", "direction", "equal_within"}, path)
             levels.append(GoalLevel(kpi=str(level.get("kpi") or ""), direction=str(level.get("direction") or "lower"),
                                     equal_within=level.get("equal_within")))
+        measures = []
+        if not isinstance(goal.get("measures") or [], list):
+            raise HarnessError(f"goal.measures: expected a list of two or three measures, got {goal['measures']!r}")
+        for index, raw_measure in enumerate(goal.get("measures") or []):
+            path = f"goal.measures[{index}]"
+            measure = _mapping(raw_measure, path)
+            _known(measure, {"kpi", "direction", "at_worst"}, path)
+            measures.append(GoalMeasure(kpi=str(measure.get("kpi") or ""), direction=str(measure.get("direction") or ""),
+                                        at_worst=measure.get("at_worst")))
         guardrails = []
         for index, raw_rail in enumerate(data.get("guardrails") or []):
             path = f"guardrails[{index}]"
@@ -487,6 +537,7 @@ class Study:
             constraints=[Constraint.parse(c, f"constraints[{i}]") for i, c in enumerate(data.get("constraints") or [])],
             kpis={_name(k, f"kpis.{k}"): StudyKpi.parse(v, f"kpis.{k}") for k, v in _mapping(data.get("kpis"), "kpis").items()},
             goal=levels,
+            measures=measures,
             guardrails=guardrails,
             limits=Limits(
                 time_per_case_s=_number(limits.get("time_per_case_s", 60), "limits.time_per_case_s"),
@@ -503,6 +554,7 @@ class Study:
             schedule=Schedule.parse(data["schedule"]) if data.get("schedule") is not None else None,
             warm=Warm.parse(data["warm"]) if data.get("warm") is not None else None,
             per_group=_flag(data.get("per_group", False), "per_group"),
+            pick="" if data.get("pick") is None else str(data["pick"]),
         )
 
     def to_yaml(self) -> dict[str, Any]:
@@ -521,11 +573,16 @@ class Study:
             },
             "constraints": [c.to_yaml() for c in self.constraints],
             "kpis": {k: v.to_yaml() for k, v in self.kpis.items()},
-            "goal": {"levels": [
+            "goal": {"measures": [
+                {"kpi": measure.kpi, "direction": measure.direction,
+                 **({"at_worst": measure.at_worst} if measure.at_worst is not None else {})}
+                for measure in self.measures
+            ]} if self.measures else {"levels": [
                 {"kpi": level.kpi, "direction": level.direction,
                  **({"equal_within": level.equal_within} if level.equal_within is not None else {})}
                 for level in self.goal
             ]},
+            **({"pick": self.pick} if self.pick else {}),
             "guardrails": [
                 {"kpi": rail.kpi, **({"max": rail.max} if rail.max is not None else {}),
                  **({"min": rail.min} if rail.min is not None else {})}
@@ -548,6 +605,23 @@ class Study:
     def tunables(self) -> list[str]:
         """Every name the search varies: tuned settings, then data changes."""
         return self.tuned_settings() + list(self.data)
+
+    # -- what the study trades ----------------------------------------------
+
+    @property
+    def trades(self) -> bool:
+        """Whether the study searches a trade-off: of its `measures`, or of its levels when it is folded (`fold`)."""
+        return bool(self.measures) or self.pick == "levels"
+
+    @property
+    def traded(self) -> list[GoalMeasure]:
+        """The measures the search trades: `measures`, or the first `TRADED_LEVELS` levels of a folded study (no
+        `at_worst`: what may be given up is the goal's order itself); none for any other study."""
+        if self.measures:
+            return list(self.measures)
+        if self.pick == "levels":
+            return [GoalMeasure(level.kpi, level.direction) for level in self.goal[:TRADED_LEVELS]]
+        return []
 
 
 _RETRIES, _RETRY_S = 40, 0.025
@@ -627,6 +701,20 @@ def resolve_kpi(study: Study, harness: Harness, name: str) -> dict[str, Any]:
             "positive": False, "changes_with_levers": False, **({"rows_sql": kpi.rows_sql} if kpi.rows_sql else {})}
 
 
+def moved_by_data(study: Study, harness: Harness, name: str) -> bool:
+    """Whether a data change of the study moves what `name` is measured with:
+    the harness's own measure, or a part of a weighted sum of them."""
+    if not study.data:
+        return False
+    own = study.kpis.get(name)
+    for part in own.weighted if own is not None and own.kind == "weighted" else [name]:
+        given = study.kpis.get(part)
+        kpi = harness.kpis.get(part) if given is None or given.kind == "harness" else None
+        if kpi is not None and kpi.changes_with_levers:
+            return True
+    return False
+
+
 def _is_absolute(path: str) -> bool:
     return PurePosixPath(path).is_absolute() or PureWindowsPath(path).is_absolute()
 
@@ -681,6 +769,35 @@ def _code_problems(study: Study, harness: Harness, root: Path | None, for_search
     if for_search and not study.budget.ai_enabled:
         add("budget.ai: a code study searches with an AI model; turn AI search help on, or compare branches with "
             "study bakeoff")
+    return problems
+
+
+def _measure_problems(study: Study, harness: Harness) -> list[str]:
+    """What is wrong with the study's trade-off (`goal.measures`)."""
+    if not study.measures:
+        return []
+    problems: list[str] = []
+    add = problems.append
+    if len(study.measures) not in (2, 3):
+        add("goal.measures: a trade-off is between two or three measures; for one, use goal.levels")
+    for index, measure in enumerate(study.measures):
+        where = f"goal.measures[{index}]"
+        if measure.kpi not in study.kpis:
+            add(f"{where}.kpi: {measure.kpi!r} is not a measure of the study")
+        elif moved_by_data(study, harness, measure.kpi):
+            add(f"{where}.kpi: {resolve_kpi(study, harness, measure.kpi)['says']} {MOVED_BY_DATA}")
+        if measure.direction not in ("lower", "higher"):
+            add(f"{where}.direction: must be 'lower' or 'higher'")
+        try:
+            finite_within(measure.at_worst)
+        except ValueError as exc:
+            add(f"{where}.at_worst: {exc}")
+    if len({measure.kpi for measure in study.measures}) != len(study.measures):
+        add("goal.measures: each is a different measure")
+    for given, what in ((study.code is not None, "a code study"), (study.schedule is not None, "a schedule"),
+                        (study.per_group, "a run per kind of case")):
+        if given:
+            add(f"goal.measures: a trade-off goal and {what} do not go together yet")
     return problems
 
 
@@ -827,8 +944,10 @@ def study_problems(study: Study, harness: Harness, *, root: Path | None = None, 
     finally:
         db.close()
 
-    if not study.goal:
+    if not study.goal and not study.measures:
         add("goal: say what the search should improve")
+    problems += _measure_problems(study, harness)
+    problems += _pick_problems(study, harness)
     if len(study.goal) > MAX_LEVELS:
         add(f"goal.levels: at most {MAX_LEVELS} levels in order of importance")
     for index, level in enumerate(study.goal):
@@ -880,6 +999,28 @@ def study_problems(study: Study, harness: Harness, *, root: Path | None = None, 
     return problems
 
 
+NO_TRADE_OFF = "pick: says which point of a trade-off is checked first; this goal has none"
+"""`pick` beside a goal of one measure."""
+
+
+def _pick_problems(study: Study, harness: Harness) -> list[str]:
+    """What is wrong with the study's `pick`: another word, or one that does not go with its goal."""
+    if not study.pick:
+        return []
+    if study.pick not in PICKS:
+        return [f"pick: must be 'wait', 'bend' or 'levels', got {study.pick!r}"]
+    if not study.measures and len(study.goal) < 2:
+        return [NO_TRADE_OFF]
+    if study.measures and study.pick == "levels":
+        return ["pick: levels picks the first point in the order of goal.levels, and this goal trades measures; "
+                "pick wait or bend"]
+    if not study.measures and study.pick != "levels":
+        return [f"pick: {study.pick} is for a goal of measures; a goal of levels picks the first point in its order "
+                "(pick: levels), or leave pick out"]
+    problem = fold_problem(study, harness) if study.pick == "levels" else None
+    return [f"pick: levels: {problem}"] if problem else []
+
+
 def require_valid(study: Study, harness: Harness, *, root: Path | None = None, for_search: bool = True) -> None:
     problems = study_problems(study, harness, root=root, for_search=for_search)
     if problems:
@@ -887,10 +1028,59 @@ def require_valid(study: Study, harness: Harness, *, root: Path | None = None, f
 
 
 # ---------------------------------------------------------------------------
+# who picks first: the folding
+# ---------------------------------------------------------------------------
+
+
+def fold_problem(study: Study, harness: Harness) -> str | None:
+    """Why the levels of `study` (`goal.levels`) cannot be searched as a trade-off and checked as picks
+    (`pick: levels`), in a sentence; None when they can. The first that fails, in this order: two levels or more,
+    no code, no schedule, not per kind of case, at least `picks.MIN_CASES` held-back cases, and no level whose
+    measure the study's own data changes move."""
+    from evolvekit.harness.picks import MIN_CASES
+
+    if study.measures:
+        return "the goal trades measures, so it has no levels to pick by"
+    if len(study.goal) < 2:
+        return "a goal of one level has nothing to trade"
+    for given, what in ((study.code is not None, "a code study"), (study.schedule is not None, "a schedule"),
+                        (study.per_group, "a run per kind of case")):
+        if given:
+            return f"goals in order and {what} are not searched as a trade-off yet"
+    if len(study.test) < MIN_CASES:
+        words = {0: "none", 1: "one", 2: "two", 3: "three"}
+        return (f"a point is checked on at least {words.get(MIN_CASES, MIN_CASES)} held-back cases, and this study holds "
+                f"back {words.get(len(study.test), len(study.test))}")
+    for level in study.goal:
+        if level.kpi in study.kpis and moved_by_data(study, harness, level.kpi):
+            try:
+                says = resolve_kpi(study, harness, level.kpi)["says"]
+            except KeyError:
+                says = level.kpi
+            return f"{says} {MOVED_BY_DATA}"
+    return None
+
+
+def fold(study: Study, harness: Harness) -> Study:
+    """A copy of `study` with `pick` filled in: the one place that decides who picks first. A trade-off of
+    measures waits for a person unless it says otherwise (`wait`); goals in order that can be searched as a
+    trade-off (`fold_problem`) are, and the first in their order is picked (`levels`); any other study is
+    searched and checked as it always was (""). Called once, on a whole study as it is about to be run or
+    planned; a run's own copy (`execute.run_study_of`) is never folded again."""
+    if study.pick:
+        return replace(study)
+    if study.measures:
+        return replace(study, pick="wait")
+    if len(study.goal) >= 2 and fold_problem(study, harness) is None:
+        return replace(study, pick="levels")
+    return replace(study)
+
+
+# ---------------------------------------------------------------------------
 # templates
 # ---------------------------------------------------------------------------
 
-TEMPLATE_KEYS = {"title", "summary", "vary", "constraints", "kpis", "goal", "guardrails", "limits", "budget"}
+TEMPLATE_KEYS = {"title", "summary", "vary", "constraints", "kpis", "goal", "pick", "guardrails", "limits", "budget"}
 
 
 def study_from_template(harness: Harness, template: str | None, name: str) -> Study:
@@ -917,6 +1107,7 @@ def study_from_template(harness: Harness, template: str | None, name: str) -> St
         "constraints": raw.get("constraints") or [],
         "kpis": raw.get("kpis") or {},
         "goal": raw.get("goal") or {},
+        **({"pick": raw["pick"]} if raw.get("pick") is not None else {}),
         "guardrails": raw.get("guardrails") or [],
         "limits": {
             "time_per_case_s": defaults.time_per_case_s, "retries": defaults.retries,
@@ -944,10 +1135,20 @@ def check_templates(harness: Harness) -> None:
         if study.code is not None:
             study.code.repo = str(Path.home() / "source")  # a stand-in too: a study records its own
         study.training = ["cases/a.case", "cases/b.case"]
-        problems = study_problems(study, harness, for_search=False)
+        # Stand-in held-back cases only where the folded way needs them: as written, a template compiles as it did.
+        held = ["cases/c.case", "cases/d.case"]
+        problems = study_problems(replace(study, test=held) if study.pick == "levels" else study, harness,
+                                  for_search=False)
         if problems:
             raise HarnessError(f"{where}: {problems[0]}")
-        try:
-            compile_study(study, harness, Plan.fixed(), bakeoff=True)
-        except HarnessError as exc:
-            raise HarnessError(f"{where}: does not compile: {exc}") from None
+        # Goals in order compile both ways: as a trade-off of their levels when a study of them folds
+        # (`fold`), and as goals in order when it cannot (one held-back case, a schedule, ...).
+        ways = [study]
+        folded = replace(study, test=held, pick="levels")
+        if not study.measures and len(study.goal) >= 2 and fold_problem(folded, harness) is None:
+            ways = [replace(study, pick=""), folded]
+        for way in ways:
+            try:
+                compile_study(way, harness, Plan.fixed(), bakeoff=True)
+            except HarnessError as exc:
+                raise HarnessError(f"{where}: does not compile: {exc}") from None

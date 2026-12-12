@@ -399,7 +399,8 @@ def _run_words(status: dict[str, Any], results: dict[str, Any]) -> dict[str, Any
         }),
         "results": _drop_empty({
             "headline": results.get("headline"),
-            "goal": f"{goal.get('says')} ({goal.get('direction')} is better)" if goal.get("kpi") else "",
+            "goal": (f"a trade-off between {goal.get('says')}" if goal.get("tradeoff") else
+                     f"{goal.get('says')} ({goal.get('direction')} is better)") if goal.get("kpi") else "",
             "final check": _drop_empty({
                 "line": final.get("line"), "advice": final.get("advice"), "state": final.get("state"),
                 "chance of a gain": final.get("chance_words") or final.get("chance"),
@@ -443,11 +444,12 @@ def _plan_numbers(plan: dict[str, Any]) -> str:
 def _plan_line(root: Path, study: Study, harness: Harness, models: dict[str, Any] | None = None) -> str:
     """The plan in words, as the Limits step shows it (`models`: the ones the run is compiled with)."""
     from evolvekit.harness.execute import plan_for, read_preview
+    from evolvekit.harness.study import fold
 
     measured = read_preview(root)
     timing = measured if measured and measured.get("ok") else {"overhead_s": 0.0, "wall_s": study.limits.time_per_case_s}
     try:
-        return plan_for(study, harness, timing, models=models).summary()
+        return plan_for(fold(study, harness), harness, timing, models=models).summary()
     except (HarnessError, ValueError, ZeroDivisionError):
         return ""
 
@@ -826,8 +828,11 @@ def apply_card(root: Path, card: dict[str, Any]) -> None:
                     updated.kpis[level["kpi"]] = StudyKpi(kind="harness")
             updated.goal = [GoalLevel(kpi=level["kpi"], direction=level["direction"], equal_within=level.get("equal_within"))
                             for level in card["levels"]]
+            updated.measures = []
             if updated.goal:
                 updated.goal[-1].equal_within = None if len(updated.goal) > 1 else updated.goal[-1].equal_within
+            if updated.pick and (updated.pick != "levels" or len(updated.goal) < 2):
+                updated.pick = ""  # who picks first goes with the goal it was said for
         elif kind == "guardrail":
             if card["kpi"] not in updated.kpis and card["kpi"] in harness.kpis:
                 updated.kpis[card["kpi"]] = StudyKpi(kind="harness")

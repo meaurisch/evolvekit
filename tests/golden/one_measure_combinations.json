@@ -1,0 +1,790 @@
+{
+ "run": "20260101-000000",
+ "live": false,
+ "bakeoff": false,
+ "measures": [
+  {
+   "name": "tour_length",
+   "label": "Tour length",
+   "unit": "km",
+   "direction": "lower",
+   "goal": true,
+   "help": "The plain length of the tour."
+  },
+  {
+   "name": "longest_leg",
+   "label": "Longest leg",
+   "unit": "km",
+   "direction": "lower",
+   "goal": false,
+   "help": "The longest single leg of the tour."
+  }
+ ],
+ "settings": [
+  {
+   "name": "neighbours",
+   "label": "Candidate moves per stop",
+   "type": "int",
+   "today": 8,
+   "today_text": "8",
+   "low": 2,
+   "high": 30,
+   "choices": [],
+   "help": "How many nearby stops each stop considers when the solver tries a move."
+  },
+  {
+   "name": "restart_after",
+   "label": "Stalled moves before a restart",
+   "type": "int",
+   "today": 2000,
+   "today_text": "2,000",
+   "low": 100,
+   "high": 50000,
+   "choices": [],
+   "help": "After this many moves without improvement, the solver goes back to its best tour."
+  },
+  {
+   "name": "accept_worse",
+   "label": "Chance to accept a worse move",
+   "type": "float",
+   "today": 0.0,
+   "today_text": "0",
+   "low": 0.0,
+   "high": 0.05,
+   "choices": [],
+   "help": "How often a move that makes the tour longer is taken anyway."
+  },
+  {
+   "name": "init",
+   "label": "Starting tour",
+   "type": "choice",
+   "today": "random",
+   "today_text": "random",
+   "low": null,
+   "high": null,
+   "choices": [
+    "random",
+    "nearest"
+   ],
+   "help": "Start from a random tour, or from the nearest-neighbour tour."
+  }
+ ],
+ "start": {
+  "id": "g000-c0001",
+  "n": 1,
+  "measures": {
+   "tour_length": 200.0,
+   "longest_leg": 4.0
+  },
+  "quick_measures": {
+   "tour_length": 150.0,
+   "longest_leg": 3.5
+  },
+  "settings": {
+   "neighbours": 8,
+   "restart_after": 2000,
+   "accept_worse": 0.0,
+   "init": "random"
+  },
+  "cases": {
+   "of": 3,
+   "lower": 0,
+   "higher": 0,
+   "same": 3,
+   "failed": 0,
+   "by_case": [
+    {
+     "case": "north-south-30",
+     "outcome": "same"
+    },
+    {
+     "case": "town-40",
+     "outcome": "same"
+    },
+    {
+     "case": "region-60",
+     "outcome": "same"
+    }
+   ]
+  }
+ },
+ "counts": {
+  "all": 13,
+  "running": 0,
+  "full": 2,
+  "quick": 2,
+  "failed": 2,
+  "out": 7
+ },
+ "rows": [
+  {
+   "id": "g001-c0002",
+   "n": 2,
+   "round": 1,
+   "state": "quick",
+   "why": "Stopped after a quick look on 2 of 3 cases: others of its round were ahead there.",
+   "why_kind": "quick",
+   "reason": null,
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 732.0,
+   "best": false,
+   "change_pct": 20.0,
+   "measures": {
+    "tour_length": 120.0,
+    "longest_leg": 3.5
+   },
+   "on": 2,
+   "settings": {
+    "neighbours": 12,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [
+    "neighbours"
+   ],
+   "cases": {
+    "of": 3,
+    "lower": 2,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "lower"
+     },
+     {
+      "case": "town-40",
+      "outcome": "lower"
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {
+    "tour_length": 150.0,
+    "longest_leg": 3.5
+   },
+   "checked": null
+  },
+  {
+   "id": "g001-c0003",
+   "n": 3,
+   "round": 1,
+   "state": "full",
+   "why": "",
+   "why_kind": null,
+   "reason": null,
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "ai",
+   "finished_s": 1098.0,
+   "best": true,
+   "change_pct": 2.3333333333333286,
+   "measures": {
+    "tour_length": 195.33333333333334,
+    "longest_leg": 4.5
+   },
+   "on": 3,
+   "settings": {
+    "neighbours": 11,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "nearest"
+   },
+   "texts": {},
+   "differs": [
+    "neighbours",
+    "init"
+   ],
+   "cases": {
+    "of": 3,
+    "lower": 3,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "lower"
+     },
+     {
+      "case": "town-40",
+      "outcome": "lower"
+     },
+     {
+      "case": "region-60",
+      "outcome": "lower"
+     }
+    ]
+   },
+   "checked": "use"
+  },
+  {
+   "id": "g001-c0004",
+   "n": 4,
+   "round": 1,
+   "state": "failed",
+   "why": "A run on north-south-30 did not come back in time (2 s).",
+   "why_kind": "time",
+   "reason": "time",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 840.0,
+   "best": false,
+   "change_pct": null,
+   "measures": {},
+   "on": null,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 0,
+    "higher": 0,
+    "same": 0,
+    "failed": 1,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "failed"
+     },
+     {
+      "case": "town-40",
+      "outcome": null
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {},
+   "checked": null
+  },
+  {
+   "id": "g001-c0005",
+   "n": 5,
+   "round": 1,
+   "state": "full",
+   "why": "",
+   "why_kind": null,
+   "reason": null,
+   "same_as": null,
+   "came_from": {
+    "id": "g001-c0003",
+    "n": 3
+   },
+   "came_from_start": false,
+   "by": "search",
+   "finished_s": 1110.0,
+   "best": false,
+   "change_pct": -1.0,
+   "measures": {
+    "tour_length": 202.0,
+    "longest_leg": 4.0
+   },
+   "on": 3,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 3000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [
+    "restart_after"
+   ],
+   "cases": {
+    "of": 3,
+    "lower": 0,
+    "higher": 3,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "higher"
+     },
+     {
+      "case": "town-40",
+      "outcome": "higher"
+     },
+     {
+      "case": "region-60",
+      "outcome": "higher"
+     }
+    ]
+   },
+   "checked": null
+  },
+  {
+   "id": "g001-c0006",
+   "n": 6,
+   "round": 1,
+   "state": "out",
+   "why": "The same values as combination 3.",
+   "why_kind": "twin",
+   "reason": "twin",
+   "same_as": {
+    "id": "g001-c0003",
+    "n": 3
+   },
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": null,
+   "best": false,
+   "change_pct": null,
+   "measures": {},
+   "on": null,
+   "settings": {},
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 0,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": null
+     },
+     {
+      "case": "town-40",
+      "outcome": null
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {},
+   "checked": null
+  },
+  {
+   "id": "g001-c0007",
+   "n": 7,
+   "round": 1,
+   "state": "out",
+   "why": "Broke a rule: Longest leg at most 5 km.",
+   "why_kind": "rule",
+   "reason": "rule",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 762.0,
+   "best": false,
+   "change_pct": 10.0,
+   "measures": {
+    "tour_length": 135.0,
+    "longest_leg": 5.0
+   },
+   "on": 2,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 2,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "lower"
+     },
+     {
+      "case": "town-40",
+      "outcome": "lower"
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {
+    "tour_length": 150.0,
+    "longest_leg": 3.5
+   },
+   "checked": null
+  },
+  {
+   "id": "g001-c0008",
+   "n": 8,
+   "round": 1,
+   "state": "out",
+   "why": "Broke a rule: no long legs.",
+   "why_kind": "rule",
+   "reason": "rule",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 780.0,
+   "best": false,
+   "change_pct": null,
+   "measures": {},
+   "on": null,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 0,
+    "higher": 0,
+    "same": 0,
+    "failed": 1,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "failed"
+     },
+     {
+      "case": "town-40",
+      "outcome": null
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {},
+   "checked": null
+  },
+  {
+   "id": "g001-c0009",
+   "n": 9,
+   "round": 1,
+   "state": "out",
+   "why": "The same result as combination 3 on every run so far.",
+   "why_kind": "twin",
+   "reason": "twin",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 774.0,
+   "best": false,
+   "change_pct": 1.6666666666666667,
+   "measures": {
+    "tour_length": 147.5,
+    "longest_leg": 3.5
+   },
+   "on": 2,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 2,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "lower"
+     },
+     {
+      "case": "town-40",
+      "outcome": "lower"
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {
+    "tour_length": 150.0,
+    "longest_leg": 3.5
+   },
+   "checked": null
+  },
+  {
+   "id": "g001-c0010",
+   "n": 10,
+   "round": 1,
+   "state": "quick",
+   "why": "Stopped after 2 of 3 cases: it was clearly behind.",
+   "why_kind": "quick",
+   "reason": null,
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 1080.0,
+   "best": false,
+   "change_pct": -3.0,
+   "measures": {
+    "tour_length": 154.5,
+    "longest_leg": 4.0
+   },
+   "on": 2,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 0,
+    "higher": 2,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "higher"
+     },
+     {
+      "case": "town-40",
+      "outcome": "higher"
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {
+    "tour_length": 150.0,
+    "longest_leg": 4.0
+   },
+   "checked": null
+  },
+  {
+   "id": "g001-c0011",
+   "n": 11,
+   "round": 1,
+   "state": "failed",
+   "why": "A run on region-60 ended with an error: exit code 1.",
+   "why_kind": "error",
+   "reason": "error-8cc5c419",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 1140.0,
+   "best": false,
+   "change_pct": null,
+   "measures": {},
+   "on": null,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 1,
+    "higher": 0,
+    "same": 0,
+    "failed": 1,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "lower"
+     },
+     {
+      "case": "town-40",
+      "outcome": null
+     },
+     {
+      "case": "region-60",
+      "outcome": "failed"
+     }
+    ]
+   },
+   "today": {},
+   "checked": null
+  },
+  {
+   "id": "g001-c0012",
+   "n": 12,
+   "round": 1,
+   "state": "out",
+   "why": "Could not be tried: could not apply response: no code.",
+   "why_kind": "error",
+   "reason": "error-09dc12db",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "ai",
+   "finished_s": null,
+   "best": false,
+   "change_pct": null,
+   "measures": {},
+   "on": null,
+   "settings": {},
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 0,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": null
+     },
+     {
+      "case": "town-40",
+      "outcome": null
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {},
+   "checked": null
+  },
+  {
+   "id": "g001-c0013",
+   "n": 13,
+   "round": 1,
+   "state": "out",
+   "why": "Kept out: worse than the starting point on the cases held out of the search.",
+   "why_kind": "rule",
+   "reason": "rule",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": 1158.0,
+   "best": false,
+   "change_pct": 50.0,
+   "measures": {
+    "tour_length": 100.0,
+    "longest_leg": 4.0
+   },
+   "on": 3,
+   "settings": {
+    "neighbours": 8,
+    "restart_after": 2000,
+    "accept_worse": 0.0,
+    "init": "random"
+   },
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 3,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": "lower"
+     },
+     {
+      "case": "town-40",
+      "outcome": "lower"
+     },
+     {
+      "case": "region-60",
+      "outcome": "lower"
+     }
+    ]
+   },
+   "today": {
+    "tour_length": 200.0,
+    "longest_leg": 4.0
+   },
+   "checked": null
+  },
+  {
+   "id": "g001-c0014",
+   "n": 14,
+   "round": 1,
+   "state": "out",
+   "why": "Broke a rule: neighbours at most 20.",
+   "why_kind": "rule",
+   "reason": "rule",
+   "same_as": null,
+   "came_from": null,
+   "came_from_start": true,
+   "by": "search",
+   "finished_s": null,
+   "best": false,
+   "change_pct": null,
+   "measures": {},
+   "on": null,
+   "settings": {},
+   "texts": {},
+   "differs": [],
+   "cases": {
+    "of": 3,
+    "lower": 0,
+    "higher": 0,
+    "same": 0,
+    "failed": 0,
+    "by_case": [
+     {
+      "case": "north-south-30",
+      "outcome": null
+     },
+     {
+      "case": "town-40",
+      "outcome": null
+     },
+     {
+      "case": "region-60",
+      "outcome": null
+     }
+    ]
+   },
+   "today": {},
+   "checked": null
+  }
+ ]
+}

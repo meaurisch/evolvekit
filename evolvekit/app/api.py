@@ -21,12 +21,13 @@ from evolvekit.app import verdict as verdict_doc
 from evolvekit.app.detach import no_window_flags
 from evolvekit.app.detect import detect as detect_applications
 from evolvekit.app.server import FileResponse, Request, route
+from evolvekit.app.store import safe_relative
 from evolvekit.harness import HarnessError, memory
 from evolvekit.harness.execute import plan_for, read_preview
 from evolvekit.harness.manifest import Harness
 from evolvekit.harness.plan import plan_notes
 from evolvekit.harness.schedule import PRESETS, when_words
-from evolvekit.harness.study import SettingChoice, save_study
+from evolvekit.harness.study import SettingChoice, fold, save_study
 
 __all__ = ["ROUTES", "describe_harness"]
 
@@ -286,7 +287,8 @@ def _document(req: Request, slug: str) -> dict[str, Any]:
     clock = scheduler.clock_of(req.home)
     if clock.simulated:  # a rehearsal: Set up says a window's hours on its clock and in real time
         document["clock"] = {"line": clock.words(), "speed": clock.speed}
-    document["notes"] = plan_notes(len(study.test))  # too few held-back cases for a firm answer, before any run
+    folded = fold(study, pinned)  # who picks first, as a run of the study as it is now would say it
+    document["notes"] = plan_notes(len(study.test), traded=folded.trades, pick=folded.pick)  # too few held-back cases for a firm answer, before any run
     return document
 
 
@@ -473,6 +475,7 @@ def remove_input(req: Request) -> dict[str, Any]:
 
 def plan(req: Request) -> dict[str, Any]:
     root, study, pinned = req.home.load(req.params["slug"])
+    study = fold(study, pinned)  # planned as `study start` runs it: who picks first, decided once
     measured = read_preview(root)
     estimated = not (measured and measured.get("ok"))
     timing = measured if not estimated else {"overhead_s": 0.0, "wall_s": study.limits.time_per_case_s}
@@ -512,6 +515,7 @@ def plan(req: Request) -> dict[str, Any]:
     return {"summary": chosen.summary(when=window["line"] if window else None), "estimated": estimated,
             "time_note": verdict_doc.time_note(study.limits.time_per_case_s, pinned), "warning": warning,
             "fixes": fixes, "tunables": tunables, **chosen.to_json(),
+            **({"pick": chosen.pick} if chosen.pick else {}),
             **({"window": window} if window else {}), **({"whole_window": whole} if whole else {})}
 
 
@@ -733,7 +737,7 @@ def stop(req: Request) -> dict[str, Any]:
     if (scheduler.read_campaign(root) or {}).get("state") == "armed":
         run = req.query.get("run") or jobs.latest_run(root)
         if run is not None:
-            jobs._run_dir(root, run)  # noqa: SLF001 - a name that is no run is refused before anything is paused
+            jobs.run_folder(root, run)  # a name that is no run is refused before anything is paused
         return scheduler.stop_by_person(req.home, root, run)
     return jobs.stop(root, _run(req, root))
 
@@ -744,6 +748,44 @@ def final_check(req: Request) -> dict[str, Any]:
     run = _run(req, root)
     return scheduler.by_hand(req.home, root, lambda: jobs.resume_final_check(
         req.home, root, run, int(seeds) if seeds is not None else None))
+
+
+def pick_plan(req: Request) -> dict[str, Any]:
+    """`?run=&id=`: what a pick of the point `id` would check, with its roles pre-filled (`jobs.pick_plan`);
+    nothing is recorded. 404 for a run or a point that is not there, 409 with the sentence for any other."""
+    root, _, _ = req.home.load(req.params["slug"])
+    point = req.query.get("id")
+    if not point:
+        raise AppError("id: the point of the trade-off to pick")
+    return jobs.pick_plan(root, _run(req, root), point)
+
+
+def pick(req: Request) -> dict[str, Any]:
+    """`{run?, id, gain?: [measure], may_lose?: {measure: "3 %"}, report?: [measure], goal?: "name.yaml"}`: check
+    the point `id` of the run (else the latest) on the held-back cases, launched at once (`jobs.pick`: `{"run",
+    "pick"}`). `report` names measures shown, not judged. `goal` is a file of the study folder."""
+    root, _, _ = req.home.load(req.params["slug"])
+    body = req.json()
+    run, point = body.get("run") or _run(req, root), body.get("id")
+    gain, may_lose, goal = body.get("gain") or [], body.get("may_lose") or {}, body.get("goal")
+    report = body.get("report") or []
+    if not isinstance(run, str):
+        raise AppError("run: the name of a run")
+    if not isinstance(point, str) or not point:
+        raise AppError("id: the point of the trade-off to pick")
+    if not isinstance(gain, list) or not all(isinstance(kpi, str) and kpi for kpi in gain):
+        raise AppError("gain: a list of the measures that must gain")
+    if not isinstance(may_lose, dict) or not all(isinstance(v, (str, int, float)) and not isinstance(v, bool)
+                                                 for v in may_lose.values()):
+        raise AppError('may_lose: how much each measure may lose, as {"cost": "3 %"}')
+    if not isinstance(report, list) or not all(isinstance(kpi, str) and kpi for kpi in report):
+        raise AppError("report: a list of the measures shown, not judged")
+    if goal is not None and not isinstance(goal, str):
+        raise AppError("goal: the name of a goal file of the study")
+    path = safe_relative(root, goal) if goal is not None else None
+    return scheduler.by_hand(req.home, root, lambda: jobs.pick(
+        req.home, root, run, point, gain=gain, may_lose={str(k): str(v) for k, v in may_lose.items()}, goal=path,
+        report=report))
 
 
 def continue_run(req: Request) -> dict[str, Any]:
@@ -775,7 +817,7 @@ def _run_folder(req: Request, root: Path) -> tuple[str, Path]:
     """`(run, folder)` of `?run=`: the run's folder, or for a per-group run the
     folder of `?group=` (else the current group while it runs, else the first)."""
     run = _run(req, root)
-    run_dir = jobs._run_dir(root, run)  # noqa: SLF001 - the run's folder, judged by name
+    run_dir = jobs.run_folder(root, run)  # the run's folder, judged by name
     picked = jobs._group_folder(run_dir, jobs.phase(run_dir), _group(req))  # noqa: SLF001
     return run, picked[1] if picked is not None else run_dir
 
@@ -816,6 +858,15 @@ def combinations_of(req: Request) -> dict[str, Any]:
     """Every combination of a run as one row, for the Study page's Combinations table (`combinations.document`)."""
     root, _, _ = req.home.load(req.params["slug"])
     return combinations.document(root, _run(req, root), _group(req))  # a per-group run: one group's (`?group=`)
+
+
+def tradeoff_of(req: Request) -> dict[str, Any]:
+    """`?run=&goal=`: the trade-off document of a run (else the latest), or with `goal` its re-ranked one, as the
+    Trade-off tab draws it (`jobs.tradeoff`); a 404 with the sentence why there is none, a 409 for one that
+    cannot be read. Nothing is written."""
+    root, _, _ = req.home.load(req.params["slug"])
+    return jobs.tradeoff(root, _run(req, root), goal=req.query.get("goal") or None,
+                         document_of=req.server.status_document)
 
 
 def try_of(req: Request) -> dict[str, Any]:
@@ -919,6 +970,8 @@ ROUTES = [
     route("POST", "/api/studies/{slug}/bakeoff")(bakeoff),
     route("POST", "/api/studies/{slug}/stop")(stop),
     route("POST", "/api/studies/{slug}/final-check")(final_check),
+    route("GET", "/api/studies/{slug}/pick")(pick_plan),
+    route("POST", "/api/studies/{slug}/pick")(pick),
     route("POST", "/api/studies/{slug}/continue")(continue_run),
     route("GET", "/api/studies/{slug}/status")(status),
     route("GET", "/api/studies/{slug}/runs")(runs_of),
@@ -927,6 +980,7 @@ ROUTES = [
     route("GET", "/api/studies/{slug}/tries")(tries_of),
     route("GET", "/api/studies/{slug}/tries/{combination}")(try_of),
     route("GET", "/api/studies/{slug}/combinations")(combinations_of),
+    route("GET", "/api/studies/{slug}/tradeoff")(tradeoff_of),
     route("GET", "/api/studies/{slug}/download/{export}")(download),
     route("POST", "/api/studies/{slug}/next")(next_study),
 ]

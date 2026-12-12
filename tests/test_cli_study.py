@@ -1196,6 +1196,45 @@ def test_wait_ends_when_the_schedule_is_taken_out(tmp_path, capsys, monkeypatch)
     assert capsys.readouterr().out.strip() == "Campaign · paused: the study has no schedule any more"
 
 
+# -- rerank: the refusals of the command line; `test_rerank.py` has the rest
+
+
+def _goal_file(folder):
+    path = folder / "my goal.yaml"
+    path.write_text("goal: {measures: [{kpi: tour_length, direction: lower}]}\n", encoding="utf-8")
+    return str(path)
+
+
+def test_rerank_needs_a_goal_and_a_study(tmp_path, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["study", "rerank", "depot-a", "--home", str(tmp_path)])
+    assert stopped.value.code == 2 and "--goal" in capsys.readouterr().err
+    goal = _goal_file(tmp_path)
+    assert main(["study", "rerank", "depot-a", "--goal", goal, "--home", str(tmp_path / "home")]) == 1
+    assert capsys.readouterr().err.strip() == "there is no study 'depot-a'"
+
+
+def test_rerank_refuses_a_study_that_is_still_going(started_study, capsys):
+    goal = _goal_file(started_study)
+    capsys.readouterr()
+    assert main(["study", "rerank", "depot-a", "--goal", goal, "--json", "--home", str(started_study)]) == 2
+    out, err = capsys.readouterr()
+    assert out == "" and err.strip() == (
+        "error: run 20260101-000000 has not ended yet; wait for it (evolvekit study wait depot-a)")
+
+
+def test_rerank_refuses_a_study_not_started_and_a_campaign(tmp_path, capsys):
+    _new(tmp_path)
+    goal = _goal_file(tmp_path)
+    capsys.readouterr()
+    assert main(["study", "rerank", "depot-a", "--goal", goal, "--home", str(tmp_path)]) == 2
+    assert capsys.readouterr().err.strip() == "error: the study has not been started yet"
+    home, root = campaign_study(tmp_path / "other")
+    write_run(root, "r1", "done", generations=6, planned=6, max_hours=0.1, used_s=360, final={"decision": "keep"})
+    assert main(["study", "rerank", root.name, "--goal", goal, "--home", str(home.root)]) == 2
+    assert capsys.readouterr().err.strip() == "error: run r1 belongs to a campaign, which cannot be ranked again yet"
+
+
 def _monday_morning(monkeypatch):
     """The clock reads Monday 16 November 2026, 08:39, for every command."""
     from evolvekit.app import scheduler
@@ -1235,3 +1274,352 @@ def test_status_says_when_a_campaign_ran(tmp_path, capsys, monkeypatch):
     (root / scheduler.CAMPAIGN).write_text(json.dumps(campaign), encoding="utf-8")
     assert main(["study", "status", root.name, "--home", str(home.root)]) == 0
     assert "Ran in its windows: Sat 00:04 – Sun 09:27" in capsys.readouterr().out.splitlines()
+
+
+def test_study_check_says_a_plan_the_preview_already_blocks(tmp_path, capsys):
+    """A preview that took long leaves the search fewer than 3 rounds: `study
+    check` says so with the ways out, instead of "ready" before a start that fails."""
+    import json
+
+    _new(tmp_path, "Depot A", "--template", "tune", "--app", str(SOLVER))
+    assert main(["study", "cases", "depot-a", "--add", *map(str, SAMPLES), "--hold-back", "3", "--home", str(tmp_path)]) == 0
+    preview = tmp_path / "studies" / "depot-a" / "preview"
+    preview.mkdir(parents=True, exist_ok=True)
+    (preview / "preview.json").write_text(json.dumps({"ok": True, "wall_s": 60.0, "overhead_s": 58.0}), encoding="utf-8")
+    capsys.readouterr()
+    code = main(["study", "check", "depot-a", "--home", str(tmp_path)])
+    out, err = capsys.readouterr()
+    assert code == 2
+    assert "ready" not in out
+    assert err.startswith("plan: With these choices the search gets fewer than 3 rounds")
+    assert "Hold back at most" in err or "Allow at least" in err, "the ways out are said"
+
+    (preview / "preview.json").write_text(json.dumps({"ok": True, "wall_s": 2.4, "overhead_s": 0.4}), encoding="utf-8")
+    assert main(["study", "check", "depot-a", "--home", str(tmp_path)]) == 0, "a usual preview does not block it"
+
+
+# -- study pick: a point of a trade-off, checked on the held-back cases (task 8 of plan v2-1c) ------------------
+
+from evolvekit.app import job as job_process  # noqa: E402
+from evolvekit.harness import picks  # noqa: E402
+from test_picks import ran, snapshot  # noqa: E402,F401  (a fixture)
+from test_picks_run import USE, a_root, points, set_to, world  # noqa: E402,F401  (a fixture)
+
+PICK_SLUG = "toy-depot"
+ASKED = ["--gain", "total", "--may-lose", "picked_count=3%"]
+
+
+@pytest.fixture
+def toy(ran, tmp_path):  # noqa: F811 - `ran` is the imported fixture
+    """The study `toy-depot` of a home, finished, with a run of two measures and three held-back cases."""
+    return a_root(ran, tmp_path)
+
+
+def _pick(toy, *argv):
+    return main(["study", "pick", PICK_SLUG, *argv, "--home", str(toy.parents[1])])
+
+
+def _launched_here(monkeypatch):
+    """`jobs._launch` as the process it starts, in this one: `job.py` with the same arguments. The arguments it
+    was given, one list per launch."""
+    from evolvekit.app import jobs
+
+    launched = []
+
+    def launch(home, toy, run_dir, extra, **_how):
+        launched.append(extra)
+        assert job_process.main([str(toy), run_dir.name, *extra]) in (0, 1)
+        return 4242
+
+    monkeypatch.setattr(jobs, "_launch", launch)
+    return launched
+
+
+def test_study_pick_show_says_the_pick_and_its_roles_and_records_nothing(toy, capsys):
+    point = points(toy)[0]
+    before = snapshot(toy)
+    assert _pick(toy, point, *ASKED, "--show") == 0
+    out, err = capsys.readouterr()
+    plan = picks.plan_pick(toy, "r1", point, gain=["total"], may_lose={"picked_count": "3%"})
+    assert out.splitlines() == [f"pick 1 of 3: {point} of run r1", *(f"  {words}" for words in plan.to_json()["words"])]
+    assert err.strip() == (f"next: evolvekit study pick {PICK_SLUG} {point} --gain total --may-lose picked_count=3% "
+                           f'--home "{toy.parents[1]}"')
+    assert snapshot(toy) == before
+    assert _pick(toy, point, *ASKED, "--show", "--json") == 0
+    document = json.loads(capsys.readouterr().out)
+    assert {k: v for k, v in document.items() if k != "pick"} == json.loads(json.dumps(plan.to_json()))
+    assert document["pick"] == {"n": 1, "ordinal": 1, "allowed": 3, "finishes": False}
+    assert snapshot(toy) == before
+
+
+def test_study_pick_report_shows_a_measure_without_judging_it(toy, world, monkeypatch, capsys):  # noqa: F811
+    """Statistician 2, J3: `--report MEASURE` is passed to the check's process and recorded as the role."""
+    set_to(world, USE)
+    launched = _launched_here(monkeypatch)
+    point = points(toy)[0]
+    assert _pick(toy, point, "--gain", "total", "--report", "picked_count", "--show") == 0
+    out, err = capsys.readouterr()
+    assert "  Items picked is reported, not judged" in out.splitlines()
+    assert "--gain total --report picked_count" in err
+    assert _pick(toy, point, "--gain", "total", "--report", "picked_count") == 0
+    assert launched == [["--pick", point, "--gain=total", "--report=picked_count"]]
+    entry, = picks.entries(toy)
+    assert entry["roles"]["picked_count"] == {"role": "report", "value": None, "relative": True}
+
+
+def test_study_pick_starts_its_check_through_the_app_s_process(toy, world, monkeypatch, capsys):  # noqa: F811
+    set_to(world, USE)
+    launched = _launched_here(monkeypatch)
+    point = points(toy)[0]
+    assert _pick(toy, point, *ASKED) == 0
+    out, err = capsys.readouterr()
+    assert out.splitlines()[0] == f"pick 1 of 3: {point} of run r1"
+    assert "started the check of pick 1 of 3 (run r1)" in out.splitlines()
+    assert err.splitlines()[-1] == (f'next: evolvekit study wait {PICK_SLUG} --home "{toy.parents[1]}", or '
+                                    f'evolvekit study watch {PICK_SLUG} --home "{toy.parents[1]}"')
+    assert launched == [["--pick", point, "--gain=total", "--may-lose=picked_count=3%"]]
+    entry, = picks.entries(toy)
+    assert (entry["id"], entry["state"], entry["by"], entry["decision"]) == (point, "done", "person", "use")
+    assert entry["roles"]["picked_count"] == {"role": "may_lose", "value": 0.03, "relative": True}
+    job = json.loads((toy / "runs" / "r1" / "job.json").read_text(encoding="utf-8"))
+    assert (job["phase"], job["final"]["pick"]) == ("done", 1)
+
+
+def test_study_pick_waits_for_its_answer(toy, world, monkeypatch, capsys):  # noqa: F811
+    from evolvekit.app.verdict import build_verdict
+
+    set_to(world, USE)
+    _launched_here(monkeypatch)
+    assert _pick(toy, points(toy)[0], *ASKED, "--wait", "--json") == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    started, verdict = (json.loads(line) for line in lines)
+    assert (started["run"], started["pick"], started["started"]) == ("r1", 1, True)
+    assert started["plan"]["pick"]["ordinal"] == 1
+    own = next(u for u in build_verdict(toy, "r1")["picks"]["used"] if u["n"] == 1)
+    assert verdict == json.loads(json.dumps({**own, "standing": 1, "standing_line": None})) and verdict["decision"] == "use"
+
+
+def test_study_pick_wait_times_out_with_4(toy, monkeypatch, capsys):
+    from evolvekit.app import jobs
+
+    monkeypatch.setattr(jobs, "_launch", lambda home, toy, run_dir, extra, **_how: jobs._mark_pending(run_dir) or 4242)
+    assert _pick(toy, points(toy)[0], *ASKED, "--wait", "--timeout", "0") == 4
+    assert "run r1 is still starting after 0 s" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("asked, said", [
+    (["c-none"], "this run has no point c-none"),
+    (["--run", "r9", "P"], "there is no run 'r9' in this study"),
+    (["P", "--may-lose", "picked_count"], "--may-lose picked_count: say a measure and how much it may lose, as cost=3%"),
+    (["P", "--gain", "speed"], "speed is not a measure of this goal; it has total and picked_count"),
+])
+def test_a_pick_the_plan_refuses_exits_2_with_its_sentence(toy, capsys, asked, said):
+    asked = [points(toy)[0] if word == "P" else word for word in asked]
+    before = snapshot(toy)
+    assert _pick(toy, *asked) == 2
+    assert capsys.readouterr().err.strip() == said
+    assert _pick(toy, *asked, "--json") == 2
+    assert json.loads(capsys.readouterr().out) == {"ok": False, "error": said}
+    assert snapshot(toy) == before
+
+
+def test_the_starting_point_is_no_pick(toy, capsys):
+    start = json.loads((toy / "runs" / "r1" / "tradeoff.json").read_text(encoding="utf-8"))["start"]["id"]
+    assert _pick(toy, start) == 2 and capsys.readouterr().err.strip() == "that is the starting point"
+
+
+def test_a_pick_while_anything_runs_is_refused_by_the_launcher_with_1(toy, monkeypatch, capsys):
+    import shutil
+
+    from evolvekit.app import jobs
+
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    home = toy.parents[1]
+    before = snapshot(toy)
+    shutil.copytree(toy, home / "studies" / "other", ignore=shutil.ignore_patterns("runs", "picks.*"))
+    _fake_active(home, "other")
+    assert _pick(toy, points(toy)[0], *ASKED, "--json") == 1
+    said = json.loads(capsys.readouterr().out)["error"]
+    assert said.endswith(" is running: continue this one when it has finished")
+    shutil.rmtree(home / "studies" / "other")
+    _fake_active(home, PICK_SLUG, "r2")
+    assert _pick(toy, points(toy)[0], *ASKED, "--run", "r1") == 1
+    assert capsys.readouterr().err.strip().splitlines()[-1] == "the study is already running"
+    shutil.rmtree(toy / "runs" / "r2")
+    assert snapshot(toy) == before
+
+
+def test_the_same_point_finishes_the_pick_whose_check_was_not_finished(toy, world, monkeypatch, capsys):  # noqa: F811
+    set_to(world, USE)
+    point, other = points(toy)[:2]
+    plan = picks.plan_pick(toy, "r1", point, gain=["total"], may_lose={"picked_count": "3%"})
+    with picks.study_lock(toy):
+        picks.declare(toy, toy / "runs" / "r1", plan, by="person")  # its process died before anything ran
+    launched = _launched_here(monkeypatch)
+    for asked in ([], ASKED):
+        assert _pick(toy, point, *asked, "--show") == 0
+        assert capsys.readouterr().out.splitlines() == [
+            f"pick 1 of 3: {point} of run r1, whose check was not finished: it goes on with the roles it started with",
+            *(f"  {words}" for words in plan.to_json()["words"])]
+    for asked in (["--may-lose", "picked_count=4%"], ["--gain", "picked_count"]):
+        assert _pick(toy, point, *asked) == 2
+        assert capsys.readouterr().err.strip() == f"pick 1 ({point}) is not finished: finish its check first"
+    assert _pick(toy, other) == 2
+    assert capsys.readouterr().err.strip() == f"pick 1 ({point}) is not finished: finish its check first"
+    assert _pick(toy, point) == 0 and launched == [["--pick", point, "--finish", "1"]]
+    entry, = picks.entries(toy)
+    assert (entry["n"], entry["state"], entry["decision"]) == (1, "done", "use")
+
+
+def test_a_study_that_waits_for_a_pick_says_so_after_check_and_start(toy, monkeypatch, capsys):
+    from evolvekit.app import jobs
+
+    home = toy.parents[1]
+    assert main(["study", "check", PICK_SLUG, "--home", str(home)]) == 0
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f'next: evolvekit study start {PICK_SLUG} --home "{home}"; then evolvekit study pick {PICK_SLUG} <id> --home "{home}"')
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: 4242)
+    assert main(["study", "start", PICK_SLUG, "--home", str(home)]) == 0
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f'next: evolvekit study wait {PICK_SLUG} --home "{home}", or evolvekit study watch {PICK_SLUG} --home "{home}"; '
+        f'then evolvekit study pick {PICK_SLUG} <id> --home "{home}"')
+
+
+# -- fix round 1 ---------------------------------------------------------------------------------------------------
+
+
+def test_a_pick_whose_process_refused_it_is_never_said_to_be_checked(toy, monkeypatch, capsys):
+    """Another session declared a pick between this one's plan and its process: `--wait` says so, never that one's answer."""
+    import contextlib
+
+    from evolvekit.app import jobs
+
+    point, other = points(toy)[:2]
+    before = {}
+
+    def raced(home, root, run_dir, extra, **_how):
+        with picks.study_lock(root):
+            picks.declare(root, run_dir, picks.plan_pick(root, "r1", other, gain=["total"],
+                                                         may_lose={"picked_count": "3%"}), by="person")
+        before["job"] = (run_dir / "job.json").read_bytes()
+        with open(run_dir / "job.log", "a", encoding="utf-8") as log, contextlib.redirect_stderr(log):
+            assert job_process.main([str(root), run_dir.name, *extra]) == 1
+        return 4242
+
+    monkeypatch.setattr(jobs, "_launch", raced)
+    said = f"pick 1 ({point}) was not checked: pick 1 ({other}) is not finished: finish its check first"
+    assert _pick(toy, point, *ASKED, "--wait") == 2
+    assert capsys.readouterr().err.splitlines()[-1] == said
+    assert (toy / "runs" / "r1" / "job.json").read_bytes() == before["job"]
+    assert [(e["id"], e["state"]) for e in picks.entries(toy)] == [(other, "checking")], "the other session's, as it was"
+
+
+def test_a_refused_pick_s_wait_says_so_in_json_too(toy, monkeypatch, capsys):
+    from evolvekit.app import jobs
+
+    point = points(toy)[0]
+    monkeypatch.setattr(jobs, "_launch", lambda home, root, run_dir, extra, **_how: 4242)  # the process never came
+    assert _pick(toy, point, *ASKED, "--wait", "--json") == 2
+    started, refused = (json.loads(line) for line in capsys.readouterr().out.splitlines())
+    assert started["started"] is True and refused == {
+        "ok": False, "error": f"pick 1 ({point}) was not checked: see runs/r1/job.log"}
+
+
+def test_waiting_for_a_given_run_is_not_waiting_for_the_campaign(tmp_path, monkeypatch, capsys):
+    from evolvekit import cli
+
+    _friday_evening(monkeypatch)
+    home, root = campaign_study(tmp_path)
+    write_run(root, "r1", "done", generations=6, planned=6, max_hours=0.1, used_s=360, final={"decision": "keep"})
+    write_run(root, "r2", "search", alive=True)  # the campaign's run, which goes on
+    monkeypatch.setattr(cli, "_tick_queue", lambda home: None)
+    monkeypatch.setattr(cli, "WAIT_EVERY_S", 0.01)
+    assert cli._wait(home, root.name, 0.1, True) == 4, "the campaign has no answer yet"
+    capsys.readouterr()
+    assert cli._wait(home, root.name, 0.1, True, run="r1") == 0, "the run has ended; the campaign has not"
+    assert json.loads(capsys.readouterr().out)["run"] == "r1"
+
+
+def test_a_pick_of_a_run_that_is_not_the_latest_names_that_run_next(toy, monkeypatch, capsys):
+    import shutil
+
+    from evolvekit.app import jobs
+
+    shutil.copytree(toy / "runs" / "r1", toy / "runs" / "r2", ignore=shutil.ignore_patterns("confirm"))
+    assert jobs.latest_run(toy) == "r2"
+    monkeypatch.setattr(jobs, "_spawn", lambda env, argv, root, run_dir: 2 ** 22 + 7)  # its launch is recorded
+    assert _pick(toy, points(toy)[0], *ASKED, "--run", "r1") == 0
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f'next: evolvekit study status {PICK_SLUG} --run r1 --home "{toy.parents[1]}"')
+
+
+def _entry_of(toy, point, n=1, **more):
+    plan = picks.plan_pick(toy, "r1", point, gain=["total"], may_lose={"picked_count": "3%"})
+    return {"n": n, "ordinal": n, "run": "r1", "id": point, "settings": plan.settings, "state": "done", "decision": "keep",
+            "reread_of": None, "label": f"pick-{n}", "comparison": f"runs/r1/confirm/pick-{n}/comparison.json",
+            "roles": {k: r.to_json() for k, r in plan.roles.items()}, "cases": plan.cases, **more}
+
+
+def _ledger(toy, *found):
+    (toy / "picks.json").write_text(json.dumps({"schema": 1, "entries": list(found)}), encoding="utf-8")
+
+
+def _rewrite(toy, point, **change):
+    path = toy / "runs" / "r1" / "runs.jsonl"
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+    path.write_text("".join(json.dumps({**r, **change} if r["id"] == point else r) + "\n" for r in rows), encoding="utf-8")
+
+
+@pytest.mark.parametrize("case", ["fourth pick", "outside the family", "no full-case data", "broke a limit",
+                                  "same settings in another run"])
+def test_a_pick_the_study_does_not_allow_exits_2_and_writes_nothing(toy, monkeypatch, capsys, case):
+    from evolvekit.app import jobs
+    from test_picks import a_gated
+
+    monkeypatch.setattr(jobs, "_launch", lambda *a, **k: pytest.fail("nothing is launched"))
+    point, other = points(toy)[:2]
+    done = [{**_entry_of(toy, other), "n": n, "ordinal": n, "settings": {"x": n}, "id": f"g00{n}-c0001"} for n in (1, 2, 3)]
+    if case == "fourth pick":
+        _ledger(toy, *done)
+        said = "the three picks of this study are used; a new study that holds back other cases can check more"
+    elif case == "outside the family":
+        _ledger(toy, {**done[0], "roles": {"total": done[0]["roles"]["total"], "value_moved": done[0]["roles"]["total"]}})
+        said = "the picks of this study judge Total and Value moved, and Items picked is none of them"
+    elif case == "no full-case data":
+        _rewrite(toy, point, stages_reached=["static", "screen"])
+        said = f"{point} has no full-case results, so it cannot be checked"
+    elif case == "broke a limit":
+        point = a_gated(toy)
+        said = f"{point} breaks a limit: gives up more than 8 % on Total"
+    else:
+        _ledger(toy, {**_entry_of(toy, point), "run": "20260101-000000"})
+        said = "pick 1 checked these settings in run 20260101-000000"
+    before = snapshot(toy)
+    assert _pick(toy, point, *ASKED, "--json") == 2
+    assert json.loads(capsys.readouterr().out) == {"ok": False, "error": said}
+    assert snapshot(toy) == before
+
+
+# -- fix round 2 ---------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_wait_says_the_pick_it_started_and_the_run_s_answer_beside_it(toy, world, monkeypatch, capsys, as_json):  # noqa: F811
+    from evolvekit.app.verdict import build_verdict
+    from test_picks_run import KEEP
+
+    one, two = points(toy)[:2]
+    _launched_here(monkeypatch)
+    set_to(world, USE)
+    assert _pick(toy, one, *ASKED) == 0
+    set_to(world, KEEP)
+    capsys.readouterr()
+    assert _pick(toy, two, *ASKED, "--wait", *(["--json"] if as_json else [])) == 0
+    out = capsys.readouterr().out.splitlines()
+    document = build_verdict(toy, "r1")
+    own = next(u for u in document["picks"]["used"] if u["n"] == 2)
+    assert (document["pick"], document["decision"], own["decision"]) == (1, "use", "keep") and own["line"].startswith("Keep: ")
+    if as_json:
+        assert json.loads(out[-1]) == json.loads(json.dumps({**own, "standing": 1, "standing_line": document["line"]}))
+    else:
+        assert out[-3:] == [own["line"], f"The run's answer stays pick 1's: {document['line']}", document["advice"]]

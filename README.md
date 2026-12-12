@@ -68,6 +68,14 @@ cases, and the final check uses the others. The answer always comes with the
 chance it is right and how much worse it could be. When the evidence is thin,
 it says so instead of guessing.
 
+**Weigh measures that pull against each other.** When more deliveries per
+hour cost more, a study can search the whole trade-off and end with its curve:
+the combinations nothing else beats on every measure. A point of it is then
+picked, by you, by the search at the bend of the curve, or first in the order
+of importance you gave, and checked on the held-back cases on your terms (this
+measure must gain, that one may lose up to 3 %). A study can check up to three
+points ([picks of a trade-off](docs/reference.md#picks-of-a-trade-off)).
+
 **Fit around your time and budget.** You set the hours and the most it may
 spend on AI. Settings studies need no AI at all. A study can run only at
 night or at weekends. New studies can start from what earlier ones found.
@@ -152,7 +160,7 @@ evolvekit study new "Demo tours" --harness demo-tour --template tune --app examp
 ```
 
 ```bash
-evolvekit study cases demo-tours --hold-back 3 --add "harnesses/demo-tour/samples/*.json"
+evolvekit study cases demo-tours --hold-back 2 --add "harnesses/demo-tour/samples/*.json"
 ```
 
 ```bash

@@ -691,6 +691,26 @@ def test_a_groups_held_back_use_is_on_no_row(tmp_path, monkeypatch):
     assert none.value.status == 404
 
 
+GOLDEN = Path(__file__).parent / "golden" / "one_measure_combinations.json"
+"""The combinations document of `a_run` with its final check's answer, made on the commit before a pick's row said its
+answer (2bed1f6): a run that trades no measures serves the very same bytes."""
+
+
+def test_a_run_of_one_measure_serves_its_table_as_before_the_picks(tmp_path, monkeypatch):
+    root = a_study(tmp_path)
+    final = {"candidate": cid_of(3), "confirmed": True, "decision": "use", "seeds": 3, "comparison": "confirm/final/comparison.json"}
+    run_dir = a_run(root, final=final, monkeypatch=monkeypatch)
+    check_files(run_dir, cid_of(3))
+    expected = GOLDEN.read_text(encoding="utf-8")
+    assert json.dumps(combinations.document(root, RUN), indent=1, allow_nan=False, ensure_ascii=False) + "\n" == expected
+    # A ledger of picks in its folder is none of its business: its one row is the final check's.
+    (root / "picks.json").write_text(json.dumps({"schema": 1, "entries": [
+        {"n": 1, "ordinal": 1, "run": RUN, "id": cid_of(5), "settings": {}, "state": "done", "decision": "worse",
+         "comparison": f"runs/{RUN}/confirm/final/comparison.json", "roles": {"tour_length": {"role": "must_gain"}}}]}),
+        encoding="utf-8")
+    assert json.dumps(combinations.document(root, RUN), indent=1, allow_nan=False, ensure_ascii=False) + "\n" == expected
+
+
 def test_the_document_says_no_judgement_while_a_run_is_live(tmp_path, monkeypatch):
     root = a_study(tmp_path)
     a_run(root, phase="search", more_events=a_second_round(), monkeypatch=monkeypatch)
