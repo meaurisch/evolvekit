@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import multiprocessing.spawn  # noqa: F401  (see below)
 import sys
 from pathlib import Path
 
 import pytest
+
+# `multiprocessing.spawn` reads `sys.executable` once, when it is first imported. Some tests
+# stand an empty `pythonw.exe` in for it and run code that imports the module; had that been
+# the first import, every later process pool of the session would start that file (Windows:
+# WinError 193). Imported here, it keeps the real interpreter.
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:

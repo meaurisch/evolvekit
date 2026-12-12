@@ -661,6 +661,95 @@ def test_the_grid_rebuilds_from_run_records():
     assert rebuilt.duplicates == 1
 
 
+# -- a trade-off: new scores every round, and the curve's parents ------------
+
+
+def test_a_rebuild_gives_the_cells_and_edges_the_records_give():
+    """50 pools of random scores and values, two axes cut by quantiles and one fixed; the same noise, ties
+    included: the same cells, members, edges and re-bins as from the rows."""
+    config = ArchiveConfig(descriptors=(
+        DescriptorConfig("complexity", 4), DescriptorConfig("behaviour", 3), DescriptorConfig("fixed", 2, 0.0, 1.0)))
+    for number in range(50):
+        rng = random.Random(number)
+        pool = [make(f"c{i:03d}", score=rng.choice([0.1, 0.2, 0.3]) if rng.random() < 0.3 else rng.random(),
+                     complexity=rng.choice([rng.random(), 5.0]), behaviour=rng.gauss(0, 1), rejected=rng.random() < 0.2,
+                     parent="c000", replicates=2) for i in range(rng.randrange(1, 40))]
+        for candidate in pool:
+            candidate.kpis["fixed"] = rng.random()
+            candidate.competes = rng.random() < 0.8
+        noise = rng.choice([0.0, 0.1])
+        live = Archive.from_config(config)
+        for candidate in pool:  # another round's scores, and their cells
+            candidate.ranking_score = rng.random()
+            live.note_child("c000")
+            live.add(candidate)
+        live.note_evaluated("c000")
+        before = dict(live.children), dict(live.pressure)
+        for candidate in pool:
+            candidate.ranking_score = candidate.score
+        live.noise_sd = noise
+        live.rebuild(pool)
+        recorded = Archive.from_records([c.to_record() for c in pool], config, noise_sd=noise)
+        assert live.cells == recorded.cells and list(live.members) == list(recorded.members)
+        assert [(a.lo, a.hi, a.edges) for a in live.axes] == [(a.lo, a.hi, a.edges) for a in recorded.axes]
+        assert (live.rebinned_at, live.fitted, live.fitted_values) == (
+            recorded.rebinned_at, recorded.fitted, recorded.fitted_values)
+        assert {i: c.cell for i, c in live.members.items()} == {i: c.cell for i, c in recorded.members.items()}
+        assert (live.children, live.pressure) == before
+
+
+def test_a_rebuild_leaves_out_what_has_no_score_and_takes_it_back_when_it_has():
+    archive = grid()
+    kept, gone = make("a", score=1.0), make("b", score=2.0, behaviour=0.9)
+    archive.add(kept)
+    archive.add(gone)
+    gone.score = gone.ranking_score = None
+    archive.rebuild([kept, gone])
+    assert list(archive.members) == ["a"] and gone.cell is None and len(archive.cells) == 1
+    gone.score = gone.ranking_score = 3.0
+    archive.rebuild([kept, gone])
+    assert archive.best is gone and gone.cell is not None
+
+
+def test_a_member_of_the_front_beaten_in_its_cell_is_a_parent_and_an_inspiration():
+    archive = grid()
+    for name, score, behaviour in (("a", 3.0, 0.1), ("b", 1.0, 0.12), ("c", 2.0, 0.9), ("d", 0.5, 0.11)):
+        archive.add(make(name, score=score, behaviour=behaviour))
+    assert [c.id for c in archive.parents()] == ["a", "c"] == [c.id for c in archive.elites()]
+    archive.front = ["c", "b", "not a member"]
+    assert [c.id for c in archive.parents()] == ["a", "c", "b"]
+    drawn = {c.id for c in archive.sample_parents(400, random.Random(1))}
+    assert drawn == {"a", "b", "c"}  # never "d", beaten and off the curve
+    a, b = archive.members["a"], archive.members["b"]
+    assert {c.id for c in archive.sample_inspirations(a, 5, random.Random(1))} == {"b", "c"}  # b: its own cell's, on the front
+    assert {c.id for c in archive.sample_inspirations(b, 5, random.Random(1))} == {"c"}  # never itself, nor its cell's elite
+
+
+def test_an_empty_front_draws_the_parents_and_inspirations_of_today():
+    def pool(archive):
+        for i in range(12):
+            archive.add(make(f"c{i:02d}", score=float((i * 7) % 12), behaviour=(i * 5 % 12) / 12.0, complexity=i * 3.0))
+        archive.note_evaluated("c03")
+        return archive
+
+    archive, rng, today = pool(grid()), random.Random(5), random.Random(5)
+    elites = archive.elites()
+    weights = archive.weights(elites)
+    assert [c.id for c in archive.sample_parents(50, rng)] == [
+        today.choices(elites, weights=weights, k=1)[0].id for _ in range(50)]
+    parent = elites[0]
+    others = [c for c in elites if tuple(c.cell) != tuple(parent.cell)]
+    shares = archive.weights(others, pressure=False)
+    chosen = []
+    for _ in range(3):
+        pick = today.choices(others, weights=shares, k=1)[0]
+        shares.pop(others.index(pick))
+        others.remove(pick)
+        chosen.append(pick.id)
+    assert [c.id for c in archive.sample_inspirations(parent, 3, rng)] == chosen
+    assert rng.random() == today.random()
+
+
 # -- config ---------------------------------------------------------------
 
 

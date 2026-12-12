@@ -78,9 +78,14 @@ a larger body is left unread and the connection is closed instead."""
 _RUN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 _DASHBOARD = re.compile(r"^/studies/(?P<slug>[^/]+)/runs/(?P<run>[^/]+)(?:/groups/(?P<group>[^/]+))?/dashboard/(?P<rest>.*)$")
 """A run's dashboard; a per-group run's group folder has its own (`runs/<id>/groups/<slug>/dashboard/`)."""
-STATUS_FILES = ("events.jsonl", "runs.jsonl", "heartbeat.json", "reevaluations.jsonl", "work/noise.json")
+STATUS_FILES = ("events.jsonl", "runs.jsonl", "heartbeat.json", "reevaluations.jsonl", "work/noise.json",
+                "work/balance.json")
 """The files of a run the status document is built from; a change to any
 of them is a reason to build it again."""
+
+PICKS_FILE = "picks.json"
+"""The study's picks (`harness.picks`), two folders up from a run: the status document's
+`progress.tradeoff.picks` is read from it."""
 
 STATUS_FRESH_S = HEARTBEAT_INTERVAL_S
 """A run that is alive (running or stalled) is built again once its document is
@@ -90,14 +95,14 @@ heartbeat, which is a file that changes: shorter than that, every poll of an
 open page would build again what a long run takes a second to."""
 
 RunStamp = tuple[tuple[int, int] | None, ...]
-"""`(size, mtime_ns)` of each of `STATUS_FILES`, or `None` where the file is missing."""
+"""`(size, mtime_ns)` of each of `STATUS_FILES` and of the study's `PICKS_FILE`, or `None` where the file is missing."""
 
 
 def _run_stamp(run_dir: Path) -> RunStamp:
     stamp: list[tuple[int, int] | None] = []
-    for name in STATUS_FILES:
+    for path in (*(run_dir / name for name in STATUS_FILES), run_dir.parent.parent / PICKS_FILE):
         try:
-            found = (run_dir / name).stat()
+            found = path.stat()
         except OSError:
             stamp.append(None)
         else:
@@ -413,9 +418,12 @@ class AppServer:
 
     def status_document(self, run_dir: Path) -> Any:
         """`build_status`, rebuilt only when a file of the run changed: a page
-        that polls a run that waits, or one that ended, costs no more than
-        three `stat` calls. A run that is alive is also rebuilt once its
-        document is `STATUS_FRESH_S` old, for the death that leaves no file."""
+        that polls a run that waits, or one that ended, costs no more than a
+        `stat` call per file of `STATUS_FILES`. A run that is alive is also
+        rebuilt once its document is `STATUS_FRESH_S` old, for the death that
+        leaves no file. A document that could not read the run's view
+        (`HELD_OPEN`) is not kept."""
+        from evolvekit.evaluate.balance import HELD_OPEN
         from evolvekit.status import build_status
 
         key, stamp = str(run_dir), _run_stamp(run_dir)
@@ -425,6 +433,8 @@ class AppServer:
                 return cached[1]
         built_at = time.monotonic()
         document = build_status(run_dir)
+        if HELD_OPEN in (document.get("errors") or []):
+            return document  # the view can be read again before any file changes
         with self.lock:
             self._status_cache[key] = (stamp, document, built_at)
         return document

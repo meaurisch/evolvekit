@@ -229,3 +229,26 @@ def test_the_report_shows_the_90_range_whose_low_end_is_at_least(tmp_path, use_r
     assert "95 % interval" not in text and "95 % range" not in text, "the rule says 95 %; no range does"
     legacy, _ = use_run
     assert "(95 % interval)." in _text(legacy)
+
+
+@pytest.mark.parametrize("decision", ["use", "keep", "worse"])
+def test_a_one_measure_report_keeps_masters_words_though_its_document_lists_every_measure(tmp_path, decision):
+    """Every finished document lists every measure (`measures`); that alone never makes it a pick's check.
+    A one-measure study's report, `study report --markdown` and the body of `study pr` keep the words of the
+    study page's stage 3: "Chance of a gain", the "Best" column, the plain "Outcome" column, and no pick's
+    sections or "(better)" beside the change."""
+    from test_verdict import _document_of, _searched
+
+    root, run = _searched(tmp_path, decision)
+    v = build_verdict(root, run)
+    assert v["measures"] and not v.get("numbers_from") and v.get("pick") is None, "the case this test is about"
+    text = render_report(v, jobs.results(root, run, _document_of), root=root)
+    assert f"\n- Chance of a gain: {v['chance_words']}.\n" in text
+    runs = v["held_back"]["runs_per_case"]
+    of = f"(mean of {runs} run{'s' if runs != 1 else ''})"
+    label = v["measure"]["label"]
+    assert (f"\n| Case | Start {of} | Best {of} | Change in {label} (mean of the paired runs) | Outcome |\n"
+            in text)
+    for pick_words in ("Smallest chance", "Outcome on", "| Pick ", "## Measures judged", "## Picks of this study",
+                       "(better)", "(worse)"):
+        assert pick_words not in text, pick_words

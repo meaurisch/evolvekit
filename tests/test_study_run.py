@@ -8,6 +8,7 @@ import math
 import random
 import shutil
 import sqlite3
+import sys
 import threading
 import time
 from dataclasses import replace
@@ -15,6 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from evolvekit.confirm import BASELINE, Comparison, _analyse, verdict_summary
 from evolvekit.harness.execute import (
@@ -25,6 +27,7 @@ from evolvekit.harness.plan import CHECK_SEEDS, Plan
 from evolvekit.harness.study import Guardrail, load_study, save_study
 from evolvekit.ledger import read_jsonl
 from evolvekit.stopping import STOP_REQUEST
+from harness_toy import MANIFEST, write_toy_harness
 
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "harnesses" / "demo-tour"
@@ -94,6 +97,8 @@ def test_the_test_run_checks_the_compiled_study_on_one_case(tmp_path):
     assert result["ok"], result["failures"]
     assert result["case"] == "cases/north-south-30.json"
     assert result["kpis"]["tour_length"] > 0 and result["guardrails_hold"]
+    declared = json.loads((folder / "preview" / "test-run" / "study-run.json").read_text(encoding="utf-8"))
+    assert declared["kept_kpis"] and not set(declared["kept_kpis"]) & set(result["kpis"]), "the study's own measures"
 
 
 def test_the_test_run_says_when_the_starting_point_breaks_a_guardrail(tmp_path):
@@ -688,6 +693,37 @@ def test_run_study_keeps_what_the_hook_said_of_a_settled_search(tmp_path, monkey
                              "flat_rounds": 3, "window": 3, "used_s": 300.0}
 
 
+@pytest.mark.parametrize("measures, least", [((), 3), (("a", "b"), 3), (("a", "b", "c"), 4)])
+def test_a_run_and_its_resume_ask_for_the_flat_rounds_of_their_measures(measures, least, tmp_path, monkeypatch):
+    from evolvekit.harness import execute
+
+    class Asked(Exception):
+        pass
+
+    asked: list[dict] = []
+
+    def hook(*args, **kw):
+        asked.append(kw)
+        raise Asked
+
+    folder = _study(tmp_path)
+    for name, said in (("require_valid", None), ("measured", None), ("plan_for", _auto_plan())):
+        monkeypatch.setattr(execute, name, lambda *args, said=said, **kw: said)
+    monkeypatch.setattr(execute, "write_run", lambda study, harness, plan, root, run_id, **kw:
+                        (root / "runs" / run_id).mkdir(parents=True, exist_ok=True))
+    monkeypatch.setattr(execute, "load_config", lambda path: SimpleNamespace(
+        stop=SimpleNamespace(min_big_steps=0), search=SimpleNamespace(takes_big_steps=False, children_per_generation=4),
+        evaluate=SimpleNamespace(score=SimpleNamespace(measures=measures)), budget=SimpleNamespace(max_hours=1.0)))
+    monkeypatch.setattr(execute, "_round_hook", hook)
+    with pytest.raises(Asked):
+        execute.run_study(folder, "r1", log=lambda _m: None)
+    for name in (execute.CONFIG, "runs.jsonl"):
+        (folder / "runs" / "r1" / name).write_text("", encoding="utf-8")
+    with pytest.raises(Asked):
+        execute.resume_study(folder, "r1", log=lambda _m: None)
+    assert [(kw["min_rounds"], kw["traded"]) for kw in asked] == [(least, bool(measures))] * 2
+
+
 def _settled_check(tmp_path, monkeypatch, *, confirm, time_left: float, search: dict | None = None,
                    check_seeds: int = 3):
     """`_final_check` of a run whose search settled after 600 s of a planned 1800 s (1200 s
@@ -1172,3 +1208,117 @@ def test_a_later_defaults_study_on_the_chains_cases_would_replay_the_choice_so_i
         assert got["S3 measured"][0] == 0 and got["S3 measured"][2] == got["S3 line"][2] > 0, "never a number there"
     assert 0.14 <= rates["S3 line"][0] <= 0.205
     assert 0.82 <= cases["S3 line"][0] <= 0.90
+
+
+# -- every measure of the harness is kept (v2 stage 1, T2) ---------------------------
+
+KEPT = ("picked_count", "value_moved")
+
+
+def _toy_study(tmp_path: Path) -> Path:
+    # Without a time limit of its own the toy is searched with the twin rule on, so the rows have
+    # signatures; the time a solve took is in them, so the study's SDK copy says the same every run.
+    manifest = {**MANIFEST, "time_limit": {"accepts": False, "default_s": 30, "min_s": 1}}
+    toy = write_toy_harness(tmp_path / "toy", manifest=manifest)
+    folder = tmp_path / "study"
+    create_study(folder, toy, "Toy settings", "tune")
+    for sample in sorted((toy / "samples").glob("*.json")):
+        shutil.copy(sample, folder / "cases" / sample.name)
+    sdk = folder / "harness" / "evk_harness.py"
+    said = sdk.read_text(encoding="utf-8")
+    assert "round(solve_s, 3)" in said
+    sdk.write_text(said.replace("round(solve_s, 3)", "0.0"), encoding="utf-8")
+    study = load_study(folder)
+    study.application_path = sys.executable
+    study.limits.time_per_case_s = 30
+    study.training, study.test = ["cases/s0.json", "cases/s1.json"], ["cases/s2.json"]
+    study.budget.hours = 0.5
+    study.plan = {"auto": False, "children": 4, "generations": 2}
+    save_study(study, folder)
+    return folder
+
+
+def test_a_study_keeps_every_measure_of_every_run_and_searches_as_it_did_without_them(tmp_path):
+    """The goal is the total; the toy declares two more measures. They are on every row and on every
+    run of the final check, and the search with them is the search without them."""
+    from evolvekit.config import load_config
+    from evolvekit.search.driver import Driver
+
+    folder = _toy_study(tmp_path)
+    job = run_study(folder, "r1", log=lambda _m: None)
+    run_dir = folder / "runs" / "r1"
+    assert job["phase"] == "done", job
+    assert job["search"]["best_id"] and job["final"]["comparison"] and not (run_dir / "tradeoff.json").exists()
+    rows = list(read_jsonl(run_dir / "runs.jsonl"))
+    full = [row for row in rows if "full" in row["stages_reached"]]
+    assert len(full) == len(rows) == 9
+    assert all(set(KEPT) <= set(row["kpis"]) for row in full)
+    assert len({row["kpis"]["picked_count"] for row in full}) > 1, "the threshold changes what is picked"
+    checked = json.loads((run_dir / "confirm" / "final" / "results.json").read_text(encoding="utf-8"))
+    assert checked and all(set(KEPT) <= set(run["kpis"]) for run in checked)
+
+    bare = folder / "runs" / "r2"  # the same run with the kept measures taken out of what it was compiled to
+    bare.mkdir()
+    config = yaml.safe_load((run_dir / "evolvekit.yaml").read_text(encoding="utf-8"))
+    study_run = json.loads((run_dir / "study-run.json").read_text(encoding="utf-8"))
+    assert tuple(config["evaluate"].pop("kept_kpis")) == tuple(study_run.pop("kept_kpis")) == KEPT
+    (bare / "evolvekit.yaml").write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    (bare / "study-run.json").write_text(json.dumps(study_run), encoding="utf-8")
+    Driver(load_config(bare / "evolvekit.yaml"), run_dir=bare, log=lambda _m: None).run()
+    without = list(read_jsonl(bare / "runs.jsonl"))
+    assert not any(set(KEPT) & set(row["kpis"]) for row in without)
+    same = ("id", "generation", "operator", "params", "score", "ranking_score", "stages_reached", "rejected",
+            "reject_reason", "behaviour_twin_id", "behaviour_signatures", "behaviour_values", "feedback", "competes")
+    assert [{key: row.get(key) for key in same} for row in rows] == [{key: row.get(key) for key in same} for row in without]
+    assert all(row["behaviour_signatures"].get("full") for row in rows), "the twin rule was on"
+    for row, other in zip(rows, without):
+        own = {k: v for k, v in row["kpis"].items() if k not in KEPT}
+        assert own == other["kpis"]
+
+
+def test_a_kept_measure_that_breaks_on_some_runs_is_absent_there_and_costs_nothing(tmp_path):
+    """Review focus 2: one case's kept SQL fails, the other case's does not."""
+    from evolvekit.config import load_config
+    from evolvekit.harness.compile import write_run
+    from evolvekit.harness.execute import study_harness
+    from evolvekit.search.driver import Driver
+
+    folder = _toy_study(tmp_path)
+    run_dir = write_run(load_study(folder), study_harness(folder), Plan.fixed(children=2, generations=1), folder, "r1")
+    study_run = json.loads((run_dir / "study-run.json").read_text(encoding="utf-8"))
+    study_run["kept_kpis"]["value_moved"]["sql"] = (  # text, so no number, where the first item's value is 3
+        "SELECT CASE WHEN MIN(value) > 2.5 THEN 'no' ELSE 1 END FROM items")
+    (run_dir / "study-run.json").write_text(json.dumps(study_run), encoding="utf-8")
+    Driver(load_config(run_dir / "evolvekit.yaml"), run_dir=run_dir, log=lambda _m: None).run()
+    rows = list(read_jsonl(run_dir / "runs.jsonl"))
+    assert rows and all("full" in row["stages_reached"] and not row["last_failure"] for row in rows)
+    assert all("picked_count" in row["kpis"] and "value_moved" not in row["kpis"] for row in rows)
+    evaluations = [e for e in read_jsonl(run_dir / "events.jsonl") if e["type"] == "eval_finished"]
+    assert {("value_moved" in e["kpis"]) for e in evaluations} == {True, False}
+
+
+def test_a_study_whose_sdk_copy_is_from_before_kept_measures_runs_and_has_none(tmp_path):
+    """Review focus 1: they travel under a key the old SDK never reads."""
+    from evolvekit.config import load_config
+    from evolvekit.harness.compile import write_run
+    from evolvekit.harness.execute import study_harness
+    from evolvekit.search.driver import Driver
+
+    folder = _toy_study(tmp_path)
+    sdk = folder / "harness" / "evk_harness.py"
+    said = sdk.read_text(encoding="utf-8")
+    block = ('        if study.get("kept_kpis"):\n'
+             "            for name, value in _kept_kpis(study, db, clock, measured_once, _stopped_after(study, args)).items():\n"
+             "                values_out.setdefault(name, value)\n")
+    assert said.count(block) == 1
+    sdk.write_text(said.replace(block, ""), encoding="utf-8")
+    run_dir = write_run(load_study(folder), study_harness(folder), Plan.fixed(children=2, generations=1), folder, "r1")
+    assert set(json.loads((run_dir / "study-run.json").read_text(encoding="utf-8"))["kept_kpis"]) == set(KEPT)
+    config = load_config(run_dir / "evolvekit.yaml")
+    assert config.evaluate.kept_kpis == KEPT
+    Driver(config, run_dir=run_dir, log=lambda _m: None).run()
+    rows = list(read_jsonl(run_dir / "runs.jsonl"))
+    assert rows and all("full" in row["stages_reached"] and not row["last_failure"] for row in rows)
+    assert all("total" in row["kpis"] and not set(KEPT) & set(row["kpis"]) for row in rows)
+    evaluations = [e for e in read_jsonl(run_dir / "events.jsonl") if e["type"] == "eval_finished"]
+    assert evaluations and all(e["ok"] and not set(KEPT) & set(e["kpis"]) for e in evaluations)

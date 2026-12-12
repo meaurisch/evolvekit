@@ -219,10 +219,14 @@
   };
   /** What a person is shown of a final check's range: `range90` (A1's 90 % range) as
       `[mean, low, high, name, digits]`; a comparison written before A1, which has only its 95 %
-      interval (`ci95`), keeps it in its own words; null without a range. */
+      interval (`ci95`), keeps it in its own words; null without a range. A pick's check (`EK.isPick`)
+      shows the server's range at its own level (`range_pct`, named `range_name`, "98 % range"), whose low
+      end is its sentence's "at least" (`bound_pct`), and none for a measure that moved the same on every
+      held-back case (`tied`). */
   EK.RANGE_NAME = "90 % range";
   EK.shownRange = function (f) {
     if (!f || f.mean == null) return null;
+    if (EK.isPick && EK.isPick(f)) return f.range_pct ? [f.mean, f.range_pct[0], f.range_pct[1], f.range_name || "Range", 1] : null;
     if (f.range90) return [f.mean, f.range90[0], f.range90[1], EK.RANGE_NAME, 1];
     if (f.ci95) return [f.mean, f.ci95[0], f.ci95[1], "95 % range", 2];
     return null;
@@ -882,14 +886,16 @@
   // ------------------------------------------------------------------ Combinations
   var STATE_WORDS = { running: "Running", full: "Full look", quick: "Quick look only", failed: "Failed", out: "Left out" };
   var CHECKED_WORDS = { use: "use it", keep: "keep", worse: "worse", single: "one case" };
-  /** A combination's `state` as its word; with `checked`, the final check's decision on the one it checked ("final check: keep"). */
+  /** A combination's `state` as its word; with `checked`, the final check's decision on the one it checked ("final check: keep"),
+      or with `pick` (a checked pick of a trade-off, as the server names it: "pick 2") that pick's ("pick 2: keep"). */
   EK.stateWord = function (state) { return STATE_WORDS[state] || String(state || ""); };
-  EK.checkedWord = function (checked) { return checked ? "final check: " + (CHECKED_WORDS[checked] || checked) : ""; };
+  EK.checkedWord = function (checked, pick) { return checked ? (pick || "final check") + ": " + (CHECKED_WORDS[checked] || checked) : ""; };
   /** StateMark: a combination's state, a glyph and a word. o: {checked (the decision on the one the final check checked:
-      a pill in place of the state, the accent on *use it* alone), best (the best so far of a run that goes on: a pill)}. */
+      a pill in place of the state, the accent on *use it* alone), pick (the checked pick it is the decision of, named as the
+      server names it), best (the best so far of a run that goes on: a pill)}. */
   EK.stateMark = function (state, o) {
     o = o || {};
-    var pill = o.checked ? EK.capital(EK.checkedWord(o.checked)) : o.best ? "Best so far" : "";
+    var pill = o.checked ? EK.capital(EK.checkedWord(o.checked, o.pick)) : o.best ? "Best so far" : "";
     if (pill) return html`<span class="pill state-pill is-${o.checked === "use" ? "use" : o.checked ? "checked" : "best"}"${attrs({ title: EK.stateWord(state) })}>${pill}</span>`;
     return html`<span class="state"><i class="state-g is-${state}" aria-hidden="true"></i>${EK.stateWord(state)}</span>`;
   };
@@ -915,7 +921,8 @@
   /** ComboTable: the combinations as a table, `{head, rows, markup}`: the head's two rows, each row as `{id, cls, cells}`
       (a poll replaces the cells that changed), and all of it whole. o: {cols (EK.study.table.columns, those on show),
       rows, sort, picks (ids), onlyChanges (a setting as today is a dot), direction (the goal's), scale (goalBar's), live, waits
-      (the results are not there yet: no row carries a decision), href (a row's own link)}. */
+      (the results are not there yet: no row carries a decision), href (a row's own link), pickOf (`(id, checked)`: the name of
+      the checked pick a row's decision is of, `EK.study.pickNameOf`)}. */
   EK.comboTable = function (o) {
     var cols = o.cols;
     function th(col) {
@@ -941,7 +948,7 @@
       var value, cls = col.first ? "is-first" : "", title = null;
       if (col.key === "pick") return html`<td class="is-frozen c-pick"><label><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: o.picks.indexOf(row.id) >= 0 })}></label></td>`;
       if (col.key === "n") return html`<th scope="row" class="is-frozen c-n"><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a></th>`;
-      if (col.key === "state") return html`<td class="is-frozen c-state">${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, best: o.live && row.best })}</td>`;
+      if (col.key === "state") return html`<td class="is-frozen c-state">${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, pick: o.pickOf && !o.waits ? o.pickOf(row.id, row.checked) : "", best: o.live && row.best })}</td>`;
       if (col.key === "why") return html`<td class="c-why"><span${attrs({ title: row.why || null })}>${row.why || ""}</span></td>`;
       if (col.group === "measure") {
         value = (row.measures || {})[col.name];
@@ -994,7 +1001,7 @@
       return !c.code ? change(c) : d ? html`<span class="cc-chg">${c.label} <b class="c-added">+${EK.int(d.added || 0)}</b> <b class="c-removed">−${EK.int(d.removed || 0)}</b></span>` : "";
     });
     return { id: row.id, label: "Combination " + row.n, cls: "combo-card is-" + row.state + (picked ? " is-picked" : "") + (few ? " is-few" : ""), cells: [
-      html`<div class="cc-top"><label class="c-pick"><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: picked })}></label><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a>${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, best: o.live && row.best })}</div>`,
+      html`<div class="cc-top"><label class="c-pick"><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: picked })}></label><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a>${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, pick: o.pickOf && !o.waits ? o.pickOf(row.id, row.checked) : "", best: o.live && row.best })}</div>`,
       html`<div class="cc-goal"${attrs({ title: goal ? there(goal) : null })}>${figure}</div>`,
       html`<div class="cc-line">${o.onlyChanges ? "" : EK.join(line, " · ")}</div>`,
       html`<div class="cc-why">${row.why || ""}</div>`,

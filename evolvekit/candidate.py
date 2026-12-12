@@ -102,6 +102,14 @@ class Candidate:
     when every stage ran once, which is the deterministic-evaluator case."""
     penalty_total: float = 0.0
     stage_scores: dict[str, float] = field(default_factory=dict)
+    stage_measures: dict[str, dict[str, float]] = field(default_factory=dict)
+    """With `evaluate.score.measures`: per command stage reached, the values of
+    the traded measures there, from which every round's balance scores it anew.
+    Empty, and not on the row, in any other run."""
+    balance_round: int | None = None
+    """With `evaluate.score.measures`: the round whose balance the scores of
+    its row are under, the one it was evaluated in. `None`, and not on the
+    row, in any other run."""
     stages_reached: list[str] = field(default_factory=list)
     public_score: float | None = None
     private_score: float | None = None
@@ -143,7 +151,8 @@ class Candidate:
     """One fingerprint per command stage reached, keyed by stage id."""
     behaviour_values: dict[str, dict] = field(default_factory=dict)
     """Per command stage reached, the numbers the noise twin rule compared and
-    the stage score (`{"kpis", "vectors", "score"}`): what a resumed run
+    the stage score (`{"kpis", "vectors", "score"}`, and with
+    `evaluate.score.measures` the traded `"measures"`): what a resumed run
     compares later children with. Empty on a row written before it."""
     params: dict[str, Any] | None = None
     """The configuration this candidate resolved to, as data, when the problem
@@ -154,7 +163,8 @@ class Candidate:
     """Why the final stage was not finished, when that was the stage's `race`
     rule: the candidate was clearly behind after a few instances."""
     gated: str | None = None
-    """The gate it broke (`evaluate.gates`), as `"missed = 2 > 0"`: it is not
+    """The gate it broke (`evaluate.gates`), as `"missed = 2 > 0"`, or what it
+    gives up too much of (`at_worst` of a traded measure): it is not
     competing, and nothing failed. `None` for every other candidate."""
     veto: str | None = None
     """`"holdout below the seed's <value>"` when the candidate finished the
@@ -199,6 +209,10 @@ class Candidate:
         """Flat JSON row for `runs.jsonl` -- the source file itself is not inlined."""
         record = asdict(self)
         record.pop("source", None)
+        if not self.stage_measures:
+            record.pop("stage_measures")
+        if self.balance_round is None:
+            record.pop("balance_round")
         record["complexity"] = self.complexity
         record["block_hash"] = self.block_hash
         return record

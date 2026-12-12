@@ -127,6 +127,15 @@ def test_the_run_ends_its_round_when_the_next_call_could_overspend(tmp_path):
         tree.remove_all(tmp_path / "run")
 
 
+@pytest.mark.parametrize("what", ["gained beyond the noise", "added to the trade-off beyond the noise"])
+def test_how_it_ran_says_in_what_the_search_settled(what):
+    reason = f"converged: no round {what.removesuffix(' beyond the noise') if 'trade-off' in what else what} for 4 rounds"
+    search = {"generations": 5, "stop_reason": reason, "flat_rounds": 4}
+    assert how_it_ran({"search": search}, {"rounds": 12}, 40, False) == (
+        f"Ran 5 of the 12 planned rounds (40 combinations): the search settled (no round {what} for 4 rounds in a row), so "
+        "it ended early.")
+
+
 def test_how_it_ran_says_the_ai_budget_was_used_up():
     job = {"search": {"generations": 2, "stop_reason": f"{AI_USED_UP}: $0.10 of $1.00 left"}}
     assert how_it_ran(job, {"rounds": 3, "combinations": 21}, 13, True) == \

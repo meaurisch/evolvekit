@@ -20,7 +20,10 @@ to studies.
     limits.retries / runs_per_case          retries / seeds
     one goal level                          score.objective and direction
     several levels                          score.levels (normalize: none, no racing)
+    the measures of a trade-off             score.measures (normalize: none, no racing)
     guardrails                              evaluate.gates: guardrail_violation <= 0
+    the harness's other KPIs                study-run.json's kept_kpis and evaluate.kept_kpis:
+                                            recorded on every run, read by nothing that decides
     budget.hours                            budget.max_hours (what the plan leaves the search)
     budget.ai                               models, `rewrite` among the operators, budget.max_usd
     the plan                                stages, workers, pin_cpus, children, generations
@@ -40,6 +43,7 @@ from typing import Any, Callable
 
 import yaml
 
+from evolvekit.config import reserved_kpi
 from evolvekit.harness import HarnessError
 from evolvekit.harness.manifest import Harness
 from evolvekit.harness.plan import Plan
@@ -210,7 +214,11 @@ def _parameters(study: Study, harness: Harness, base: dict[str, Any]) -> dict[st
 def _description(study: Study, harness: Harness) -> str:
     lines = [harness.summary or harness.title, f"Study: {study.name}."]
     goal = []
-    for index, level in enumerate(study.goal):
+    if study.pick == "levels" and not study.measures:  # goals in order, searched as a trade-off of their levels
+        traded = [f"{'highest' if m.direction == 'higher' else 'lowest'} {resolve_kpi(study, harness, m.kpi)['says']}"
+                  for m in study.traded]
+        lines.append(f"Goal: first {', then '.join(traded)}; the search explores the trade-off between them.")
+    for index, level in enumerate(study.goal if study.pick != "levels" else ()):
         says = resolve_kpi(study, harness, level.kpi)["says"]
         word = "highest" if level.direction == "higher" else "lowest"
         within = parse_within(level.equal_within)
@@ -220,6 +228,11 @@ def _description(study: Study, harness: Harness) -> str:
             value, relative = within
             goal.append(f"{word} {says} (counting as equal within {value * 100:g} %)" if relative
                         else f"{word} {says} (counting as equal within {value:g})")
+    if study.measures:
+        traded = [f"{'highest' if m.direction == 'higher' else 'lowest'} {resolve_kpi(study, harness, m.kpi)['says']}"
+                  for m in study.measures]
+        lines.append(f"Goal: a trade-off between {', '.join(traded[:-1])} and {traded[-1]}. The balance between them "
+                     "changes every round; a gain on one that costs nothing on the others always counts.")
     if goal:
         lines.append("Goal, in order of importance: " + "; then ".join(goal) + ".")
     if study.constraints:
@@ -285,7 +298,7 @@ def compile_study(
     if code is not None and parameters:
         raise HarnessError("vary: a study changes code or tunes settings, not both yet; fix the settings, "
                            "or vary code alone")
-    single = len(study.goal) == 1
+    single = len(study.goal) == 1 and not study.trades
     time_limit = float(study.limits.time_per_case_s)
 
     def command(limit: float) -> str:
@@ -333,13 +346,28 @@ def compile_study(
     stages.append({"id": "full", **shared, "command": command(time_limit), "instances": cases,
                    "timeout": timeout(time_limit)})
 
+    score: dict[str, Any]
     if single:
         level = study.goal[0]
-        score: dict[str, Any] = {"objective": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
+        score = {"objective": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
+    elif study.trades:
+        score = {"measures": []}
+        for measure in study.traded:  # of goals in order the first three levels; the fourth is recorded, never traded
+            said = resolve_kpi(study, harness, measure.kpi)
+            entry: dict[str, Any] = {
+                "kpi": measure.kpi, "direction": "maximize" if measure.direction == "higher" else "minimize",
+                "positive": bool(said["positive"]), "says": said["says"],
+                # its own unit, for the words of a gain in it (`progress.tradeoff`), as `tradeoff.json` says it
+                **({"unit": said["unit"]} if said.get("unit") else {}),
+            }
+            within = parse_within(measure.at_worst)
+            if within is not None:
+                entry["at_worst"] = {"value": within[0], "relative": within[1]}
+            score["measures"].append(entry)
     else:
         score = {"levels": []}
         for level in study.goal:
-            entry: dict[str, Any] = {"kpi": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
+            entry = {"kpi": level.kpi, "direction": "maximize" if level.direction == "higher" else "minimize"}
             within = parse_within(level.equal_within)
             if within is not None:
                 entry["tolerance"], entry["relative"] = within[0], within[1]
@@ -389,7 +417,10 @@ def compile_study(
         config["search"]["archive"] = {"descriptors": archive_axes(list(parameters), harness)}
     if ai:
         config["models"] = models
-    return config, runner_input(study, harness, runner_settings(study, harness, root), up=up)
+    study_run = runner_input(study, harness, runner_settings(study, harness, root), up=up)
+    if study_run.get("kept_kpis"):
+        evaluate["kept_kpis"] = list(study_run["kept_kpis"])
+    return config, study_run
 
 
 def archive_axes(names: list[str], harness: Harness) -> list[dict[str, Any]]:
@@ -431,7 +462,14 @@ def runner_input(
     """`study-run.json`: what the runner needs besides the tuned values.
     `kpis` replaces the study's own (the preview measures every KPI the
     harness offers, so the app can show each one's value before it is chosen).
-    `up` is the way from the folder the runner runs in to the study's."""
+    Without it, `kept_kpis` holds every other KPI of the harness, in its order
+    (not a reserved name): the runner reports them beside the study's own, and
+    one it cannot compute fails nothing. `up` is the way from the folder the
+    runner runs in to the study's."""
+    kept = {
+        name: runner_kpi({"sql": k.sql, "measure": k.measure, "direction": k.direction})
+        for name, k in harness.kpis.items() if name not in study.kpis and not reserved_kpi(name)
+    } if kpis is None else {}
     return {
         "study_run": 1,
         "harness": {"id": harness.id, "version": harness.version},
@@ -451,6 +489,7 @@ def runner_input(
         "kpis": kpis if kpis is not None else {
             name: runner_kpi(resolve_kpi(study, harness, name)) for name in study.kpis
         },
+        **({"kept_kpis": kept} if kept else {}),
         "guardrails": [
             {"kpi": r.kpi, **({"max": r.max} if r.max is not None else {}), **({"min": r.min} if r.min is not None else {})}
             for r in study.guardrails
@@ -467,6 +506,38 @@ def runner_kpi(resolved: dict[str, Any]) -> dict[str, Any]:
         if resolved.get(key):
             kpi[key] = resolved[key]
     return kpi
+
+
+FOLDED = "pick: levels\n"
+"""The line a folded study's pinned copy gains (`study.fold`): its run is a trade-off of its levels."""
+
+
+def _pin(study: Study, source: Path, run_dir: Path) -> None:
+    """The run's copy of `study.yaml` (`source`) as it was when it started. Of a study folded into a trade-off
+    of its levels (`pick: levels`) that its file does not say, the copy is the file and the line `FOLDED`,
+    when that reads as `study` and the file names no `pick` of its own (the line would make it twice); else
+    `study` written whole. A copy of goals in order without `pick` is a run from before the folding, and reads
+    as one."""
+    if study.pick != "levels":
+        shutil.copyfile(source, run_dir / "study.yaml")
+        return
+    from evolvekit.harness.study import save_study
+
+    text = source.read_bytes().decode("utf-8")
+    try:
+        said = yaml.safe_load(text)
+    except yaml.YAMLError:
+        said = None
+    names_pick = isinstance(said, dict) and "pick" in said  # also `pick:` with nothing after it
+    for pinned in (text,) if names_pick else (text, text + ("" if text.endswith("\n") or not text else "\n") + FOLDED):
+        try:
+            same = Study.parse(yaml.safe_load(pinned)) == study
+        except (HarnessError, yaml.YAMLError, ValueError, TypeError):
+            same = False
+        if same:
+            (run_dir / "study.yaml").write_bytes(pinned.encode("utf-8"))
+            return
+    save_study(study, run_dir)
 
 
 def write_run(
@@ -552,7 +623,7 @@ def write_run(
         source = f"study.yaml (the cases of {group})"
     run_dir.mkdir(parents=True, exist_ok=True)
     if group is None and (root / "study.yaml").is_file():
-        shutil.copyfile(root / "study.yaml", run_dir / "study.yaml")
+        _pin(study, root / "study.yaml", run_dir)
     (run_dir / CONFIG).write_text(
         f"# Compiled from {source} by evolvekit. Runnable as it is:\n"
         f"#   python -m evolvekit run --config {CONFIG} --run-dir .\n"

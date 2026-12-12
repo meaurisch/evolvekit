@@ -20,6 +20,8 @@
     return shownOver() && !S.isBakeoff() && ["use", "keep", "worse", "single"].indexOf(d) >= 0 ? d : null;
   }
   function results() { return S.resultsNow(); }
+  /** A study that trades measures, of which no point has been checked: no one combination is its result. */
+  function unpicked() { return !!(S.goalOf() || {}).tradeoff && !EK.isPick(S.finalOf()); }
   function goalDirection() { return (S.goalOf() || {}).direction; }
   /** The final check's figure, when it is the goal's own: null without one, and when it is another level's. */
   function checkedMean() {
@@ -72,7 +74,9 @@
     var hollow = t.combinations.some(function (c) { return !c.base && !c.full && !c.failed && !c.excluded && !c.running; });
     var why = hollow ? html`<span class="chart-why">${phone ? "" : html`<span>Why is a higher dot not the best?</span> `}${S.openNote("higher-dot", "Why is a higher dot not the best?",
       "Hollow dots are quick looks on a few cases. Only a full look, on every study case, can become the best so far.")}</span>` : "";
-    var sub = "% " + (goal.direction === "higher" ? "higher" : "lower") + (goal.says ? " " + goal.says : "") + " than today · cases it learned from" + (d ? "" : " · not checked");
+    // Of a trade-off the chart plots the first measure, whose direction `goal.direction` is (`goal.says` is every measure's words).
+    var says = goal.tradeoff && goal.first ? goal.first : goal.says;
+    var sub = "% " + (goal.direction === "higher" ? "higher" : "lower") + (says ? " " + says : "") + " than today · cases it learned from" + (d ? "" : " · not checked");
     var drawn = html`<div class="chart-main">${say ? html`<p class="type-small ink-2">${say}</p>` : ""}${EK.raw(p.svg)}<div class="chart-foot">${EK.chartLegend(t, o)}${phone ? "" : why}</div></div>`;
     return EK.card({ id: "chart", title: title, sub: sub, side: phone ? why : "" }, facts.length ? html`<div class="chart-beside">${drawn}<dl class="chart-facts">${facts}</dl></div>` : drawn);
   }
@@ -137,6 +141,7 @@
       unless the verdict says use: then today's is what to keep, and it says so first. */
   function whatChanges() {
     var r = results(), use = answer() === "use", code = S.isCode(), notRun = !!S.finalOf().not_run;
+    var picked = EK.isPick(S.finalOf());  // the changes are the standing pick's: a point a person picked, not a search's find
     if (!S.st.results || S.unread()) return "";
     var combo = r.best_id && !r.is_seed && S.combo(r.best_id), same = r.unchanged || [];
     var rows = changedRows(), listed = same.length > 6 ? same.slice(0, 5).join(", ") + " and " + (same.length - 5) + " more" : same.join(", ");
@@ -144,12 +149,13 @@
     var today = (r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : "";  // the strip's advice names it too
     var keep = use ? "" : html`<div class="chg-keep"><p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}.</p>
       ${S.openNote("keep", "What to hand over", notRun ? "The search did not run, so there is nothing it found to show."
+        : unpicked() ? "No point of the trade-off has been checked, so there is none to hand over."
         : (code ? "Keep today’s code" : "Hand over today’s settings") + today + "." + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
-        : " Below them is what the search found: not proven on held-back cases, so not recommended."))}</div>`;
+        : " Below them is " + (picked ? "the picked point" : "what the search found") + ": not proven on held-back cases, so not recommended."))}</div>`;
     var all = combo && !code ? EK.link("All settings of combination " + combo.n, { act: "details", arg: combo.id }) : "";
     var foot = listed && !code && !notRun || all ? html`<p class="chg-foot"><span>${listed && !code ? "As today: " + listed : ""}</span>${all}</p>` : "";
     var tracks = rows.tracks ? html`<span class="card-sub chg-key" aria-hidden="true"><i class="is-today"></i>today <i class="is-new"></i>new <span class="wide-only">· in its range tried</span></span>` : "";
-    return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : code ? "Change found, not recommended" : "Settings found, not recommended") + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },
+    return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : code ? "Change found, not recommended" : picked ? "Settings picked, not recommended" : "Settings found, not recommended") + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },
       html`${keep}${rows.markup}${foot}`);
   }
   /** The changed settings as rows, `{markup, tracks (a range is drawn)}`; a sentence where nothing changed. */
@@ -158,6 +164,7 @@
     if (S.isCode()) return { markup: codeChange(ch) };
     // A search that did not run found nothing and kept nothing as best (persona p5, J1).
     var notRun = !!S.finalOf().not_run;
+    if (!ch.length && unpicked()) return { markup: "" };  // no one combination whose changes could be listed
     if (!ch.length) return { markup: html`<p class="type-body ink-2">${notRun ? "Nothing: the search did not run." : r.is_seed ? "Nothing: the starting point stayed the best." : "No changes."}</p>` };
     var tuned = (S.st.tries || {}).parameters || [];
     return { tracks: true, markup: html`<div class="chgs">${ch.map(function (c) {
@@ -175,16 +182,25 @@
       <tr><td>${c.label || "The source"}</td><td class="mono">${c.old_text}</td><td class="new">${c.new_text}</td></tr></tbody></table></div>
       ${r.best_id && S.combo(r.best_id) ? html`<div class="actions">${EK.button("Show the change", { kind: "secondary", act: "details", arg: r.best_id })}</div>` : ""}`;
   }
+  /** The measure the held-back rows are of: of a pick's check the one its answer is read on (`results().measure`), named,
+      which need not be the trade-off's first; else the goal's, unnamed. */
+  function heldMeasure() {
+    var m = results().measure || {};
+    return EK.isPick(S.finalOf()) && m.direction ? { direction: m.direction, label: m.label } : { direction: goalDirection() };
+  }
   /** The held-back cases: the document's counts, and a bar per case from today. */
   function heldCard() {
     var r = results(), counts = r.held_back || {}, runs = (r.check || {}).runs_per_case, rows = (r.by_case || {}).held || [], panel = S.viewWidth();
+    var of = heldMeasure();
     var line = counts.better == null ? "" : html`<p class="held-counts">${EK.int(counts.better)} of ${EK.int(counts.cases)} better${counts.worse ? html`, <span class="is-worse">${EK.int(counts.worse)} worse</span>` : ""}${
       counts.same ? ", " + EK.int(counts.same) + " the same" : ""}${counts.failed ? html`, <span class="is-worse">${EK.int(counts.failed)} failed</span>` : ""}</p>`;
-    var bars = EK.caseBars(rows, { direction: goalDirection(), mean: checkedMean(), width: EK.isPhone() ? panel - 250 : wide() ? (panel - 20) * 5 / 12 - 290 : panel - 290 });
-    return EK.card({ id: "held", title: "Held-back cases", sub: runs ? "mean of " + EK.plural(runs, "paired run") + " each" : "" }, String(line) || String(bars) ? html`${line}${bars}` : "");
+    var bars = EK.caseBars(rows, { direction: of.direction, mean: checkedMean(), width: EK.isPhone() ? panel - 250 : wide() ? (panel - 20) * 5 / 12 - 290 : panel - 290 });
+    return EK.card({ id: "held", title: "Held-back cases" + (of.label ? ", on " + EK.uncapital(of.label) : ""), sub: runs ? "mean of " + EK.plural(runs, "paired run") + " each" : "" }, String(line) || String(bars) ? html`${line}${bars}` : "");
   }
   /** Every measure on the held-back cases, the goal first; with goals to trade, one that moved against its direction says so. */
   function measuresCard() {
+    // A pick's check has its own `measures` (each judged, with its role): the Trade-off tab shows them (project 4).
+    if (EK.isPick(S.finalOf())) return "";
     var trade = S.viewKeys().indexOf("tradeoff") >= 0, phone = EK.isPhone();  // a phone has no room for the bars
     return EK.card({ id: "measures", title: phone ? "Every measure" : "Every measure, on the held-back cases", sub: phone ? "held-back cases" : "bar to the right: better than today" }, EK.measureBars((results().measures || []).map(function (m) {
       return trade && m.outcome === "worse" ? Object.assign({}, m, { link: { text: "See the trade-off", act: "view", arg: "tradeoff" } }) : m;
@@ -219,7 +235,8 @@
     S.strip().acts.filter(function (a) { return a.act === "save-settings"; }).forEach(function (a) { out.push(EK.button(a.text, Object.assign({}, a, { kind: "secondary" }))); });
     S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
-    if ((s.phase === "done" || s.phase === "stopped") && !s.group) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
+    // Nor has a trade-off, of which no point has been chosen.
+    if ((s.phase === "done" || s.phase === "stopped") && !s.group && !unpicked()) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
     // Once on the screen: a run that stopped or failed has it in its strip (study-strip.js), a finished one here.
     if (S.isCode() && s.phase === "done") out.push(EK.button("Compare branches", { kind: "secondary", act: "branches" }));
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
