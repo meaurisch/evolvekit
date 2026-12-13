@@ -272,6 +272,8 @@ class RoundRecord:
     """Whether the round added to the trade-off (`evaluate.score.measures`); None for any other run."""
     flat_generations: int | None = None
     """The stop policy's own flat count after the round (`flat_generations`): read after a lost round only."""
+    spread: bool = False
+    """The round was a spread over the whole box (`search.spread_rounds`), not a step from the best."""
 
 
 @dataclass(frozen=True)
@@ -314,6 +316,7 @@ def round_records(events: Iterable[Mapping[str, Any]]) -> list[RoundRecord]:
             adopted=event.get("adopted") is True, big_steps=int(_number(event.get("big_steps")) or 0),
             curve_changed=changed if isinstance(changed, bool) else None,
             flat_generations=stagnant if isinstance(stagnant, int) and not isinstance(stagnant, bool) else None,
+            spread=event.get("spread") is True,
         ))
     return records
 
@@ -569,6 +572,9 @@ def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_st
     after one that grew the curve: its count is the stop policy's own
     (`flat_generations`, which has the lost round from the book), never more
     than if every lost round were flat, and without one it is not flat.
+    A round that was a spread over the whole box (`spread`,
+    `search.spread_rounds`) and did not move the bar is not counted as flat:
+    it took no step from the best, so it cannot show that the steps stopped.
     Settled: `window` flat rounds (at least `min_rounds`), with at least
     `min_big_steps` big steps tried among them (0 for a run that takes none)
     and no round from before A4 among the last `window`: no progress is
@@ -597,7 +603,9 @@ def converged(records: Iterable[RoundRecord], *, planned_rounds: int, min_big_st
             bar = r.best if moved else bar
         if moved:
             flat = big_steps = 0
-        else:
+        elif not r.spread:
+            # A spread round that found nothing says nothing about whether the steps have
+            # stopped: none was taken. It neither adds to the count nor starts it again.
             flat += 1
             big_steps += r.big_steps
         if r.rebased is not None:

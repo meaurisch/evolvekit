@@ -626,6 +626,22 @@ the space differently (names, types, ranges, scales, choices or priors).
 Building a cube takes one number from the run's random stream; a child takes
 none.
 
+**A spread first: `search.spread_rounds`.** With `search.spread_rounds: N`
+(default `0`, off) every child of the first N rounds is a `param_lhs` child,
+whatever the shares say: the search begins with a spread over the whole box
+and takes its first step from the best of it, not from the starting point
+alone. The cube is then sized for those children too (N × the children of a
+round, plus the other rounds' share). The key does nothing on a space with
+nothing to spread over (no `problem.parameters` and no `# PARAMS` line). A
+spread round's `generation_finished` event says `"spread": true`. A
+[study](#a-settings-study-studyyaml) sets it by itself: the rounds that hold about
+12 combinations, at most a third of its rounds, at least one
+(`harness/compile.py`'s `spread_rounds`). Measured on
+`benchmarks/search_quality` (250 studies a budget, against the search without
+it): at about 30 combinations the final pick is 0.08 points nearer the best
+(0.03 to 0.13), 0.34 where settings work together; at about 60 and 120
+combinations 0.04 nearer.
+
 `param_local`, `param_cross` and `param_tpe` work on a declared
 [`problem.parameters`](#tuning-a-command-problemparameters) space and are what
 makes a model-free run a *search* rather than a sweep. `param_lhs` fills the box
@@ -2834,7 +2850,10 @@ stops `wait` and `watch`, never the run.
   uninterrupted one would): the bar is the starting point's best; a round
   whose best beats it by more than the noise sd (`max(1e-6, 1e-9·|bar|,
   noise_sd)`) moves the bar there, any other round counts as flat, and a
-  re-evaluation of the best moves the bar, never the count. After
+  re-evaluation of the best moves the bar, never the count. A round that was
+  a spread over the whole box (`search.spread_rounds`) and did not move the
+  bar is not counted as flat: it took no step from the best, so it cannot
+  show that the steps have stopped. After
   `max(3, ⌈rounds / 3⌉)` flat rounds in a row -- with `stop.min_big_steps`
   big steps tried among them in a run that takes big steps, and no round from
   before these events among them -- the search ends with the stop reason

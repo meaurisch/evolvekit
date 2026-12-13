@@ -1583,6 +1583,8 @@ class Driver:
             tpe_ratio=max(self._tpe_ratios) if self._tpe_ratios else None,
             big_steps=sum(1 for c in children if str(c.operator).startswith("big_step")),
             breadth_at_ceiling=(self.breadth.current >= self.breadth.config.max) if self.breadth is not None else None,
+            # Only on a spread round, so the events of every other run stay as they were.
+            **({"spread": True} if self._is_spread(generation) else {}),
             **traded,
         )
         self._snapshot_archive()
@@ -1682,7 +1684,7 @@ class Driver:
         generation spent a strong-model call), see `_plateau_step_allowed`."""
         count = self.children_per_generation
         weights = self.config.search.operators
-        sweepable = self.config.problem.parameters is not None or has_params(self.seed_block)
+        sweepable = self._sweepable()
         names = [
             n
             for n, w in sorted(weights.items())
@@ -1700,6 +1702,10 @@ class Driver:
             names, shares = ["rewrite"], [1.0]
 
         plan = [self.rng.choices(names, weights=shares, k=1)[0] for _ in range(count)]
+        if self._is_spread(generation):
+            # A spread first (`search.spread_rounds`): the whole round fills the box evenly
+            # before any child steps from the starting point.
+            plan = ["param_lhs"] * count
         every = self.config.search.big_step_every
         scheduled = every > 0 and generation % every == 0
         self._big_step_reason = None
@@ -1715,6 +1721,14 @@ class Driver:
                 previous=self._previous_big_step(), traded=self.book is not None,
             )
         return plan
+
+    def _sweepable(self) -> bool:
+        """Whether `param_lhs` has anything to spread over: a typed space, or a seed block's `# PARAMS`."""
+        return self.config.problem.parameters is not None or has_params(self.seed_block)
+
+    def _is_spread(self, generation: int) -> bool:
+        """Whether `generation` is one of the run's spread rounds (`search.spread_rounds`)."""
+        return self._sweepable() and 1 <= generation <= self.config.search.spread_rounds
 
     def _plateau_step_allowed(self, generation: int) -> bool:
         """Whether the plateau may buy a big step this generation (Q8: on a
@@ -1912,11 +1926,15 @@ class Driver:
 
     def _lhs_size(self) -> int:
         """The run's expected number of `param_lhs` children, clamped to
-        `LHS_ROWS`: `generations x children x share(param_lhs) / sum of shares`."""
+        `LHS_ROWS`: every child of the spread rounds (`search.spread_rounds`),
+        and of the other rounds `children x share(param_lhs) / sum of shares`."""
         search = self.config.search
         total = sum(w for w in search.operators.values() if w > 0)
         share = max(0.0, search.operators.get("param_lhs", 0.0))
-        expected = search.generations * search.children_per_generation * share / total if total > 0 else 0.0
+        spread = min(search.spread_rounds, search.generations)
+        expected = spread * search.children_per_generation
+        if total > 0:
+            expected += (search.generations - spread) * search.children_per_generation * share / total
         low, high = self.LHS_ROWS
         return min(high, max(low, math.ceil(expected - 1e-9)))
 
