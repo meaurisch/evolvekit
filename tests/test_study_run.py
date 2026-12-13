@@ -29,6 +29,8 @@ from evolvekit.ledger import read_jsonl
 from evolvekit.stopping import STOP_REQUEST
 from harness_toy import MANIFEST, write_toy_harness
 
+from _strength import full_only
+
 ROOT = Path(__file__).resolve().parents[1]
 DEMO = ROOT / "harnesses" / "demo-tour"
 SOLVER = ROOT / "examples" / "cli-solver" / "solver.py"
@@ -884,6 +886,7 @@ def _settled_null_rate(setting: str, studies: int) -> tuple[float, float, int]:
     return rate, math.sqrt(rate * (1 - rate) / studies), most
 
 
+@pytest.mark.stats
 @pytest.mark.parametrize("setting", ["runs noisier than cases", "pure run noise"])
 def test_a_settled_null_study_says_use_in_under_10_percent_through_the_real_extension(setting, capsys):
     """Handoff item 3: the product's procedure, not a copy -- execute._extend_check itself,
@@ -901,6 +904,8 @@ def test_a_settled_null_study_says_use_in_under_10_percent_through_the_real_exte
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 @pytest.mark.parametrize("setting", ["runs noisier than cases", "pure run noise"])
 def test_a_settled_null_study_says_use_in_under_10_percent_through_the_real_extension_two_standard_errors_clear(
         setting, capsys):
@@ -1133,6 +1138,7 @@ def _say_rates(rates: dict, capsys) -> None:
                                                    for key, (rate, se, n) in rates.items()))
 
 
+@pytest.mark.stats
 def test_the_line_against_the_defaults_says_use_for_no_difference_in_about_6_percent_and_15_after_a_use(capsys):
     """Decision 6: the line is read after the main answer, on the same runs, so it is selected on.
     Estimates (builder check, 10 000 studies, the same seeds): main use 8.6 %; the line says use in
@@ -1148,6 +1154,8 @@ def test_the_line_against_the_defaults_says_use_for_no_difference_in_about_6_per
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 def test_the_line_against_the_defaults_says_use_for_no_difference_in_about_6_percent_and_15_after_a_use_on_10000(
         capsys):
     """The same on 10 000 studies, the builder check's own draws: measured main use 8.60 % +- 0.28,
@@ -1161,6 +1169,7 @@ def test_the_line_against_the_defaults_says_use_for_no_difference_in_about_6_per
     assert 0.046 <= rates["line after no use"][0] <= 0.062
 
 
+@pytest.mark.stats
 def test_in_the_warm_studys_own_chain_the_line_would_say_use_in_about_92_percent_so_it_is_not_measured(capsys):
     """Decision 15c (revised): the defaults study chose the warm study's starting point on the same
     cases and runs, so a line would replay that choice; the product writes "not measured" on every
@@ -1175,6 +1184,7 @@ def test_in_the_warm_studys_own_chain_the_line_would_say_use_in_about_92_percent
     assert 0.85 <= rates["line after no use"][0] <= 0.98
 
 
+@pytest.mark.stats
 def test_a_later_defaults_study_on_the_chains_cases_would_replay_the_choice_so_it_is_not_measured(capsys):
     """Decision 17: S3, a later study from the defaults on the cases the chain's root chose on,
     carries that root's case effects, so a line against it would replay the choice; the product
@@ -1194,6 +1204,8 @@ def test_a_later_defaults_study_on_the_chains_cases_would_replay_the_choice_so_i
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 def test_in_the_warm_studys_own_chain_the_line_would_say_use_in_about_92_percent_so_it_is_not_measured_on_20000(
         capsys):
     """The same on 20 000 pairs: measured the defaults study's use 8.55 % +- 0.20; the line 91.88 %
@@ -1209,6 +1221,8 @@ def test_in_the_warm_studys_own_chain_the_line_would_say_use_in_about_92_percent
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 def test_a_later_defaults_study_on_the_chains_cases_would_replay_the_choice_so_it_is_not_measured_on_20000(capsys):
     """The same on 20 000 pairs: runs noisier than cases 17.24 % +- 0.91 (1711); cases noisier than
     runs 86.12 % +- 1.10 (994). Asserts [14, 20.5] % and [82, 90] % (every bound at least 3.5 SE from

@@ -8,6 +8,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from evolvekit.cli import main
 from evolvekit.harness.discover import discover_program, discover_python, parse_help
 
@@ -80,6 +82,7 @@ def test_discover_help_unparseable(tmp_path):
     assert len(found["notes"]) == 1
 
 
+@pytest.mark.serial
 def test_discover_help_hangs(tmp_path):
     program = _script(tmp_path, 'import sys, time\nif "--help" in sys.argv:\n    time.sleep(60)\nprint("thing 2.1")\n')
     started = time.monotonic()

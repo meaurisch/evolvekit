@@ -359,6 +359,7 @@ print(json.dumps(out))
 """
 
 
+@pytest.mark.serial
 @needs_pyvrp
 def test_a_search_that_does_not_come_back_is_stopped_with_its_best_plan(tmp_path):
     child = str(HARNESS / "kit" / "child.py")

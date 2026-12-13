@@ -901,6 +901,7 @@ def test_only_siblings_are_compared_and_a_child_drawn_anew_is_left_out():
     assert got["value"] is None, "two points are not a correlation"
 
 
+@pytest.mark.serial
 @pytest.mark.slow
 def test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second():
     """Review focus 5: a long run's status page stays quick -- precomputed ranks, one dot product per
