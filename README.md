@@ -300,7 +300,7 @@ python tasks.py test     # the fast offline tests
 python tasks.py check    # lint, then every test: the gate before a PR
 ```
 
-Everything else is in `tasks.py` (`full`, `run`, `lint`). Branch from
+Everything else is in `tasks.py` (`full`, `run`, `lint`, `stats`). Branch from
 `master`, open a pull request, and run `check` first. To block pushes to
 `master` and secrets in commits, run `git config core.hooksPath .githooks`
 once (it needs `gitleaks`). The full test suite has timing-sensitive tests,
