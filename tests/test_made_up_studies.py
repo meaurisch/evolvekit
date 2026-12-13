@@ -138,7 +138,7 @@ def test_the_study_to_keep_has_an_earlier_run_that_says_use(study_documents):
 def test_a_study_of_one_held_back_case_and_one_that_settled_say_so(study_documents):
     assert study_documents["single"]["verdict"]["held_back"]["cases"] == 1
     settled = study_documents["worse"]["verdict"]
-    assert settled["converged"]["rounds"] == 11 and settled["found"]["of"] == 11 and settled["measures"][0]["outcome"] == "worse"
+    assert settled["converged"]["rounds"] == 13 and settled["found"]["of"] == 13 and settled["measures"][0]["outcome"] == "worse"
 
 
 def test_a_study_that_failed_has_a_long_message_and_one_that_was_stopped_keeps_its_rounds(study_documents):

@@ -2855,7 +2855,13 @@ stops `wait` and `watch`, never the run.
   a spread over the whole box (`search.spread_rounds`) and did not move the
   bar is not counted as flat: it took no step from the best, so it cannot
   show that the steps have stopped. After
-  `max(3, ⌈rounds / 3⌉)` flat rounds in a row -- with `stop.min_big_steps`
+  `max(3, ⌈rounds / 3⌉)` flat rounds in a row -- `max(3, ⌈rounds / 2⌉)` once
+  a round of a one-goal search has moved the bar: a search that found
+  something is given longer than one that never did, because a slow gain
+  under noise goes on between flat rounds (on `benchmarks/search_quality` at
+  about 120 combinations, a solver that is already tuned ends 0.10 points
+  nearer the best, range 0.05 to 0.15, for 12 % more runs; a search with
+  nothing to gain still saves 30 % of its runs) -- with `stop.min_big_steps`
   big steps tried among them in a run that takes big steps, and no round from
   before these events among them -- the search ends with the stop reason
   *converged: no round gained beyond the noise for k rounds*. One sd, where
@@ -2867,7 +2873,8 @@ stops `wait` and `watch`, never the run.
   search is called settled within its rounds in 95.4 % ± 0.3; one gaining 1 sd
   a round in 3.6 % ± 0.3; 0.5 sd a round in 50.4 % ± 0.8; and **0.25 sd a round
   in 81.4 % ± 0.6** -- the cost of a one-sd bar: a slow, steady gain is called
-  settled in most studies. TPE's proposal scores (`tpe_ratio` on each
+  settled in most studies. (These four rates were measured with the
+  window of a third for every search; a search that has gained now gets half.) TPE's proposal scores (`tpe_ratio` on each
   `generation_finished` event, the round's largest log density ratio) are
   recorded for engineers and not read: TPE first proposes in round 2, and the
   scores barely tell a settled search from an improving one.
