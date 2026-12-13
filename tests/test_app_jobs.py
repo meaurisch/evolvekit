@@ -902,6 +902,32 @@ def test_the_next_study_starts_from_the_standing_pick(toy, world, monkeypatch): 
     assert tuned and {k: started[k] for k in tuned} == tuned, "the toy harness takes its starting settings as a file"
 
 
+@pytest.mark.parametrize("ledger", [None, "{"], ids=["missing", "torn"])
+def test_the_settings_file_of_the_standing_pick_is_there_without_the_ledger(toy, world, monkeypatch, ledger):  # noqa: F811
+    """The page offers the standing pick's settings file from `job.json` (`final.pick`), whether or not picks.json
+    can be read: the download takes that pick's settings too, and is the same file (issue 110)."""
+    set_to(world, USE)
+    launched_here(monkeypatch)
+    jobs.pick(home_of(toy), toy, "r1", points(toy)[0], gain=["total"], may_lose={"picked_count": "3 %"})
+    offered = [d["name"] for d in jobs.results(toy, "r1", build_status)["downloads"]]
+    assert "settings_json" in offered
+    with_ledger = jobs.download(toy, "r1", "settings_json", build_status)
+    assert json.loads(with_ledger[0]) and picks.answer(toy, "r1") is not None
+    if ledger is None:
+        (toy / "picks.json").unlink()
+    else:
+        (toy / "picks.json").write_text(ledger, encoding="utf-8")
+    assert picks.answer(toy, "r1") is None
+    assert "settings_json" in [d["name"] for d in jobs.results(toy, "r1", build_status)["downloads"]], "still offered"
+    assert jobs.download(toy, "r1", "settings_json", build_status) == with_ledger
+
+
+def test_a_trade_off_without_a_checked_pick_has_no_settings_file(toy):
+    with pytest.raises(jobs.AppError, match="no combination has been chosen yet") as said:
+        jobs.download(toy, "r1", "settings_json", build_status)
+    assert said.value.status == 409
+
+
 # -- fix round 1 ---------------------------------------------------------------------------------------------------
 
 ASKED = {"gain": ["total"], "may_lose": {"picked_count": "3 %"}}
