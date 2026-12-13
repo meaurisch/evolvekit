@@ -37,7 +37,7 @@ Every range is a 95 % bootstrap interval over the studies (`summary.py`). Method
 
 ## What it does not cover
 
-- Two or more goals at once: the search of a trade-off is not on `master` yet.
+- Two or more goals at once: the benchmark has no problem with a trade-off yet.
 - AI help (`rewrite`): it needs a real model, and so money.
 - The screen (six or more cases to learn from and a time limit of 10 s or more) and several runs per case.
 - Failing runs, guardrails and constraints: every combination here runs and is allowed.

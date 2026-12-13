@@ -103,6 +103,10 @@ def test_the_search_and_its_limits(tmp_path, harness):
     assert config["stop"]["patience"] == 9
     assert config["budget"]["max_full_evals_per_day"] == 9 * 6 + 10
     assert config["search"]["novelty"] == {"behavioural": "off"}
+    assert "spread_rounds" not in config["search"], "two goals in order: the spread is measured on one goal only"
+    one_goal = _with(goal={"levels": [{"kpi": "total", "direction": "lower"}]}, guardrails=[])
+    config, _ = _compile(tmp_path / "one", harness, one_goal)
+    assert config["search"]["spread_rounds"] == 2  # 12 combinations of 6 a round, within a third of the 7 rounds
 
 
 def test_ai_search_help_needs_a_model(tmp_path, harness):

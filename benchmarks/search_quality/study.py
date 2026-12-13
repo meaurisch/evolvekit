@@ -193,7 +193,8 @@ def _round_hook(world: World, plan: Plan, settled: Any) -> Any:
     return on_round
 
 
-def run_study(world: World, hours: float, folder: Path, *, check: bool = True, early_stop: bool = True) -> dict[str, Any]:
+def run_study(world: World, hours: float, folder: Path, *, check: bool = True, early_stop: bool = True,
+              search: dict[str, Any] | None = None) -> dict[str, Any]:
     """One whole study on `world` in the new folder `folder`. Returns what it said and what is true of it:
 
         settings      the combination it ended on (today's when nothing beat them)
@@ -215,6 +216,7 @@ def run_study(world: World, hours: float, folder: Path, *, check: bool = True, e
     run_dir = write_run(study, harness, plan, folder, "bench", log=lambda _line: None)
     compiled = yaml.safe_load((run_dir / CONFIG).read_text(encoding="utf-8"))
     compiled["search"]["seed"] = world.seed
+    compiled["search"].update(search or {})  # an experiment's own search keys, over the compiled ones
     (run_dir / CONFIG).write_text(yaml.safe_dump(compiled, sort_keys=False, allow_unicode=True), encoding="utf-8")
     job = execute.Job(run_dir, run_id="bench", study=study.name, plan=plan.to_json())
     said: list[str] = []

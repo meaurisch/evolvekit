@@ -7,22 +7,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.483804,
-    0.39854999999999996,
-    0.574276
+    0.502138,
+    0.40876199999999996,
+    0.605062
    ],
    "true": [
-    5.472334,
-    5.3818600000000005,
-    5.557574
+    5.453994,
+    5.351065999999999,
+    5.547372
    ],
-   "claimed": 5.590026,
-   "claimed_over_true": 1.0215067282077446,
+   "claimed": 5.675108,
+   "claimed_over_true": 1.0405416654290416,
    "overstated": 0.0,
-   "above_truth": 0.56,
+   "above_truth": 0.64,
    "worse_than_today": 0.0,
-   "runs": 180.2,
-   "combinations": 35.64
+   "runs": 184.2,
+   "combinations": 36.44
   },
   {
    "budget": "short",
@@ -31,22 +31,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.46610399999999996,
-    0.36168999999999996,
-    0.582002
+    0.46686,
+    0.36434,
+    0.582182
    ],
    "true": [
-    5.490036,
-    5.374124,
-    5.59445
+    5.48928,
+    5.37395,
+    5.591804
    ],
-   "claimed": 5.734972,
-   "claimed_over_true": 1.0446146436926826,
+   "claimed": 5.7525379999999995,
+   "claimed_over_true": 1.0479585665150983,
    "overstated": 0.0,
-   "above_truth": 0.68,
+   "above_truth": 0.7,
    "worse_than_today": 0.0,
-   "runs": 178.2,
-   "combinations": 35.64
+   "runs": 182.2,
+   "combinations": 36.44
   },
   {
    "budget": "short",
@@ -55,22 +55,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.7897540000000001,
-    0.678218,
-    0.90235
+    0.802342,
+    0.690296,
+    0.91533
    ],
    "true": [
-    5.166373999999999,
-    5.053784,
-    5.2779
+    5.153784000000001,
+    5.040792,
+    5.265834
    ],
-   "claimed": 5.1840139999999995,
-   "claimed_over_true": 1.003414386956887,
+   "claimed": 5.170466,
+   "claimed_over_true": 1.0032368450055338,
    "overstated": 0.0,
    "above_truth": 0.36,
    "worse_than_today": 0.0,
-   "runs": 178.2,
-   "combinations": 35.64
+   "runs": 182.2,
+   "combinations": 36.44
   },
   {
    "budget": "short",
@@ -79,22 +79,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.412998,
-    0.333204,
-    0.496868
+    0.332994,
+    0.278942,
+    0.3933
    ],
    "true": [
-    3.018302,
-    2.9344319999999997,
-    3.098096
+    3.0983080000000003,
+    3.038002,
+    3.152358
    ],
-   "claimed": 3.277126,
-   "claimed_over_true": 1.085751525195292,
+   "claimed": 3.375304,
+   "claimed_over_true": 1.089402344763658,
    "overstated": 0.0,
-   "above_truth": 0.6,
+   "above_truth": 0.7,
    "worse_than_today": 0.0,
-   "runs": 185.8,
-   "combinations": 36.76
+   "runs": 186.1,
+   "combinations": 36.82
   },
   {
    "budget": "short",
@@ -103,22 +103,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.24751599999999999,
-    0.20135999999999998,
-    0.29615600000000003
+    0.24005600000000002,
+    0.19355,
+    0.288696
    ],
    "true": [
-    3.183786,
-    3.1351459999999998,
-    3.229942
+    3.191246,
+    3.1426060000000002,
+    3.237754
    ],
-   "claimed": 3.486404,
-   "claimed_over_true": 1.0950497301012065,
+   "claimed": 3.49402,
+   "claimed_over_true": 1.0948764213100464,
    "overstated": 0.0,
    "above_truth": 0.78,
    "worse_than_today": 0.0,
-   "runs": 183.8,
-   "combinations": 36.76
+   "runs": 184.1,
+   "combinations": 36.82
   },
   {
    "budget": "short",
@@ -141,8 +141,8 @@
    "overstated": 0.0,
    "above_truth": 0.56,
    "worse_than_today": 0.0,
-   "runs": 183.8,
-   "combinations": 36.76
+   "runs": 184.1,
+   "combinations": 36.82
   },
   {
    "budget": "short",
@@ -151,22 +151,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    1.005372,
-    0.935976,
-    1.073212
+    1.082542,
+    1.0106600000000001,
+    1.15359
    ],
    "true": [
-    0.37003,
-    0.302188,
-    0.439424
+    0.292864,
+    0.221812,
+    0.364746
    ],
-   "claimed": 0.649942,
-   "claimed_over_true": 1.756457584520174,
-   "overstated": 0.6,
-   "above_truth": 0.74,
-   "worse_than_today": 0.06,
-   "runs": 181.3,
-   "combinations": 35.86
+   "claimed": 0.430156,
+   "claimed_over_true": 1.4687909746503496,
+   "overstated": 0.34,
+   "above_truth": 0.48,
+   "worse_than_today": 0.08,
+   "runs": 185.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -175,22 +175,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    1.134576,
-    1.0510599999999999,
-    1.2157179999999999
+    1.102582,
+    1.021494,
+    1.186708
    ],
    "true": [
-    0.24083000000000002,
-    0.159688,
-    0.32435
+    0.272822,
+    0.18869600000000003,
+    0.35391
    ],
-   "claimed": 0.4227,
-   "claimed_over_true": 1.755180002491384,
-   "overstated": 0.48,
-   "above_truth": 0.58,
+   "claimed": 0.45183799999999996,
+   "claimed_over_true": 1.6561640923385943,
+   "overstated": 0.44,
+   "above_truth": 0.56,
    "worse_than_today": 0.16,
-   "runs": 179.3,
-   "combinations": 35.86
+   "runs": 183.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -213,8 +213,8 @@
    "overstated": 0.02,
    "above_truth": 0.02,
    "worse_than_today": 0.0,
-   "runs": 179.3,
-   "combinations": 35.86
+   "runs": 183.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -223,22 +223,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.103256,
-    0.067552,
-    0.145202
+    0.061113999999999995,
+    0.039248,
+    0.08532000000000001
    ],
    "true": [
-    -0.103256,
-    -0.145202,
-    -0.067552
+    -0.061113999999999995,
+    -0.08532000000000001,
+    -0.039248
    ],
-   "claimed": 0.257316,
+   "claimed": 0.15998800000000002,
    "claimed_over_true": null,
-   "overstated": 0.82,
-   "above_truth": 0.82,
-   "worse_than_today": 0.5,
-   "runs": 180.2,
-   "combinations": 35.64
+   "overstated": 0.54,
+   "above_truth": 0.54,
+   "worse_than_today": 0.38,
+   "runs": 185.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -261,8 +261,8 @@
    "overstated": 0.12,
    "above_truth": 0.12,
    "worse_than_today": 0.12,
-   "runs": 178.2,
-   "combinations": 35.64
+   "runs": 183.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -285,8 +285,8 @@
    "overstated": 0.0,
    "above_truth": 0.0,
    "worse_than_today": 0.0,
-   "runs": 178.2,
-   "combinations": 35.64
+   "runs": 183.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -295,22 +295,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.8321259999999999,
-    0.7040959999999999,
-    0.970852
+    0.529824,
+    0.43199799999999994,
+    0.636162
    ],
    "true": [
-    1.3468559999999998,
-    1.2081220000000001,
-    1.474888
+    1.64915,
+    1.542814,
+    1.7469720000000002
    ],
-   "claimed": 1.5508199999999999,
-   "claimed_over_true": 1.1514371246814805,
-   "overstated": 0.08,
-   "above_truth": 0.68,
+   "claimed": 1.886586,
+   "claimed_over_true": 1.1439747748840312,
+   "overstated": 0.1,
+   "above_truth": 0.64,
    "worse_than_today": 0.0,
-   "runs": 180.0,
-   "combinations": 35.6
+   "runs": 184.7,
+   "combinations": 36.54
   },
   {
    "budget": "short",
@@ -319,22 +319,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.503134,
-    0.40836,
-    0.602446
+    0.511084,
+    0.41910000000000003,
+    0.60778
    ],
    "true": [
-    1.67585,
-    1.57654,
-    1.770618
+    1.6678979999999999,
+    1.5712119999999998,
+    1.7598799999999999
    ],
-   "claimed": 1.9366759999999998,
-   "claimed_over_true": 1.155638034430289,
+   "claimed": 1.9405240000000001,
+   "claimed_over_true": 1.1634548395645299,
    "overstated": 0.08,
-   "above_truth": 0.66,
+   "above_truth": 0.68,
    "worse_than_today": 0.0,
-   "runs": 178.0,
-   "combinations": 35.6
+   "runs": 182.7,
+   "combinations": 36.54
   },
   {
    "budget": "short",
@@ -343,22 +343,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.57617,
-    0.49747399999999997,
-    0.6577679999999999
+    0.577606,
+    0.499366,
+    0.659206
    ],
    "true": [
-    1.60281,
-    1.521226,
-    1.6815
+    1.6013739999999999,
+    1.519776,
+    1.679614
    ],
-   "claimed": 1.646554,
-   "claimed_over_true": 1.0272920683050393,
+   "claimed": 1.643094,
+   "claimed_over_true": 1.0260526273063009,
    "overstated": 0.02,
    "above_truth": 0.48,
    "worse_than_today": 0.0,
-   "runs": 178.0,
-   "combinations": 35.6
+   "runs": 182.7,
+   "combinations": 36.54
   },
   {
    "budget": "short",
@@ -367,22 +367,22 @@
    "method": "evolvekit",
    "studies": 250,
    "regret": [
-    0.5675112,
-    0.530352,
-    0.6084120000000001
+    0.5017224,
+    0.4666524000000001,
+    0.5373211999999999
    ],
    "true": [
-    2.0208532,
-    1.9799563999999998,
-    2.0580132
+    2.0866404000000003,
+    2.0510452000000003,
+    2.121714
    ],
-   "claimed": 2.265046,
-   "claimed_over_true": 1.1208364862920275,
-   "overstated": 0.3,
-   "above_truth": 0.68,
-   "worse_than_today": 0.112,
-   "runs": 181.5,
-   "combinations": 35.9
+   "claimed": 2.3054284,
+   "claimed_over_true": 1.104851799092934,
+   "overstated": 0.196,
+   "above_truth": 0.6,
+   "worse_than_today": 0.092,
+   "runs": 185.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -391,22 +391,22 @@
    "method": "optuna",
    "studies": 250,
    "regret": [
-    0.476514,
-    0.44104959999999993,
-    0.5134748000000001
+    0.4703644,
+    0.43597199999999997,
+    0.50746
    ],
    "true": [
-    2.1118524,
-    2.0748912,
-    2.1473164000000002
+    2.1180012,
+    2.0809056,
+    2.1523912
    ],
-   "claimed": 2.3208728,
-   "claimed_over_true": 1.098974909420753,
-   "overstated": 0.136,
-   "above_truth": 0.564,
+   "claimed": 2.3325064,
+   "claimed_over_true": 1.1012771853009338,
+   "overstated": 0.128,
+   "above_truth": 0.568,
    "worse_than_today": 0.056,
-   "runs": 179.5,
-   "combinations": 35.9
+   "runs": 183.0,
+   "combinations": 36.6
   },
   {
    "budget": "short",
@@ -415,118 +415,118 @@
    "method": "random",
    "studies": 250,
    "regret": [
-    0.63666,
-    0.6040676,
-    0.6680551999999998
+    0.6394647999999999,
+    0.6082936,
+    0.6698444000000001
    ],
    "true": [
-    1.9517016,
-    1.9203028,
-    1.9842916
+    1.9488964000000002,
+    1.9185144,
+    1.9800668000000001
    ],
-   "claimed": 1.9979272000000001,
-   "claimed_over_true": 1.0236847682043198,
+   "claimed": 1.9945256,
+   "claimed_over_true": 1.0234128402104903,
    "overstated": 0.008,
    "above_truth": 0.284,
    "worse_than_today": 0.0,
-   "runs": 179.5,
-   "combinations": 35.9
-  },
-  {
-   "budget": "short",
-   "arm": "shipped",
-   "problem": "far",
-   "method": "evolvekit",
-   "studies": 50,
-   "regret": [
-    0.5004740000000001,
-    0.40947,
-    0.59719
-   ],
-   "true": [
-    5.455662,
-    5.358944,
-    5.546662
-   ],
-   "claimed": 5.578794,
-   "claimed_over_true": 1.0225695800069725,
-   "overstated": 0.0,
-   "above_truth": 0.58,
-   "worse_than_today": 0.0,
-   "runs": 179.0,
-   "combinations": 35.4
-  },
-  {
-   "budget": "short",
-   "arm": "shipped",
-   "problem": "far",
-   "method": "optuna",
-   "studies": 50,
-   "regret": [
-    0.464874,
-    0.35945,
-    0.5804279999999999
-   ],
-   "true": [
-    5.491266,
-    5.375706,
-    5.59669
-   ],
-   "claimed": 5.7314739999999995,
-   "claimed_over_true": 1.0437436467291876,
-   "overstated": 0.0,
-   "above_truth": 0.68,
-   "worse_than_today": 0.0,
-   "runs": 177.0,
-   "combinations": 35.4
-  },
-  {
-   "budget": "short",
-   "arm": "shipped",
-   "problem": "far",
-   "method": "random",
-   "studies": 50,
-   "regret": [
-    0.788804,
-    0.677268,
-    0.9003660000000001
-   ],
-   "true": [
-    5.167324,
-    5.055756,
-    5.27885
-   ],
-   "claimed": 5.177644,
-   "claimed_over_true": 1.0019971652638775,
-   "overstated": 0.0,
-   "above_truth": 0.34,
-   "worse_than_today": 0.0,
-   "runs": 177.0,
-   "combinations": 35.4
-  },
-  {
-   "budget": "short",
-   "arm": "shipped",
-   "problem": "many",
-   "method": "evolvekit",
-   "studies": 50,
-   "regret": [
-    0.429748,
-    0.34889200000000004,
-    0.514554
-   ],
-   "true": [
-    3.0015519999999998,
-    2.916746,
-    3.0824079999999996
-   ],
-   "claimed": 3.252386,
-   "claimed_over_true": 1.0835681007692022,
-   "overstated": 0.0,
-   "above_truth": 0.58,
-   "worse_than_today": 0.0,
    "runs": 183.0,
-   "combinations": 36.2
+   "combinations": 36.6
+  },
+  {
+   "budget": "short",
+   "arm": "shipped",
+   "problem": "far",
+   "method": "evolvekit",
+   "studies": 50,
+   "regret": [
+    0.499004,
+    0.40480400000000005,
+    0.601088
+   ],
+   "true": [
+    5.457128,
+    5.355034,
+    5.551337999999999
+   ],
+   "claimed": 5.6651739999999995,
+   "claimed_over_true": 1.0381237163577617,
+   "overstated": 0.0,
+   "above_truth": 0.64,
+   "worse_than_today": 0.0,
+   "runs": 181.4,
+   "combinations": 35.88
+  },
+  {
+   "budget": "short",
+   "arm": "shipped",
+   "problem": "far",
+   "method": "optuna",
+   "studies": 50,
+   "regret": [
+    0.464968,
+    0.36062,
+    0.576886
+   ],
+   "true": [
+    5.491174,
+    5.37926,
+    5.595524
+   ],
+   "claimed": 5.746449999999999,
+   "claimed_over_true": 1.0464884194163215,
+   "overstated": 0.0,
+   "above_truth": 0.7,
+   "worse_than_today": 0.0,
+   "runs": 179.4,
+   "combinations": 35.88
+  },
+  {
+   "budget": "short",
+   "arm": "shipped",
+   "problem": "far",
+   "method": "random",
+   "studies": 50,
+   "regret": [
+    0.8184640000000001,
+    0.7080759999999999,
+    0.93015
+   ],
+   "true": [
+    5.137664,
+    5.025986,
+    5.248062
+   ],
+   "claimed": 5.162392,
+   "claimed_over_true": 1.0048130823658379,
+   "overstated": 0.0,
+   "above_truth": 0.36,
+   "worse_than_today": 0.0,
+   "runs": 179.4,
+   "combinations": 35.88
+  },
+  {
+   "budget": "short",
+   "arm": "shipped",
+   "problem": "many",
+   "method": "evolvekit",
+   "studies": 50,
+   "regret": [
+    0.344042,
+    0.285784,
+    0.40671799999999997
+   ],
+   "true": [
+    3.08726,
+    3.024584,
+    3.145516
+   ],
+   "claimed": 3.355468,
+   "claimed_over_true": 1.0868757409482843,
+   "overstated": 0.0,
+   "above_truth": 0.68,
+   "worse_than_today": 0.0,
+   "runs": 178.5,
+   "combinations": 35.3
   },
   {
    "budget": "short",
@@ -535,22 +535,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.256814,
-    0.210338,
-    0.305458
+    0.2585,
+    0.21207,
+    0.308546
    ],
    "true": [
-    3.174488,
-    3.1258440000000003,
-    3.220962
+    3.172802,
+    3.122756,
+    3.21923
    ],
-   "claimed": 3.4774200000000004,
-   "claimed_over_true": 1.0954270420930872,
+   "claimed": 3.474676,
+   "claimed_over_true": 1.0951442920169616,
    "overstated": 0.0,
-   "above_truth": 0.78,
+   "above_truth": 0.8,
    "worse_than_today": 0.0,
-   "runs": 181.0,
-   "combinations": 36.2
+   "runs": 176.5,
+   "combinations": 35.3
   },
   {
    "budget": "short",
@@ -559,22 +559,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.44390999999999997,
-    0.362382,
-    0.529172
+    0.45440800000000003,
+    0.37349000000000004,
+    0.536896
    ],
    "true": [
-    2.9873899999999995,
-    2.9021280000000003,
-    3.068918
+    2.9768920000000003,
+    2.894404,
+    3.05781
    ],
-   "claimed": 3.154502,
-   "claimed_over_true": 1.055939130813185,
+   "claimed": 3.151412,
+   "claimed_over_true": 1.0586249014072395,
    "overstated": 0.0,
-   "above_truth": 0.56,
+   "above_truth": 0.58,
    "worse_than_today": 0.0,
-   "runs": 181.0,
-   "combinations": 36.2
+   "runs": 176.5,
+   "combinations": 35.3
   },
   {
    "budget": "short",
@@ -583,22 +583,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    1.0998860000000001,
-    1.0270380000000001,
-    1.169766
+    1.1372799999999998,
+    1.06341,
+    1.2062300000000001
    ],
    "true": [
-    0.27551400000000004,
-    0.205634,
-    0.348362
+    0.238126,
+    0.169178,
+    0.311994
    ],
-   "claimed": 0.521972,
-   "claimed_over_true": 1.8945389345006058,
-   "overstated": 0.56,
-   "above_truth": 0.68,
+   "claimed": 0.376012,
+   "claimed_over_true": 1.5790463872067728,
+   "overstated": 0.32,
+   "above_truth": 0.44,
    "worse_than_today": 0.08,
-   "runs": 138.8,
-   "combinations": 27.36
+   "runs": 171.9,
+   "combinations": 33.98
   },
   {
    "budget": "short",
@@ -607,22 +607,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    1.217842,
-    1.136906,
-    1.292432
+    1.129502,
+    1.0488039999999998,
+    1.21155
    ],
    "true": [
-    0.157562,
-    0.08297,
-    0.23849800000000002
+    0.24590199999999998,
+    0.163858,
+    0.32660000000000006
    ],
-   "claimed": 0.291954,
-   "claimed_over_true": 1.8529467765070256,
-   "overstated": 0.4,
-   "above_truth": 0.46,
-   "worse_than_today": 0.16,
-   "runs": 136.8,
-   "combinations": 27.36
+   "claimed": 0.394772,
+   "claimed_over_true": 1.6054037787411246,
+   "overstated": 0.44,
+   "above_truth": 0.54,
+   "worse_than_today": 0.12,
+   "runs": 169.9,
+   "combinations": 33.98
   },
   {
    "budget": "short",
@@ -645,8 +645,8 @@
    "overstated": 0.02,
    "above_truth": 0.02,
    "worse_than_today": 0.0,
-   "runs": 136.8,
-   "combinations": 27.36
+   "runs": 169.9,
+   "combinations": 33.98
   },
   {
    "budget": "short",
@@ -655,22 +655,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.07824,
-    0.045144000000000004,
-    0.11711
+    0.049406,
+    0.029548,
+    0.072756
    ],
    "true": [
-    -0.07824,
-    -0.11711,
-    -0.045144000000000004
+    -0.049406,
+    -0.072756,
+    -0.029548
    ],
-   "claimed": 0.201384,
+   "claimed": 0.125444,
    "claimed_over_true": null,
-   "overstated": 0.62,
-   "above_truth": 0.62,
-   "worse_than_today": 0.36,
-   "runs": 116.9,
-   "combinations": 22.98
+   "overstated": 0.46,
+   "above_truth": 0.46,
+   "worse_than_today": 0.32,
+   "runs": 163.8,
+   "combinations": 32.36
   },
   {
    "budget": "short",
@@ -679,22 +679,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.014946,
-    0.0,
-    0.040979999999999996
+    0.026982,
+    0.00489,
+    0.055826
    ],
    "true": [
-    -0.014946,
-    -0.040979999999999996,
-    0.0
+    -0.026982,
+    -0.055826,
+    -0.00489
    ],
-   "claimed": 0.005508,
+   "claimed": 0.016696,
    "claimed_over_true": null,
-   "overstated": 0.04,
-   "above_truth": 0.04,
-   "worse_than_today": 0.04,
-   "runs": 114.9,
-   "combinations": 22.98
+   "overstated": 0.1,
+   "above_truth": 0.1,
+   "worse_than_today": 0.1,
+   "runs": 161.8,
+   "combinations": 32.36
   },
   {
    "budget": "short",
@@ -717,8 +717,8 @@
    "overstated": 0.0,
    "above_truth": 0.0,
    "worse_than_today": 0.0,
-   "runs": 114.9,
-   "combinations": 22.98
+   "runs": 161.8,
+   "combinations": 32.36
   },
   {
    "budget": "short",
@@ -727,22 +727,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.873258,
-    0.733522,
-    1.023498
+    0.534064,
+    0.435298,
+    0.639886
    ],
    "true": [
-    1.30572,
-    1.155492,
-    1.44547
+    1.64491,
+    1.539084,
+    1.7436719999999999
    ],
-   "claimed": 1.4956260000000001,
-   "claimed_over_true": 1.1454415954415955,
+   "claimed": 1.87802,
+   "claimed_over_true": 1.1417159601437161,
    "overstated": 0.1,
-   "above_truth": 0.62,
+   "above_truth": 0.64,
    "worse_than_today": 0.0,
-   "runs": 169.2,
-   "combinations": 33.44
+   "runs": 179.4,
+   "combinations": 35.48
   },
   {
    "budget": "short",
@@ -751,22 +751,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.509124,
-    0.41784,
-    0.60521
+    0.5060560000000001,
+    0.41200200000000003,
+    0.604206
    ],
    "true": [
-    1.669856,
-    1.573766,
-    1.761148
+    1.672928,
+    1.574778,
+    1.76698
    ],
-   "claimed": 1.908348,
-   "claimed_over_true": 1.1428218960197765,
-   "overstated": 0.08,
-   "above_truth": 0.62,
+   "claimed": 1.930794,
+   "claimed_over_true": 1.1541405248761452,
+   "overstated": 0.06,
+   "above_truth": 0.66,
    "worse_than_today": 0.0,
-   "runs": 167.2,
-   "combinations": 33.44
+   "runs": 177.4,
+   "combinations": 35.48
   },
   {
    "budget": "short",
@@ -775,22 +775,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.608658,
-    0.523322,
-    0.693828
+    0.587794,
+    0.50708,
+    0.670528
    ],
    "true": [
-    1.570322,
-    1.485152,
-    1.6556620000000002
+    1.5911879999999998,
+    1.50845,
+    1.671894
    ],
-   "claimed": 1.626242,
-   "claimed_over_true": 1.0356105308338035,
+   "claimed": 1.6368960000000001,
+   "claimed_over_true": 1.0287257068303683,
    "overstated": 0.02,
-   "above_truth": 0.52,
+   "above_truth": 0.48,
    "worse_than_today": 0.0,
-   "runs": 167.2,
-   "combinations": 33.44
+   "runs": 177.4,
+   "combinations": 35.48
   },
   {
    "budget": "short",
@@ -799,22 +799,22 @@
    "method": "evolvekit",
    "studies": 250,
    "regret": [
-    0.5963212,
-    0.5565431999999999,
-    0.6374868
+    0.5127592,
+    0.47783439999999994,
+    0.5490415999999999
    ],
    "true": [
-    1.9920416,
-    1.9508736000000002,
-    2.0318199999999997
+    2.0756036,
+    2.0393224,
+    2.1105272
    ],
-   "claimed": 2.2100324000000002,
-   "claimed_over_true": 1.109430847227287,
-   "overstated": 0.256,
-   "above_truth": 0.616,
-   "worse_than_today": 0.088,
-   "runs": 157.38,
-   "combinations": 31.076
+   "claimed": 2.2800236,
+   "claimed_over_true": 1.0984870136089568,
+   "overstated": 0.176,
+   "above_truth": 0.572,
+   "worse_than_today": 0.08,
+   "runs": 175.0,
+   "combinations": 34.6
   },
   {
    "budget": "short",
@@ -823,22 +823,22 @@
    "method": "optuna",
    "studies": 250,
    "regret": [
-    0.49272,
-    0.4591104,
-    0.5272608
+    0.4772016,
+    0.44312999999999997,
+    0.5148883999999999
    ],
    "true": [
-    2.0956452,
-    2.0611059999999997,
-    2.1292552000000002
+    2.1111648,
+    2.0734764,
+    2.1452352
    ],
-   "claimed": 2.2829408,
-   "claimed_over_true": 1.089373716505065,
-   "overstated": 0.104,
-   "above_truth": 0.516,
-   "worse_than_today": 0.04,
-   "runs": 155.38,
-   "combinations": 31.076
+   "claimed": 2.3126775999999998,
+   "claimed_over_true": 1.0954510041092007,
+   "overstated": 0.12,
+   "above_truth": 0.56,
+   "worse_than_today": 0.044,
+   "runs": 173.0,
+   "combinations": 34.6
   },
   {
    "budget": "short",
@@ -847,22 +847,22 @@
    "method": "random",
    "studies": 250,
    "regret": [
-    0.6429676,
-    0.6112808,
-    0.6747351999999999
+    0.6468264,
+    0.6154768,
+    0.677542
    ],
    "true": [
-    1.945394,
-    1.9136268000000003,
-    1.9770816
+    1.9415356,
+    1.9108208,
+    1.9728856000000001
    ],
-   "claimed": 1.9925907999999999,
-   "claimed_over_true": 1.0242607924153153,
+   "claimed": 1.9910532,
+   "claimed_over_true": 1.0255043482076764,
    "overstated": 0.008,
    "above_truth": 0.288,
    "worse_than_today": 0.0,
-   "runs": 155.38,
-   "combinations": 31.076
+   "runs": 173.0,
+   "combinations": 34.6
   },
   {
    "budget": "medium",
@@ -871,22 +871,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.233756,
-    0.183154,
-    0.293736
+    0.25684,
+    0.22098399999999999,
+    0.295666
    ],
    "true": [
-    5.722376000000001,
-    5.662392,
-    5.77297
+    5.699296,
+    5.660474000000001,
+    5.735152
    ],
-   "claimed": 5.961368,
-   "claimed_over_true": 1.041764469863567,
+   "claimed": 5.928264,
+   "claimed_over_true": 1.0401747864999467,
    "overstated": 0.0,
-   "above_truth": 0.74,
+   "above_truth": 0.7,
    "worse_than_today": 0.0,
-   "runs": 357.0,
-   "combinations": 71.0
+   "runs": 360.5,
+   "combinations": 71.7
   },
   {
    "budget": "medium",
@@ -895,22 +895,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.409386,
-    0.300792,
-    0.521108
+    0.41135599999999994,
+    0.30314399999999997,
+    0.525824
    ],
    "true": [
-    5.546754,
-    5.435034000000001,
-    5.655346
+    5.544779999999999,
+    5.430308,
+    5.652992
    ],
-   "claimed": 5.9047540000000005,
-   "claimed_over_true": 1.064542253000584,
+   "claimed": 5.904224,
+   "claimed_over_true": 1.0648256558420715,
    "overstated": 0.0,
    "above_truth": 0.8,
    "worse_than_today": 0.0,
-   "runs": 355.0,
-   "combinations": 71.0
+   "runs": 358.5,
+   "combinations": 71.7
   },
   {
    "budget": "medium",
@@ -919,22 +919,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.612018,
-    0.5265460000000001,
-    0.700702
+    0.63554,
+    0.5489780000000001,
+    0.727268
    ],
    "true": [
-    5.344113999999999,
-    5.25542,
-    5.4295860000000005
+    5.320594,
+    5.22887,
+    5.407156
    ],
-   "claimed": 5.395843999999999,
-   "claimed_over_true": 1.0096798084771395,
+   "claimed": 5.382296,
+   "claimed_over_true": 1.0115968254672318,
    "overstated": 0.0,
-   "above_truth": 0.4,
+   "above_truth": 0.42,
    "worse_than_today": 0.0,
-   "runs": 355.0,
-   "combinations": 71.0
+   "runs": 358.5,
+   "combinations": 71.7
   },
   {
    "budget": "medium",
@@ -943,22 +943,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.20404599999999998,
-    0.16013200000000002,
-    0.24869
+    0.19077000000000002,
+    0.157084,
+    0.22578600000000001
    ],
    "true": [
-    3.227254,
-    3.1826100000000004,
-    3.2711680000000003
+    3.240532,
+    3.2055200000000004,
+    3.274216
    ],
-   "claimed": 3.5716,
-   "claimed_over_true": 1.1066993797203444,
+   "claimed": 3.594272,
+   "claimed_over_true": 1.1091610883645031,
    "overstated": 0.0,
-   "above_truth": 0.84,
+   "above_truth": 0.8,
    "worse_than_today": 0.0,
-   "runs": 363.5,
-   "combinations": 72.3
+   "runs": 364.3,
+   "combinations": 72.46
   },
   {
    "budget": "medium",
@@ -967,22 +967,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.166584,
-    0.127166,
-    0.207834
+    0.168234,
+    0.128922,
+    0.209036
    ],
    "true": [
-    3.264718,
-    3.223466,
-    3.304138
+    3.263068,
+    3.222264,
+    3.302382
    ],
-   "claimed": 3.6224439999999998,
-   "claimed_over_true": 1.1095733230251434,
+   "claimed": 3.6223379999999996,
+   "claimed_over_true": 1.1101019040976159,
    "overstated": 0.0,
    "above_truth": 0.8,
    "worse_than_today": 0.0,
-   "runs": 361.5,
-   "combinations": 72.3
+   "runs": 362.3,
+   "combinations": 72.46
   },
   {
    "budget": "medium",
@@ -1005,8 +1005,8 @@
    "overstated": 0.0,
    "above_truth": 0.56,
    "worse_than_today": 0.0,
-   "runs": 361.5,
-   "combinations": 72.3
+   "runs": 362.3,
+   "combinations": 72.46
   },
   {
    "budget": "medium",
@@ -1015,22 +1015,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.8470799999999999,
-    0.779448,
-    0.9121340000000001
+    0.819046,
+    0.7548619999999999,
+    0.890936
    ],
    "true": [
-    0.528332,
-    0.46327399999999996,
-    0.59597
+    0.556368,
+    0.484476,
+    0.620552
    ],
-   "claimed": 0.860452,
-   "claimed_over_true": 1.628619882952386,
-   "overstated": 0.5,
-   "above_truth": 0.78,
-   "worse_than_today": 0.0,
-   "runs": 354.9,
-   "combinations": 70.58
+   "claimed": 0.818918,
+   "claimed_over_true": 1.471899893595606,
+   "overstated": 0.4,
+   "above_truth": 0.76,
+   "worse_than_today": 0.04,
+   "runs": 361.3,
+   "combinations": 71.86
   },
   {
    "budget": "medium",
@@ -1039,22 +1039,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.794862,
-    0.7439960000000001,
-    0.850984
+    0.7896139999999999,
+    0.733754,
+    0.8466400000000001
    ],
    "true": [
-    0.580548,
-    0.524426,
-    0.631422
+    0.585792,
+    0.528768,
+    0.6416540000000001
    ],
-   "claimed": 0.863432,
-   "claimed_over_true": 1.487270647732832,
-   "overstated": 0.48,
-   "above_truth": 0.76,
+   "claimed": 0.8847499999999999,
+   "claimed_over_true": 1.5103483830438107,
+   "overstated": 0.5,
+   "above_truth": 0.78,
    "worse_than_today": 0.02,
-   "runs": 352.9,
-   "combinations": 70.58
+   "runs": 359.3,
+   "combinations": 71.86
   },
   {
    "budget": "medium",
@@ -1077,8 +1077,8 @@
    "overstated": 0.02,
    "above_truth": 0.02,
    "worse_than_today": 0.0,
-   "runs": 352.9,
-   "combinations": 70.58
+   "runs": 359.3,
+   "combinations": 71.86
   },
   {
    "budget": "medium",
@@ -1087,22 +1087,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.070336,
-    0.046116000000000004,
-    0.09813000000000001
+    0.075436,
+    0.053826,
+    0.09906000000000001
    ],
    "true": [
-    -0.070336,
-    -0.09813000000000001,
-    -0.046116000000000004
+    -0.075436,
+    -0.09906000000000001,
+    -0.053826
    ],
-   "claimed": 0.35018,
+   "claimed": 0.27731,
    "claimed_over_true": null,
-   "overstated": 0.88,
-   "above_truth": 0.88,
-   "worse_than_today": 0.42,
-   "runs": 350.6,
-   "combinations": 69.72
+   "overstated": 0.86,
+   "above_truth": 0.86,
+   "worse_than_today": 0.5,
+   "runs": 357.5,
+   "combinations": 71.1
   },
   {
    "budget": "medium",
@@ -1111,22 +1111,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.16835799999999998,
-    0.12133799999999999,
-    0.213766
+    0.17349799999999999,
+    0.12314,
+    0.222198
    ],
    "true": [
-    -0.16835799999999998,
-    -0.213766,
-    -0.12133799999999999
+    -0.17349799999999999,
+    -0.222198,
+    -0.12314
    ],
-   "claimed": 0.12178000000000001,
+   "claimed": 0.130512,
    "claimed_over_true": null,
    "overstated": 0.6,
    "above_truth": 0.6,
    "worse_than_today": 0.6,
-   "runs": 348.6,
-   "combinations": 69.72
+   "runs": 355.5,
+   "combinations": 71.1
   },
   {
    "budget": "medium",
@@ -1149,8 +1149,8 @@
    "overstated": 0.0,
    "above_truth": 0.0,
    "worse_than_today": 0.0,
-   "runs": 348.6,
-   "combinations": 69.72
+   "runs": 355.5,
+   "combinations": 71.1
   },
   {
    "budget": "medium",
@@ -1159,22 +1159,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.45528599999999997,
-    0.358052,
-    0.564484
+    0.290466,
+    0.22641000000000003,
+    0.364298
    ],
    "true": [
-    1.723684,
-    1.6144820000000002,
-    1.820924
+    1.888512,
+    1.8146719999999998,
+    1.9525640000000002
    ],
-   "claimed": 1.9630619999999999,
-   "claimed_over_true": 1.138875803221472,
-   "overstated": 0.1,
-   "above_truth": 0.66,
+   "claimed": 2.167156,
+   "claimed_over_true": 1.1475468517012335,
+   "overstated": 0.0,
+   "above_truth": 0.76,
    "worse_than_today": 0.0,
-   "runs": 352.6,
-   "combinations": 70.12
+   "runs": 356.4,
+   "combinations": 70.88
   },
   {
    "budget": "medium",
@@ -1183,22 +1183,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.405978,
-    0.323298,
-    0.48989400000000005
+    0.403746,
+    0.321616,
+    0.488254
    ],
    "true": [
-    1.772986,
-    1.689084,
-    1.8556620000000001
+    1.77522,
+    1.69072,
+    1.857356
    ],
-   "claimed": 2.1080740000000002,
-   "claimed_over_true": 1.1889964162153566,
+   "claimed": 2.109506,
+   "claimed_over_true": 1.1883068014105294,
    "overstated": 0.08,
    "above_truth": 0.78,
    "worse_than_today": 0.0,
-   "runs": 350.6,
-   "combinations": 70.12
+   "runs": 354.4,
+   "combinations": 70.88
   },
   {
    "budget": "medium",
@@ -1207,22 +1207,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.50213,
-    0.426004,
-    0.57943
+    0.49683,
+    0.421502,
+    0.575658
    ],
    "true": [
-    1.676856,
-    1.599556,
-    1.752978
+    1.682156,
+    1.6033359999999999,
+    1.757482
    ],
-   "claimed": 1.7716720000000001,
-   "claimed_over_true": 1.0565439131326722,
+   "claimed": 1.778288,
+   "claimed_over_true": 1.0571480885244888,
    "overstated": 0.04,
    "above_truth": 0.52,
    "worse_than_today": 0.0,
-   "runs": 350.6,
-   "combinations": 70.12
+   "runs": 354.4,
+   "combinations": 70.88
   },
   {
    "budget": "medium",
@@ -1231,22 +1231,22 @@
    "method": "evolvekit",
    "studies": 250,
    "regret": [
-    0.3621008,
-    0.3330172,
-    0.39033080000000003
+    0.3265116,
+    0.30333759999999993,
+    0.34882759999999996
    ],
    "true": [
-    2.226262,
-    2.198034,
-    2.2553468
+    2.2618544000000003,
+    2.2395372,
+    2.28503
    ],
-   "claimed": 2.5413324000000004,
-   "claimed_over_true": 1.1415244027881715,
-   "overstated": 0.296,
-   "above_truth": 0.78,
-   "worse_than_today": 0.084,
-   "runs": 355.72,
-   "combinations": 70.744
+   "claimed": 2.5571840000000003,
+   "claimed_over_true": 1.1305696776945502,
+   "overstated": 0.252,
+   "above_truth": 0.776,
+   "worse_than_today": 0.108,
+   "runs": 360.0,
+   "combinations": 71.6
   },
   {
    "budget": "medium",
@@ -1255,22 +1255,22 @@
    "method": "optuna",
    "studies": 250,
    "regret": [
-    0.3890336,
-    0.3586308,
-    0.42242799999999997
+    0.3892896,
+    0.3582976,
+    0.42427239999999994
    ],
    "true": [
-    2.1993296,
-    2.1659360000000003,
-    2.229734
+    2.1990724,
+    2.1640872,
+    2.2300648
    ],
-   "claimed": 2.5240967999999997,
-   "claimed_over_true": 1.1476664525408105,
-   "overstated": 0.232,
-   "above_truth": 0.748,
+   "claimed": 2.530266,
+   "claimed_over_true": 1.1506060464403083,
+   "overstated": 0.236,
+   "above_truth": 0.752,
    "worse_than_today": 0.124,
-   "runs": 353.72,
-   "combinations": 70.744
+   "runs": 358.0,
+   "combinations": 71.6
   },
   {
    "budget": "medium",
@@ -1279,22 +1279,22 @@
    "method": "random",
    "studies": 250,
    "regret": [
-    0.5540356000000001,
-    0.5277916,
-    0.5796087999999999
+    0.55768,
+    0.5316008,
+    0.5833876
    ],
    "true": [
-    2.034328,
-    2.0087531999999997,
-    2.0605712
+    2.030684,
+    2.0049764,
+    2.0567619999999995
    ],
-   "claimed": 2.100242,
-   "claimed_over_true": 1.03240087144256,
+   "claimed": 2.0988556,
+   "claimed_over_true": 1.033570757439365,
    "overstated": 0.012,
-   "above_truth": 0.3,
+   "above_truth": 0.304,
    "worse_than_today": 0.0,
-   "runs": 353.72,
-   "combinations": 70.744
+   "runs": 358.0,
+   "combinations": 71.6
   },
   {
    "budget": "medium",
@@ -1303,22 +1303,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.233756,
-    0.183154,
-    0.293736
+    0.265376,
+    0.229762,
+    0.30524
    ],
    "true": [
-    5.722376000000001,
-    5.662392,
-    5.77297
+    5.69076,
+    5.650906,
+    5.726374
    ],
-   "claimed": 5.961368,
-   "claimed_over_true": 1.041764469863567,
+   "claimed": 5.9155359999999995,
+   "claimed_over_true": 1.0394984149744497,
    "overstated": 0.0,
-   "above_truth": 0.74,
+   "above_truth": 0.7,
    "worse_than_today": 0.0,
-   "runs": 355.9,
-   "combinations": 70.78
+   "runs": 351.4,
+   "combinations": 69.88
   },
   {
    "budget": "medium",
@@ -1327,22 +1327,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.409386,
-    0.300792,
-    0.521108
+    0.41135599999999994,
+    0.30314399999999997,
+    0.525824
    ],
    "true": [
-    5.546754,
-    5.435034000000001,
-    5.655346
+    5.544779999999999,
+    5.430308,
+    5.652992
    ],
-   "claimed": 5.9047540000000005,
-   "claimed_over_true": 1.064542253000584,
+   "claimed": 5.904224,
+   "claimed_over_true": 1.0648256558420715,
    "overstated": 0.0,
    "above_truth": 0.8,
    "worse_than_today": 0.0,
-   "runs": 353.9,
-   "combinations": 70.78
+   "runs": 349.4,
+   "combinations": 69.88
   },
   {
    "budget": "medium",
@@ -1351,22 +1351,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.612018,
-    0.5265460000000001,
-    0.700702
+    0.626554,
+    0.545654,
+    0.714944
    ],
    "true": [
-    5.344113999999999,
-    5.25542,
-    5.4295860000000005
+    5.32958,
+    5.24121,
+    5.410474000000001
    ],
-   "claimed": 5.395843999999999,
-   "claimed_over_true": 1.0096798084771395,
+   "claimed": 5.380736,
+   "claimed_over_true": 1.009598504947857,
    "overstated": 0.0,
    "above_truth": 0.4,
    "worse_than_today": 0.0,
-   "runs": 353.9,
-   "combinations": 70.78
+   "runs": 349.4,
+   "combinations": 69.88
   },
   {
    "budget": "medium",
@@ -1375,22 +1375,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.20404599999999998,
-    0.16013200000000002,
-    0.24869
+    0.202542,
+    0.166358,
+    0.239898
    ],
    "true": [
-    3.227254,
-    3.1826100000000004,
-    3.2711680000000003
+    3.22876,
+    3.1914100000000003,
+    3.2649419999999996
    ],
-   "claimed": 3.5716,
-   "claimed_over_true": 1.1066993797203444,
+   "claimed": 3.565666,
+   "claimed_over_true": 1.1043453214237045,
    "overstated": 0.0,
-   "above_truth": 0.84,
+   "above_truth": 0.78,
    "worse_than_today": 0.0,
-   "runs": 356.5,
-   "combinations": 70.9
+   "runs": 338.3,
+   "combinations": 67.26
   },
   {
    "budget": "medium",
@@ -1399,22 +1399,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.17357399999999998,
-    0.133726,
-    0.215662
+    0.16817000000000001,
+    0.1323,
+    0.20792200000000002
    ],
    "true": [
-    3.257728,
-    3.2156420000000003,
-    3.2975779999999997
+    3.263132,
+    3.22338,
+    3.299
    ],
-   "claimed": 3.614504,
-   "claimed_over_true": 1.1095168166280303,
+   "claimed": 3.604966,
+   "claimed_over_true": 1.1047564119379787,
    "overstated": 0.0,
-   "above_truth": 0.8,
+   "above_truth": 0.78,
    "worse_than_today": 0.0,
-   "runs": 354.5,
-   "combinations": 70.9
+   "runs": 336.3,
+   "combinations": 67.26
   },
   {
    "budget": "medium",
@@ -1423,22 +1423,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.282564,
-    0.233804,
-    0.335426
+    0.306798,
+    0.254218,
+    0.36154200000000003
    ],
    "true": [
-    3.148736,
-    3.0958740000000002,
-    3.1974959999999997
+    3.124502,
+    3.0697579999999998,
+    3.1770820000000004
    ],
-   "claimed": 3.329128,
-   "claimed_over_true": 1.057290290453058,
+   "claimed": 3.313306,
+   "claimed_over_true": 1.060426909632319,
    "overstated": 0.0,
-   "above_truth": 0.56,
+   "above_truth": 0.58,
    "worse_than_today": 0.0,
-   "runs": 354.5,
-   "combinations": 70.9
+   "runs": 336.3,
+   "combinations": 67.26
   },
   {
    "budget": "medium",
@@ -1447,22 +1447,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.934658,
-    0.860362,
-    1.005642
+    0.9057080000000001,
+    0.8237340000000001,
+    0.992278
    ],
    "true": [
-    0.44075400000000003,
-    0.369764,
-    0.51505
+    0.46970599999999996,
+    0.38313200000000003,
+    0.551682
    ],
-   "claimed": 0.765622,
-   "claimed_over_true": 1.7370732880473008,
-   "overstated": 0.54,
-   "above_truth": 0.78,
-   "worse_than_today": 0.02,
-   "runs": 302.4,
-   "combinations": 60.08
+   "claimed": 0.736812,
+   "claimed_over_true": 1.5686663572532606,
+   "overstated": 0.46,
+   "above_truth": 0.76,
+   "worse_than_today": 0.08,
+   "runs": 338.9,
+   "combinations": 67.38
   },
   {
    "budget": "medium",
@@ -1471,22 +1471,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.866428,
-    0.80194,
-    0.940954
+    0.7945099999999999,
+    0.733262,
+    0.859142
    ],
    "true": [
-    0.50898,
-    0.434456,
-    0.573466
+    0.580896,
+    0.5162640000000001,
+    0.6421439999999999
    ],
-   "claimed": 0.7686700000000001,
-   "claimed_over_true": 1.5102165114542814,
-   "overstated": 0.52,
+   "claimed": 0.8500960000000001,
+   "claimed_over_true": 1.463422023907894,
+   "overstated": 0.48,
    "above_truth": 0.72,
-   "worse_than_today": 0.04,
-   "runs": 300.4,
-   "combinations": 60.08
+   "worse_than_today": 0.02,
+   "runs": 336.9,
+   "combinations": 67.38
   },
   {
    "budget": "medium",
@@ -1509,8 +1509,8 @@
    "overstated": 0.02,
    "above_truth": 0.02,
    "worse_than_today": 0.0,
-   "runs": 300.4,
-   "combinations": 60.08
+   "runs": 336.9,
+   "combinations": 67.38
   },
   {
    "budget": "medium",
@@ -1519,22 +1519,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.09550800000000001,
-    0.06301200000000001,
-    0.132184
+    0.07878199999999999,
+    0.049214,
+    0.11250600000000001
    ],
    "true": [
-    -0.09550800000000001,
-    -0.132184,
-    -0.06301200000000001
+    -0.07878199999999999,
+    -0.11250600000000001,
+    -0.049214
    ],
-   "claimed": 0.293168,
+   "claimed": 0.216486,
    "claimed_over_true": null,
-   "overstated": 0.8,
-   "above_truth": 0.8,
+   "overstated": 0.68,
+   "above_truth": 0.68,
    "worse_than_today": 0.46,
-   "runs": 232.7,
-   "combinations": 46.14
+   "runs": 287.6,
+   "combinations": 57.12
   },
   {
    "budget": "medium",
@@ -1543,22 +1543,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.069442,
-    0.034364,
-    0.10690799999999999
+    0.130488,
+    0.080202,
+    0.182804
    ],
    "true": [
-    -0.069442,
-    -0.10690799999999999,
-    -0.034364
+    -0.130488,
+    -0.182804,
+    -0.080202
    ],
-   "claimed": 0.04717,
+   "claimed": 0.08225400000000001,
    "claimed_over_true": null,
-   "overstated": 0.24,
-   "above_truth": 0.24,
-   "worse_than_today": 0.24,
-   "runs": 230.7,
-   "combinations": 46.14
+   "overstated": 0.42,
+   "above_truth": 0.42,
+   "worse_than_today": 0.42,
+   "runs": 285.6,
+   "combinations": 57.12
   },
   {
    "budget": "medium",
@@ -1581,8 +1581,8 @@
    "overstated": 0.0,
    "above_truth": 0.0,
    "worse_than_today": 0.0,
-   "runs": 230.7,
-   "combinations": 46.14
+   "runs": 285.6,
+   "combinations": 57.12
   },
   {
    "budget": "medium",
@@ -1591,22 +1591,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.513104,
-    0.392356,
-    0.644274
+    0.30531600000000003,
+    0.23751999999999998,
+    0.38221400000000005
    ],
    "true": [
-    1.665866,
-    1.5347,
-    1.786604
+    1.873666,
+    1.79677,
+    1.9414680000000002
    ],
-   "claimed": 1.90757,
-   "claimed_over_true": 1.1450921022459188,
-   "overstated": 0.12,
-   "above_truth": 0.66,
+   "claimed": 2.145598,
+   "claimed_over_true": 1.1451336577597075,
+   "overstated": 0.0,
+   "above_truth": 0.76,
    "worse_than_today": 0.0,
-   "runs": 342.5,
-   "combinations": 68.1
+   "runs": 342.0,
+   "combinations": 68.0
   },
   {
    "budget": "medium",
@@ -1615,22 +1615,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.410128,
-    0.33059,
-    0.496008
+    0.409522,
+    0.32900399999999996,
+    0.49418799999999996
    ],
    "true": [
-    1.768836,
-    1.68296,
-    1.8483619999999998
+    1.769442,
+    1.6847800000000002,
+    1.84996
    ],
-   "claimed": 2.096138,
-   "claimed_over_true": 1.1850380702337582,
+   "claimed": 2.10163,
+   "claimed_over_true": 1.1877360207342202,
    "overstated": 0.08,
-   "above_truth": 0.76,
+   "above_truth": 0.78,
    "worse_than_today": 0.0,
-   "runs": 340.5,
-   "combinations": 68.1
+   "runs": 340.0,
+   "combinations": 68.0
   },
   {
    "budget": "medium",
@@ -1639,22 +1639,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.49992600000000004,
-    0.427294,
-    0.577966
+    0.512258,
+    0.435732,
+    0.5886520000000001
    ],
    "true": [
-    1.67906,
-    1.6010280000000001,
-    1.7516880000000001
+    1.666728,
+    1.5903319999999999,
+    1.743254
    ],
-   "claimed": 1.760232,
-   "claimed_over_true": 1.0483437161268805,
+   "claimed": 1.748992,
+   "claimed_over_true": 1.0493565836777208,
    "overstated": 0.04,
    "above_truth": 0.5,
    "worse_than_today": 0.0,
-   "runs": 340.5,
-   "combinations": 68.1
+   "runs": 340.0,
+   "combinations": 68.0
   },
   {
    "budget": "medium",
@@ -1663,22 +1663,22 @@
    "method": "evolvekit",
    "studies": 250,
    "regret": [
-    0.3962144,
-    0.36308480000000004,
-    0.4294784
+    0.3515448,
+    0.326606,
+    0.377534
    ],
    "true": [
-    2.1921484,
-    2.1588836000000002,
-    2.2252772000000003
+    2.236822,
+    2.2108352,
+    2.2617596000000004
    ],
-   "claimed": 2.4998656,
-   "claimed_over_true": 1.1403724309905297,
-   "overstated": 0.292,
-   "above_truth": 0.764,
-   "worse_than_today": 0.096,
-   "runs": 318.0,
-   "combinations": 63.2
+   "claimed": 2.5160196,
+   "claimed_over_true": 1.1248188724896302,
+   "overstated": 0.228,
+   "above_truth": 0.736,
+   "worse_than_today": 0.108,
+   "runs": 331.64,
+   "combinations": 65.928
   },
   {
    "budget": "medium",
@@ -1687,22 +1687,22 @@
    "method": "optuna",
    "studies": 250,
    "regret": [
-    0.3857916,
-    0.3538984,
-    0.4192992
+    0.38280919999999996,
+    0.35172639999999994,
+    0.4170276
    ],
    "true": [
-    2.2025712,
-    2.1690635999999994,
-    2.2344644
+    2.2055524,
+    2.1713331999999994,
+    2.2366396
    ],
-   "claimed": 2.4862471999999998,
-   "claimed_over_true": 1.1287931123407042,
-   "overstated": 0.168,
-   "above_truth": 0.664,
-   "worse_than_today": 0.056,
-   "runs": 316.0,
-   "combinations": 63.2
+   "claimed": 2.508634,
+   "claimed_over_true": 1.1374175467334169,
+   "overstated": 0.196,
+   "above_truth": 0.7,
+   "worse_than_today": 0.088,
+   "runs": 329.64,
+   "combinations": 65.928
   },
   {
    "budget": "medium",
@@ -1711,22 +1711,22 @@
    "method": "random",
    "studies": 250,
    "regret": [
-    0.5535947999999999,
-    0.5275588,
-    0.5790856
+    0.5638152,
+    0.538214,
+    0.5898055999999999
    ],
    "true": [
-    2.0347688,
-    2.009278,
-    2.0608036
+    2.0245488,
+    1.9985584,
+    2.0501488
    ],
-   "claimed": 2.097954,
-   "claimed_over_true": 1.031052766289713,
+   "claimed": 2.08952,
+   "claimed_over_true": 1.0320916937146687,
    "overstated": 0.012,
-   "above_truth": 0.296,
+   "above_truth": 0.3,
    "worse_than_today": 0.0,
-   "runs": 316.0,
-   "combinations": 63.2
+   "runs": 329.64,
+   "combinations": 65.928
   },
   {
    "budget": "long",
@@ -1735,22 +1735,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.14813,
-    0.11513999999999999,
-    0.184298
+    0.17664200000000002,
+    0.14296799999999998,
+    0.214842
    ],
    "true": [
-    5.807996,
-    5.771818,
-    5.840992
+    5.779492,
+    5.7413,
+    5.813158
    ],
-   "claimed": 6.187963999999999,
-   "claimed_over_true": 1.0654215326594576,
+   "claimed": 6.1870780000000005,
+   "claimed_over_true": 1.0705228071948192,
    "overstated": 0.0,
-   "above_truth": 0.9,
+   "above_truth": 0.88,
    "worse_than_today": 0.0,
-   "runs": 801.7,
-   "combinations": 159.94
+   "runs": 803.0,
+   "combinations": 160.2
   },
   {
    "budget": "long",
@@ -1773,8 +1773,8 @@
    "overstated": 0.0,
    "above_truth": 0.88,
    "worse_than_today": 0.0,
-   "runs": 799.7,
-   "combinations": 159.94
+   "runs": 801.0,
+   "combinations": 160.2
   },
   {
    "budget": "long",
@@ -1797,8 +1797,8 @@
    "overstated": 0.0,
    "above_truth": 0.48,
    "worse_than_today": 0.0,
-   "runs": 799.7,
-   "combinations": 159.94
+   "runs": 801.0,
+   "combinations": 160.2
   },
   {
    "budget": "long",
@@ -1807,22 +1807,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.12115999999999999,
-    0.097072,
-    0.14874600000000002
+    0.11944800000000001,
+    0.097042,
+    0.14462999999999998
    ],
    "true": [
-    3.31014,
-    3.282554,
-    3.334228
+    3.311852,
+    3.2866700000000004,
+    3.3342579999999997
    ],
-   "claimed": 3.774548,
-   "claimed_over_true": 1.1402985976423956,
+   "claimed": 3.7370940000000004,
+   "claimed_over_true": 1.1284000613553988,
    "overstated": 0.0,
-   "above_truth": 0.94,
+   "above_truth": 0.86,
    "worse_than_today": 0.0,
-   "runs": 800.2,
-   "combinations": 159.64
+   "runs": 796.9,
+   "combinations": 158.98
   },
   {
    "budget": "long",
@@ -1831,22 +1831,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.135314,
-    0.100138,
-    0.174534
+    0.133426,
+    0.098102,
+    0.171482
    ],
    "true": [
-    3.2959859999999996,
-    3.2567660000000003,
-    3.331162
+    3.2978739999999998,
+    3.259818,
+    3.333198
    ],
-   "claimed": 3.741922,
-   "claimed_over_true": 1.135296691187402,
+   "claimed": 3.743918,
+   "claimed_over_true": 1.1352519835506147,
    "overstated": 0.0,
    "above_truth": 0.9,
    "worse_than_today": 0.0,
-   "runs": 798.2,
-   "combinations": 159.64
+   "runs": 794.9,
+   "combinations": 158.98
   },
   {
    "budget": "long",
@@ -1855,22 +1855,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.234048,
-    0.188394,
-    0.28192
+    0.225098,
+    0.17904,
+    0.27122399999999997
    ],
    "true": [
-    3.1972519999999998,
-    3.14938,
-    3.2429059999999996
+    3.206202,
+    3.160076,
+    3.25226
    ],
-   "claimed": 3.445342,
-   "claimed_over_true": 1.0775947594997206,
+   "claimed": 3.4445780000000004,
+   "claimed_over_true": 1.0743484035004658,
    "overstated": 0.0,
-   "above_truth": 0.72,
+   "above_truth": 0.7,
    "worse_than_today": 0.0,
-   "runs": 798.2,
-   "combinations": 159.64
+   "runs": 794.9,
+   "combinations": 158.98
   },
   {
    "budget": "long",
@@ -1879,22 +1879,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.43450000000000005,
-    0.37867200000000006,
-    0.49552999999999997
+    0.43489,
+    0.38071599999999994,
+    0.48837200000000003
    ],
    "true": [
-    0.940914,
-    0.879882,
-    0.996732
+    0.9405159999999999,
+    0.88703,
+    0.99469
    ],
-   "claimed": 1.3880080000000001,
-   "claimed_over_true": 1.4751698880025168,
-   "overstated": 0.48,
+   "claimed": 1.348182,
+   "claimed_over_true": 1.4334492980449032,
+   "overstated": 0.38,
    "above_truth": 0.92,
    "worse_than_today": 0.0,
-   "runs": 814.3,
-   "combinations": 162.46
+   "runs": 807.1,
+   "combinations": 161.02
   },
   {
    "budget": "long",
@@ -1903,22 +1903,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.647228,
-    0.5930040000000001,
-    0.702282
+    0.65051,
+    0.5961719999999999,
+    0.7056659999999999
    ],
    "true": [
-    0.7281799999999999,
-    0.673126,
-    0.782404
+    0.724896,
+    0.66974,
+    0.77924
    ],
-   "claimed": 1.222432,
-   "claimed_over_true": 1.6787497596748058,
-   "overstated": 0.64,
+   "claimed": 1.218754,
+   "claimed_over_true": 1.6812811768860636,
+   "overstated": 0.66,
    "above_truth": 1.0,
    "worse_than_today": 0.0,
-   "runs": 812.3,
-   "combinations": 162.46
+   "runs": 805.1,
+   "combinations": 161.02
   },
   {
    "budget": "long",
@@ -1941,8 +1941,8 @@
    "overstated": 0.02,
    "above_truth": 0.02,
    "worse_than_today": 0.0,
-   "runs": 812.3,
-   "combinations": 162.46
+   "runs": 805.1,
+   "combinations": 161.02
   },
   {
    "budget": "long",
@@ -1951,22 +1951,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.060894000000000004,
-    0.043036000000000005,
-    0.082158
+    0.079498,
+    0.058457999999999996,
+    0.10293200000000001
    ],
    "true": [
-    -0.060894000000000004,
-    -0.082158,
-    -0.043036000000000005
+    -0.079498,
+    -0.10293200000000001,
+    -0.058457999999999996
    ],
-   "claimed": 0.446886,
+   "claimed": 0.460266,
    "claimed_over_true": null,
    "overstated": 0.96,
    "above_truth": 0.96,
-   "worse_than_today": 0.48,
-   "runs": 801.8,
-   "combinations": 159.96
+   "worse_than_today": 0.5,
+   "runs": 807.0,
+   "combinations": 161.0
   },
   {
    "budget": "long",
@@ -1975,22 +1975,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.179478,
-    0.147794,
-    0.21428
+    0.16949000000000003,
+    0.139084,
+    0.201316
    ],
    "true": [
-    -0.179478,
-    -0.21428,
-    -0.147794
+    -0.16949000000000003,
+    -0.201316,
+    -0.139084
    ],
-   "claimed": 0.355072,
+   "claimed": 0.357266,
    "claimed_over_true": null,
    "overstated": 0.92,
    "above_truth": 0.92,
    "worse_than_today": 0.86,
-   "runs": 799.8,
-   "combinations": 159.96
+   "runs": 805.0,
+   "combinations": 161.0
   },
   {
    "budget": "long",
@@ -2013,8 +2013,8 @@
    "overstated": 0.0,
    "above_truth": 0.0,
    "worse_than_today": 0.0,
-   "runs": 799.8,
-   "combinations": 159.96
+   "runs": 805.0,
+   "combinations": 161.0
   },
   {
    "budget": "long",
@@ -2023,22 +2023,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.299072,
-    0.21754,
-    0.392716
+    0.193856,
+    0.152686,
+    0.242234
    ],
    "true": [
-    1.879904,
-    1.7862539999999998,
-    1.961432
+    1.985122,
+    1.9367480000000001,
+    2.026284
    ],
-   "claimed": 2.279768,
-   "claimed_over_true": 1.212704478526563,
-   "overstated": 0.08,
-   "above_truth": 0.86,
+   "claimed": 2.4132919999999998,
+   "claimed_over_true": 1.2156895142968542,
+   "overstated": 0.04,
+   "above_truth": 0.84,
    "worse_than_today": 0.0,
-   "runs": 802.4,
-   "combinations": 160.08
+   "runs": 799.0,
+   "combinations": 159.4
   },
   {
    "budget": "long",
@@ -2047,22 +2047,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.35596000000000005,
-    0.276044,
-    0.44013599999999997
+    0.355356,
+    0.27418400000000004,
+    0.44006
    ],
    "true": [
-    1.8230080000000002,
-    1.738822,
-    1.90293
+    1.823612,
+    1.73891,
+    1.9047880000000001
    ],
-   "claimed": 2.271644,
-   "claimed_over_true": 1.246096561287718,
+   "claimed": 2.273278,
+   "claimed_over_true": 1.2465798645764559,
    "overstated": 0.12,
-   "above_truth": 0.88,
+   "above_truth": 0.9,
    "worse_than_today": 0.0,
-   "runs": 800.4,
-   "combinations": 160.08
+   "runs": 797.0,
+   "combinations": 159.4
   },
   {
    "budget": "long",
@@ -2085,8 +2085,8 @@
    "overstated": 0.06,
    "above_truth": 0.54,
    "worse_than_today": 0.0,
-   "runs": 800.4,
-   "combinations": 160.08
+   "runs": 797.0,
+   "combinations": 159.4
   },
   {
    "budget": "long",
@@ -2095,22 +2095,22 @@
    "method": "evolvekit",
    "studies": 250,
    "regret": [
-    0.2127512,
-    0.19018680000000002,
-    0.23659560000000004
+    0.2008668,
+    0.1837292,
+    0.21777400000000002
    ],
    "true": [
-    2.3756120000000003,
-    2.3517688000000003,
-    2.3981779999999997
+    2.3874968,
+    2.3705904,
+    2.4046376
    ],
-   "claimed": 2.8154348,
-   "claimed_over_true": 1.1851408394973588,
-   "overstated": 0.304,
-   "above_truth": 0.916,
-   "worse_than_today": 0.096,
-   "runs": 804.08,
-   "combinations": 160.416
+   "claimed": 2.8291824,
+   "claimed_over_true": 1.1849994521458627,
+   "overstated": 0.276,
+   "above_truth": 0.892,
+   "worse_than_today": 0.1,
+   "runs": 802.6,
+   "combinations": 160.12
   },
   {
    "budget": "long",
@@ -2119,22 +2119,22 @@
    "method": "optuna",
    "studies": 250,
    "regret": [
-    0.3376008,
-    0.30798040000000004,
-    0.37013520000000005
+    0.3357612,
+    0.3056164,
+    0.3675320000000001
    ],
    "true": [
-    2.2507604000000003,
-    2.218224,
-    2.2803815999999997
+    2.2525996,
+    2.2208272,
+    2.2827448
    ],
-   "claimed": 2.7232928000000003,
-   "claimed_over_true": 1.2099434484452454,
-   "overstated": 0.336,
-   "above_truth": 0.916,
+   "claimed": 2.7237220000000004,
+   "claimed_over_true": 1.2091460905879592,
+   "overstated": 0.34,
+   "above_truth": 0.92,
    "worse_than_today": 0.172,
-   "runs": 802.08,
-   "combinations": 160.416
+   "runs": 800.6,
+   "combinations": 160.12
   },
   {
    "budget": "long",
@@ -2143,22 +2143,22 @@
    "method": "random",
    "studies": 250,
    "regret": [
-    0.4937388,
-    0.4723484,
-    0.5162519999999999
+    0.4919488,
+    0.47015039999999997,
+    0.5146432
    ],
    "true": [
-    2.0946248,
-    2.0721124,
-    2.1160152
+    2.0964148,
+    2.0737188,
+    2.1182116
    ],
-   "claimed": 2.192996,
-   "claimed_over_true": 1.0469636375927565,
+   "claimed": 2.1928432,
+   "claimed_over_true": 1.0459968132260848,
    "overstated": 0.016,
-   "above_truth": 0.352,
+   "above_truth": 0.348,
    "worse_than_today": 0.0,
-   "runs": 802.08,
-   "combinations": 160.416
+   "runs": 800.6,
+   "combinations": 160.12
   },
   {
    "budget": "long",
@@ -2167,46 +2167,46 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.16159600000000002,
-    0.124114,
-    0.204192
+    0.196572,
+    0.15968,
+    0.236542
    ],
    "true": [
-    5.794534,
-    5.751934,
-    5.832012
+    5.759562,
+    5.719594,
+    5.796462
    ],
-   "claimed": 6.121746000000001,
-   "claimed_over_true": 1.0564690793081897,
-   "overstated": 0.0,
-   "above_truth": 0.84,
-   "worse_than_today": 0.0,
-   "runs": 652.8,
-   "combinations": 130.16
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "far",
-   "method": "optuna",
-   "studies": 50,
-   "regret": [
-    0.37756999999999996,
-    0.26807,
-    0.488942
-   ],
-   "true": [
-    5.578562,
-    5.467198,
-    5.68805
-   ],
-   "claimed": 5.994722,
-   "claimed_over_true": 1.0745998700023411,
+   "claimed": 6.133998,
+   "claimed_over_true": 1.0650111935595103,
    "overstated": 0.0,
    "above_truth": 0.88,
    "worse_than_today": 0.0,
-   "runs": 650.8,
-   "combinations": 130.16
+   "runs": 651.8,
+   "combinations": 129.96
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "far",
+   "method": "optuna",
+   "studies": 50,
+   "regret": [
+    0.3801,
+    0.270978,
+    0.49325600000000003
+   ],
+   "true": [
+    5.576034,
+    5.462874,
+    5.685158
+   ],
+   "claimed": 5.994252,
+   "claimed_over_true": 1.0750027707865484,
+   "overstated": 0.0,
+   "above_truth": 0.86,
+   "worse_than_today": 0.0,
+   "runs": 649.8,
+   "combinations": 129.96
   },
   {
    "budget": "long",
@@ -2215,22 +2215,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.497652,
-    0.429606,
-    0.569186
+    0.5193800000000001,
+    0.441556,
+    0.59826
    ],
    "true": [
-    5.458482,
-    5.386936,
-    5.52653
+    5.436756,
+    5.35787,
+    5.514576
    ],
-   "claimed": 5.547942000000001,
-   "claimed_over_true": 1.016389171934615,
+   "claimed": 5.541224,
+   "claimed_over_true": 1.0192151349076544,
    "overstated": 0.0,
    "above_truth": 0.52,
    "worse_than_today": 0.0,
-   "runs": 650.8,
-   "combinations": 130.16
+   "runs": 649.8,
+   "combinations": 129.96
   },
   {
    "budget": "long",
@@ -2239,22 +2239,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.143098,
-    0.113232,
-    0.175624
+    0.14059,
+    0.11453200000000001,
+    0.16853
    ],
    "true": [
-    3.288202,
-    3.2556760000000002,
-    3.3180680000000002
+    3.2907100000000002,
+    3.2627699999999997,
+    3.316768
    ],
-   "claimed": 3.7401479999999996,
-   "claimed_over_true": 1.1374447190288186,
+   "claimed": 3.686952,
+   "claimed_over_true": 1.1204123122365688,
    "overstated": 0.0,
-   "above_truth": 0.94,
+   "above_truth": 0.84,
    "worse_than_today": 0.0,
-   "runs": 688.6,
-   "combinations": 137.32
+   "runs": 605.8,
+   "combinations": 120.76
   },
   {
    "budget": "long",
@@ -2263,22 +2263,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.139048,
-    0.103532,
-    0.17842400000000003
+    0.14756,
+    0.110944,
+    0.185256
    ],
    "true": [
-    3.2922519999999995,
-    3.252876,
-    3.327768
+    3.2837400000000003,
+    3.246044,
+    3.320356
    ],
-   "claimed": 3.720962,
-   "claimed_over_true": 1.130217856956272,
+   "claimed": 3.7095339999999997,
+   "claimed_over_true": 1.1296673914499928,
    "overstated": 0.0,
-   "above_truth": 0.86,
+   "above_truth": 0.92,
    "worse_than_today": 0.0,
-   "runs": 686.6,
-   "combinations": 137.32
+   "runs": 603.8,
+   "combinations": 120.76
   },
   {
    "budget": "long",
@@ -2287,22 +2287,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.256982,
-    0.20284400000000002,
-    0.30983
+    0.248754,
+    0.194624,
+    0.304496
    ],
    "true": [
-    3.174318,
-    3.12147,
-    3.228456
+    3.182546,
+    3.1268040000000004,
+    3.236676
    ],
-   "claimed": 3.418086,
-   "claimed_over_true": 1.076793818388706,
+   "claimed": 3.405314,
+   "claimed_over_true": 1.069996788734554,
    "overstated": 0.0,
    "above_truth": 0.68,
    "worse_than_today": 0.0,
-   "runs": 686.6,
-   "combinations": 137.32
+   "runs": 603.8,
+   "combinations": 120.76
   },
   {
    "budget": "long",
@@ -2311,22 +2311,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.685408,
-    0.593604,
-    0.7754519999999999
+    0.5735819999999999,
+    0.499748,
+    0.64994
    ],
    "true": [
-    0.690008,
-    0.59996,
-    0.781814
+    0.801824,
+    0.725468,
+    0.8756520000000001
    ],
-   "claimed": 1.117,
-   "claimed_over_true": 1.6188218107616144,
-   "overstated": 0.58,
-   "above_truth": 0.84,
+   "claimed": 1.184162,
+   "claimed_over_true": 1.476835315480704,
+   "overstated": 0.46,
+   "above_truth": 0.86,
    "worse_than_today": 0.0,
-   "runs": 599.3,
-   "combinations": 119.46
+   "runs": 666.7,
+   "combinations": 132.94
   },
   {
    "budget": "long",
@@ -2335,22 +2335,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.69325,
-    0.633872,
-    0.7526940000000001
+    0.688642,
+    0.633204,
+    0.7455499999999999
    ],
    "true": [
-    0.682156,
-    0.62271,
-    0.741536
+    0.686764,
+    0.629856,
+    0.742196
    ],
-   "claimed": 1.088824,
-   "claimed_over_true": 1.5961510270378036,
-   "overstated": 0.58,
-   "above_truth": 0.86,
+   "claimed": 1.170826,
+   "claimed_over_true": 1.7048447501616273,
+   "overstated": 0.62,
+   "above_truth": 0.98,
    "worse_than_today": 0.0,
-   "runs": 597.3,
-   "combinations": 119.46
+   "runs": 664.7,
+   "combinations": 132.94
   },
   {
    "budget": "long",
@@ -2373,8 +2373,8 @@
    "overstated": 0.02,
    "above_truth": 0.02,
    "worse_than_today": 0.0,
-   "runs": 597.3,
-   "combinations": 119.46
+   "runs": 664.7,
+   "combinations": 132.94
   },
   {
    "budget": "long",
@@ -2383,22 +2383,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.069042,
-    0.04636,
-    0.09399800000000001
+    0.08403599999999999,
+    0.056212,
+    0.111554
    ],
    "true": [
-    -0.069042,
-    -0.09399800000000001,
-    -0.04636
+    -0.08403599999999999,
+    -0.111554,
+    -0.056212
    ],
-   "claimed": 0.351502,
+   "claimed": 0.32933999999999997,
    "claimed_over_true": null,
-   "overstated": 0.88,
-   "above_truth": 0.88,
-   "worse_than_today": 0.42,
-   "runs": 391.9,
-   "combinations": 77.98
+   "overstated": 0.8,
+   "above_truth": 0.8,
+   "worse_than_today": 0.48,
+   "runs": 490.6,
+   "combinations": 97.72
   },
   {
    "budget": "long",
@@ -2407,22 +2407,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.160718,
-    0.113204,
-    0.207328
+    0.161476,
+    0.121532,
+    0.204178
    ],
    "true": [
-    -0.160718,
-    -0.207328,
-    -0.113204
+    -0.161476,
+    -0.204178,
+    -0.121532
    ],
-   "claimed": 0.152982,
+   "claimed": 0.23916800000000002,
    "claimed_over_true": null,
-   "overstated": 0.6,
-   "above_truth": 0.6,
-   "worse_than_today": 0.58,
-   "runs": 389.9,
-   "combinations": 77.98
+   "overstated": 0.72,
+   "above_truth": 0.72,
+   "worse_than_today": 0.68,
+   "runs": 488.6,
+   "combinations": 97.72
   },
   {
    "budget": "long",
@@ -2445,8 +2445,8 @@
    "overstated": 0.0,
    "above_truth": 0.0,
    "worse_than_today": 0.0,
-   "runs": 389.9,
-   "combinations": 77.98
+   "runs": 488.6,
+   "combinations": 97.72
   },
   {
    "budget": "long",
@@ -2455,22 +2455,22 @@
    "method": "evolvekit",
    "studies": 50,
    "regret": [
-    0.354912,
-    0.26583,
-    0.449246
+    0.215428,
+    0.170628,
+    0.264834
    ],
    "true": [
-    1.824072,
-    1.7297319999999998,
-    1.913152
+    1.963546,
+    1.914136,
+    2.0083439999999997
    ],
-   "claimed": 2.206656,
-   "claimed_over_true": 1.2097417207215506,
-   "overstated": 0.1,
+   "claimed": 2.37168,
+   "claimed_over_true": 1.2078555837245473,
+   "overstated": 0.04,
    "above_truth": 0.82,
    "worse_than_today": 0.0,
-   "runs": 699.3,
-   "combinations": 139.46
+   "runs": 645.1,
+   "combinations": 128.62
   },
   {
    "budget": "long",
@@ -2479,22 +2479,22 @@
    "method": "optuna",
    "studies": 50,
    "regret": [
-    0.35090200000000005,
-    0.270994,
-    0.434234
+    0.35867,
+    0.27641000000000004,
+    0.445704
    ],
    "true": [
-    1.828074,
-    1.7447380000000001,
-    1.907994
+    1.8203,
+    1.7332659999999998,
+    1.902566
    ],
-   "claimed": 2.248416,
-   "claimed_over_true": 1.2299370813216535,
+   "claimed": 2.21829,
+   "claimed_over_true": 1.2186397846508819,
    "overstated": 0.12,
-   "above_truth": 0.88,
+   "above_truth": 0.82,
    "worse_than_today": 0.0,
-   "runs": 697.3,
-   "combinations": 139.46
+   "runs": 643.1,
+   "combinations": 128.62
   },
   {
    "budget": "long",
@@ -2503,22 +2503,22 @@
    "method": "random",
    "studies": 50,
    "regret": [
-    0.452468,
-    0.377998,
-    0.5303819999999999
+    0.453506,
+    0.380574,
+    0.5328620000000001
    ],
    "true": [
-    1.7265100000000002,
-    1.6485999999999998,
-    1.8009819999999999
+    1.7254779999999998,
+    1.646118,
+    1.798404
    ],
-   "claimed": 1.87194,
-   "claimed_over_true": 1.0842335115348303,
+   "claimed": 1.85852,
+   "claimed_over_true": 1.0771044313517761,
    "overstated": 0.06,
-   "above_truth": 0.54,
+   "above_truth": 0.52,
    "worse_than_today": 0.0,
-   "runs": 697.3,
-   "combinations": 139.46
+   "runs": 643.1,
+   "combinations": 128.62
   },
   {
    "budget": "long",
@@ -2527,22 +2527,22 @@
    "method": "evolvekit",
    "studies": 250,
    "regret": [
-    0.2828112,
-    0.2553376,
-    0.312714
+    0.2420416,
+    0.22096920000000003,
+    0.26304
    ],
    "true": [
-    2.3055548,
-    2.2756512000000004,
-    2.3330303999999997
+    2.3463211999999998,
+    2.3253252000000004,
+    2.3673948
    ],
-   "claimed": 2.7074104,
-   "claimed_over_true": 1.1742988715774616,
-   "overstated": 0.312,
-   "above_truth": 0.864,
-   "worse_than_today": 0.084,
-   "runs": 606.38,
-   "combinations": 120.876
+   "claimed": 2.7412264,
+   "claimed_over_true": 1.1683082435601742,
+   "overstated": 0.26,
+   "above_truth": 0.84,
+   "worse_than_today": 0.096,
+   "runs": 612.0,
+   "combinations": 122.0
   },
   {
    "budget": "long",
@@ -2551,22 +2551,22 @@
    "method": "optuna",
    "studies": 250,
    "regret": [
-    0.3442976,
-    0.313118,
-    0.37847840000000005
+    0.34728960000000003,
+    0.3168368,
+    0.3811176
    ],
    "true": [
-    2.2440652,
-    2.2098816,
-    2.2752444
+    2.2410724,
+    2.2072484,
+    2.2715228
    ],
-   "claimed": 2.6411812,
-   "claimed_over_true": 1.1769627727394016,
-   "overstated": 0.26,
-   "above_truth": 0.816,
-   "worse_than_today": 0.116,
-   "runs": 604.38,
-   "combinations": 120.876
+   "claimed": 2.666414,
+   "claimed_over_true": 1.1897937790854056,
+   "overstated": 0.292,
+   "above_truth": 0.86,
+   "worse_than_today": 0.136,
+   "runs": 610.0,
+   "combinations": 122.0
   },
   {
    "budget": "long",
@@ -2575,22 +2575,22 @@
    "method": "random",
    "studies": 250,
    "regret": [
-    0.5161136000000001,
-    0.493016,
-    0.5405716
+    0.5190212000000001,
+    0.49441399999999996,
+    0.5431324
    ],
    "true": [
-    2.0722487999999997,
-    2.0477916,
-    2.0953436
+    2.0693428,
+    2.0452328,
+    2.0939495999999997
    ],
-   "claimed": 2.1685068000000003,
-   "claimed_over_true": 1.0464509860012952,
+   "claimed": 2.1619248,
+   "claimed_over_true": 1.0447398082135064,
    "overstated": 0.016,
-   "above_truth": 0.352,
+   "above_truth": 0.348,
    "worse_than_today": 0.0,
-   "runs": 604.38,
-   "combinations": 120.876
+   "runs": 610.0,
+   "combinations": 122.0
   }
  ],
  "paired": [
@@ -2601,12 +2601,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.01770000000000001,
-    -0.1404,
-    0.167774
+    0.035278000000000004,
+    -0.11964999999999999,
+    0.184362
    ],
-   "nearer": 21,
-   "further": 26
+   "nearer": 23,
+   "further": 23
   },
   {
    "budget": "short",
@@ -2615,12 +2615,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.165482,
-    0.080656,
-    0.25624199999999997
+    0.092938,
+    0.026124000000000005,
+    0.156912
    ],
-   "nearer": 13,
-   "further": 31
+   "nearer": 12,
+   "further": 28
   },
   {
    "budget": "short",
@@ -2629,12 +2629,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    -0.12920399999999999,
-    -0.23128999999999997,
-    -0.026442000000000018
+    -0.020039999999999995,
+    -0.129208,
+    0.08748600000000001
    ],
-   "nearer": 33,
-   "further": 14
+   "nearer": 22,
+   "further": 19
   },
   {
    "budget": "short",
@@ -2643,12 +2643,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.072016,
-    0.025768,
-    0.118628
+    0.029874,
+    -0.003550000000000002,
+    0.061546000000000003
    ],
-   "nearer": 5,
-   "further": 24
+   "nearer": 6,
+   "further": 17
   },
   {
    "budget": "short",
@@ -2657,96 +2657,96 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.328992,
-    0.167254,
-    0.503494
+    0.018739999999999982,
+    -0.12531,
+    0.16322799999999998
    ],
-   "nearer": 12,
-   "further": 32
-  },
-  {
-   "budget": "short",
-   "arm": "full",
-   "problem": "all",
-   "against": "optuna",
-   "studies": 250,
-   "difference": [
-    0.0909972,
-    0.0373252,
-    0.14755759999999998
-   ],
-   "nearer": 84,
-   "further": 127
-  },
-  {
-   "budget": "short",
-   "arm": "full",
-   "problem": "far",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.30595,
-    -0.44277,
-    -0.17059999999999997
-   ],
-   "nearer": 38,
-   "further": 10
-  },
-  {
-   "budget": "short",
-   "arm": "full",
-   "problem": "many",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.030912000000000016,
-    -0.156652,
-    0.08612399999999999
-   ],
-   "nearer": 26,
-   "further": 22
-  },
-  {
-   "budget": "short",
-   "arm": "full",
-   "problem": "mature",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.368094,
-    -0.436312,
-    -0.30047599999999997
-   ],
-   "nearer": 46,
-   "further": 3
-  },
-  {
-   "budget": "short",
-   "arm": "full",
-   "problem": "nothing",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    0.103256,
-    0.067552,
-    0.145202
-   ],
-   "nearer": 0,
+   "nearer": 21,
    "further": 25
   },
   {
    "budget": "short",
    "arm": "full",
+   "problem": "all",
+   "against": "optuna",
+   "studies": 250,
+   "difference": [
+    0.031358,
+    -0.018032400000000004,
+    0.08195920000000001
+   ],
+   "nearer": 84,
+   "further": 112
+  },
+  {
+   "budget": "short",
+   "arm": "full",
+   "problem": "far",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.300204,
+    -0.4587260000000001,
+    -0.138646
+   ],
+   "nearer": 33,
+   "further": 13
+  },
+  {
+   "budget": "short",
+   "arm": "full",
+   "problem": "many",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.11091600000000001,
+    -0.21241600000000002,
+    -0.011214000000000003
+   ],
+   "nearer": 29,
+   "further": 16
+  },
+  {
+   "budget": "short",
+   "arm": "full",
+   "problem": "mature",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.29092399999999996,
+    -0.36336199999999996,
+    -0.21980999999999998
+   ],
+   "nearer": 38,
+   "further": 4
+  },
+  {
+   "budget": "short",
+   "arm": "full",
+   "problem": "nothing",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    0.061113999999999995,
+    0.039248,
+    0.08532000000000001
+   ],
+   "nearer": 0,
+   "further": 19
+  },
+  {
+   "budget": "short",
+   "arm": "full",
    "problem": "ridge",
    "against": "random",
    "studies": 50,
    "difference": [
-    0.255956,
-    0.106314,
-    0.39980000000000004
+    -0.047782,
+    -0.180728,
+    0.08317199999999998
    ],
-   "nearer": 15,
-   "further": 33
+   "nearer": 31,
+   "further": 17
   },
   {
    "budget": "short",
@@ -2755,12 +2755,12 @@
    "against": "random",
    "studies": 250,
    "difference": [
-    -0.0691488,
-    -0.11985000000000001,
-    -0.01863759999999999
+    -0.13774240000000001,
+    -0.1862616,
+    -0.088418
    ],
-   "nearer": 125,
-   "further": 93
+   "nearer": 131,
+   "further": 69
   },
   {
    "budget": "short",
@@ -2769,12 +2769,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.03560000000000001,
-    -0.12362599999999999,
-    0.18937800000000002
+    0.034036,
+    -0.118744,
+    0.183642
    ],
-   "nearer": 21,
-   "further": 26
+   "nearer": 23,
+   "further": 24
   },
   {
    "budget": "short",
@@ -2783,12 +2783,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.17293399999999998,
-    0.085398,
-    0.265374
+    0.08554199999999999,
+    0.014324000000000003,
+    0.15173399999999998
    ],
    "nearer": 13,
-   "further": 31
+   "further": 25
   },
   {
    "budget": "short",
@@ -2797,12 +2797,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    -0.11795599999999999,
-    -0.204884,
-    -0.030088000000000004
+    0.007777999999999994,
+    -0.09987200000000002,
+    0.112768
    ],
-   "nearer": 32,
-   "further": 15
+   "nearer": 19,
+   "further": 21
   },
   {
    "budget": "short",
@@ -2811,12 +2811,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.063294,
-    0.020796000000000002,
-    0.107288
+    0.022424,
+    -0.008640000000000002,
+    0.05199
    ],
-   "nearer": 2,
-   "further": 17
+   "nearer": 5,
+   "further": 14
   },
   {
    "budget": "short",
@@ -2825,12 +2825,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.364134,
-    0.200628,
-    0.546074
+    0.028007999999999984,
+    -0.11793000000000001,
+    0.17352599999999999
    ],
-   "nearer": 12,
-   "further": 32
+   "nearer": 21,
+   "further": 25
   },
   {
    "budget": "short",
@@ -2839,12 +2839,12 @@
    "against": "optuna",
    "studies": 250,
    "difference": [
-    0.1036012,
-    0.0504816,
-    0.1576332
+    0.035557599999999995,
+    -0.014846,
+    0.085794
    ],
-   "nearer": 80,
-   "further": 121
+   "nearer": 81,
+   "further": 109
   },
   {
    "budget": "short",
@@ -2853,12 +2853,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.28833,
-    -0.429962,
-    -0.149526
+    -0.31946,
+    -0.483444,
+    -0.156138
    ],
-   "nearer": 37,
-   "further": 11
+   "nearer": 33,
+   "further": 13
   },
   {
    "budget": "short",
@@ -2867,12 +2867,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.014162000000000015,
-    -0.142968,
-    0.10396999999999997
+    -0.110366,
+    -0.21454399999999998,
+    -0.009638000000000006
    ],
-   "nearer": 26,
-   "further": 23
+   "nearer": 29,
+   "further": 17
   },
   {
    "budget": "short",
@@ -2881,11 +2881,11 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.27358,
-    -0.345172,
-    -0.20427799999999993
+    -0.23618599999999998,
+    -0.30972599999999995,
+    -0.16723599999999994
    ],
-   "nearer": 40,
+   "nearer": 32,
    "further": 4
   },
   {
@@ -2895,12 +2895,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    0.07824,
-    0.045144000000000004,
-    0.11711
+    0.049406,
+    0.029548,
+    0.072756
    ],
    "nearer": 0,
-   "further": 18
+   "further": 16
   },
   {
    "budget": "short",
@@ -2909,222 +2909,222 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    0.2646,
-    0.11387,
-    0.420454
+    -0.05373,
+    -0.187716,
+    0.08333999999999998
+   ],
+   "nearer": 31,
+   "further": 17
+  },
+  {
+   "budget": "short",
+   "arm": "shipped",
+   "problem": "all",
+   "against": "random",
+   "studies": 250,
+   "difference": [
+    -0.1340672,
+    -0.1816552,
+    -0.082
+   ],
+   "nearer": 125,
+   "further": 67
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "far",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.15451600000000001,
+    -0.281486,
+    -0.03251200000000001
+   ],
+   "nearer": 26,
+   "further": 20
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "many",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    0.022536,
+    -0.030272,
+    0.074694
+   ],
+   "nearer": 18,
+   "further": 20
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "mature",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    0.029431999999999986,
+    -0.04857800000000002,
+    0.10863799999999997
+   ],
+   "nearer": 13,
+   "further": 27
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "nothing",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.09806200000000001,
+    -0.146432,
+    -0.047652
+   ],
+   "nearer": 24,
+   "further": 10
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "ridge",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.11327999999999999,
+    -0.21668400000000002,
+    -0.010509999999999986
+   ],
+   "nearer": 30,
+   "further": 13
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "all",
+   "against": "optuna",
+   "studies": 250,
+   "difference": [
+    -0.062778,
+    -0.10495840000000001,
+    -0.023692800000000007
+   ],
+   "nearer": 111,
+   "further": 90
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "far",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.3787,
+    -0.476086,
+    -0.287146
+   ],
+   "nearer": 40,
+   "further": 2
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "many",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.09179400000000001,
+    -0.157444,
+    -0.030316000000000006
+   ],
+   "nearer": 26,
+   "further": 13
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "mature",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.55442,
+    -0.6185259999999999,
+    -0.48234199999999994
+   ],
+   "nearer": 48,
+   "further": 2
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "nothing",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    0.075436,
+    0.053826,
+    0.09906000000000001
+   ],
+   "nearer": 0,
+   "further": 25
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "ridge",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.20636400000000002,
+    -0.313282,
+    -0.09057599999999999
+   ],
+   "nearer": 34,
+   "further": 10
+  },
+  {
+   "budget": "medium",
+   "arm": "full",
+   "problem": "all",
+   "against": "random",
+   "studies": 250,
+   "difference": [
+    -0.2311684,
+    -0.26556159999999995,
+    -0.19458279999999997
+   ],
+   "nearer": 148,
+   "further": 52
+  },
+  {
+   "budget": "medium",
+   "arm": "shipped",
+   "problem": "far",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.14598,
+    -0.273436,
+    -0.024500000000000015
+   ],
+   "nearer": 25,
+   "further": 21
+  },
+  {
+   "budget": "medium",
+   "arm": "shipped",
+   "problem": "many",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    0.034372,
+    -0.018713999999999998,
+    0.085662
    ],
    "nearer": 16,
-   "further": 32
-  },
-  {
-   "budget": "short",
-   "arm": "shipped",
-   "problem": "all",
-   "against": "random",
-   "studies": 250,
-   "difference": [
-    -0.04664639999999999,
-    -0.09974920000000001,
-    0.0054512
-   ],
-   "nearer": 119,
-   "further": 88
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "far",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    -0.17562999999999998,
-    -0.298064,
-    -0.05472999999999999
-   ],
-   "nearer": 29,
-   "further": 17
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "many",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    0.037462,
-    -0.028312,
-    0.103888
-   ],
-   "nearer": 17,
-   "further": 22
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "mature",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    0.052218,
-    -0.03860600000000001,
-    0.13812599999999997
-   ],
-   "nearer": 20,
-   "further": 21
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "nothing",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    -0.098022,
-    -0.147492,
-    -0.048894
-   ],
-   "nearer": 22,
-   "further": 9
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "ridge",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    0.049308,
-    -0.08356,
-    0.18861799999999998
-   ],
-   "nearer": 18,
-   "further": 25
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "all",
-   "against": "optuna",
-   "studies": 250,
-   "difference": [
-    -0.0269328,
-    -0.07339960000000001,
-    0.019253200000000005
-   ],
-   "nearer": 106,
-   "further": 94
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "far",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.378262,
-    -0.464472,
-    -0.287694
-   ],
-   "nearer": 45,
-   "further": 1
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "many",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.078518,
-    -0.147618,
-    -0.016242
-   ],
-   "nearer": 24,
-   "further": 16
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "mature",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.526386,
-    -0.5952379999999999,
-    -0.4598499999999999
-   ],
-   "nearer": 49,
-   "further": 0
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "nothing",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    0.070336,
-    0.046116000000000004,
-    0.09813000000000001
-   ],
-   "nearer": 0,
-   "further": 21
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "ridge",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.04684400000000002,
-    -0.173686,
-    0.09355799999999999
-   ],
-   "nearer": 29,
-   "further": 20
-  },
-  {
-   "budget": "medium",
-   "arm": "full",
-   "problem": "all",
-   "against": "random",
-   "studies": 250,
-   "difference": [
-    -0.1919348,
-    -0.2292912,
-    -0.1551416
-   ],
-   "nearer": 147,
-   "further": 58
-  },
-  {
-   "budget": "medium",
-   "arm": "shipped",
-   "problem": "far",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    -0.17562999999999998,
-    -0.298064,
-    -0.05472999999999999
-   ],
-   "nearer": 29,
-   "further": 17
-  },
-  {
-   "budget": "medium",
-   "arm": "shipped",
-   "problem": "many",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    0.030472000000000003,
-    -0.035324,
-    0.09674
-   ],
-   "nearer": 18,
-   "further": 22
+   "further": 24
   },
   {
    "budget": "medium",
@@ -3133,12 +3133,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.06823,
-    -0.023068000000000012,
-    0.15325999999999998
+    0.11119799999999998,
+    0.011585999999999994,
+    0.21272
    ],
-   "nearer": 19,
-   "further": 23
+   "nearer": 13,
+   "further": 31
   },
   {
    "budget": "medium",
@@ -3147,12 +3147,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.026066000000000002,
-    -0.027125999999999997,
-    0.08397400000000001
+    -0.051706,
+    -0.108376,
+    0.002535999999999999
    ],
-   "nearer": 10,
-   "further": 20
+   "nearer": 16,
+   "further": 11
   },
   {
    "budget": "medium",
@@ -3161,12 +3161,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    0.102976,
-    -0.047522,
-    0.265486
+    -0.10420599999999998,
+    -0.20691199999999998,
+    -0.00043399999999999716
    ],
-   "nearer": 18,
-   "further": 25
+   "nearer": 30,
+   "further": 12
   },
   {
    "budget": "medium",
@@ -3175,12 +3175,12 @@
    "against": "optuna",
    "studies": 250,
    "difference": [
-    0.010422799999999998,
-    -0.0418744,
-    0.0569256
+    -0.031264400000000005,
+    -0.07316,
+    0.00925559999999999
    ],
-   "nearer": 94,
-   "further": 107
+   "nearer": 100,
+   "further": 99
   },
   {
    "budget": "medium",
@@ -3189,12 +3189,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.378262,
-    -0.464472,
-    -0.287694
+    -0.361178,
+    -0.44988,
+    -0.27551400000000004
    ],
-   "nearer": 45,
-   "further": 1
+   "nearer": 40,
+   "further": 3
   },
   {
    "budget": "medium",
@@ -3203,12 +3203,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.078518,
-    -0.147618,
-    -0.016242
+    -0.10425600000000002,
+    -0.16651,
+    -0.045662
    ],
-   "nearer": 24,
-   "further": 16
+   "nearer": 28,
+   "further": 11
   },
   {
    "budget": "medium",
@@ -3217,12 +3217,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.4388079999999999,
-    -0.513456,
-    -0.3682039999999999
+    -0.46775799999999995,
+    -0.551654,
+    -0.380516
    ],
-   "nearer": 45,
-   "further": 1
+   "nearer": 44,
+   "further": 4
   },
   {
    "budget": "medium",
@@ -3231,9 +3231,9 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    0.09550800000000001,
-    0.06301200000000001,
-    0.132184
+    0.07878199999999999,
+    0.049214,
+    0.11250600000000001
    ],
    "nearer": 0,
    "further": 23
@@ -3245,12 +3245,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    0.013177999999999988,
-    -0.13425600000000001,
-    0.17474
+    -0.206942,
+    -0.30676200000000003,
+    -0.09765399999999999
    ],
-   "nearer": 27,
-   "further": 23
+   "nearer": 34,
+   "further": 10
   },
   {
    "budget": "medium",
@@ -3259,12 +3259,12 @@
    "against": "random",
    "studies": 250,
    "difference": [
-    -0.1573804,
-    -0.19873079999999999,
-    -0.1187328
+    -0.2122704,
+    -0.2473048,
+    -0.17478
    ],
-   "nearer": 141,
-   "further": 64
+   "nearer": 146,
+   "further": 51
   },
   {
    "budget": "long",
@@ -3273,12 +3273,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    -0.22189399999999998,
-    -0.34013799999999994,
-    -0.11028600000000001
+    -0.193382,
+    -0.317396,
+    -0.07981999999999999
    ],
-   "nearer": 27,
-   "further": 16
+   "nearer": 23,
+   "further": 15
   },
   {
    "budget": "long",
@@ -3287,12 +3287,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    -0.014154,
-    -0.064432,
-    0.037360000000000004
+    -0.013977999999999997,
+    -0.05859999999999999,
+    0.026814
    ],
-   "nearer": 17,
-   "further": 16
+   "nearer": 13,
+   "further": 13
   },
   {
    "budget": "long",
@@ -3301,12 +3301,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    -0.212728,
-    -0.29998400000000003,
-    -0.127584
+    -0.21562,
+    -0.284198,
+    -0.152188
    ],
-   "nearer": 41,
-   "further": 8
+   "nearer": 39,
+   "further": 5
   },
   {
    "budget": "long",
@@ -3315,11 +3315,11 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    -0.118584,
-    -0.158354,
-    -0.077634
+    -0.089992,
+    -0.12153,
+    -0.058518
    ],
-   "nearer": 35,
+   "nearer": 29,
    "further": 5
   },
   {
@@ -3329,12 +3329,12 @@
    "against": "optuna",
    "studies": 50,
    "difference": [
-    -0.05688800000000001,
-    -0.184068,
-    0.06966
+    -0.16149999999999998,
+    -0.269436,
+    -0.0581
    ],
-   "nearer": 21,
-   "further": 17
+   "nearer": 30,
+   "further": 15
   },
   {
    "budget": "long",
@@ -3343,12 +3343,12 @@
    "against": "optuna",
    "studies": 250,
    "difference": [
-    -0.12484959999999999,
-    -0.1658104,
-    -0.0858276
+    -0.1348944,
+    -0.171088,
+    -0.100532
    ],
-   "nearer": 141,
-   "further": 62
+   "nearer": 134,
+   "further": 53
   },
   {
    "budget": "long",
@@ -3357,11 +3357,11 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.288324,
-    -0.360822,
-    -0.21317600000000003
+    -0.259812,
+    -0.332646,
+    -0.18544
    ],
-   "nearer": 40,
+   "nearer": 41,
    "further": 6
   },
   {
@@ -3371,12 +3371,12 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.112888,
-    -0.16845400000000002,
-    -0.056104
+    -0.10565,
+    -0.157588,
+    -0.056314
    ],
-   "nearer": 29,
-   "further": 11
+   "nearer": 27,
+   "further": 9
   },
   {
    "budget": "long",
@@ -3385,9 +3385,9 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.938966,
-    -0.9959479999999999,
-    -0.877488
+    -0.9385759999999999,
+    -0.993076,
+    -0.8840939999999999
    ],
    "nearer": 50,
    "further": 0
@@ -3399,207 +3399,207 @@
    "against": "random",
    "studies": 50,
    "difference": [
-    0.060894000000000004,
-    0.043036000000000005,
-    0.082158
+    0.079498,
+    0.058457999999999996,
+    0.10293200000000001
+   ],
+   "nearer": 0,
+   "further": 25
+  },
+  {
+   "budget": "long",
+   "arm": "full",
+   "problem": "ridge",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.23087,
+    -0.32424,
+    -0.136178
+   ],
+   "nearer": 36,
+   "further": 10
+  },
+  {
+   "budget": "long",
+   "arm": "full",
+   "problem": "all",
+   "against": "random",
+   "studies": 250,
+   "difference": [
+    -0.291082,
+    -0.3206316,
+    -0.2620952
+   ],
+   "nearer": 154,
+   "further": 50
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "far",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.183528,
+    -0.308146,
+    -0.07112
+   ],
+   "nearer": 24,
+   "further": 17
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "many",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.006969999999999997,
+    -0.050252,
+    0.032850000000000004
+   ],
+   "nearer": 12,
+   "further": 13
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "mature",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.11506,
+    -0.202074,
+    -0.027044000000000002
+   ],
+   "nearer": 31,
+   "further": 13
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "nothing",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.07744,
+    -0.12161200000000001,
+    -0.035866
+   ],
+   "nearer": 26,
+   "further": 9
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "ridge",
+   "against": "optuna",
+   "studies": 50,
+   "difference": [
+    -0.14324199999999998,
+    -0.249344,
+    -0.040265999999999996
+   ],
+   "nearer": 28,
+   "further": 15
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "all",
+   "against": "optuna",
+   "studies": 250,
+   "difference": [
+    -0.10524800000000001,
+    -0.1439564,
+    -0.0685168
+   ],
+   "nearer": 121,
+   "further": 67
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "far",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.322808,
+    -0.418536,
+    -0.22976400000000002
+   ],
+   "nearer": 41,
+   "further": 6
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "many",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.108164,
+    -0.16576600000000002,
+    -0.05515600000000001
+   ],
+   "nearer": 28,
+   "further": 11
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "mature",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    -0.799884,
+    -0.875352,
+    -0.7221
+   ],
+   "nearer": 49,
+   "further": 0
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "problem": "nothing",
+   "against": "random",
+   "studies": 50,
+   "difference": [
+    0.08403599999999999,
+    0.056212,
+    0.111554
    ],
    "nearer": 0,
    "further": 24
   },
   {
    "budget": "long",
-   "arm": "full",
+   "arm": "shipped",
    "problem": "ridge",
    "against": "random",
    "studies": 50,
    "difference": [
-    -0.12565400000000002,
-    -0.23507,
-    -0.011754000000000002
+    -0.238078,
+    -0.33453000000000005,
+    -0.14064
    ],
-   "nearer": 35,
-   "further": 13
-  },
-  {
-   "budget": "long",
-   "arm": "full",
-   "problem": "all",
-   "against": "random",
-   "studies": 250,
-   "difference": [
-    -0.2809876,
-    -0.3113756,
-    -0.24747480000000002
-   ],
-   "nearer": 154,
-   "further": 54
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "far",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    -0.215974,
-    -0.332274,
-    -0.100748
-   ],
-   "nearer": 25,
-   "further": 16
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "many",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    0.004050000000000001,
-    -0.05196799999999999,
-    0.05959400000000001
-   ],
-   "nearer": 18,
-   "further": 19
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "mature",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    -0.007841999999999995,
-    -0.11851399999999998,
-    0.09649400000000002
-   ],
-   "nearer": 25,
-   "further": 22
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "nothing",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    -0.09167600000000001,
-    -0.144096,
-    -0.038107999999999996
-   ],
-   "nearer": 20,
+   "nearer": 34,
    "further": 10
   },
   {
    "budget": "long",
    "arm": "shipped",
-   "problem": "ridge",
-   "against": "optuna",
-   "studies": 50,
-   "difference": [
-    0.004009999999999985,
-    -0.122536,
-    0.13215199999999996
-   ],
-   "nearer": 21,
-   "further": 20
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "all",
-   "against": "optuna",
-   "studies": 250,
-   "difference": [
-    -0.061486400000000004,
-    -0.1047456,
-    -0.017242799999999996
-   ],
-   "nearer": 109,
-   "further": 87
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "far",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.336056,
-    -0.414992,
-    -0.254216
-   ],
-   "nearer": 43,
-   "further": 5
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "many",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.11388400000000001,
-    -0.175758,
-    -0.05007400000000001
-   ],
-   "nearer": 31,
-   "further": 11
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "mature",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.688058,
-    -0.779596,
-    -0.5962479999999999
-   ],
-   "nearer": 50,
-   "further": 0
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "nothing",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    0.069042,
-    0.04636,
-    0.09399800000000001
-   ],
-   "nearer": 0,
-   "further": 21
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "problem": "ridge",
-   "against": "random",
-   "studies": 50,
-   "difference": [
-    -0.09755600000000002,
-    -0.21789000000000003,
-    0.025307999999999994
-   ],
-   "nearer": 32,
-   "further": 14
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
    "problem": "all",
    "against": "random",
    "studies": 250,
    "difference": [
-    -0.2333024,
-    -0.2697092,
-    -0.1947724
+    -0.2769796,
+    -0.3105204,
+    -0.24330159999999998
    ],
-   "nearer": 156,
+   "nearer": 152,
    "further": 51
   }
  ],
@@ -3615,11 +3615,11 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 50,
-   "claimed": 5.578794,
-   "checked": 5.530264,
-   "true": 5.455662,
-   "early_stops": 1,
-   "rounds": 5.96
+   "claimed": 5.6651739999999995,
+   "checked": 5.563300000000001,
+   "true": 5.457128,
+   "early_stops": 5,
+   "rounds": 5.9
   },
   {
    "budget": "short",
@@ -3632,45 +3632,45 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 50,
-   "claimed": 3.252386,
-   "checked": 2.9871,
-   "true": 3.0015519999999998,
-   "early_stops": 4,
-   "rounds": 5.9
+   "claimed": 3.355468,
+   "checked": 3.061766,
+   "true": 3.08726,
+   "early_stops": 13,
+   "rounds": 5.74
   },
   {
    "budget": "short",
    "problem": "mature",
    "studies": 50,
-   "use": 25,
-   "keep": 22,
-   "worse": 0,
-   "not_moved": 3,
+   "use": 16,
+   "keep": 19,
+   "worse": 3,
+   "not_moved": 12,
    "use_without_gain": 0,
-   "real_gains": 40,
-   "real_gains_use": 25,
-   "claimed": 0.5552893617021277,
-   "checked": 0.2884829787234043,
-   "true": 0.2931,
-   "early_stops": 33,
-   "rounds": 4.52
+   "real_gains": 32,
+   "real_gains_use": 16,
+   "claimed": 0.49475263157894733,
+   "checked": 0.2554105263157895,
+   "true": 0.3133236842105263,
+   "early_stops": 23,
+   "rounds": 5.54
   },
   {
    "budget": "short",
    "problem": "nothing",
    "studies": 50,
-   "use": 1,
-   "keep": 20,
-   "worse": 10,
-   "not_moved": 19,
-   "use_without_gain": 1,
+   "use": 0,
+   "keep": 16,
+   "worse": 8,
+   "not_moved": 26,
+   "use_without_gain": 0,
    "real_gains": 0,
    "real_gains_use": 0,
-   "claimed": 0.32481290322580647,
-   "checked": -0.11990645161290323,
-   "true": -0.12619354838709676,
-   "early_stops": 46,
-   "rounds": 3.78
+   "claimed": 0.26134166666666664,
+   "checked": -0.14712083333333334,
+   "true": -0.10292916666666667,
+   "early_stops": 36,
+   "rounds": 5.28
   },
   {
    "budget": "short",
@@ -3683,28 +3683,28 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 41,
-   "claimed": 1.4956260000000001,
-   "checked": 1.2946719999999998,
-   "true": 1.30572,
-   "early_stops": 12,
-   "rounds": 5.62
+   "claimed": 1.87802,
+   "checked": 1.587662,
+   "true": 1.64491,
+   "early_stops": 9,
+   "rounds": 5.82
   },
   {
    "budget": "short",
    "problem": "all",
    "studies": 250,
-   "use": 167,
-   "keep": 51,
-   "worse": 10,
-   "not_moved": 22,
-   "use_without_gain": 1,
-   "real_gains": 190,
-   "real_gains_use": 166,
-   "claimed": 2.4232811403508774,
-   "checked": 2.194927192982456,
-   "true": 2.184256140350877,
-   "early_stops": 96,
-   "rounds": 5.156
+   "use": 157,
+   "keep": 44,
+   "worse": 11,
+   "not_moved": 38,
+   "use_without_gain": 0,
+   "real_gains": 182,
+   "real_gains_use": 157,
+   "claimed": 2.688707075471698,
+   "checked": 2.43778820754717,
+   "true": 2.447645754716981,
+   "early_stops": 86,
+   "rounds": 5.656
   },
   {
    "budget": "medium",
@@ -3717,11 +3717,11 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 50,
-   "claimed": 5.961368,
-   "checked": 5.79019,
-   "true": 5.722376000000001,
-   "early_stops": 1,
-   "rounds": 5.98
+   "claimed": 5.9155359999999995,
+   "checked": 5.78856,
+   "true": 5.69076,
+   "early_stops": 7,
+   "rounds": 5.84
   },
   {
    "budget": "medium",
@@ -3734,79 +3734,79 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 50,
-   "claimed": 3.5716,
-   "checked": 3.24004,
-   "true": 3.227254,
-   "early_stops": 5,
-   "rounds": 5.88
+   "claimed": 3.565666,
+   "checked": 3.2232819999999998,
+   "true": 3.22876,
+   "early_stops": 18,
+   "rounds": 5.56
   },
   {
    "budget": "medium",
    "problem": "mature",
    "studies": 50,
-   "use": 39,
-   "keep": 11,
-   "worse": 0,
-   "not_moved": 0,
-   "use_without_gain": 1,
-   "real_gains": 45,
+   "use": 38,
+   "keep": 8,
+   "worse": 2,
+   "not_moved": 2,
+   "use_without_gain": 0,
+   "real_gains": 44,
    "real_gains_use": 38,
-   "claimed": 0.765622,
-   "checked": 0.425964,
-   "true": 0.44075400000000003,
-   "early_stops": 22,
-   "rounds": 5.08
+   "claimed": 0.7675125,
+   "checked": 0.5021583333333334,
+   "true": 0.4892770833333333,
+   "early_stops": 12,
+   "rounds": 5.62
   },
   {
    "budget": "medium",
    "problem": "nothing",
    "studies": 50,
-   "use": 1,
+   "use": 0,
    "keep": 32,
-   "worse": 9,
-   "not_moved": 8,
-   "use_without_gain": 1,
+   "worse": 7,
+   "not_moved": 11,
+   "use_without_gain": 0,
    "real_gains": 0,
    "real_gains_use": 0,
-   "claimed": 0.3490095238095238,
-   "checked": -0.11238809523809523,
-   "true": -0.11370000000000001,
-   "early_stops": 46,
-   "rounds": 3.9
+   "claimed": 0.2775461538461539,
+   "checked": -0.06673846153846154,
+   "true": -0.1010025641025641,
+   "early_stops": 33,
+   "rounds": 4.78
   },
   {
    "budget": "medium",
    "problem": "ridge",
    "studies": 50,
-   "use": 44,
-   "keep": 6,
+   "use": 45,
+   "keep": 5,
    "worse": 0,
    "not_moved": 0,
    "use_without_gain": 0,
    "real_gains": 50,
-   "real_gains_use": 44,
-   "claimed": 1.90757,
-   "checked": 1.675774,
-   "true": 1.665866,
-   "early_stops": 5,
-   "rounds": 5.82
+   "real_gains_use": 45,
+   "claimed": 2.145598,
+   "checked": 1.899934,
+   "true": 1.873666,
+   "early_stops": 10,
+   "rounds": 5.74
   },
   {
    "budget": "medium",
    "problem": "all",
    "studies": 250,
-   "use": 184,
-   "keep": 49,
+   "use": 183,
+   "keep": 45,
    "worse": 9,
-   "not_moved": 8,
-   "use_without_gain": 2,
-   "real_gains": 195,
-   "real_gains_use": 182,
-   "claimed": 2.582505785123967,
-   "checked": 2.280488016528926,
-   "true": 2.2646161157024793,
-   "early_stops": 79,
-   "rounds": 5.332
+   "not_moved": 13,
+   "use_without_gain": 0,
+   "real_gains": 194,
+   "real_gains_use": 183,
+   "claimed": 2.6540291139240506,
+   "checked": 2.3927831223628693,
+   "true": 2.359516877637131,
+   "early_stops": 80,
+   "rounds": 5.508
   },
   {
    "budget": "long",
@@ -3819,10 +3819,10 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 50,
-   "claimed": 6.121746000000001,
-   "checked": 5.87826,
-   "true": 5.794534,
-   "early_stops": 39,
+   "claimed": 6.133998,
+   "checked": 5.853511999999999,
+   "true": 5.759562,
+   "early_stops": 34,
    "rounds": 11.28
   },
   {
@@ -3836,45 +3836,45 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 50,
-   "claimed": 3.7401479999999996,
-   "checked": 3.288568,
-   "true": 3.288202,
-   "early_stops": 29,
-   "rounds": 11.5
+   "claimed": 3.686952,
+   "checked": 3.297188,
+   "true": 3.2907100000000002,
+   "early_stops": 43,
+   "rounds": 10.1
   },
   {
    "budget": "long",
    "problem": "mature",
    "studies": 50,
-   "use": 44,
-   "keep": 6,
+   "use": 40,
+   "keep": 10,
    "worse": 0,
    "not_moved": 0,
    "use_without_gain": 0,
    "real_gains": 50,
-   "real_gains_use": 44,
-   "claimed": 1.117,
-   "checked": 0.66862,
-   "true": 0.690008,
-   "early_stops": 34,
-   "rounds": 10.24
+   "real_gains_use": 40,
+   "claimed": 1.184162,
+   "checked": 0.765402,
+   "true": 0.801824,
+   "early_stops": 31,
+   "rounds": 11.24
   },
   {
    "budget": "long",
    "problem": "nothing",
    "studies": 50,
-   "use": 1,
-   "keep": 40,
-   "worse": 4,
-   "not_moved": 5,
-   "use_without_gain": 1,
+   "use": 0,
+   "keep": 37,
+   "worse": 7,
+   "not_moved": 6,
+   "use_without_gain": 0,
    "real_gains": 0,
    "real_gains_use": 0,
-   "claimed": 0.3905577777777778,
-   "checked": -0.051,
-   "true": -0.07671333333333334,
-   "early_stops": 50,
-   "rounds": 6.76
+   "claimed": 0.37424999999999997,
+   "checked": -0.05904772727272727,
+   "true": -0.09549545454545454,
+   "early_stops": 48,
+   "rounds": 8.28
   },
   {
    "budget": "long",
@@ -3887,28 +3887,28 @@
    "use_without_gain": 0,
    "real_gains": 50,
    "real_gains_use": 45,
-   "claimed": 2.206656,
-   "checked": 1.862646,
-   "true": 1.824072,
-   "early_stops": 31,
-   "rounds": 12.2
+   "claimed": 2.37168,
+   "checked": 1.9949459999999999,
+   "true": 1.963546,
+   "early_stops": 36,
+   "rounds": 11.28
   },
   {
    "budget": "long",
    "problem": "all",
    "studies": 250,
-   "use": 190,
-   "keep": 51,
-   "worse": 4,
-   "not_moved": 5,
-   "use_without_gain": 1,
+   "use": 185,
+   "keep": 52,
+   "worse": 7,
+   "not_moved": 6,
+   "use_without_gain": 0,
    "real_gains": 200,
-   "real_gains_use": 189,
-   "claimed": 2.762663673469388,
-   "checked": 2.377998775510204,
-   "true": 2.35260693877551,
-   "early_stops": 183,
-   "rounds": 10.396
+   "real_gains_use": 185,
+   "claimed": 2.808633606557377,
+   "checked": 2.4301405737704918,
+   "true": 2.4040176229508194,
+   "early_stops": 192,
+   "rounds": 10.436
   }
  ],
  "early_stop": [
@@ -3916,271 +3916,271 @@
    "budget": "short",
    "problem": "far",
    "studies": 50,
-   "early_stops": 1,
-   "shipped": 0.5004740000000001,
-   "full": 0.483804,
+   "early_stops": 5,
+   "shipped": 0.499004,
+   "full": 0.502138,
    "cost": [
-    0.01667,
-    0.0,
-    0.050010000000000006
+    -0.0031340000000000005,
+    -0.009545999999999999,
+    9.599999999999831e-05
    ],
-   "runs_shipped": 179.0,
-   "runs_full": 180.2
+   "runs_shipped": 181.4,
+   "runs_full": 184.2
   },
   {
    "budget": "short",
    "problem": "many",
    "studies": 50,
-   "early_stops": 4,
-   "shipped": 0.429748,
-   "full": 0.412998,
+   "early_stops": 13,
+   "shipped": 0.344042,
+   "full": 0.332994,
    "cost": [
-    0.01675,
-    0.0,
-    0.048452
+    0.011048000000000002,
+    -0.0024879999999999985,
+    0.030396000000000006
    ],
-   "runs_shipped": 183.0,
-   "runs_full": 185.8
+   "runs_shipped": 178.5,
+   "runs_full": 186.1
   },
   {
    "budget": "short",
    "problem": "mature",
    "studies": 50,
-   "early_stops": 33,
-   "shipped": 1.0998860000000001,
-   "full": 1.005372,
+   "early_stops": 23,
+   "shipped": 1.1372799999999998,
+   "full": 1.082542,
    "cost": [
-    0.09451400000000001,
-    0.050916,
-    0.144804
+    0.054737999999999995,
+    0.017475999999999995,
+    0.101282
    ],
-   "runs_shipped": 138.8,
-   "runs_full": 181.3
+   "runs_shipped": 171.9,
+   "runs_full": 185.0
   },
   {
    "budget": "short",
    "problem": "nothing",
    "studies": 50,
-   "early_stops": 46,
-   "shipped": 0.07824,
-   "full": 0.103256,
+   "early_stops": 36,
+   "shipped": 0.049406,
+   "full": 0.061113999999999995,
    "cost": [
-    -0.025016000000000004,
-    -0.053286,
-    0.0007679999999999993
+    -0.011708000000000001,
+    -0.023118,
+    -0.002769999999999998
    ],
-   "runs_shipped": 116.9,
-   "runs_full": 180.2
+   "runs_shipped": 163.8,
+   "runs_full": 185.0
   },
   {
    "budget": "short",
    "problem": "ridge",
+   "studies": 50,
+   "early_stops": 9,
+   "shipped": 0.534064,
+   "full": 0.529824,
+   "cost": [
+    0.004240000000000001,
+    0.0,
+    0.011619999999999998
+   ],
+   "runs_shipped": 179.4,
+   "runs_full": 184.7
+  },
+  {
+   "budget": "short",
+   "problem": "all",
+   "studies": 250,
+   "early_stops": 86,
+   "shipped": 0.5127592,
+   "full": 0.5017224,
+   "cost": [
+    0.0110368,
+    0.0026624000000000014,
+    0.021189999999999997
+   ],
+   "runs_shipped": 175.0,
+   "runs_full": 185.0
+  },
+  {
+   "budget": "medium",
+   "problem": "far",
+   "studies": 50,
+   "early_stops": 7,
+   "shipped": 0.265376,
+   "full": 0.25684,
+   "cost": [
+    0.008535999999999998,
+    0.0,
+    0.022315999999999992
+   ],
+   "runs_shipped": 351.4,
+   "runs_full": 360.5
+  },
+  {
+   "budget": "medium",
+   "problem": "many",
+   "studies": 50,
+   "early_stops": 18,
+   "shipped": 0.202542,
+   "full": 0.19077000000000002,
+   "cost": [
+    0.011772,
+    -0.0006119999999999993,
+    0.030063999999999997
+   ],
+   "runs_shipped": 338.3,
+   "runs_full": 364.3
+  },
+  {
+   "budget": "medium",
+   "problem": "mature",
    "studies": 50,
    "early_stops": 12,
-   "shipped": 0.873258,
-   "full": 0.8321259999999999,
+   "shipped": 0.9057080000000001,
+   "full": 0.819046,
    "cost": [
-    0.041132,
-    0.009839999999999991,
-    0.0802
+    0.086662,
+    0.037369999999999994,
+    0.14788199999999999
    ],
-   "runs_shipped": 169.2,
-   "runs_full": 180.0
-  },
-  {
-   "budget": "short",
-   "problem": "all",
-   "studies": 250,
-   "early_stops": 96,
-   "shipped": 0.5963212,
-   "full": 0.5675112,
-   "cost": [
-    0.028810000000000002,
-    0.014082400000000002,
-    0.0451072
-   ],
-   "runs_shipped": 157.38,
-   "runs_full": 181.5
-  },
-  {
-   "budget": "medium",
-   "problem": "far",
-   "studies": 50,
-   "early_stops": 1,
-   "shipped": 0.233756,
-   "full": 0.233756,
-   "cost": [
-    0.0,
-    0.0,
-    0.0
-   ],
-   "runs_shipped": 355.9,
-   "runs_full": 357.0
-  },
-  {
-   "budget": "medium",
-   "problem": "many",
-   "studies": 50,
-   "early_stops": 5,
-   "shipped": 0.20404599999999998,
-   "full": 0.20404599999999998,
-   "cost": [
-    0.0,
-    0.0,
-    0.0
-   ],
-   "runs_shipped": 356.5,
-   "runs_full": 363.5
-  },
-  {
-   "budget": "medium",
-   "problem": "mature",
-   "studies": 50,
-   "early_stops": 22,
-   "shipped": 0.934658,
-   "full": 0.8470799999999999,
-   "cost": [
-    0.08757799999999999,
-    0.03880599999999999,
-    0.143742
-   ],
-   "runs_shipped": 302.4,
-   "runs_full": 354.9
+   "runs_shipped": 338.9,
+   "runs_full": 361.3
   },
   {
    "budget": "medium",
    "problem": "nothing",
    "studies": 50,
-   "early_stops": 46,
-   "shipped": 0.09550800000000001,
-   "full": 0.070336,
+   "early_stops": 33,
+   "shipped": 0.07878199999999999,
+   "full": 0.075436,
    "cost": [
-    0.025172000000000003,
-    0.005144000000000001,
-    0.052576
+    0.003346,
+    -0.012022,
+    0.022959999999999998
    ],
-   "runs_shipped": 232.7,
-   "runs_full": 350.6
+   "runs_shipped": 287.6,
+   "runs_full": 357.5
   },
   {
    "budget": "medium",
    "problem": "ridge",
    "studies": 50,
-   "early_stops": 5,
-   "shipped": 0.513104,
-   "full": 0.45528599999999997,
+   "early_stops": 10,
+   "shipped": 0.30531600000000003,
+   "full": 0.290466,
    "cost": [
-    0.057817999999999994,
-    0.004104000000000001,
-    0.13111199999999998
+    0.01485,
+    0.0017700000000000016,
+    0.032958
    ],
-   "runs_shipped": 342.5,
-   "runs_full": 352.6
+   "runs_shipped": 342.0,
+   "runs_full": 356.4
   },
   {
    "budget": "medium",
    "problem": "all",
    "studies": 250,
-   "early_stops": 79,
-   "shipped": 0.3962144,
-   "full": 0.3621008,
+   "early_stops": 80,
+   "shipped": 0.3515448,
+   "full": 0.3265116,
    "cost": [
-    0.0341136,
-    0.018031199999999997,
-    0.05305919999999999
+    0.025033200000000002,
+    0.013341600000000002,
+    0.0396844
    ],
-   "runs_shipped": 318.0,
-   "runs_full": 355.72
+   "runs_shipped": 331.64,
+   "runs_full": 360.0
   },
   {
    "budget": "long",
    "problem": "far",
-   "studies": 50,
-   "early_stops": 39,
-   "shipped": 0.16159600000000002,
-   "full": 0.14813,
-   "cost": [
-    0.013466000000000002,
-    -0.004999999999999999,
-    0.03398
-   ],
-   "runs_shipped": 652.8,
-   "runs_full": 801.7
-  },
-  {
-   "budget": "long",
-   "problem": "many",
-   "studies": 50,
-   "early_stops": 29,
-   "shipped": 0.143098,
-   "full": 0.12115999999999999,
-   "cost": [
-    0.021938,
-    0.004660000000000001,
-    0.042436
-   ],
-   "runs_shipped": 688.6,
-   "runs_full": 800.2
-  },
-  {
-   "budget": "long",
-   "problem": "mature",
    "studies": 50,
    "early_stops": 34,
-   "shipped": 0.685408,
-   "full": 0.43450000000000005,
+   "shipped": 0.196572,
+   "full": 0.17664200000000002,
    "cost": [
-    0.25090799999999996,
-    0.170456,
-    0.325446
+    0.01993,
+    0.007708,
+    0.03473
    ],
-   "runs_shipped": 599.3,
-   "runs_full": 814.3
+   "runs_shipped": 651.8,
+   "runs_full": 803.0
+  },
+  {
+   "budget": "long",
+   "problem": "many",
+   "studies": 50,
+   "early_stops": 43,
+   "shipped": 0.14059,
+   "full": 0.11944800000000001,
+   "cost": [
+    0.021141999999999998,
+    0.007125999999999999,
+    0.039035999999999994
+   ],
+   "runs_shipped": 605.8,
+   "runs_full": 796.9
+  },
+  {
+   "budget": "long",
+   "problem": "mature",
+   "studies": 50,
+   "early_stops": 31,
+   "shipped": 0.5735819999999999,
+   "full": 0.43489,
+   "cost": [
+    0.13869199999999998,
+    0.080314,
+    0.197824
+   ],
+   "runs_shipped": 666.7,
+   "runs_full": 807.1
   },
   {
    "budget": "long",
    "problem": "nothing",
    "studies": 50,
-   "early_stops": 50,
-   "shipped": 0.069042,
-   "full": 0.060894000000000004,
+   "early_stops": 48,
+   "shipped": 0.08403599999999999,
+   "full": 0.079498,
    "cost": [
-    0.008148,
-    -0.017996,
-    0.033486
+    0.004537999999999998,
+    -0.025468,
+    0.032066
    ],
-   "runs_shipped": 391.9,
-   "runs_full": 801.8
+   "runs_shipped": 490.6,
+   "runs_full": 807.0
   },
   {
    "budget": "long",
    "problem": "ridge",
    "studies": 50,
-   "early_stops": 31,
-   "shipped": 0.354912,
-   "full": 0.299072,
+   "early_stops": 36,
+   "shipped": 0.215428,
+   "full": 0.193856,
    "cost": [
-    0.055839999999999994,
-    0.020295999999999995,
-    0.099064
+    0.021572,
+    0.006786000000000002,
+    0.03891
    ],
-   "runs_shipped": 699.3,
-   "runs_full": 802.4
+   "runs_shipped": 645.1,
+   "runs_full": 799.0
   },
   {
    "budget": "long",
    "problem": "all",
    "studies": 250,
-   "early_stops": 183,
-   "shipped": 0.2828112,
-   "full": 0.2127512,
+   "early_stops": 192,
+   "shipped": 0.2420416,
+   "full": 0.2008668,
    "cost": [
-    0.07006,
-    0.05088840000000001,
-    0.0885568
+    0.0411748,
+    0.027746799999999995,
+    0.055660400000000006
    ],
-   "runs_shipped": 606.38,
-   "runs_full": 804.08
+   "runs_shipped": 612.0,
+   "runs_full": 802.6
   }
  ],
  "operators": [
@@ -4188,59 +4188,59 @@
    "budget": "short",
    "arm": "full",
    "studies": 250,
-   "human-seed": 9,
-   "param_cross": 21,
-   "param_lhs": 8,
-   "param_local": 164,
-   "param_tpe": 48
+   "human-seed": 27,
+   "param_cross": 26,
+   "param_lhs": 16,
+   "param_local": 143,
+   "param_tpe": 38
   },
   {
    "budget": "short",
    "arm": "shipped",
    "studies": 250,
-   "human-seed": 22,
-   "param_cross": 17,
-   "param_lhs": 6,
-   "param_local": 160,
-   "param_tpe": 45
+   "human-seed": 38,
+   "param_cross": 24,
+   "param_lhs": 17,
+   "param_local": 133,
+   "param_tpe": 38
   },
   {
    "budget": "medium",
    "arm": "full",
    "studies": 250,
-   "human-seed": 5,
-   "param_cross": 38,
-   "param_lhs": 7,
-   "param_local": 143,
-   "param_tpe": 57
-  },
-  {
-   "budget": "medium",
-   "arm": "shipped",
-   "studies": 250,
-   "human-seed": 8,
-   "param_cross": 32,
-   "param_lhs": 6,
-   "param_local": 148,
-   "param_tpe": 56
-  },
-  {
-   "budget": "long",
-   "arm": "full",
-   "studies": 250,
-   "human-seed": 2,
-   "param_cross": 37,
-   "param_local": 135,
-   "param_tpe": 76
-  },
-  {
-   "budget": "long",
-   "arm": "shipped",
-   "studies": 250,
-   "human-seed": 5,
+   "human-seed": 6,
    "param_cross": 36,
-   "param_local": 149,
-   "param_tpe": 60
+   "param_lhs": 2,
+   "param_local": 151,
+   "param_tpe": 55
+  },
+  {
+   "budget": "medium",
+   "arm": "shipped",
+   "studies": 250,
+   "human-seed": 13,
+   "param_cross": 30,
+   "param_lhs": 4,
+   "param_local": 153,
+   "param_tpe": 50
+  },
+  {
+   "budget": "long",
+   "arm": "full",
+   "studies": 250,
+   "human-seed": 1,
+   "param_cross": 28,
+   "param_local": 126,
+   "param_tpe": 95
+  },
+  {
+   "budget": "long",
+   "arm": "shipped",
+   "studies": 250,
+   "human-seed": 6,
+   "param_cross": 31,
+   "param_local": 138,
+   "param_tpe": 75
   }
  ]
 }
