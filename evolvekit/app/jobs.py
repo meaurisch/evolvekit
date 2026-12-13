@@ -2096,9 +2096,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     seed, best = _seed_and_best(run_dir, document)
     picked = verdict_doc.pick_state(root, run_dir, study, job, _what(study)) if study.trades else None
     # The standing pick is `job.json`'s (`final.pick`, with its comparison), whether or not picks.json can be read.
-    final_of = job.get("final") or {}
-    picked_id = (str(final_of.get("candidate") or "") if final_of.get("pick") is not None and final_of.get("comparison")
-                 and (run_dir / str(final_of["comparison"])).is_file() else "")
+    picked_id = _standing_pick_id(run_dir, job)
     if goal.get("tradeoff"):
         # The first at equal weights is nobody's answer: of a trade-off the best is its standing pick, else none.
         best = next((r for r in _rows(run_dir) if picked_id and str(r.get("id")) == picked_id), None)
@@ -2276,6 +2274,15 @@ def _chosen(study: Study) -> None:
         raise AppError(NOT_CHOSEN, 409)
 
 
+def _standing_pick_id(run_dir: Path, job: dict[str, Any]) -> str:
+    """The combination of the run's standing pick as `job.json` has it (`final.pick`, with its comparison there);
+    "" without one. It is what the page shows and offers, whether or not picks.json can be read."""
+    final = job.get("final") or {}
+    if final.get("pick") is None or not final.get("comparison") or not (run_dir / str(final["comparison"])).is_file():
+        return ""
+    return str(final.get("candidate") or "")
+
+
 def _best_values(root: Path, run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
     from evolvekit.harness import picks
 
@@ -2283,6 +2290,12 @@ def _best_values(root: Path, run_dir: Path, document_of: DocumentOf) -> dict[str
     standing = picks.answer(root, run_dir.name) if study.trades else None
     if standing is not None:  # a trade-off: the settings of its standing pick (decision 17)
         return dict(standing["settings"])
+    if study.trades:
+        # picks.json is missing or cannot be read: the pick `job.json` holds, which the page offers the file of.
+        picked_id = _standing_pick_id(run_dir, phase(run_dir))
+        row = next((r for r in _rows(run_dir) if picked_id and str(r.get("id")) == picked_id), None)
+        if row is not None and isinstance(row.get("params"), dict):
+            return dict(row["params"])
     _chosen(study)
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     _, best = _seed_and_best(run_dir, document)
