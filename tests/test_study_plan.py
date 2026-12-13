@@ -7,6 +7,7 @@ import random
 from datetime import datetime
 
 import pytest
+from _strength import reps
 
 from evolvekit.harness.plan import Plan, make_plan, plan_notes
 
@@ -769,13 +770,16 @@ def _on_an_outward_curve(radius, depth=0.0):
 
 
 @pytest.mark.slow
+@pytest.mark.stats
 def test_how_often_a_trade_off_study_is_called_settled(monkeypatch, tmp_path):
     """The rates `docs/reference.md` gives (its other cells are this simulation's too), each printed with its SE: 1000
     made-up studies a cell (the reference's: 2000) through the book and `converged` (`test_balance.settled_share`). 8 combinations a round with
-    full data and a known noise, but where a cell says otherwise; beside a cell, what its bounds were set from (2000 studies)."""
+    full data and a known noise, but where a cell says otherwise; beside a cell, what its bounds were set from (2000 studies).
+    The 1000 studies a cell run under EVOLVEKIT_TEST_STRENGTH=full; the quick count is 250, at which every bound still lies
+    more than 2 SE from the rate it was set from (the nearest: 87.4 % against 83 %, 2.1 SE)."""
     from test_balance import settled_share
 
-    two, three, trials = ("a", "b"), ("a", "b", "c"), 1000
+    two, three, trials = ("a", "b"), ("a", "b", "c"), reps(1000, 250)
     cells = [
         # what, its arguments, the least and the most the share may be
         ("flat, two measures, 6 rounds", dict(kpis=two, rounds=6, drift=(0, 0)), 0.90, 1.0),  # 97.2 % (8000 studies)

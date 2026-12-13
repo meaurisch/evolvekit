@@ -12,6 +12,9 @@ product estimates it -- `record_check` on the seed's runs at `seeds: 1`,
 `Noise.observe` of the seed's replicates at `seeds: 3` -- and the measured rate
 is printed. Every band lies more than 2 SE from the rate measured.
 
+How many trials: a rate's tight band runs only under EVOLVEKIT_TEST_STRENGTH=full,
+and its fast band at a quick count by default (`_sizes`, `tests/_strength.py`).
+
 Also here: the race on a repeatable stage at `seeds > 1` reads the incumbent on
 the same seeds (17a), and a stage whose repeatability is not measured compares
 twins exactly (17d).
@@ -26,6 +29,7 @@ from statistics import fmean, variance
 from types import SimpleNamespace
 
 import pytest
+from _strength import FULL, full_only, reps
 
 from evolvekit.candidate import Candidate
 from evolvekit.config import (
@@ -47,12 +51,18 @@ def _se(p: float, n: int) -> float:
     return math.sqrt(p * (1 - p) / n)
 
 
-def _sizes(slow_band: tuple[float, float], fast_band: tuple[float, float], *, slow: int = 20_000, fast: int = 4000):
+def _sizes(slow_band: tuple[float, float], fast_band: tuple[float, float], *, slow: int = 20_000, fast: int = 4000,
+           quick: int | None = None):
     """Each rate twice: `slow` trials with the tight band (marked slow) and
-    `fast` trials in the fast loop, with a band wide enough to stay 2 SE away."""
+    `fast` trials in the fast loop, with a band wide enough to stay 2 SE away.
+
+    Both are `stats` tests. The tight band holds only at its `slow` count, so it
+    runs under EVOLVEKIT_TEST_STRENGTH=full only; the fast one runs `fast` trials
+    there and `quick` (default: `fast`) otherwise -- a count at which its band
+    still lies more than 2 SE from the rate measured."""
     return pytest.mark.parametrize(("trials", "band"), [
-        pytest.param(slow, slow_band, marks=pytest.mark.slow, id="slow"),
-        pytest.param(fast, fast_band, id="fast"),
+        pytest.param(slow, slow_band, marks=[pytest.mark.slow, pytest.mark.stats, full_only], id="slow"),
+        pytest.param(reps(fast, fast if quick is None else quick), fast_band, marks=pytest.mark.stats, id="fast"),
     ])
 
 
@@ -487,28 +497,36 @@ def _calibrated_race_rate(tmp_path: Path, trials: int, rng: random.Random, *, be
     return _report(f"raced out, calibrated cv, incumbent best of {best_of}, {behind:.0%} behind", out, trials)
 
 
-@_sizes((0.0, 0.01), (0.0, 0.015), slow=20_000, fast=4000)
+@_sizes((0.0, 0.01), (0.0, 0.015), slow=20_000, fast=4000, quick=1000)
 def test_with_a_calibrated_cv_an_equal_candidate_is_raced_out_in_under_1_percent(tmp_path, trials, band):
     """Statistician round 1: 4.3 % with the normal noise term on a 2-df cv. The
     noise term is the 99.75 % quantile of the mean ratio's noise at each look,
-    Student's t at the cv's df (Decision 18a): 0.25 % a look."""
+    Student's t at the cv's df (Decision 18a): 0.25 % a look. The fast band
+    (under 1.5 %, 0.15 % measured on 4000) runs 1000 trials quickly: SE about
+    0.15 %, the edge many SE away; 4000 under EVOLVEKIT_TEST_STRENGTH=full."""
     rate = _calibrated_race_rate(tmp_path, trials, random.Random(14))
     assert band[0] <= rate < band[1]
 
 
-@_sizes((0.0, 0.03), (0.0, 0.03), slow=20_000, fast=4000)
+@_sizes((0.0, 0.03), (0.0, 0.03), slow=20_000, fast=4000, quick=1000)
 def test_with_a_calibrated_cv_an_equal_candidate_against_the_best_of_eight_is_raced_out_in_under_3_percent(
         tmp_path, trials, band):
+    """0.65 % measured on 4000 trials (EVOLVEKIT_TEST_STRENGTH=full); quickly 1000, at which 3 % is
+    still about nine SE (0.25 %) away."""
     rate = _calibrated_race_rate(tmp_path, trials, random.Random(15), best_of=8)
     assert band[0] <= rate < band[1]
 
 
 @pytest.mark.slow
+@pytest.mark.stats
 def test_with_a_calibrated_cv_the_race_stops_only_large_deficits(tmp_path):
     """The power the docs quote at `seeds: 1` (three runs behind the noise): a
     candidate 5 %, 10 % and 20 % behind, 4000 trials each (with the cv known it
-    is about 97 % at 5 %, `test_racing`)."""
-    rates = {b: _calibrated_race_rate(tmp_path, 4000, random.Random(16), behind=b) for b in (0.05, 0.10, 0.20)}
+    is about 97 % at 5 %, `test_racing`). 4000 under EVOLVEKIT_TEST_STRENGTH=full;
+    quickly 1000 each, which read 10.7, 35.5 and 83.3 %: each step is more than ten
+    SE (1.5 %) and 83.3 % is seven SE above 75 %."""
+    trials = reps(4000, 1000)
+    rates = {b: _calibrated_race_rate(tmp_path, trials, random.Random(16), behind=b) for b in (0.05, 0.10, 0.20)}
     assert rates[0.05] < rates[0.10] < rates[0.20] and rates[0.20] > 0.75
 
 
@@ -540,21 +558,24 @@ def _paired_race_rate(tmp_path: Path, trials: int, rng: random.Random, *, legacy
                    out, trials)
 
 
-@_sizes((0.0, 0.01), (0.0, 0.01), slow=4000, fast=1000)
+@_sizes((0.0, 0.01), (0.0, 0.01), slow=4000, fast=1000, quick=400)
 def test_on_a_repeatable_stage_at_seeds_3_an_equal_candidate_is_raced_out_in_under_1_percent(tmp_path, trials, band):
     """Decision 17a. rev_a2_race_paired: the seed-0 prefix against the incumbent's
     means over three seeds with the paired cv (about 0.2 %) raced out 10 % of equal
     challengers. Against the incumbent's own seed-0 values the seed's effect
-    cancels and the paired cv is the right noise."""
+    cancels and the paired cv is the right noise. The fast band reads 0 of 1000
+    (EVOLVEKIT_TEST_STRENGTH=full); quickly 400, where a rate of 0.2 % would still
+    sit 4 SE under 1 %."""
     rate = _paired_race_rate(tmp_path, trials, random.Random(11), legacy=False)
     assert band[0] <= rate < band[1]
 
 
-@_sizes((0.0, 0.01), (0.0, 0.01), slow=4000, fast=1000)
+@_sizes((0.0, 0.01), (0.0, 0.01), slow=4000, fast=1000, quick=400)
 def test_with_a_legacy_incumbent_file_the_race_reads_the_across_noise(tmp_path, trials, band):
     """Without the per-seed values, the across cv scaled to √((1 + 1/S)/2): the
     difference of a one-seed prefix and a mean of S seeds is at most
-    cv_across²·(1 + 1/S). Conservative on a repeatable stage."""
+    cv_across²·(1 + 1/S). Conservative on a repeatable stage. The fast band reads 0
+    of 1000 (EVOLVEKIT_TEST_STRENGTH=full); quickly 400, as above."""
     rate = _paired_race_rate(tmp_path, trials, random.Random(12), legacy=True)
     assert band[0] <= rate < band[1]
 
@@ -766,6 +787,7 @@ NEGATIVE = {2: -0.7, 3: -0.4}
 
 
 @pytest.mark.slow
+@pytest.mark.stats
 @pytest.mark.parametrize("d", [2, 3])
 def test_how_often_an_equal_combination_is_left_out_of_the_band_or_takes_a_cell_under_a_balance(tmp_path, d):
     """What the manual says of the promotion band and the elite margin of a trade-off
@@ -777,14 +799,21 @@ def test_how_often_an_equal_combination_is_left_out_of_the_band_or_takes_a_cell_
     on the cell). Measured, two measures: ratio 0.734 (SE 0.036) to 1.135 (SE 0.081), left
     out 5.2 % (SE 0.4) to 13.1 % (SE 0.5), takes a cell 7.9 % (SE 0.7) to 28.4 % (SE 0.5).
     Three: 0.624 (SE 0.019) to 1.037 (SE 0.066), 5.3 % (SE 0.5) to 16.1 % (SE 0.5) and
-    11.7 % (SE 0.6) to 29.9 % (SE 0.4)."""
-    pools, found = 60, []
+    11.7 % (SE 0.6) to 29.9 % (SE 0.4).
+
+    Every cell runs under EVOLVEKIT_TEST_STRENGTH=full. Quickly, every seventh cell (8 of 54, each a
+    pool kind, span, balance and correlation of its own): a cell keeps its own seed and its 60 pools,
+    so its bounds are as far from its rates in SE as at full strength; fewer cells are checked."""
+    pools, found, cell_number = 60, [], 0
     bounds = {2: {"ratio": (0.65, 1.31), "left": (0.04, 0.15), "taken": (0.06, 0.31)},
               3: {"ratio": (0.57, 1.18), "left": (0.04, 0.18), "taken": (0.10, 0.32)}}[d]
     for kind in ("arc", "mid", "below"):
         for widths in SPANS[d]:
             for weights in BALANCES[d]:
                 for rho in (0.0, NEGATIVE[d]):
+                    cell_number += 1
+                    if not FULL and (cell_number - 1) % 7:
+                        continue
                     rng = random.Random(f"equal/{kind}/{widths}/{weights}/{rho}")
                     tops = [_top_ratio(tmp_path, rng, kind, widths, weights, rho, draws=30) for _ in range(pools)]
                     cell = {}

@@ -35,6 +35,8 @@ from evolvekit.confirm import (
 )
 from evolvekit.space import ParameterSpace
 
+from _strength import full_only
+
 # cost = scale * (1 + x) * (1 + noise(instance, seed, x)); `x` is the tuned parameter.
 SOLVER = r'''
 import argparse, json, random, sys
@@ -482,10 +484,14 @@ def test_a_null_study_says_use_in_under_one_in_ten_under_the_products_looks(sett
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 @pytest.mark.parametrize("setting", list(NULL_SETTINGS))
 def test_a_null_study_says_use_in_under_one_in_ten_under_the_products_looks_two_standard_errors_clear(setting, capsys):
     """The same, on 6000 seeded studies per setting, so that 10 % is more than two standard
-    errors above the measured rate (8.8 % in 1000 studies when runs are noisier than cases)."""
+    errors above the measured rate (8.8 % in 1000 studies when runs are noisier than cases).
+    Full strength only (EVOLVEKIT_TEST_STRENGTH=full): "two standard errors clear" of a rate near 9 % needs
+    thousands of studies; the quick gate runs the fast guard above."""
     studies = 6000
     rate = _null_use_rate(setting, studies)
     se = math.sqrt(rate * (1 - rate) / studies)
@@ -522,10 +528,14 @@ def test_a_null_study_of_pure_run_noise_says_use_or_worse_in_under_one_in_ten(an
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 @pytest.mark.parametrize("answer", ["use", "worse"])
 def test_a_null_study_of_pure_run_noise_says_use_or_worse_in_under_one_in_ten_two_standard_errors_clear(
         answer, capsys):
-    """The same on 8000 seeded studies, so that 10 % is more than two standard errors above the rate."""
+    """The same on 8000 seeded studies, so that 10 % is more than two standard errors above the rate.
+    Full strength only (EVOLVEKIT_TEST_STRENGTH=full): "two standard errors clear" of a rate near 9 % needs
+    thousands of studies; the quick gate runs the fast guard above."""
     studies = 8000
     rate, se = _pure_noise_rate(answer, studies, seed=12)
     with capsys.disabled():
@@ -1391,11 +1401,14 @@ def test_failures_that_strike_both_sides_alike_say_use_or_worse_in_under_one_in_
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 @pytest.mark.parametrize("setting", list(FLAKY_SETTINGS))
 def test_failures_that_strike_both_sides_alike_say_use_or_worse_in_under_one_in_ten_two_standard_errors_clear(
         setting, capsys):
     """The same on 6000 seeded comparisons per setting, so that 10 % is more than two standard
-    errors above each rate."""
+    errors above each rate. Full strength only (EVOLVEKIT_TEST_STRENGTH=full): the margin is what
+    the count buys, and fewer comparisons would not hold it; the quick gate runs the fast guard above."""
     studies = 6000
     rates = _flaky_rates(setting, studies, seed=5)
     with capsys.disabled():

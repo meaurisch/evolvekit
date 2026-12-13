@@ -20,6 +20,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
+from _strength import reps
 
 from evolvekit.cli import main
 from evolvekit.config import load_config
@@ -825,45 +826,58 @@ def _lineage_rate(seed: int, trials: int, **kw) -> tuple[float, float, float, in
     return rate, se, raw / n, n
 
 
+@pytest.mark.stats
 def test_a_setting_that_does_nothing_in_a_lineage_shaped_search_reads_p_below_0_1_in_about_10_percent():
     """Decision 16: children of one elite share its value and its quality, so the raw values cannot be
     shuffled -- a setting that does nothing went with the score in 40-63 % of such searches. Siblings
     can: 10 rounds of 8, 1000 seeded trials (random.Random(20261116)). Measured 11.1 % +- 1.0 (other shapes
     of the statistician's: 6.9-12.0 %); the raw values shuffled within rounds on the same searches
-    60.2 %. Asserts [7.5, 14] % and the raw >= 45 %."""
-    rate, se, raw, n = _lineage_rate(20261116, 1000)
-    print(f"null number, lineage: siblings {rate:.2%} +- {se:.2%}; raw within rounds {raw:.2%} ({n} of 1000 had a p)")
+    60.2 %. Asserts [7.5, 14] % and the raw >= 45 %. The 1000 trials run under
+    EVOLVEKIT_TEST_STRENGTH=full; the quick count is 550, at which both edges of the band still lie
+    more than 2 SE from 11.1 %."""
+    trials = reps(1000, 550)
+    rate, se, raw, n = _lineage_rate(20261116, trials)
+    print(f"null number, lineage: siblings {rate:.2%} +- {se:.2%}; raw within rounds {raw:.2%} ({n} of {trials} had a p)")
     assert 0.075 <= rate <= 0.14
     assert raw >= 0.45
 
 
 @pytest.mark.slow
+@pytest.mark.stats
 def test_a_switch_that_does_nothing_in_a_lineage_shaped_search_reads_p_below_0_1_in_about_10_percent():
     """The same for a bool, which a search moves one way more than the other: 1000 seeded trials
     (random.Random(20261119)). Measured 10.1 % +- 1.0 (raw values within rounds: 19.4 %); asserts
-    [7, 13.5] %."""
-    rate, se, raw, n = _lineage_rate(20261119, 1000, kind="bool")
-    print(f"null switch, lineage: siblings {rate:.2%} +- {se:.2%}; raw within rounds {raw:.2%} ({n} of 1000 had a p)")
+    [7, 13.5] %. The 1000 trials run under EVOLVEKIT_TEST_STRENGTH=full; the quick count is 450, at
+    which both edges still lie more than 2 SE from 10.1 %."""
+    trials = reps(1000, 450)
+    rate, se, raw, n = _lineage_rate(20261119, trials, kind="bool")
+    print(f"null switch, lineage: siblings {rate:.2%} +- {se:.2%}; raw within rounds {raw:.2%} ({n} of {trials} had a p)")
     assert 0.07 <= rate <= 0.135
 
 
 @pytest.mark.slow
+@pytest.mark.stats
 def test_a_setting_that_matters_in_a_lineage_shaped_search_reads_p_below_0_1_in_about_40_percent():
     """Power: X moves the score by 5 over its range, ten noise sds (a local move of sd 0.1 then shifts the
     score by about 0.5, against a score change's noise of about 0.8); 500 seeded trials
     (random.Random(20261117)). Measured 39.4 % +- 2.2; asserts [30, 48] %. Small effects at small steps are
-    not found: the reading says where to look, not what is true."""
-    rate, se, _, n = _lineage_rate(20261117, 500, effect=5.0)
-    print(f"real number (effect 5), lineage: p < 0.1 in {rate:.2%} +- {se:.2%} ({n} of 500)")
+    not found: the reading says where to look, not what is true. The 500 trials run under
+    EVOLVEKIT_TEST_STRENGTH=full; the quick count is 150 (the near edge, 8.6 points, is 2.2 SE away)."""
+    trials = reps(500, 150)
+    rate, se, _, n = _lineage_rate(20261117, trials, effect=5.0)
+    print(f"real number (effect 5), lineage: p < 0.1 in {rate:.2%} +- {se:.2%} ({n} of {trials})")
     assert 0.30 <= rate <= 0.48
 
 
 @pytest.mark.slow
+@pytest.mark.stats
 def test_a_switch_that_matters_in_a_lineage_shaped_search_reads_p_below_0_1_in_about_55_percent():
     """Power for a bool worth one noise sd (0.5): 500 seeded trials (random.Random(20261120)). Measured
-    55.0 % +- 2.2; asserts [45, 65] %."""
-    rate, se, _, n = _lineage_rate(20261120, 500, kind="bool", effect=0.5)
-    print(f"real switch (effect 0.5), lineage: p < 0.1 in {rate:.2%} +- {se:.2%} ({n} of 500)")
+    55.0 % +- 2.2; asserts [45, 65] %. The 500 trials run under EVOLVEKIT_TEST_STRENGTH=full; the quick
+    count is 120 (either edge, 10 points, is 2.2 SE away)."""
+    trials = reps(500, 120)
+    rate, se, _, n = _lineage_rate(20261120, trials, kind="bool", effect=0.5)
+    print(f"real switch (effect 0.5), lineage: p < 0.1 in {rate:.2%} +- {se:.2%} ({n} of {trials})")
     assert 0.45 <= rate <= 0.65
 
 
