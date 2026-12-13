@@ -841,10 +841,30 @@ def counting(root: Path, cases: Sequence[Mapping[str, Any]], *, read: Sequence[d
     return [entry for entry in (entries(root) if read is None else read) if _counts(entry, cases)]
 
 
+def _run_started(run_dir: Path) -> str | None:
+    """When the run in `run_dir` first started, as its `job.json` keeps it through every resume and continuation:
+    what tells it from a run made later under the same id. None when it does not say."""
+    from evolvekit.harness.execute import read_job
+
+    moment = (read_job(run_dir) or {}).get("started_at")
+    return moment if isinstance(moment, str) and moment else None
+
+
+def _of_its_run(root: Path, entry: Mapping[str, Any]) -> bool:
+    """Whether the run the pick was declared in is still there: its folder, and in it the run that started when
+    the pick says (`run_started`), not one made under its id after that run was deleted. A pick from before
+    picks said so, and a run whose `job.json` does not say when it started, go by the folder alone."""
+    run_dir = Path(root) / "runs" / entry["run"]
+    if not run_dir.is_dir():
+        return False
+    declared_in, there = entry.get("run_started"), _run_started(run_dir)
+    return declared_in is None or there is None or declared_in == there
+
+
 def _unfinished(root: Path, found: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
-    """The first of `found` that is not done, of a run whose folder is still there: the others cannot be finished."""
-    return next((entry for entry in found
-                 if entry["state"] != "done" and (Path(root) / "runs" / entry["run"]).is_dir()), None)
+    """The first of `found` that is not done, of a run that is still there (`_of_its_run`): the others cannot be
+    finished."""
+    return next((entry for entry in found if entry["state"] != "done" and _of_its_run(root, entry)), None)
 
 
 def unfinished(root: Path, *, run: str | None = None, cases: Sequence[Mapping[str, Any]] | None = None,
@@ -1093,7 +1113,8 @@ def draft(root: Path, run_dir: Path, plan: PickPlan, *, by: str) -> dict[str, An
                           "used is not known")
     now = _now()
     entry = {
-        "n": n, "ordinal": 1 + len(before), "run": run_dir.name, "id": plan.id, "settings": plan.settings, "by": by,
+        "n": n, "ordinal": 1 + len(before), "run": run_dir.name, "run_started": _run_started(run_dir), "id": plan.id,
+        "settings": plan.settings, "by": by,
         "goal": plan.goal, "roles": {m.kpi: plan.roles[m.kpi].to_json() for m in plan.measures}, "judged": plan.judged(),
         "level": 1 - pick_alpha(len(family(before) or plan.measures), _different(plan.cases)), "fixed_at": now,
         "label": label, "comparison": comparison.relative_to(root).as_posix(), "reread_of": reread, "cases": plan.cases,
