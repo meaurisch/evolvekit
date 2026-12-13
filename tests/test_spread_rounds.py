@@ -89,7 +89,8 @@ def test_a_study_spreads_about_twelve_combinations_within_a_third_of_its_rounds(
     assert spread_rounds(Plan.fixed(children=6, generations=8)) == 2    # 6 rounds of 6: two rounds are 12
     assert spread_rounds(Plan.fixed(children=12, generations=8)) == 1   # one round of 12
     assert spread_rounds(Plan.fixed(children=4, generations=8)) == 2    # three would be half of its 6 rounds
-    assert spread_rounds(Plan.fixed(children=4, generations=5)) == 1    # 3 rounds: never none
+    assert spread_rounds(Plan.fixed(children=4, generations=5)) == 1    # 3 rounds: one
+    assert spread_rounds(Plan.fixed(children=6, generations=3)) == 0    # under three rounds the search is left as it was
 
 
 def _round(generation, best, **more):

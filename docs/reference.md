@@ -635,7 +635,8 @@ round, plus the other rounds' share). The key does nothing on a space with
 nothing to spread over (no `problem.parameters` and no `# PARAMS` line). A
 spread round's `generation_finished` event says `"spread": true`. A
 [study](#a-settings-study-studyyaml) sets it by itself: the rounds that hold about
-12 combinations, at most a third of its rounds, at least one
+12 combinations, at most a third of its rounds, and none in a study of fewer
+than three rounds or one with more than one goal, where it is not measured yet
 (`harness/compile.py`'s `spread_rounds`). Measured on
 `benchmarks/search_quality` (250 studies a budget, against the search without
 it): at about 30 combinations the final pick is 0.08 points nearer the best

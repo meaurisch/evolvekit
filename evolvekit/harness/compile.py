@@ -75,9 +75,10 @@ a solver that is already tuned."""
 def spread_rounds(plan: Plan) -> int:
     """`search.spread_rounds` of a study that tunes values: the rounds that
     hold `SPREAD_COMBINATIONS` combinations, at most a third of the plan's
-    rounds, at least one."""
+    rounds. None in a plan of fewer than three rounds: a spread would be half
+    of such a search or all of it, which the benchmark did not measure."""
     wanted = math.ceil(SPREAD_COMBINATIONS / max(1, plan.children))
-    return max(1, min(wanted, plan.rounds // 3))
+    return min(wanted, plan.rounds // 3)
 
 
 OPERATORS_WITH_AI = {"param_local": 0.35, "rewrite": 0.3, "param_tpe": 0.2, "param_lhs": 0.15}
@@ -432,7 +433,11 @@ def compile_study(
     }
     if parameters:
         config["search"]["archive"] = {"descriptors": archive_axes(list(parameters), harness)}
-        config["search"]["spread_rounds"] = spread_rounds(plan)
+        # Left out when there is none, so such a study compiles as it always did. A study with
+        # more than one goal (in order, or traded) has none yet: the benchmark measured the
+        # spread on one goal only.
+        if spread_rounds(plan) and len(study.goal) == 1 and not study.trades:
+            config["search"]["spread_rounds"] = spread_rounds(plan)
     if ai:
         config["models"] = models
     study_run = runner_input(study, harness, runner_settings(study, harness, root), up=up)
