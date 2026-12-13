@@ -181,7 +181,7 @@ def test_check_a_sample_that_fails_names_the_engineer_s_program(tmp_path):
     checks = _code_checks(harness, str(SOLVER), tmp_path / "scratch")
     assert [(c.id, c.ok) for c in checks] == [("code.repo", True), ("code.open", True), ("code.samples", False)]
     assert f"--app {CLI_SOLVER.resolve() / 'missing.py'} " in checks[-1].fix, "not the removed checkout's path"
-    assert "trees" not in checks[-1].fix
+    assert str(tmp_path / "scratch") not in checks[-1].fix, "no path of the scratch checkout"
 
 
 def test_check_a_checkout_that_cannot_be_made(tmp_path, monkeypatch):

@@ -7,19 +7,19 @@ name = "evolvekit"
 version = "0.3.0"
 requires-python = ">=3.11"
 dependencies = [
-    "pyyaml>=6.0.3",
-    "openai>=3.49.0",
+    "pyyaml>=6.0.4",
+    "openai>=3.66.0",
 ]
 
 [project.optional-dependencies]
 # Keyless Entra ID auth against an Azure AI Foundry / Azure OpenAI resource
 # whose key auth is disabled. The core suite never imports it.
-entra = ["azure-identity>=1.27.0"]
+entra = ["azure-identity>=1.27.1"]
 # ruff is bounded: a new release may add findings to the checked rules, and
 # CI should not turn red without a code change. Raise the bound on purpose.
 # optuna is for benchmarks/search_quality only (the search it is compared
 # with) and its tests; evolvekit itself never imports it.
-dev = ["pytest>=9.2.0", "ruff>=0.17.5,<0.18", "optuna>=5.1.0"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.6,<0.18", "optuna>=5.1.0"]
 # The PyVRP configuration-search example only. The core suite never imports
 # pyvrp: tests/test_pyvrp_example.py is skipped when it is absent.
 pyvrp = ["pyvrp>=0.14.1"]
