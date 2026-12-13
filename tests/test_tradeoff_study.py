@@ -367,7 +367,7 @@ def test_stopped_resumed_continued_and_checked_again_each_write_the_curve(tmp_pa
     assert len(resumed["points"]) > len(stopped["points"]) and on_curve(resumed) == the_front(run)
     assert resumed["notes"][-1] == "the search ran 3 rounds and ended because the planned rounds were done"
 
-    job = continue_study(root, "r1", hours=0.001, **QUIET)
+    job = continue_study(root, "r1", hours=0.01, **QUIET)
     assert job["phase"] == "done" and job["search"]["best_id"] is None, job
     assert job["search"]["generations"] > 3 and job["final"]["tradeoff"] == "tradeoff.json"
     continued = the_document(run)
