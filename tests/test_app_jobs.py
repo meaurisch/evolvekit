@@ -971,6 +971,68 @@ def test_a_claim_left_by_a_session_that_died_is_taken_over(toy, monkeypatch):
     assert jobs.pick(home_of(toy), toy, "r1", points(toy)[0], **ASKED)["pick"] == 1 and not claim.exists()
 
 
+def test_two_takeovers_of_a_stale_claim_at_once_leave_one_holder(tmp_path, monkeypatch):
+    """Two sessions both find the claim of a session that died. The second one to take it away does so only after
+    the first holds its new claim: it must put that one back and be refused, not hold a claim too (issue 112)."""
+    import os
+    import threading
+
+    claim = tmp_path / jobs.PICK_CLAIM
+    claim.write_text("{}", encoding="utf-8")
+    old = claim.stat().st_mtime - 2 * jobs.LAUNCH_SLACK_S
+    os.utime(claim, (old, old))
+    judged, entered, release, guard = threading.Barrier(2), threading.Event(), threading.Event(), threading.Lock()
+    seen, takers, inside, holders, refused = set(), [], set(), [], []
+    stat, unlink, rename = Path.stat, Path.unlink, os.rename
+
+    def both_judge(self, *args, **kwargs):  # each session's first look at the claim's age: of the stale one, together
+        found, me = stat(self, *args, **kwargs), threading.get_ident()
+        if self == claim and me not in seen:
+            seen.add(me)
+            try:
+                judged.wait(5)
+            except threading.BrokenBarrierError:
+                pass
+        return found
+
+    def second_waits() -> None:  # who takes the claim away second does so once the first holds its new one
+        me = threading.get_ident()
+        with guard:
+            takers.append(me)
+            waits = takers[0] != me and me not in inside
+        if waits:
+            entered.wait(5)
+
+    def session() -> None:
+        try:
+            with jobs._pick_claim(tmp_path):
+                with guard:
+                    inside.add(threading.get_ident())
+                    holders.append(claim.read_text(encoding="utf-8"))
+                entered.set()
+                release.wait(10)
+        except jobs.AppError as exc:
+            refused.append(exc.status)
+
+    monkeypatch.setattr(Path, "stat", both_judge)
+    monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: (second_waits() if self == claim else None, unlink(self, *a, **k))[1])
+    monkeypatch.setattr(os, "rename", lambda src, *a, **k: (second_waits() if Path(src) == claim else None, rename(src, *a, **k))[1])
+    sessions = [threading.Thread(target=session) for _ in range(2)]
+    for each in sessions:
+        each.start()
+    deadline = time.monotonic() + 20
+    while len(holders) + len(refused) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    try:
+        assert (len(holders), refused) == (1, [409]), "one session launches, the other is told to wait"
+        assert claim.read_text(encoding="utf-8") == holders[0], "the claim is the holder's own"
+    finally:
+        release.set()
+        for each in sessions:
+            each.join(10)
+    assert not claim.exists() and not [p.name for p in tmp_path.iterdir()], "nothing is left behind"
+
+
 def test_a_refused_process_puts_back_the_launch_it_replaced(toy, monkeypatch):
     """The real `_launch`, with a process that runs in this one, refused before it began: `launch.json`, the latest run
     and the run's sessions are as they were."""

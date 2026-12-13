@@ -898,24 +898,52 @@ PICK_CLAIM = "picks.launching"
 LAUNCHING = "another check of this study is being started; wait for it (evolvekit study wait {study})"
 
 
+def _stale_claim_taken(path: Path, text: str) -> bool:
+    """Take away the claim at `path` that said `text` and was found stale, as `picks._reclaim` takes a lock: it
+    is moved aside and looked at again. False when it is not that one any more: another session took the stale
+    one first, and what was moved is its new claim, which is put back (never over a newer one)."""
+    aside = path.with_name(f"{PICK_CLAIM}.{uuid.uuid4().hex}")
+    try:
+        os.rename(path, aside)
+    except OSError:
+        return False  # taken away meanwhile
+    try:
+        if aside.read_text(encoding="utf-8") == text:
+            return True
+        try:
+            os.link(aside, path)
+        except FileExistsError:
+            pass
+        except OSError:  # a file system without links
+            if not path.exists():
+                os.rename(aside, path)
+        return False
+    except OSError:
+        return False
+    finally:
+        aside.unlink(missing_ok=True)
+
+
 @contextmanager
 def _pick_claim(root: Path) -> Iterator[None]:
     """The study's claim on the launch of a pick (`PICK_CLAIM`); refused (409) while another session holds
-    it. One left by a session that died is taken over once it is older than `LAUNCH_SLACK_S`."""
+    it. One left by a session that died is taken over once it is older than `LAUNCH_SLACK_S`: of two sessions
+    that find it so at once, one takes it over and the other is refused (`_stale_claim_taken`)."""
     path = root / PICK_CLAIM
+    mine = json.dumps({"pid": os.getpid(), "at": _now().isoformat(timespec="seconds"), "token": uuid.uuid4().hex})
     for _attempt in range(2):
         try:
             with open(path, "x", encoding="utf-8") as out:
-                out.write(json.dumps({"pid": os.getpid(), "at": _now().isoformat(timespec="seconds")}))
+                out.write(mine)
             break
         except FileExistsError:
             try:
+                found = path.read_text(encoding="utf-8")
                 age = _now().timestamp() - path.stat().st_mtime
-            except OSError:
+            except (OSError, ValueError):
                 continue  # let go of meanwhile: try once more
-            if age < LAUNCH_SLACK_S:
+            if age < LAUNCH_SLACK_S or not _stale_claim_taken(path, found):
                 raise AppError(LAUNCHING.format(study=root.name), 409) from None
-            path.unlink(missing_ok=True)
     else:
         raise AppError(LAUNCHING.format(study=root.name), 409)
     try:
