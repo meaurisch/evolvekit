@@ -438,6 +438,7 @@ def test_the_command_line_rejects_a_missing_instance_and_a_bad_limit():
         assert len(done.stderr.strip().splitlines()) == 1
 
 
+@pytest.mark.serial
 @pytest.mark.slow
 def test_the_solver_returns_one_json_line_and_honours_the_flags(tmp_path, loader):
     out = tmp_path / "result.json"

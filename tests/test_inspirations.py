@@ -13,6 +13,8 @@ from __future__ import annotations
 import random
 import sys
 
+import pytest
+
 from evolvekit.config import build_config
 from evolvekit.search.driver import Driver
 
@@ -57,20 +59,27 @@ def _proposals(driver):
     return [(r["generation"], r["operator"], r["params"]) for r in driver.ledger.runs()]
 
 
-def test_parameter_axes_do_not_change_what_a_tuning_run_proposes(tmp_path):
+@pytest.fixture(scope="module")
+def grid_run(tmp_path_factory):
+    """The driver of the tuning run on the default grid (x and y, 4 bins each), finished: its children have ended.
+    One run (about 5 s), once per module, for both tests. A test may set its `rng`, nothing else."""
+    grid = _driver(tmp_path_factory.mktemp("grid"), None)
+    grid.run()
+    return grid
+
+
+def test_parameter_axes_do_not_change_what_a_tuning_run_proposes(tmp_path, grid_run):
     one_cell = _driver(tmp_path / "one", {"descriptors": [{"kpi": "complexity"}]})
     one_cell.run()
-    grid = _driver(tmp_path / "grid", None)  # the default: x and y, 4 bins each
-    grid.run()
+    grid = grid_run
     assert len(one_cell.grid.cells) == 1
     assert len(grid.grid.cells) > 1, "the parameter axes must spread the archive for this to mean anything"
     assert _proposals(grid) == _proposals(one_cell)
     assert not any(r["inspiration_ids"] for r in grid.ledger.runs())
 
 
-def test_a_model_operator_still_draws_inspirations_and_a_model_free_one_only_its_count(tmp_path):
-    driver = _driver(tmp_path, None)
-    driver.run()
+def test_a_model_operator_still_draws_inspirations_and_a_model_free_one_only_its_count(grid_run):
+    driver = grid_run
     parent = driver.grid.elites()[0]
     budget = driver.config.search.inspirations
 

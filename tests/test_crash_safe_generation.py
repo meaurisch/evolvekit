@@ -22,12 +22,12 @@ from evolvekit.evaluate import Cascade
 from evolvekit.events import read_events
 
 SOLVER = r'''
-import argparse, json, os, sys
+import argparse, json, os, sys, uuid
 p = argparse.ArgumentParser()
 p.add_argument("--instance"); p.add_argument("--seed", type=int, default=0); p.add_argument("--x", type=float)
 a = p.parse_args()
 os.makedirs("calls", exist_ok=True)
-open(os.path.join("calls", "%s.%s.%d.txt" % (a.instance, a.x, os.getpid())), "w").close()
+open(os.path.join("calls", "%s.%s.%s.txt" % (a.instance, a.x, uuid.uuid4().hex)), "w").close()
 if os.path.exists("die-on-" + a.instance):
     sys.stderr.write("power cut\n")
     os._exit(9)

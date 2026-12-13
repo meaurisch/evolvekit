@@ -378,6 +378,9 @@ def test_a_second_study_waits_its_turn(app):
     s = _until(app, f"/api/studies/{second}/status", lambda b: b["phase"] != "queued", timeout=30)  # the ticker launched it
     assert s["phase"] in ("starting", "search", "check", "done"), s
     assert not (app.home.study_root(second) / "runs" / body["run"] / "queued.json").exists()
+    # Launched is all this test asks of the second: it is stopped, not run to its end, and waited for, so no
+    # process of it outlives the app.
+    call(app, "POST", f"/api/studies/{second}/stop")
     _until(app, f"/api/studies/{second}/status", lambda b: b["phase"] in ("done", "failed", "stopped"), timeout=180)
 
 

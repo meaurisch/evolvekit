@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 import picks_null as sim
+from _strength import full_only, reps
 from evolvekit import confirm
 from evolvekit.confirm import FEW_CASES, PICK_ALPHA, PICK_ALPHA_STRICT, pick_alpha
 from evolvekit.harness import picks
@@ -113,14 +114,17 @@ def test_the_extrapolated_combination_has_weights_within_one_and_the_highest_t()
 # -- the levels, as measured --------------------------------------------------------------------
 
 
+@pytest.mark.stats
 @pytest.mark.parametrize("setting, measures", [
     ("runs noisier than cases", 2), ("runs noisier than cases", 3), ("pure run noise", 3)])
 def test_the_informed_chooser_says_use_in_under_10_percent_of_null_studies(setting, measures, capsys):
     """Three picks at `PICK_ALPHA`, the second read for `SECOND_READ`, four held-back cases, the informed
     chooser without (b): 600 studies, seed 3 (measured first; see the build log). K = 3 asserts
-    rate < 10 % + 2 SE, K = 2 rate < 10 %; the slow test below holds the bound itself."""
+    rate < 10 % + 2 SE, K = 2 rate < 10 %; the slow test below holds the bound itself. The 600 run under
+    EVOLVEKIT_TEST_STRENGTH=full; quickly 300 (K = 3's SE is of the count run; K = 2's rate, 6.1 % on
+    10 000 studies of seed 1, sits 2.8 SE under 10 % at 300)."""
     cell = Cell(setting, measures)
-    rate = rates([cell], Rule(PICK_ALPHA, SECOND_READ), 600, 3, choosers=("informed without (b)",))[
+    rate = rates([cell], Rule(PICK_ALPHA, SECOND_READ), reps(600, 300), 3, choosers=("informed without (b)",))[
         (cell, "informed without (b)")]
     _printed(capsys, f"informed without (b), {setting}, K = {measures}", rate)
     assert rate.most_reads <= 2 and rate.picks <= 3
@@ -230,10 +234,16 @@ def binding() -> dict[float, list[Cell]]:
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 def test_every_binding_cell_says_use_in_under_10_percent_of_null_studies_two_standard_errors_clear(capsys):
     """Rate + 2 SE < 10 % in every binding cell, search-only and informed choosers (the higher of with and
     without (b)), 4000 studies, seed 2 (fixed beforehand), on four processes. A cell that misses it on 4000
-    may miss by chance: it is run on 20 000 studies (seed 2) and that rate decides."""
+    may miss by chance: it is run on 20 000 studies (seed 2) and that rate decides.
+
+    Full strength only (EVOLVEKIT_TEST_STRENGTH=full; about 30 min): the worst cells read about 8.8 %, so
+    "two standard errors clear" needs well over 2000 studies a cell, and fewer would only send more cells
+    to the 20 000. The quick gate's guard is the informed-chooser test above."""
     began, missed, decided = time.time(), [], {}
     for alpha, cells in binding().items():
         rule = Rule(alpha, SECOND_READ)

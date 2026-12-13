@@ -412,6 +412,7 @@ def test_a_kept_measure_never_overwrites_a_value_of_the_run(harness):
     assert values["total"] == pytest.approx(15.5) and values["kept_count"] == 3
 
 
+@pytest.mark.serial
 def test_kept_queries_share_one_budget(harness):
     """Four endless queries and a hook: one clock for them all, and the run succeeds."""
     _hook(harness, 'open("calls.txt", "a").write("x"); return {"picked_count": 2}')
@@ -468,6 +469,7 @@ HANGING = {
 }
 
 
+@pytest.mark.serial
 @pytest.mark.parametrize("body", HANGING.values(), ids=HANGING)
 def test_a_hook_that_hangs_is_left_behind_and_never_takes_the_result_with_it(harness, body):
     _hook(harness, body)
@@ -649,6 +651,7 @@ def test_the_hook_gets_what_the_limit_leaves_and_nothing_when_it_leaves_nothing(
     assert len(given) == 1 and 0.5 < given[0], "told its limit, a run is stopped at 1.5 times that and 30 s"
 
 
+@pytest.mark.serial
 def test_a_query_ends_when_the_limit_leaves_no_more_time(tmp_path, monkeypatch, capsys):
     began = time.monotonic()
     values, _ = _run_here(tmp_path, monkeypatch, capsys, started_ago=5.0, kept={"slow": ENDLESS})

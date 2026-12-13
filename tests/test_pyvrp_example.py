@@ -188,6 +188,7 @@ def test_a_nonsense_time_limit_falls_back_to_the_cap(skeleton):
     assert skeleton.enforce_time_limit(0.001) == skeleton.MIN_SOLVE_S
 
 
+@pytest.mark.serial
 def test_the_cap_binds_the_actual_solve_not_only_the_arithmetic(
     skeleton, instance, monkeypatch
 ):
@@ -198,6 +199,7 @@ def test_the_cap_binds_the_actual_solve_not_only_the_arithmetic(
     assert result["time_used_s"] < 20.0
 
 
+@pytest.mark.serial
 def test_configure_time_comes_out_of_the_candidates_own_budget(
     skeleton, instance, monkeypatch
 ):

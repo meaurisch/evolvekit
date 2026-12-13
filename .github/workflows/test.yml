@@ -1,19 +1,27 @@
 name: test
-on: [push, pull_request]
+# A push to a PR branch is tested once, through its pull request; master is
+# tested after every merge.
+on:
+  push:
+    branches: [master]
+  pull_request:
 jobs:
   test:
     # Windows too: evaluate/process.py kills evaluator trees with Windows-only
     # code (a Job Object, parent-link watching) that Linux never runs.
+    # The gate is `python tasks.py check`, run as its two parts side by side:
+    # `fast` (lint and the tests `test` runs) and `slow` (the rest).
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.12"]
+        part: [fast, slow]
         # pyproject declares requires-python >=3.11: test that floor too.
         # Linux only; the Windows-only process code is covered at 3.12.
         include:
-          - os: ubuntu-latest
-            python: "3.11"
+          - {os: ubuntu-latest, python: "3.11", part: fast}
+          - {os: ubuntu-latest, python: "3.11", part: slow}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -25,4 +33,4 @@ jobs:
       # No fallback: a dev install that fails must fail here, not later as a
       # confusing "No module named ruff".
       - run: pip install -e ".[dev]"
-      - run: python tasks.py check  # lint, then every test
+      - run: python tasks.py check ${{ matrix.part }}

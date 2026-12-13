@@ -1,11 +1,21 @@
-"""Uniform entry points: python tasks.py test|full|run|check|lint|dist.
+"""Uniform entry points: python tasks.py test|full|run|check|lint|stats|dist.
 
 `test` is the fast loop for local iteration: everything except tests marked
-`slow` (driver-level runs and a couple of timing-sensitive ones), which was
-~70-170s depending on load -- too slow to run after every edit. `full` runs
+`slow` (driver-level runs and a couple of timing-sensitive ones). `full` runs
 every test, unfiltered. `lint` runs ruff's mistake-only rules. `check` is
 `lint` and then `full`, and it is what CI calls, so it must never lose
-coverage `test` skips.
+coverage `test` skips. CI splits it in two jobs that together are `check`:
+`check fast` (lint, then the tests `test` runs) and `check slow` (the rest).
+
+Every test run is two passes: the tests spread over the machine's cores
+(pytest-xdist, one file to a worker so a file's shared fixtures are built
+once), then the tests marked `serial` one at a time -- they assert wall-clock
+bounds, count processes or size a study's rounds from measured time, and a busy
+machine would fail them.
+
+`stats` runs the statistical simulations (marker `stats`) at full strength
+(EVOLVEKIT_TEST_STRENGTH=full): the gate runs them with fewer repeats. A
+scheduled CI workflow runs it weekly.
 
 `run` drives the bin-packing example for a few generations against the `fake`
 provider: no network, no keys, a few seconds, and a leaderboard at the end.
@@ -30,20 +40,37 @@ EXAMPLE = ROOT / "examples" / "binpacking" / "evolvekit.yaml"
 RUN_DIR = ROOT / "runs" / "demo"
 
 
-def _pytest(*extra_args):
+def _pytest(*extra_args, env=None, empty_ok=False):
     rc = subprocess.call(
-        [sys.executable, "-m", "pytest", "-q", *extra_args], cwd=str(ROOT)
+        [sys.executable, "-m", "pytest", "-q", *extra_args], cwd=str(ROOT), env=env
     )
-    # pytest exit 5 = no tests collected; only tolerate it before tests exist.
-    return 0 if rc == 5 and not (ROOT / "tests").is_dir() else rc
+    # pytest exit 5 = no tests collected: tolerated before tests exist, and for
+    # a pass whose selection is empty (no `serial` test among the chosen ones).
+    return 0 if rc == 5 and (empty_ok or not (ROOT / "tests").is_dir()) else rc
+
+
+def _two_passes(marks=None, env=None):
+    """The tests `marks` selects (all, when None): in parallel, then the
+    `serial` ones alone. Both passes run even when the first fails."""
+    def both(extra):
+        return f"({marks}) and {extra}" if marks else extra
+    spread = _pytest("-n", "auto", "--dist", "loadfile", "-m", both("not serial"), env=env, empty_ok=True)
+    alone = _pytest("-m", both("serial"), env=env, empty_ok=True)
+    return spread or alone
 
 
 def test():
-    return _pytest("-m", "not slow")
+    return _two_passes("not slow")
 
 
 def full():
-    return _pytest()
+    return _two_passes()
+
+
+def stats():
+    import os
+
+    return _two_passes("stats", env={**os.environ, "EVOLVEKIT_TEST_STRENGTH": "full"})
 
 
 def run():
@@ -77,11 +104,17 @@ def lint():
     )
 
 
-def check():
+def check(part=None):
     """The CI gate: lint, then every test. The tests run even when lint fails,
-    so one push reports both; either failing fails the gate."""
+    so one push reports both; either failing fails the gate. `fast` is lint and
+    the tests `test` runs, `slow` the slow tests: the two parts are the gate."""
+    if part == "slow":
+        return _two_passes("slow")
+    if part not in (None, "fast"):
+        print(f"error: check takes fast, slow or nothing, not {part!r}", file=sys.stderr)
+        return 2
     linted = lint()
-    tested = full()
+    tested = test() if part == "fast" else full()
     return linted or tested
 
 
@@ -175,4 +208,5 @@ def dist():
 
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
-    sys.exit({"test": test, "full": full, "run": run, "check": check, "lint": lint, "dist": dist}[cmd]())
+    tasks = {"test": test, "full": full, "run": run, "check": check, "lint": lint, "stats": stats, "dist": dist}
+    sys.exit(tasks[cmd](*sys.argv[2:3]) if cmd == "check" else tasks[cmd]())
