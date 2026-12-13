@@ -218,17 +218,28 @@ def test_use_holds_exactly_when_the_chance_of_a_gain_is_19_in_20():
             assert s["worst"] >= -1e-9
 
 
-def test_no_spread_is_no_division():
-    """Review Focus 1, as decisions 1 and 11 rule: with every effect equal the mean is
-    known -- no division by zero, and the rule decides."""
+def test_no_spread_is_no_division_and_no_certainty():
+    """Question B of the stage 1 review (decision 6): with every effect equal the posterior is a point, which
+    says nothing. The chance is the picks' exact sign-flip chance instead: 1 - 2^-n when every case gained, 2^-n
+    when every case lost, 0.5 when none moved. Three cases are no "use" and no "worse"; five are."""
+    from evolvekit.stats import pct_from_log
+
     zero = verdict_summary([0.0, 0.0, 0.0], direction="minimize")
     assert zero["chance"] == 0.5 and zero["decision"] == "keep"
     same = verdict_summary([0.02, 0.02, 0.02], direction="minimize")
-    assert same["chance"] == 1.0 and same["decision"] == "use"
+    assert same["chance"] == 1 - 1 / 8 and same["decision"] == "keep"
+    assert same["tied"] is True and same["verdict"] == (
+        "not proven: a chance of a gain of 0.88 (read by the signs of its 3 cases: every case moved the same)")
     down = verdict_summary([-0.02, -0.02, -0.02], direction="maximize")
-    assert down["chance"] == 0.0 and down["decision"] == "worse"
+    assert down["chance"] == 1 / 8 and down["decision"] == "keep"
+    five = verdict_summary([0.02] * 5, direction="minimize")
+    assert five["chance"] == 1 - 1 / 32 and five["decision"] == "use"
+    assert verdict_summary([-0.02] * 5, direction="minimize")["decision"] == "worse"
+    assert same["chance_margin"] == 1 - 1 / 8, "a gain of 2 % on every case is beyond the 1 % margin on every case"
+    assert same["mean"] == pytest.approx(pct_from_log(0.02, "minimize")), "the mean is still the cases' mean"
     near = verdict_summary([0.02, 0.021, 0.019], direction="minimize")
     assert 0.99 < near["chance"] < 1.0, "a little spread leaves a little doubt, finite and below 1"
+    assert "tied" not in near, "the posterior's, as before"
 
 
 def test_the_chance_is_not_capped():
@@ -239,7 +250,7 @@ def test_the_chance_is_not_capped():
 
 def test_the_rule_decides_on_the_posterior():
     assert decide(verdict_summary([-0.09, 0.115, -0.004], direction="minimize")) == "keep"
-    assert decide(verdict_summary([-0.02, -0.02, -0.02], direction="minimize")) == "worse"
+    assert decide(verdict_summary([-0.02, -0.02, -0.02], direction="minimize")) == "keep", "ties: by their signs"
     assert decide(verdict_summary([-0.015, -0.010, -0.012, -0.008], direction="minimize")) == "worse"
     assert decide(verdict_summary([0.05, 0.052, 0.048], direction="minimize")) == "use"
     assert decide(verdict_summary([-0.08, 0.01, 0.012], direction="minimize")) == "keep"

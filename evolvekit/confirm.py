@@ -425,7 +425,7 @@ def _run_noise_of(seed_row: dict[str, Any], objective: str) -> float | None:
 
 
 def verdict_summary(d: Sequence[float], *, direction: str,
-                    failed: Mapping[str, int] | None = None) -> dict[str, Any]:
+                    failed: Mapping[str, int] | None = None, ties_by_signs: bool = True) -> dict[str, Any]:
     """The one place that decides: per-case log gains `d` to the numbers a
     person is shown and the decision they are read by.
 
@@ -443,7 +443,16 @@ def verdict_summary(d: Sequence[float], *, direction: str,
     `verdict` says it in a sentence. `failed` (`candidate_failed_pairs`,
     `baseline_failed_pairs`) is kept as the summary's `failed`: a candidate
     that failed more runs than the starting point is never "use"
-    (`failed_more`), and the sentence says so."""
+    (`failed_more`), and the sentence says so.
+
+    With no spread at all -- every case moved by the same amount, to the last
+    bits (`_tied`) -- the posterior is a point and its chance 1 or 0, which
+    says nothing of so few cases (question B of the stage 1 review, decision
+    6). Then `chance` and `chance_margin` are the picks' exact
+    `sign_flip_chance` instead, 1 - 2^-n when every case gained (a "use"
+    needs five cases, 96.9 %), `tied` is true and the sentence says the signs
+    read it. The mean, intervals and `worst` stay the cases' own. A levels
+    check passes `ties_by_signs=False` and keeps its posterior."""
     d = [float(x) for x in d]
     n = len(d)
     wins, losses = sum(1 for x in d if x > 0), sum(1 for x in d if x < 0)
@@ -462,8 +471,13 @@ def verdict_summary(d: Sequence[float], *, direction: str,
     post = posterior_mean_t(d)
     low, high = post.interval95()
     worst_log, high90 = post.interval90()
-    chance = post.p_above(0.0)
-    chance_margin = post.p_above(margin_log(USE_MARGIN_PCT, direction))
+    tied = ties_by_signs and _tied(d, 1.0)  # a log ratio's own size is 1
+    if tied:  # a spread of 0 is no certainty: the signs of n cases read it, as a pick's (decision 6)
+        chance = sign_flip_chance(d, 0.0, 1.0)
+        chance_margin = sign_flip_chance(d, margin_log(USE_MARGIN_PCT, direction), 1.0)
+    else:
+        chance = post.p_above(0.0)
+        chance_margin = post.p_above(margin_log(USE_MARGIN_PCT, direction))
     out = {
         "n": n,
         "mean": pct_from_log(post.mu, direction),
@@ -483,13 +497,16 @@ def verdict_summary(d: Sequence[float], *, direction: str,
     }
     if failed:
         out["failed"] = dict(failed)
+    if tied:
+        out["tied"] = True
     decision = decide(out)
     said = f"a chance of a gain of {_chance2(chance):.2f}"
     more = failed_more(failed or {})
     if more is not None:
         said += f"; {failed_words(more)}"
     verdict = {"use": "probably better", "worse": "probably WORSE"}.get(decision, "not proven") + f": {said}"
-    out["decision"], out["verdict"] = decision, verdict + " (reference prior)"
+    how = (f" (read by the signs of its {n} cases: every case moved the same)" if tied else " (reference prior)")
+    out["decision"], out["verdict"] = decision, verdict + how
     return out
 
 
@@ -1821,7 +1838,7 @@ def _level_summary(gains: Sequence[float], unit: str, direction: str) -> dict[st
     gains, as for the objective. In the KPI's own units: the same posterior
     (`posterior_mean_t`) on the plain differences."""
     if unit == "percent":
-        s = verdict_summary(gains, direction=direction)
+        s = verdict_summary(gains, direction=direction, ties_by_signs=False)  # a level keeps its posterior
         return {key: s[key] for key in ("n", "mean", "ci95", "range90", "worst", "chance", "wins", "losses", "decision")}
     n = len(gains)
     out: dict[str, Any] = {"n": n, "mean": fmean(gains) if gains else None, "ci95": None, "range90": None, "worst": None,
