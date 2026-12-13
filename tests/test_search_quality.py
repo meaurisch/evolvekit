@@ -179,6 +179,22 @@ def test_the_tables_compare_the_methods_on_the_same_studies():
     assert "| p | evolvekit | 10 | 0.50 (0.50 to 0.50) |" in summary.text(said)
 
 
+def test_a_range_does_not_depend_on_how_the_python_version_adds_floats(monkeypatch):
+    """Python 3.12 made the built-in `sum` add floats more exactly than 3.11 does. A range must not notice: the kept
+    tables are compared with what any supported Python makes of the kept records, to the last printed digit."""
+    groups = [[0.1] * 10]  # ten times 0.1 is 0.9999999999999999 added one by one, and 1.0 added exactly
+    assert summary.interval(groups) == (0.1, 0.1, 0.1)
+
+    def as_python_311_adds(values):
+        total = 0
+        for value in values:
+            total += value
+        return total
+
+    monkeypatch.setattr(summary, "sum", as_python_311_adds, raising=False)
+    assert summary.interval(groups) == (0.1, 0.1, 0.1)
+
+
 def test_the_kept_tables_are_the_tables_of_the_kept_records():
     """`results/summary.md` is what the report quotes: it must be what the records say."""
     records = run.read_records(RESULTS / "records.jsonl")

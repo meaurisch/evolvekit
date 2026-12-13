@@ -18,7 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from evolvekit.config import ScoreConfig
+from evolvekit.config import GateConfig, ScoreConfig
 from evolvekit.evaluate import balance, tradeoff
 from evolvekit.evaluate.balance import (
     BALANCE_FILE,
@@ -325,6 +325,26 @@ def test_nothing_without_full_data_beyond_a_limit_or_of_the_round_itself_is_on_t
         repeat = a_row("repeat", 2, full=values(90.0, 49.0), rejected=True, behaviour_twin_id=other)
         book = a_book(tmp_path / other)
         assert book.open_round(3, [*rows, repeat], noise=EXACT).front == ("s0", "a", "b", "repeat")
+
+
+def test_a_repeat_that_breaks_a_gate_of_the_config_is_off_the_front(tmp_path):
+    """A repeat is stopped before `evaluate.gates` is judged, so its row says nothing of a gate on a
+    measure of the config's own: the book judges its numbers against the gates itself (issue 108)."""
+    gate, far = GateConfig("missed", max=0), values(50.0, 100.0)
+    rows = the_rows() + [
+        a_row("gated", 2, full=far, gated="missed = 2 > 0", kpis={**far, "missed": 2.0}),
+        a_row("repeat", 2, full=far, rejected=True, behaviour_twin_id="gated", kpis={**far, "missed": 2.0}),
+        a_row("fine repeat", 2, full=values(90.0, 49.0), rejected=True, behaviour_twin_id="gated",
+              kpis={**values(90.0, 49.0), "missed": 0.0}),
+    ]
+    book = BalanceBook(tmp_path / "work" / BALANCE_FILE, TWO, 7, "full", gates=(gate,))
+    for stage, start in STARTS.items():
+        book.set_start(stage, start)
+    assert book.open_round(3, rows, noise=EXACT).front == ("s0", "a", "b", "fine repeat")
+    book.close_round(3, rows, noise=EXACT)
+    loaded = BalanceBook.load(book.path, TWO, 7, "full", gates=(gate,))  # the file does not keep the gates
+    assert loaded.gates == (gate,)
+    assert loaded.open_round(4, rows, noise=EXACT).front == ("s0", "a", "b", "fine repeat")
 
 
 def test_what_gives_up_too_much_is_off_the_front_the_ranges_the_reference_and_the_growth(tmp_path):

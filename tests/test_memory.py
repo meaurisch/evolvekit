@@ -12,6 +12,7 @@ from statistics import fmean
 
 import pytest
 import yaml
+from _strength import reps
 from test_app_results import finished_run
 
 from evolvekit.app.store import Home
@@ -144,20 +145,22 @@ def test_under_the_designs_rule_a_setting_that_does_nothing_would_be_shown_in_ab
 
 
 @pytest.mark.slow
+@pytest.mark.stats
 def test_a_setting_that_does_nothing_in_lineage_shaped_searches_is_shown_in_about_10_percent_after_three_studies():
     """Decision 16 on the product's path: three lineage-shaped null studies (`test_status.lineage_rows`,
     10 rounds of 8) read through `status._importance` and pooled by `memory._pooled`; 1000 seeded trials
     (random.Random(20261118)). Measured 10.0 % +- 0.95 (under the earlier moved-only reading 7.9 % +- 0.85);
-    asserts [7, 13.5] %."""
+    asserts [7, 13.5] %. The 1000 trials run under EVOLVEKIT_TEST_STRENGTH=full; the quick count is 450,
+    at which the band's near edge (3 points from 10 %) is still more than 2 SE (1.4 points) away."""
     from test_status import lineage_importance, lineage_rows
 
-    rng = random.Random(20261118)
+    rng, trials = random.Random(20261118), reps(1000, 450)
     shown = 0
-    for _ in range(1000):
+    for _ in range(trials):
         studies = [lineage_importance(lineage_rows(rng)) for _ in range(3)]
         shown += memory._pooled([(s["value"], s["n"], s["p"]) for s in studies])["importance"] is not None
-    rate = shown / 1000
-    print(f"null setting shown after three lineage studies (Fisher): {rate:.2%} +- {math.sqrt(rate * (1 - rate) / 1000):.2%}")
+    rate = shown / trials
+    print(f"null setting shown after three lineage studies (Fisher): {rate:.2%} +- {math.sqrt(rate * (1 - rate) / trials):.2%}")
     assert 0.07 <= rate <= 0.135
 
 

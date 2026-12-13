@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The cap and the provider, dark</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#A84400}a:hover{color:#1A1218}
+.ek{--page:#FDFBFC;--panel:#F5EEF2;--raised:#FFFFFF;--wash:#FBE4EE;--ink1:#1A1218;--ink2:#5E525A;--ink3:#73666E;--rule:#E2D7DD;--edge:#8C7F87;--accent:#FF8A3D;--aink:#A84400;--aline:#C65300;--band:#FFE8D9;--good:#1D6B40;--good-t:#E1F1E6;--warn:#7A5400;--warn-t:#FDF0CF;--crit:#B02A2A;--crit-t:#FBE6DF;--seg:#1A1218;--dot:#1A1218;--card:#FDFBFC;--cardline:#E2D7DD;--shadow:0 0 0 1.5px #1A1218,0 8px 24px rgba(26,18,24,.16);--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:100%;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums}
+.ek.dk{--page:#1A1219;--panel:#261B24;--raised:#2E212B;--wash:#45263A;--ink1:#F7EEF3;--ink2:#BFAEB9;--ink3:#A8969F;--rule:#3F2F3B;--edge:#86737F;--aink:#FF8A3D;--aline:#FF8A3D;--band:#4A2B22;--good:#7CD39C;--good-t:#1D3326;--warn:#F1C55A;--warn-t:#3A2D14;--crit:#FF8F80;--crit-t:#4A1F1C;--seg:#BFAEB9;--dot:#BFAEB9;--card:#261B24;--cardline:#261B24;--shadow:0 0 0 1.5px #F7EEF3,0 8px 24px rgba(0,0,0,.5)}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek h3,.ek p{margin:0}
+.ek button{font-family:inherit}
+.bar{display:flex;align-items:center;gap:28px;padding:14px 32px;border-bottom:1px solid var(--rule)}
+.logo{font:400 21px/24px var(--serif);margin-right:8px;color:var(--ink1)}
+.nav{font:600 15px/20px var(--sans);color:var(--ink2);text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+.nav.on{color:var(--ink1);border-color:var(--aline)}
+.sp{flex:1}
+.main{max-width:1280px;margin:0 auto;padding:24px 32px 48px;display:flex;flex-direction:column;gap:18px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.h1{font:400 32px/38px var(--serif);margin:2px 0}
+.h3{font:400 19px/24px var(--serif)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.mono{font-family:var(--mono);font-weight:500}
+.lnk{color:var(--aink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.links{display:flex;gap:18px;font-size:14px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 15px/20px var(--sans);min-height:44px;padding:0 18px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--ink1);color:var(--page)}
+.btn.s{min-height:36px;font-size:14px;padding:0 14px}
+.ib{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink2);font:400 13px/1 var(--serif);cursor:pointer;vertical-align:middle;padding:0;flex:none}
+.tag{display:inline-flex;align-items:center;gap:6px;font:700 12px/16px var(--sans);border:1.5px solid currentColor;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.pulse{width:12px;height:12px;border-radius:99px;background:var(--accent);box-shadow:0 0 0 5px var(--band);flex:none}
+.rstrip{background:var(--panel);border-radius:12px;padding:10px 12px 10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.dk .rstrip{background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule)}
+.vr{width:1px;align-self:stretch;background:var(--rule);margin:0 6px}
+.mid{font:400 24px/28px var(--serif);white-space:nowrap}
+.of{font:400 17px/22px var(--serif);color:var(--ink2)}
+.cstrip{background:var(--accent);color:#1A1218;border-radius:12px;padding:12px 16px 12px 14px;display:flex;align-items:center;gap:16px}
+.cstrip .kick{color:#1A1218}
+.cstrip .btn{border-color:#1A1218;color:#1A1218}.cstrip .btn.p{background:#1A1218;color:#FFFFFF}
+.vmark{width:32px;height:32px;border-radius:99px;background:#1A1218;display:grid;place-items:center;flex:none}
+.miv{position:relative;width:150px;height:26px;flex:none}
+.miv .ax{position:absolute;left:0;right:0;top:12px;height:2px;background:#1A1218;opacity:.4}
+.miv .rg{position:absolute;top:7px;height:12px;border-radius:3px;background:#1A1218}
+.miv .z{position:absolute;top:1px;height:24px;width:2px;background:#1A1218}
+.miv .est{position:absolute;top:13px;width:12px;height:12px;border-radius:99px;background:#FFF;border:2.5px solid #1A1218;transform:translate(-50%,-50%)}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--rule);align-items:flex-end}
+.tab{font:600 15px/20px var(--sans);color:var(--ink2);padding:12px 0 10px;border:0;border-bottom:3px solid transparent;background:none;cursor:pointer;display:inline-flex;gap:6px;align-items:baseline;white-space:nowrap;flex:none}
+.tab.on{color:var(--ink1);border-bottom-color:var(--aline)}
+.tab small{font:500 12px/16px var(--mono);color:var(--ink3)}
+.tab.res{color:var(--ink3)}
+.tab em{font-style:normal;font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px dashed var(--edge);border-radius:99px;padding:1px 6px}
+.card{background:var(--card);border:1px solid var(--cardline);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.chead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.meter{height:6px;border-radius:99px;background:var(--rule);position:relative;overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--ink1);border-radius:99px}
+.meter i.a{background:var(--accent)}
+.kv{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.bnum{font:400 28px/32px var(--serif)}
+.seg{display:inline-flex;border:1.5px solid var(--edge);border-radius:999px;overflow:hidden;flex-wrap:nowrap}
+.seg button{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);min-height:38px;padding:0 13px;border:0;border-left:1px solid var(--rule);background:transparent;color:var(--ink1);white-space:nowrap}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink1);color:var(--page)}
+.seg b{font:500 12px/16px var(--mono);color:inherit;opacity:.8}
+.chip{display:inline-flex;align-items:center;gap:8px;font:600 13px/18px var(--sans);min-height:36px;padding:0 13px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink1);white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--ink1);color:var(--page);border-color:var(--ink1)}
+.chip b{font:500 12px/16px var(--mono)}
+.g{display:inline-block;width:10px;height:10px;border-radius:99px;flex:none}
+.g.full{background:var(--ink1)}
+.g.quick{border:1.5px solid var(--ink2)}
+.g.run{border:2px solid var(--ink2);border-right-color:transparent}
+.g.failed{background:var(--crit);border-radius:2px;transform:rotate(45deg);width:9px;height:9px}
+.g.out{border:1.5px dashed var(--warn);border-radius:2px}
+.st{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font:700 12px/18px var(--sans);padding:1px 9px;border-radius:99px;white-space:nowrap}
+.tw{overflow-x:auto}
+table.pt{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;font:400 14px/20px var(--sans)}
+.pt th{font:700 11px/14px var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);text-align:left;padding:8px 8px;border-bottom:1.5px solid var(--edge);vertical-align:bottom}
+.pt th .td{display:block;font:500 11px/14px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink3);margin-top:3px}
+.pt td{padding:10px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+.pt .n{font-family:var(--mono);font-size:13px}
+.chg{display:flex;flex-wrap:wrap;gap:4px}
+.chg span{font:400 12px/16px var(--mono);background:var(--band);border-radius:4px;padding:3px 7px;box-shadow:inset 0 -2px 0 var(--aline);white-space:nowrap;color:var(--ink1)}
+.chg b{font-weight:600}
+.chg s{text-decoration:none;color:var(--ink3)}
+.none{color:var(--ink3);font:500 14px/20px var(--mono)}
+.why{font:400 13px/18px var(--sans);color:var(--ink1);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0}
+.fig{font:600 13px/18px var(--mono)}
+.good{color:var(--good)}.bad{color:var(--crit)}
+.rsn{font:400 12px/16px var(--sans);color:var(--ink2)}
+.sa{font:600 12px/16px var(--sans);color:var(--aink);text-decoration:underline;text-underline-offset:2px;display:inline-block;margin-top:4px}
+.prov{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;font:400 13px/18px var(--sans);border-top:1px solid var(--rule);padding-top:8px}
+.prov .h{font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
+.prov .v{font:500 13px/18px var(--mono);text-align:right;white-space:nowrap}
+.line{display:flex;align-items:baseline;gap:8px;font:400 14px/20px var(--sans);color:var(--ink1)}
+.line b{font:600 13px/20px var(--mono);min-width:14px}
+body{background:#1A1219}
+.main{gap:14px;padding:32px 32px 48px}
+.cap{display:flex;align-items:baseline;gap:10px}
+.capn{font:400 19px/24px var(--serif)}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;align-items:start}
+.col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.card.w{background:var(--warn-t);border-color:var(--warn-t)}
+.card.w .meter i{background:var(--warn)}
+.tip{background:var(--raised);box-shadow:var(--shadow);border-radius:8px;padding:10px 12px;font:400 13px/18px var(--sans);color:var(--ink1);position:relative;margin-top:6px}
+.tip:before{content:"";position:absolute;top:-6px;left:var(--tx,40px);width:10px;height:10px;background:var(--raised);transform:rotate(45deg)}
+</style>
+</helmet>
+<div class="ek dk">
+<main class="main">
+<div><div class="kick">Study · Tours with help from a model · the AI tab, right column</div><h1 class="h1">The cap and the provider</h1><div class="sm">One card, four states. The bar is the cap set in Set up; it is not a goal.</div></div>
+<div class="grid4" style="margin-top:12px">
+<div class="col"><div class="cap"><span class="capn">a · Room left</span></div><span class="sm">Running, round 5 of 14.</span><section class="card"><div class="chead"><h2 class="h3">Used so far</h2></div>
+<div class="kv"><span class="bnum">$0.58</span><span class="sm">of $1.50</span></div>
+<div class="meter" aria-hidden="true"><i style="width:38.7%"></i></div>
+<div class="prov"><span class="h">Provider · model</span><span class="h" style="text-align:right">Requests</span><span class="h" style="text-align:right">Tokens</span>
+<span>OpenRouter · claude-sonnet-5</span><span class="v">20</span><span class="v">58,300</span><span></span><span></span><span class="v" style="color:var(--ink1)">$0.58</span></div>
+<div class="xs" style="display:flex;gap:8px;align-items:center">At the cap the search stops after its round and the final check follows. <button class="ib" aria-label="About the cap">i</button></div></section></div>
+<div class="col"><div class="cap"><span class="capn">b · Near the cap</span></div><span class="sm">Above 85 % of the cap.</span><section class="card w"><div class="chead"><h2 class="h3" style="color:var(--warn)">Used so far</h2><span class="tag" style="color:var(--warn)">Near the cap</span></div>
+<div class="kv"><span class="bnum">$1.31</span><span class="sm">of $1.50</span></div>
+<div class="meter" aria-hidden="true" style="background:var(--rule)"><i style="width:87.3%"></i></div>
+<div class="prov"><span class="h">Provider · model</span><span class="h" style="text-align:right">Requests</span><span class="h" style="text-align:right">Tokens</span>
+<span>OpenRouter · claude-sonnet-5</span><span class="v">45</span><span class="v">131,200</span><span></span><span></span><span class="v" style="color:var(--ink1)">$1.31</span></div>
+<p class="sm" style="color:var(--ink1)">When it is reached the search stops after its round. The final check still runs.</p></section></div>
+<div class="col"><div class="cap"><span class="capn">c · Cap reached</span></div><span class="sm">Finished early; the card loses “so far”.</span><section class="card"><div class="chead"><h2 class="h3">Used</h2><span class="xs">finished</span></div>
+<div class="kv"><span class="bnum">$1.49</span><span class="sm">of $1.50 · reached in round 9</span></div>
+<div class="meter" aria-hidden="true"><i style="width:99.3%"></i></div>
+<div class="prov"><span class="h">Provider · model</span><span class="h" style="text-align:right">Requests</span><span class="h" style="text-align:right">Tokens</span>
+<span>OpenRouter · claude-sonnet-5</span><span class="v">51</span><span class="v">148,900</span><span></span><span></span><span class="v" style="color:var(--ink1)">$1.49</span></div>
+<p class="sm" style="color:var(--ink1)">The search stopped after round 9 of 14. The final check followed.</p></section></div>
+<div class="col"><div class="cap"><span class="capn">d · Counts requests</span></div><span class="sm">A provider that bills by request.</span><section class="card"><div class="chead"><h2 class="h3">Used so far</h2></div>
+<div class="kv"><span class="bnum">14</span><span class="sm">Copilot requests</span></div>
+<div class="prov"><span class="h">Provider · model</span><span class="h" style="text-align:right">Requests</span><span class="h" style="text-align:right">Tokens</span>
+<span>GitHub Copilot · gpt-5</span><span class="v">14</span><span class="v" style="display:inline-flex;gap:6px;align-items:center;justify-content:flex-end"><button class="ib" aria-label="Why about" style="width:20px;height:20px;font-size:11px">i</button>about 61,000</span></div>
+<div class="tip" style="--tx:calc(100% - 120px)">This provider did not report tokens for every request; the rest are estimated from the text.</div>
+<p class="sm" style="color:var(--ink1)">This provider counts requests against your plan, not money. The AI stops at 1,000,000 tokens.</p></section></div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":640}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

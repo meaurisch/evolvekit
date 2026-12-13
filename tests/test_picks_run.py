@@ -334,6 +334,7 @@ def test_a_study_that_waited_for_its_pick_has_its_second_read(root, world):
     assert picks.entries(root)[0]["reads"] == 2
 
 
+@pytest.mark.serial
 def test_a_continuation_between_two_picks_keeps_the_count_and_the_answer(root, world, monkeypatch):
     one, two = points(root)[:2]
     started(world, USE)

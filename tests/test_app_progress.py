@@ -516,6 +516,41 @@ def test_a_second_read_of_the_same_check_goes_on_in_its_segment(scene):
     assert scene.status(40)["time"]["now_s"] == (29 + 7 + 3) * 60, "one process, one check, read twice"
 
 
+def picked(scene: Scene, n: int, begin: float, **check) -> None:
+    """The check of the run's pick `n` from minute `begin`, in its own folder (`confirm/pick-<n>/`)."""
+    scene.final = scene.run_dir / "confirm" / f"pick-{n}"
+    scene.job(check={"seeds": 3, "label": f"pick-{n}", "pick": n})
+    scene.check(begin=begin, session=f"p{n}", pid=n, **check)
+
+
+def test_the_checks_of_two_picks_are_all_on_the_strip_and_the_timeline(scene):
+    """A run that trades measures takes its search and the checks of all its picks (decision 16, as the report's
+    `verdict.traded_elapsed`): the second pick's check does not take the first one's seconds away (issue 109)."""
+    trading(scene, "wait")
+    scene.more([{"type": "run_finished", "ts": at(29)}])
+    picked(scene, 1, 30, done=6, ends="run_finished")  # 30 to 37
+    scene.job(phase="done", finished_at=at(37), search={"generations": 1})
+    one = scene.status(38)
+    assert one["time"]["now_s"] == one["timeline"][-1]["end_s"] == (29 + 7) * 60
+    scene.job(phase="check")
+    picked(scene, 2, 50, done=4)  # from 50, at work
+    scene.beat(55.5, scene.final)
+    going = scene.status(55.5)
+    assert going["time"]["now_s"] == (29 + 7 + 5.5) * 60, "the first pick's check stays counted while the second runs"
+    check = going["timeline"][-1]
+    assert check["state"] == "running" and check["start_s"] == 29 * 60 and check["end_s"] > going["time"]["now_s"]
+    assert (check["runs_done"], check["runs_planned"]) == (4, 6), "the runs are those of the check at work"
+    add(scene.final / "events.jsonl", [*run_of("baseline", "full", "county-50", 90, 56, seed=1003),
+                                       *run_of(cid_of(3), "full", "county-50", 90, 57, seed=1003),
+                                       {"type": "run_finished", "ts": at(58)}])
+    scene.session("p2", scene.final, 2)
+    scene.job(phase="done", finished_at=at(58))
+    both = scene.status(60)
+    assert both["time"]["now_s"] == (29 + 7 + 8) * 60, "the search, then both checks"
+    assert both["timeline"][-1]["end_s"] == both["ran"]["used_s"] == both["time"]["now_s"]
+    assert both["timeline"][-1]["state"] == "done" and both["ran"]["used"] == "44 min"
+
+
 def test_a_check_a_person_stops_is_not_gone_before_its_job_says_so(scene):
     """The check says that it was interrupted, then puts its trees back; the job still says `check`."""
     checking(scene)

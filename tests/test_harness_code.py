@@ -204,6 +204,7 @@ def test_check_code_open_counts_tracked_files(tmp_path):
     assert opened.ok and opened.message.startswith("code.open matches 6 file(s): solver.py, data/a-40.json")
 
 
+@pytest.mark.serial
 def test_check_warns_one_at_a_time_with_build(tmp_path):
     # Decision 38: "one combination at a time" is a passing line, so the check still ends at exit 0.
     before = _worktrees()
@@ -293,6 +294,7 @@ def test_point_code_repo_rewrites_one_line(tmp_path):
     assert load_harness(target).code.repo == ".."
 
 
+@pytest.mark.serial
 def test_demo_tour_loads_with_code(tmp_path):
     before = (_worktrees(), _status())
     checks = _code_checks(load_harness(DEMO), str(SOLVER), tmp_path / "scratch")

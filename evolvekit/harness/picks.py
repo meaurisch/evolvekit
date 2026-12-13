@@ -841,10 +841,30 @@ def counting(root: Path, cases: Sequence[Mapping[str, Any]], *, read: Sequence[d
     return [entry for entry in (entries(root) if read is None else read) if _counts(entry, cases)]
 
 
+def _run_started(run_dir: Path) -> str | None:
+    """When the run in `run_dir` first started, as its `job.json` keeps it through every resume and continuation:
+    what tells it from a run made later under the same id. None when it does not say."""
+    from evolvekit.harness.execute import read_job
+
+    moment = (read_job(run_dir) or {}).get("started_at")
+    return moment if isinstance(moment, str) and moment else None
+
+
+def _of_its_run(root: Path, entry: Mapping[str, Any]) -> bool:
+    """Whether the run the pick was declared in is still there: its folder, and in it the run that started when
+    the pick says (`run_started`), not one made under its id after that run was deleted. A pick from before
+    picks said so, and a run whose `job.json` does not say when it started, go by the folder alone."""
+    run_dir = Path(root) / "runs" / entry["run"]
+    if not run_dir.is_dir():
+        return False
+    declared_in, there = entry.get("run_started"), _run_started(run_dir)
+    return declared_in is None or there is None or declared_in == there
+
+
 def _unfinished(root: Path, found: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
-    """The first of `found` that is not done, of a run whose folder is still there: the others cannot be finished."""
-    return next((entry for entry in found
-                 if entry["state"] != "done" and (Path(root) / "runs" / entry["run"]).is_dir()), None)
+    """The first of `found` that is not done, of a run that is still there (`_of_its_run`): the others cannot be
+    finished."""
+    return next((entry for entry in found if entry["state"] != "done" and _of_its_run(root, entry)), None)
 
 
 def unfinished(root: Path, *, run: str | None = None, cases: Sequence[Mapping[str, Any]] | None = None,
@@ -900,6 +920,10 @@ def answer(root: Path, run: str, *, read: Sequence[dict[str, Any]] | None = None
 
 _HELD: dict[Path, str] = {}
 """The locks this process holds, each with what its file says."""
+
+_LEFT: dict[Path, str] = {}
+"""The locks this process let go of and could not delete (`_let_go`), each with what its file says: its own
+leftovers, which it takes again (`_take`)."""
 
 GOING = "another check of this study is going"
 
@@ -973,9 +997,22 @@ BEING_MADE_S = 5.0
 """A lock without content younger than this is being written by its maker."""
 
 
+def _left_behind(path: Path) -> str | None:
+    """What the lock at `path` says when it is one this process let go of and could not delete, and still is
+    that one: then it is this process's to take again. Asked once: whoever asks next finds it held."""
+    text = _LEFT.pop(path, None)
+    try:
+        return text if text is not None and path.read_text(encoding="utf-8") == text else None
+    except (OSError, ValueError):
+        return None
+
+
 def _take(path: Path) -> str:
     if _holds(path):
         raise PickRefused(GOING)  # this process holds it, whatever its clock says of its age
+    left = _left_behind(path)
+    if left is not None:
+        return left  # its own, with nobody in it: held again as it is, and let go of at the end as any other
     text = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "started": _now(), "token": uuid.uuid4().hex})
     if not _made(path, text):
         try:
@@ -1005,7 +1042,9 @@ def _holds(path: Path) -> bool:
 
 
 def _let_go(path: Path) -> None:
-    """Remove this process's lock, and no other."""
+    """Remove this process's lock, and no other. One that cannot be deleted (Windows: another program, a virus
+    scanner, holds the file all the while) stays, with this process in it: it is remembered as left behind
+    (`_LEFT`), so that this process is not shut out by its own lock until it ends."""
     for attempt in range(REPLACE_ATTEMPTS):
         try:
             if _holds(path):
@@ -1014,6 +1053,8 @@ def _let_go(path: Path) -> None:
         except PermissionError:  # somebody is reading it
             if attempt < REPLACE_ATTEMPTS - 1:
                 time.sleep(REPLACE_PAUSE_S)
+    else:
+        _LEFT[path] = _HELD[path]
     _HELD.pop(path, None)
 
 
@@ -1093,7 +1134,8 @@ def draft(root: Path, run_dir: Path, plan: PickPlan, *, by: str) -> dict[str, An
                           "used is not known")
     now = _now()
     entry = {
-        "n": n, "ordinal": 1 + len(before), "run": run_dir.name, "id": plan.id, "settings": plan.settings, "by": by,
+        "n": n, "ordinal": 1 + len(before), "run": run_dir.name, "run_started": _run_started(run_dir), "id": plan.id,
+        "settings": plan.settings, "by": by,
         "goal": plan.goal, "roles": {m.kpi: plan.roles[m.kpi].to_json() for m in plan.measures}, "judged": plan.judged(),
         "level": 1 - pick_alpha(len(family(before) or plan.measures), _different(plan.cases)), "fixed_at": now,
         "label": label, "comparison": comparison.relative_to(root).as_posix(), "reread_of": reread, "cases": plan.cases,

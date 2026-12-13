@@ -17,8 +17,12 @@ continued after days shows no week. The final check's seconds follow the
 search's: those of *this* check, every session since it began -- a stopped or
 dead one that was resumed, and the second read of the same process -- and none
 of an earlier check that had its answer or that more search followed
-(`last_check`). A run whose process died, or that was resumed and has not
-written an event yet, is counted up to its last event.
+(`last_check`). The check of a pick has its own folder: a run that trades
+measures counts the checks of its other picks before this one, each whole
+(decision 16, as the report's `verdict.traded_elapsed`), so the strip, the
+timeline's one check segment and the report say the same time. A run whose
+process died, or that was resumed and has not written an event yet, is counted
+up to its last event.
 
 **`eta`** is the run's one end time (`end_of`), the final check counted, and how sure it is (a study that trades
 measures plans no check after its search but the search's own first pick's: `_Now.plans_check`). `time.left_s`,
@@ -285,7 +289,7 @@ class _Now:
         # The status document counts to now as long as the lock is held; the events of a session before that are over.
         elapsed = _num(self.search.get("elapsed_s")) if self.searching and not self.stale else None
         self.search_s = 0.0 if self.bakeoff else self.reading.active_s if elapsed is None else elapsed
-        self.now_s = self.search_s + (self._check_s() if self.checked else 0.0)
+        self.now_s = self.search_s + (self._other_picks_s(final) + self._check_s() if self.checked else 0.0)
         self.note = self._note()
 
     @cached_property
@@ -323,6 +327,15 @@ class _Now:
 
     def _this_check(self) -> list[tries.Span]:
         return last_check(self.reading, self.check, stale=self.stale)
+
+    def _other_picks_s(self, this: Path) -> float:
+        """The active seconds of the checks of the run's other picks, when `this` is a pick's check: each has its
+        own folder (`confirm/pick-<n>/`), and all of them are the run's time (decision 16)."""
+        if not this.name.startswith("pick-"):
+            return 0.0
+        others = [folder for folder in sorted(this.parent.glob("pick-*"))
+                  if folder != this and (folder / "events.jsonl").is_file()]
+        return sum((_try(lambda: tries.reading_of(folder)) or tries.Reading()).active_s for folder in others)
 
     def _check_s(self) -> float:
         spans = self._this_check()

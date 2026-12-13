@@ -433,6 +433,7 @@ def test_held_out_instances_are_scored_apart_and_against_their_own_baseline(tmp_
 # -- workers ---------------------------------------------------------------
 
 
+@pytest.mark.serial
 @pytest.mark.slow
 def test_workers_run_side_by_side_but_never_more_than_asked_for(tmp_path):
     specs = {f"s{i}": {"scale": 100, "sleep": 0.8} for i in range(6)}
@@ -478,6 +479,7 @@ def test_each_worker_is_pinned_to_a_cpu_of_its_own(tmp_path):
     assert len(masks) == 4 and set(masks) == {1, 2}, "one logical CPU per run: CPU 0 or CPU 1, never both"
 
 
+@pytest.mark.serial
 def test_a_run_can_be_called_off(tmp_path):
     cancel = threading.Event()
     threading.Timer(0.5, cancel.set).start()

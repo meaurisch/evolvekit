@@ -898,24 +898,52 @@ PICK_CLAIM = "picks.launching"
 LAUNCHING = "another check of this study is being started; wait for it (evolvekit study wait {study})"
 
 
+def _stale_claim_taken(path: Path, text: str) -> bool:
+    """Take away the claim at `path` that said `text` and was found stale, as `picks._reclaim` takes a lock: it
+    is moved aside and looked at again. False when it is not that one any more: another session took the stale
+    one first, and what was moved is its new claim, which is put back (never over a newer one)."""
+    aside = path.with_name(f"{PICK_CLAIM}.{uuid.uuid4().hex}")
+    try:
+        os.rename(path, aside)
+    except OSError:
+        return False  # taken away meanwhile
+    try:
+        if aside.read_text(encoding="utf-8") == text:
+            return True
+        try:
+            os.link(aside, path)
+        except FileExistsError:
+            pass
+        except OSError:  # a file system without links
+            if not path.exists():
+                os.rename(aside, path)
+        return False
+    except OSError:
+        return False
+    finally:
+        aside.unlink(missing_ok=True)
+
+
 @contextmanager
 def _pick_claim(root: Path) -> Iterator[None]:
     """The study's claim on the launch of a pick (`PICK_CLAIM`); refused (409) while another session holds
-    it. One left by a session that died is taken over once it is older than `LAUNCH_SLACK_S`."""
+    it. One left by a session that died is taken over once it is older than `LAUNCH_SLACK_S`: of two sessions
+    that find it so at once, one takes it over and the other is refused (`_stale_claim_taken`)."""
     path = root / PICK_CLAIM
+    mine = json.dumps({"pid": os.getpid(), "at": _now().isoformat(timespec="seconds"), "token": uuid.uuid4().hex})
     for _attempt in range(2):
         try:
             with open(path, "x", encoding="utf-8") as out:
-                out.write(json.dumps({"pid": os.getpid(), "at": _now().isoformat(timespec="seconds")}))
+                out.write(mine)
             break
         except FileExistsError:
             try:
+                found = path.read_text(encoding="utf-8")
                 age = _now().timestamp() - path.stat().st_mtime
-            except OSError:
+            except (OSError, ValueError):
                 continue  # let go of meanwhile: try once more
-            if age < LAUNCH_SLACK_S:
+            if age < LAUNCH_SLACK_S or not _stale_claim_taken(path, found):
                 raise AppError(LAUNCHING.format(study=root.name), 409) from None
-            path.unlink(missing_ok=True)
     else:
         raise AppError(LAUNCHING.format(study=root.name), 409)
     try:
@@ -2096,9 +2124,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     seed, best = _seed_and_best(run_dir, document)
     picked = verdict_doc.pick_state(root, run_dir, study, job, _what(study)) if study.trades else None
     # The standing pick is `job.json`'s (`final.pick`, with its comparison), whether or not picks.json can be read.
-    final_of = job.get("final") or {}
-    picked_id = (str(final_of.get("candidate") or "") if final_of.get("pick") is not None and final_of.get("comparison")
-                 and (run_dir / str(final_of["comparison"])).is_file() else "")
+    picked_id = _standing_pick_id(run_dir, job)
     if goal.get("tradeoff"):
         # The first at equal weights is nobody's answer: of a trade-off the best is its standing pick, else none.
         best = next((r for r in _rows(run_dir) if picked_id and str(r.get("id")) == picked_id), None)
@@ -2276,6 +2302,15 @@ def _chosen(study: Study) -> None:
         raise AppError(NOT_CHOSEN, 409)
 
 
+def _standing_pick_id(run_dir: Path, job: dict[str, Any]) -> str:
+    """The combination of the run's standing pick as `job.json` has it (`final.pick`, with its comparison there);
+    "" without one. It is what the page shows and offers, whether or not picks.json can be read."""
+    final = job.get("final") or {}
+    if final.get("pick") is None or not final.get("comparison") or not (run_dir / str(final["comparison"])).is_file():
+        return ""
+    return str(final.get("candidate") or "")
+
+
 def _best_values(root: Path, run_dir: Path, document_of: DocumentOf) -> dict[str, Any]:
     from evolvekit.harness import picks
 
@@ -2283,6 +2318,12 @@ def _best_values(root: Path, run_dir: Path, document_of: DocumentOf) -> dict[str
     standing = picks.answer(root, run_dir.name) if study.trades else None
     if standing is not None:  # a trade-off: the settings of its standing pick (decision 17)
         return dict(standing["settings"])
+    if study.trades:
+        # picks.json is missing or cannot be read: the pick `job.json` holds, which the page offers the file of.
+        picked_id = _standing_pick_id(run_dir, phase(run_dir))
+        row = next((r for r in _rows(run_dir) if picked_id and str(r.get("id")) == picked_id), None)
+        if row is not None and isinstance(row.get("params"), dict):
+            return dict(row["params"])
     _chosen(study)
     document = document_of(run_dir) if (run_dir / "events.jsonl").exists() else {}
     _, best = _seed_and_best(run_dir, document)

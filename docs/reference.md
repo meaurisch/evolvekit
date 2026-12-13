@@ -42,6 +42,9 @@ starts climbing again.
 python tasks.py test          # the offline tests except the slow ones
 python tasks.py lint          # ruff, mistake-only rules (F, E9)
 python tasks.py check         # lint, then every test; the CI gate
+python tasks.py check fast    # lint and the tests `test` runs: one half of the gate
+python tasks.py check slow    # the slow tests: the other half (CI runs both side by side)
+python tasks.py stats         # the statistical simulations at full strength (weekly in CI)
 python tasks.py dist          # Windows: the app's zip and pyvrp-1.0.0.zip beside it (packaging/README.md)
 
 python -m evolvekit init my-problem/                     # scaffold a config
@@ -3288,7 +3291,9 @@ before a point is picked. Nothing is spent or written.
   second and third picks are read once.
 
 - **Fixed before the first held-back case runs**: `n` (of every entry), `ordinal`
-  (the pick's place among those that count, "pick 1 of 3"), `run`, `id`,
+  (the pick's place among those that count, "pick 1 of 3"), `run`, `run_started`
+  (when that run first started: a run made later under the id of a deleted one is
+  another run, and does not take over its unfinished pick), `id`,
   `settings`, `by` (`person`, `bend` or `levels`), `goal` (the file name of the
   trade-off document), `roles` (one per measure of the goal), `judged` (as the
   comparison has them), `level`, `fixed_at`, `label` (`pick-<n>`), `comparison`

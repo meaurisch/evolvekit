@@ -299,7 +299,8 @@ class Cascade:
         score = config.evaluate.score
         if score.measures:
             self.book = BalanceBook.load(
-                self.work_dir / BALANCE_FILE, measures_of(score), config.search.seed, config.final_stage.id
+                self.work_dir / BALANCE_FILE, measures_of(score), config.search.seed, config.final_stage.id,
+                gates=config.evaluate.gates,
             )
         self.noise.book = self.book
         self._limits_unread: set[str] = set()

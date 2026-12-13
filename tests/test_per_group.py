@@ -25,6 +25,7 @@ from evolvekit.harness.manifest import load_harness
 from evolvekit.harness.plan import Plan
 from evolvekit.harness.study import Budget, CodeVary, load_study, save_study, study_problems
 from evolvekit.stopping import STOP_REQUEST
+from _strength import full_only
 from test_app_results import document_of, finished_run
 from test_groups import fake_tables, study_with_cases
 
@@ -706,11 +707,14 @@ def test_three_null_kinds_of_case_family_wise_false_use_fast_guard_after_each_gr
 
 
 @pytest.mark.slow
+@pytest.mark.stats
+@full_only
 @pytest.mark.parametrize("cases", [2, 4])
 def test_three_null_kinds_of_case_say_use_family_wise_in_under_one_in_ten_two_standard_errors_clear(
         cases, capsys):
     """The same on 8000 seeded studies, so that 10 % is more than two standard errors above the
-    measured family-wise rate."""
+    measured family-wise rate. Full strength only (EVOLVEKIT_TEST_STRENGTH=full): at about 8.8 % that
+    needs several thousand studies; the quick gate runs the fast guard above."""
     studies = 8000
     alone, rate, se = _family_wise_null_use(cases, studies)
     with capsys.disabled():

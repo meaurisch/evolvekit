@@ -359,6 +359,7 @@ print(json.dumps(out))
 """
 
 
+@pytest.mark.serial
 @needs_pyvrp
 def test_a_search_that_does_not_come_back_is_stopped_with_its_best_plan(tmp_path):
     child = str(HARNESS / "kit" / "child.py")
@@ -434,7 +435,9 @@ def _study(tmp_path: Path, template: str, time_limit: float) -> Path:
     study.training = ["cases/city-60.json"]
     study.test = ["cases/towns-80.json"]
     study.limits.time_per_case_s = time_limit
-    study.budget.hours = 0.1
+    # The final check takes up to 15 % of the hours in seeds: at 0.1 h that was 6 to 8 seeds (a minute of
+    # solving); at 0.04 h it is the 3 or 4 a check always has, and the two rounds still fit many times over.
+    study.budget.hours = 0.04
     study.plan = {"auto": False, "children": 2, "generations": 2}
     save_study(study, folder)
     return folder
@@ -444,6 +447,7 @@ def _rows(run_dir: Path) -> list[dict]:
     return [json.loads(line) for line in (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+@pytest.mark.serial
 @needs_pyvrp
 @pytest.mark.slow
 def test_a_settings_study_runs_end_to_end(tmp_path):
@@ -456,6 +460,7 @@ def test_a_settings_study_runs_end_to_end(tmp_path):
     assert set(config["problem"]["parameters"]) == RECOMMENDED
 
 
+@pytest.mark.serial
 @needs_pyvrp
 @pytest.mark.slow
 def test_a_lever_study_runs_end_to_end(tmp_path):
