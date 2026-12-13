@@ -232,11 +232,17 @@ def _read_closed(raw: dict[str, Any]) -> _Closed:
 class BalanceBook:
     """The balances of a run, round by round (see the module)."""
 
-    def __init__(self, path: Path, measures: Iterable[Measure], seed: int, final: str) -> None:
+    def __init__(
+        self, path: Path, measures: Iterable[Measure], seed: int, final: str, *, gates: Iterable[Any] = ()
+    ) -> None:
         self.path = Path(path)
         self.measures = tuple(measures)
         self.seed = seed
         self.final = final
+        self.gates = tuple(gates)
+        """The config's `evaluate.gates`, which no row of a twin was judged
+        against (`tradeoff.over_limit`). Not in the file: a reader of it has
+        none, and reads the fronts the search wrote."""
         self.current: Balance | None = None
         """The balance of the round; None before round 1, when every score is 0."""
         self.view: Balance | None = None
@@ -251,15 +257,17 @@ class BalanceBook:
         self._measured: dict[str, Mapping[str, Mapping[str, float]]] = {}
 
     @classmethod
-    def load(cls, path: Path, measures: Iterable[Measure], seed: int, final: str) -> "BalanceBook":
+    def load(
+        cls, path: Path, measures: Iterable[Measure], seed: int, final: str, *, gates: Iterable[Any] = ()
+    ) -> "BalanceBook":
         """The book kept at `path`; empty when there is none, when any of it
         is not as it is written, or when it is of other measures or another
         final stage. An `OSError` when there is one that cannot be read."""
-        book = cls(path, measures, seed, final)
+        book = cls(path, measures, seed, final, gates=gates)
         kept = cls._read(book.path)
         if kept is None or kept.final != final or kept._names() != book._names():
             return book
-        kept.measures, kept.seed = book.measures, seed
+        kept.measures, kept.seed, kept.gates = book.measures, seed, book.gates
         return kept
 
     @classmethod
@@ -568,7 +576,7 @@ class BalanceBook:
             runs = each.runs if first is None else min(each.runs, _Standing(first, {}).runs)
             if runs not in margins:
                 margins[runs] = self._margins(spread, runs)
-            if not breaks_limit(row, self.final, self.measures, start, start.values, gain, margins[runs]):
+            if not breaks_limit(row, self.final, self.measures, start, start.values, gain, margins[runs], gates=self.gates):
                 found[i] = each
         return found
 
