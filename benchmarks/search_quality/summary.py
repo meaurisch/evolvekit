@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import random
 from collections import defaultdict
+from math import fsum
 from statistics import fmean
 from typing import Any, Callable, Iterable
 
@@ -54,7 +55,8 @@ def interval(groups: list[list[float]], *, seed: int = 0) -> tuple[float, float,
     for _ in range(RESAMPLES):
         total = 0.0
         for group in groups:
-            total += sum(rng.choices(group, k=len(group)))
+            # fsum, not sum: the built-in adds floats differently from Python 3.12 on, and a bound can print differently
+            total += fsum(rng.choices(group, k=len(group)))
         means.append(total / len(values))
     means.sort()
     return fmean(values), means[int(0.025 * RESAMPLES)], means[int(0.975 * RESAMPLES) - 1]
