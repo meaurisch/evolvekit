@@ -116,10 +116,11 @@ def test_a_slow_last_round_keeps_another_from_starting():
 
 
 def test_a_search_that_settles_may_end_sooner(scene):
-    """9 planned: 3 rounds in a row without a gain end it. Two are without one, so it ends after 1 to 6 more."""
+    """9 planned, and the first round gained: 5 rounds in a row without a gain end it (half, not a third: the
+    search has found something). Two are without one, so it ends after 3 to 6 more."""
     now = searched(scene, [600.0] * 3, generations=9, rounds=9, gains=1)
     eta = eta_at(scene, now)
-    first, last = now + 600 + 300, now + 6 * 600 + 300
+    first, last = now + 3 * 600 + 300, now + 6 * 600 + 300
     assert eta["from_s"] <= first and eta["to_s"] >= last and first < eta["at_s"] < last
     by_hand = searched(scene, [600.0] * 3, generations=9, rounds=9, gains=1, adjusted=["rounds"])
     assert eta_at(scene, by_hand)["at_s"] == last, "a person set the rounds: nothing ends them early"
@@ -180,10 +181,10 @@ def test_a_campaigns_window_ends_it_first(scene, monkeypatch):
 
 
 def test_a_window_the_search_may_still_reach_bounds_the_range(scene, monkeypatch):
-    """1 to 6 more rounds, 4 counted on: a window that ends in the fifth ends the late ones."""
+    """3 to 6 more rounds, 5 counted on: a window that ends with the fifth ends the late one."""
     now = searched(scene, [600.0] * 3, generations=9, rounds=9, gains=1)
     free = eta_at(scene, now)
-    monkeypatch.setattr(scheduler, "window_left_s", lambda *a, **k: 2700.0)
+    monkeypatch.setattr(scheduler, "window_left_s", lambda *a, **k: 3000.0)
     bound = eta_at(scene, now)
     assert bound["basis"] == "rounds" and bound["at_s"] == free["at_s"] and bound["spread_s"] < free["spread_s"]
 
