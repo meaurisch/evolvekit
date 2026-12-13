@@ -103,7 +103,8 @@ from evolvekit.evaluate import cache as eval_cache, fanout, stages as eval_stage
 from evolvekit.evaluate.types import StageOutcome  # noqa: E402
 from evolvekit.events import HEARTBEAT_INTERVAL_S, EventLog, Heartbeat, _jsonable  # noqa: E402
 from evolvekit.harness import execute, groups as kinds  # noqa: E402
-from evolvekit.harness.compile import CONFIG, GROUP_UP, UP, write_run  # noqa: E402
+from evolvekit.harness.compile import CONFIG, GROUP_UP, UP  # noqa: E402
+from evolvekit.harness.compile import write_run as _write_run  # noqa: E402
 from evolvekit.harness.library import copy_harness, create_study  # noqa: E402
 from evolvekit.harness.manifest import load_harness  # noqa: E402
 from evolvekit.harness.plan import Measured, Plan, converged, make_plan, replan, round_records  # noqa: E402
@@ -250,6 +251,18 @@ class World:
     @staticmethod
     def _first(stage: Any) -> str:
         return str(stage.instance_names()[0])
+
+
+def write_run(*args: Any, **kwargs: Any) -> Path:
+    """The app's `write_run`, without the spread at the start of the search (`search.spread_rounds`).
+
+    The studies made here are what the pages' tests count in: rounds, combinations, hours. They keep the
+    search they were written with; the spread has its own tests (`test_spread_rounds`) and the benchmark."""
+    run_dir = _write_run(*args, **kwargs)
+    config = yaml.safe_load((run_dir / CONFIG).read_text(encoding="utf-8"))
+    if config["search"].pop("spread_rounds", None) is not None:
+        (run_dir / CONFIG).write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+    return run_dir
 
 
 @contextlib.contextmanager
