@@ -1,0 +1,17 @@
+{"v":3,"createdOnFiles":{"v":1,"at":"2026-12-13T09:00:00Z"},"title":"evolvekit AI tab v2","launch":{"view":"canvas"},"pages":[],
+"boards":{
+"Main.dc.html":{"x":0,"y":0,"w":1280,"h":2200,"title":"1 AI tab, running, desktop, light","expand":"fill"},
+"ai-running-dark.dc.html":{"x":1360,"y":0,"w":1280,"h":2200,"title":"2 AI tab, running, dark","expand":"fill"},
+"ai-phone-light.dc.html":{"x":2720,"y":0,"w":390,"h":2200,"title":"3 AI tab on a phone 390, light"},
+"one-proposal.dc.html":{"x":0,"y":2800,"w":1280,"h":1240,"title":"4 One proposal: the drawer, and what was sent and answered","expand":"fill"},
+"cap-states-dark.dc.html":{"x":1360,"y":2800,"w":1280,"h":640,"title":"5 The cap and the provider: four states of Used so far, dark","expand":"fill"},
+"ai-finished-light.dc.html":{"x":0,"y":4640,"w":1280,"h":1260,"title":"6 AI tab, finished, light","expand":"fill"},
+"other-places.dc.html":{"x":1360,"y":4640,"w":1280,"h":1520,"title":"7 The other places, light","expand":"fill"}
+},
+"order":["Main.dc.html","ai-running-dark.dc.html","ai-phone-light.dc.html","one-proposal.dc.html","cap-states-dark.dc.html","ai-finished-light.dc.html","other-places.dc.html"],
+"notes":{
+"t1":{"x":0,"y":-300,"text":"While it runs","kind":"title1","maxW":3110},
+"t2":{"x":0,"y":2500,"text":"One proposal, the cap and the cost","kind":"title1","maxW":2640},
+"t3":{"x":0,"y":4340,"text":"Finished, and the other places","kind":"title1","maxW":2640}
+},
+"designSystems":[]}

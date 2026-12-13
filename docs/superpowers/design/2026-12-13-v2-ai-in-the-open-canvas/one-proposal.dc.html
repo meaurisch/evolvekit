@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>One proposal: drawer and what was sent</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#A84400}a:hover{color:#1A1218}
+.ek{--page:#FDFBFC;--panel:#F5EEF2;--raised:#FFFFFF;--wash:#FBE4EE;--ink1:#1A1218;--ink2:#5E525A;--ink3:#73666E;--rule:#E2D7DD;--edge:#8C7F87;--accent:#FF8A3D;--aink:#A84400;--aline:#C65300;--band:#FFE8D9;--good:#1D6B40;--good-t:#E1F1E6;--warn:#7A5400;--warn-t:#FDF0CF;--crit:#B02A2A;--crit-t:#FBE6DF;--seg:#1A1218;--dot:#1A1218;--card:#FDFBFC;--cardline:#E2D7DD;--shadow:0 0 0 1.5px #1A1218,0 8px 24px rgba(26,18,24,.16);--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:100%;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums}
+.ek.dk{--page:#1A1219;--panel:#261B24;--raised:#2E212B;--wash:#45263A;--ink1:#F7EEF3;--ink2:#BFAEB9;--ink3:#A8969F;--rule:#3F2F3B;--edge:#86737F;--aink:#FF8A3D;--aline:#FF8A3D;--band:#4A2B22;--good:#7CD39C;--good-t:#1D3326;--warn:#F1C55A;--warn-t:#3A2D14;--crit:#FF8F80;--crit-t:#4A1F1C;--seg:#BFAEB9;--dot:#BFAEB9;--card:#261B24;--cardline:#261B24;--shadow:0 0 0 1.5px #F7EEF3,0 8px 24px rgba(0,0,0,.5)}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek h3,.ek p{margin:0}
+.ek button{font-family:inherit}
+.bar{display:flex;align-items:center;gap:28px;padding:14px 32px;border-bottom:1px solid var(--rule)}
+.logo{font:400 21px/24px var(--serif);margin-right:8px;color:var(--ink1)}
+.nav{font:600 15px/20px var(--sans);color:var(--ink2);text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+.nav.on{color:var(--ink1);border-color:var(--aline)}
+.sp{flex:1}
+.main{max-width:1280px;margin:0 auto;padding:24px 32px 48px;display:flex;flex-direction:column;gap:18px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.h1{font:400 32px/38px var(--serif);margin:2px 0}
+.h3{font:400 19px/24px var(--serif)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.mono{font-family:var(--mono);font-weight:500}
+.lnk{color:var(--aink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.links{display:flex;gap:18px;font-size:14px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 15px/20px var(--sans);min-height:44px;padding:0 18px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--ink1);color:var(--page)}
+.btn.s{min-height:36px;font-size:14px;padding:0 14px}
+.ib{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink2);font:400 13px/1 var(--serif);cursor:pointer;vertical-align:middle;padding:0;flex:none}
+.tag{display:inline-flex;align-items:center;gap:6px;font:700 12px/16px var(--sans);border:1.5px solid currentColor;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.pulse{width:12px;height:12px;border-radius:99px;background:var(--accent);box-shadow:0 0 0 5px var(--band);flex:none}
+.rstrip{background:var(--panel);border-radius:12px;padding:10px 12px 10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.dk .rstrip{background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule)}
+.vr{width:1px;align-self:stretch;background:var(--rule);margin:0 6px}
+.mid{font:400 24px/28px var(--serif);white-space:nowrap}
+.of{font:400 17px/22px var(--serif);color:var(--ink2)}
+.cstrip{background:var(--accent);color:#1A1218;border-radius:12px;padding:12px 16px 12px 14px;display:flex;align-items:center;gap:16px}
+.cstrip .kick{color:#1A1218}
+.cstrip .btn{border-color:#1A1218;color:#1A1218}.cstrip .btn.p{background:#1A1218;color:#FFFFFF}
+.vmark{width:32px;height:32px;border-radius:99px;background:#1A1218;display:grid;place-items:center;flex:none}
+.miv{position:relative;width:150px;height:26px;flex:none}
+.miv .ax{position:absolute;left:0;right:0;top:12px;height:2px;background:#1A1218;opacity:.4}
+.miv .rg{position:absolute;top:7px;height:12px;border-radius:3px;background:#1A1218}
+.miv .z{position:absolute;top:1px;height:24px;width:2px;background:#1A1218}
+.miv .est{position:absolute;top:13px;width:12px;height:12px;border-radius:99px;background:#FFF;border:2.5px solid #1A1218;transform:translate(-50%,-50%)}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--rule);align-items:flex-end}
+.tab{font:600 15px/20px var(--sans);color:var(--ink2);padding:12px 0 10px;border:0;border-bottom:3px solid transparent;background:none;cursor:pointer;display:inline-flex;gap:6px;align-items:baseline;white-space:nowrap;flex:none}
+.tab.on{color:var(--ink1);border-bottom-color:var(--aline)}
+.tab small{font:500 12px/16px var(--mono);color:var(--ink3)}
+.tab.res{color:var(--ink3)}
+.tab em{font-style:normal;font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px dashed var(--edge);border-radius:99px;padding:1px 6px}
+.card{background:var(--card);border:1px solid var(--cardline);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.chead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.meter{height:6px;border-radius:99px;background:var(--rule);position:relative;overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--ink1);border-radius:99px}
+.meter i.a{background:var(--accent)}
+.kv{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.bnum{font:400 28px/32px var(--serif)}
+.seg{display:inline-flex;border:1.5px solid var(--edge);border-radius:999px;overflow:hidden;flex-wrap:nowrap}
+.seg button{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);min-height:38px;padding:0 13px;border:0;border-left:1px solid var(--rule);background:transparent;color:var(--ink1);white-space:nowrap}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink1);color:var(--page)}
+.seg b{font:500 12px/16px var(--mono);color:inherit;opacity:.8}
+.chip{display:inline-flex;align-items:center;gap:8px;font:600 13px/18px var(--sans);min-height:36px;padding:0 13px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink1);white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--ink1);color:var(--page);border-color:var(--ink1)}
+.chip b{font:500 12px/16px var(--mono)}
+.g{display:inline-block;width:10px;height:10px;border-radius:99px;flex:none}
+.g.full{background:var(--ink1)}
+.g.quick{border:1.5px solid var(--ink2)}
+.g.run{border:2px solid var(--ink2);border-right-color:transparent}
+.g.failed{background:var(--crit);border-radius:2px;transform:rotate(45deg);width:9px;height:9px}
+.g.out{border:1.5px dashed var(--warn);border-radius:2px}
+.st{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font:700 12px/18px var(--sans);padding:1px 9px;border-radius:99px;white-space:nowrap}
+.tw{overflow-x:auto}
+table.pt{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;font:400 14px/20px var(--sans)}
+.pt th{font:700 11px/14px var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);text-align:left;padding:8px 8px;border-bottom:1.5px solid var(--edge);vertical-align:bottom}
+.pt th .td{display:block;font:500 11px/14px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink3);margin-top:3px}
+.pt td{padding:10px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+.pt .n{font-family:var(--mono);font-size:13px}
+.chg{display:flex;flex-wrap:wrap;gap:4px}
+.chg span{font:400 12px/16px var(--mono);background:var(--band);border-radius:4px;padding:3px 7px;box-shadow:inset 0 -2px 0 var(--aline);white-space:nowrap;color:var(--ink1)}
+.chg b{font-weight:600}
+.chg s{text-decoration:none;color:var(--ink3)}
+.none{color:var(--ink3);font:500 14px/20px var(--mono)}
+.why{font:400 13px/18px var(--sans);color:var(--ink1);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0}
+.fig{font:600 13px/18px var(--mono)}
+.good{color:var(--good)}.bad{color:var(--crit)}
+.rsn{font:400 12px/16px var(--sans);color:var(--ink2)}
+.sa{font:600 12px/16px var(--sans);color:var(--aink);text-decoration:underline;text-underline-offset:2px;display:inline-block;margin-top:4px}
+.prov{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;font:400 13px/18px var(--sans);border-top:1px solid var(--rule);padding-top:8px}
+.prov .h{font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
+.prov .v{font:500 13px/18px var(--mono);text-align:right;white-space:nowrap}
+.line{display:flex;align-items:baseline;gap:8px;font:400 14px/20px var(--sans);color:var(--ink1)}
+.line b{font:600 13px/20px var(--mono);min-width:14px}
+.ek{background:var(--panel)}
+.main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;align-items:start;padding:28px 32px 48px}
+.x{width:40px;height:40px;border-radius:99px;border:1.5px solid var(--edge);background:transparent;display:grid;place-items:center;color:var(--ink1);flex:none}
+.drawer{background:var(--raised);border-radius:12px;box-shadow:var(--shadow);padding:22px 24px;display:flex;flex-direction:column;gap:18px}
+.dh{display:flex;align-items:flex-start;gap:12px}
+.ttl{font:400 26px/32px var(--serif);margin:4px 0 6px}
+.sec{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--rule);padding-top:16px}
+.quote{font:400 18px/26px var(--serif);color:var(--ink1);margin:0;padding:0}
+.cells{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}
+.cells i{height:26px;border-radius:3px}
+.cells .lo{background:var(--good)}
+.cells .hi{background:var(--crit)}
+.lg{display:flex;gap:16px;flex-wrap:wrap;font:400 13px/18px var(--sans);color:var(--ink2)}
+.lg span{display:inline-flex;align-items:center;gap:6px}
+.lg i{width:12px;height:12px;border-radius:2px}
+.chgr{display:grid;grid-template-columns:130px minmax(0,1fr) 120px;gap:14px;align-items:center;padding:8px 0}
+.rt{position:relative;height:26px}
+.rt .ax{position:absolute;left:0;right:0;top:12px;height:2px;background:var(--rule)}
+.rt .ar{position:absolute;top:11px;height:4px;background:var(--ink2);border-radius:2px}
+.rt .td{position:absolute;top:6px;width:14px;height:14px;border-radius:99px;border:2px solid var(--ink2);background:var(--raised);transform:translateX(-50%)}
+.rt .me{position:absolute;top:5px;width:16px;height:16px;border-radius:99px;background:var(--ink1);transform:translateX(-50%)}
+.vals{font:500 14px/20px var(--mono);text-align:right;white-space:nowrap}
+.vals s{text-decoration:none;color:var(--ink3)}
+.acts{display:flex;gap:10px;flex-wrap:wrap}
+.fold{border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+.fh{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 14px;background:transparent;border:0;color:var(--ink1);text-align:left;font:600 15px/20px var(--sans)}
+.fb{padding:0 14px 14px;display:flex;flex-direction:column;gap:8px}
+.code{position:relative;background:var(--panel);border-radius:8px;padding:12px 14px;font:400 12.5px/19px var(--mono);color:var(--ink1);white-space:pre;overflow-x:auto;margin:0}
+.dk .code{background:var(--page)}
+.copy{position:absolute;top:8px;right:8px;font:600 12px/16px var(--sans);min-height:30px;padding:0 10px;border-radius:4px;border:1.5px solid var(--edge);background:var(--raised);color:var(--ink1)}
+.cm{color:var(--ink3)}
+.kw{font-weight:600}
+</style>
+</helmet>
+<div class="ek">
+<main class="main">
+<section class="drawer" aria-label="Combination 47">
+<div class="dh">
+<div style="flex:1">
+<div class="kick">Combination 47 · round 4 · from <a class="lnk" href="#">23</a></div>
+<h2 class="ttl"><span class="g full" style="margin-right:10px;vertical-align:4px"></span>Full look: 2.1 % lower</h2>
+<p class="sm">Tour length, on the cases it learned from. <span class="tag" style="color:var(--aink);margin-left:4px">Not checked yet</span></p>
+</div>
+<button class="x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+
+<div class="sec" style="border-top:0;padding-top:0;background:var(--panel);border-radius:10px;padding:14px 16px">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">Proposed by AI</h3><span class="xs">OpenRouter · claude-sonnet-5</span></div>
+<p class="quote">“The search stalls after 2,000 steps on three cases; allowing a few worse moves may get it out.”</p>
+<span class="xs">The AI's own words. Nothing checks them.</span>
+</div>
+
+<div class="sec">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">What it changed</h3><span class="xs">○ combination 23 ● this one · in the range tried</span></div>
+<div class="chgr"><span class="sm mono" style="color:var(--ink1)">accept_worse</span><div class="rt"><span class="ax"></span><span class="ar" style="left:0%;width:25%"></span><span class="td" style="left:1%"></span><span class="me" style="left:25%"></span></div><span class="vals"><s>0</s> → <b>0.05</b></span></div>
+<span class="sm">Against today: <span class="mono" style="color:var(--ink1)">accept_worse 0 → 0.05, cooling 0.990 → 0.994</span></span>
+</div>
+
+<div class="sec">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">Case by case</h3><span class="xs">12 study cases</span></div>
+<div class="cells" role="img" aria-label="12 cases: 9 lower tour length, 3 higher."><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="lo"></i><i class="hi"></i><i class="hi"></i><i class="hi"></i></div>
+<div class="lg"><span><i style="background:var(--good)"></i>9 lower</span><span><i style="background:var(--crit)"></i>3 higher</span><span style="flex:1"></span><a class="lnk" href="#">Show the 12 cases</a></div>
+</div>
+
+<div class="sec">
+<div style="display:flex;justify-content:space-between;align-items:baseline"><h3 class="h3">The request</h3><span class="xs">request 12 of 20</span></div>
+<p class="mono" style="font-size:14px;color:var(--ink1)">claude-sonnet-5 · 2,587 tokens sent · 451 answered · $0.031 · took 34 s</p>
+<div><button class="btn p">What was sent and answered</button></div>
+</div>
+
+<div class="acts"><button class="btn">Compare with another</button><button class="btn">Save its settings file</button></div>
+</section>
+
+<section class="drawer" aria-label="What was sent and answered, combination 47">
+<div class="dh">
+<div style="flex:1">
+<div class="kick">Combination 47 · request 12</div>
+<h2 class="ttl">What was sent and answered</h2>
+<p class="sm" style="display:flex;gap:8px;align-items:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg>Stays on this computer. Not in the report, the summary or the study file.</p>
+</div>
+<button class="x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+
+<div class="fold">
+<button class="fh" aria-expanded="false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg><span style="flex:1">Sent with every request</span><span class="xs mono">2,140 tokens</span></button>
+<div class="fb" style="padding-top:0;margin-top:-6px"><span class="xs" style="padding-left:24px">the study's description, its settings and their allowed values · 2,140 tokens</span></div>
+</div>
+
+<div class="fold">
+<button class="fh" aria-expanded="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg><span style="flex:1">Sent for this one</span><span class="xs mono">447 tokens</span></button>
+<div class="fb"><pre class="code"><span class="cm"># Start from combination 23 (round 3)</span>
+neighbours      8
+restart_after   2000
+cooling         0.994
+accept_worse    0
+init            random
+or_opt          on
+
+<span class="cm"># How it scored, on 12 study cases</span>
+tour length     1.6 % lower than today
+stalls after about 2,000 steps on Wed-11, Fri-06, Mon-02
+
+<span class="cm"># Already tried from it</span>
+32  neighbours 8 → 14          quick look only · 0.2 % lower
+36  restart_after 2000 → 1200  full look · 1.1 % lower
+
+<span class="cm"># Task</span>
+Change one or two settings to lower the tour length.
+Stay inside the allowed values. Answer with one REASON line,
+then configure() returning all six settings.<button class="copy">Copy</button></pre></div>
+</div>
+
+<div class="fold">
+<button class="fh" aria-expanded="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg><span style="flex:1">Answered</span><span class="xs mono">451 tokens · 34 s</span></button>
+<div class="fb">
+<pre class="code" style="white-space:pre-wrap"><span class="kw">REASON:</span> The search stalls after 2,000 steps on three cases;
+allowing a few worse moves may get it out.<button class="copy">Copy</button></pre>
+<pre class="code"><span class="kw">def</span> configure():
+    <span class="kw">return</span> {
+        "neighbours": 8,
+        "restart_after": 2000,
+        "cooling": 0.994,
+        "accept_worse": 0.05,
+        "init": "random",
+        "or_opt": True,
+    }<button class="copy">Copy</button></pre>
+</div>
+</div>
+<span class="xs">2,140 + 447 = 2,587 tokens sent · $0.031 for this request</span>
+</section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
