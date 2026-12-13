@@ -111,11 +111,36 @@ def test_the_test_run_says_when_the_starting_point_breaks_a_guardrail(tmp_path):
     assert any("the seed breaks a gate: guardrail_violation" in failure for failure in result["failures"])
 
 
-@pytest.mark.slow
-def test_a_study_runs_its_search_and_then_the_final_check(tmp_path):
-    folder = _study(tmp_path)
+@pytest.fixture(scope="module")
+def demo_run(tmp_path_factory):
+    """`(folder, job, written)`: the demo study of `_study` with the plan fixed at three rounds, run as "r1" from
+    start to finish -- the search and the final check -- once per module (about 15 s; 30 s on a busy machine).
+    `written` is the `rounds_done` of `job.json`'s plan at every write of it. The run's children have ended. Do not
+    change the folder: `_copy_of` it into the test's own first."""
+    folder = _study(tmp_path_factory.mktemp("demo run"))
     _fix_plan(folder)
-    job = run_study(folder, "r1", log=lambda _m: None)
+    written: list[object] = []
+    write = Job._write
+
+    def recording(self):
+        written.append((self.state.get("plan") or {}).get("rounds_done"))
+        write(self)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Job, "_write", recording)
+        job = run_study(folder, "r1", log=lambda _m: None)
+    return folder, job, written
+
+
+def _copy_of(demo_run, tmp_path: Path) -> Path:
+    """The study folder of `demo_run`, copied into the test's own folder: its runs record no path of their own."""
+    return Path(shutil.copytree(demo_run[0], tmp_path / "study"))
+
+
+@pytest.mark.slow
+def test_a_study_runs_its_search_and_then_the_final_check(demo_run, tmp_path):
+    folder = _copy_of(demo_run, tmp_path)
+    job = demo_run[1]
     run_dir = folder / "runs" / "r1"
     assert job["phase"] == "done", job
     assert read_job(run_dir) == job
@@ -164,21 +189,11 @@ def _combinations_of_the_run(folder: Path, run_dir: Path) -> None:
 
 
 @pytest.mark.slow
-def test_a_study_run_writes_rounds_left_after_every_round(tmp_path, monkeypatch):
+def test_a_study_run_writes_rounds_left_after_every_round(demo_run):
     """A4.1: the run re-plans after every round from what the rounds measured,
     and `job.json`'s plan says it: the rounds done, the rounds the time left
     buys, the measured round. The planned numbers stay as they were planned."""
-    folder = _study(tmp_path)
-    _fix_plan(folder)
-    written: list[object] = []
-    write = Job._write
-
-    def recording(self):
-        written.append((self.state.get("plan") or {}).get("rounds_done"))
-        write(self)
-
-    monkeypatch.setattr(Job, "_write", recording)
-    job = run_study(folder, "r1", log=lambda _m: None)
+    _, job, written = demo_run
     plan = job["plan"]
     assert job["search"]["generations"] >= 1, job["search"]
     assert plan["rounds_done"] == job["search"]["generations"]
@@ -333,10 +348,9 @@ def test_the_round_event_records_the_best_tpe_score_and_the_big_steps_tried(tmp_
 
 
 @pytest.mark.slow
-def test_a_rerun_final_check_uses_the_cases_the_run_held_back(tmp_path):
-    folder = _study(tmp_path)
-    _fix_plan(folder)
-    job = run_study(folder, "r1", log=lambda _m: None)
+def test_a_rerun_final_check_uses_the_cases_the_run_held_back(demo_run, tmp_path):
+    folder = _copy_of(demo_run, tmp_path)
+    job = demo_run[1]
     assert (folder / "runs" / "r1" / "study.yaml").is_file()
     if "skipped" in job["final"]:
         # A slow machine may find nothing better than the starting point in
@@ -417,14 +431,13 @@ def test_a_stopped_search_is_resumed_to_the_end_of_its_plan(tmp_path):
 
 
 @pytest.mark.slow
-def test_a_finished_study_goes_on_with_more_time(tmp_path):
-    folder = _study(tmp_path)
-    _fix_plan(folder)
-    run_dir = folder / "runs" / "r5"
-    job = run_study(folder, "r5", log=lambda _m: None)
+def test_a_finished_study_goes_on_with_more_time(demo_run, tmp_path):
+    folder = _copy_of(demo_run, tmp_path)
+    run_dir = folder / "runs" / "r1"
+    job = demo_run[1]
     assert job["phase"] == "done", job
     before = job["search"]["generations"]
-    more = continue_study(folder, "r5", hours=0.004, log=lambda _m: None)
+    more = continue_study(folder, "r1", hours=0.004, log=lambda _m: None)
     assert more["phase"] == "done", more
     assert more["search"]["generations"] > before, "the rounds of the first session and the new ones, in all"
     assert more["final"] and more["continued_at"] and more["hours_added"] == 0.004
@@ -432,7 +445,7 @@ def test_a_finished_study_goes_on_with_more_time(tmp_path):
     assert read_job(run_dir) == more
     # A continuation whose process died: job.json still says `search`, with the plan's search on record.
     (run_dir / "job.json").write_text(json.dumps({**more, "phase": "search"}), encoding="utf-8")
-    again = continue_study(folder, "r5", hours=0.004, log=lambda _m: None)
+    again = continue_study(folder, "r1", hours=0.004, log=lambda _m: None)
     assert again["phase"] == "done" and again["search"]["generations"] > more["search"]["generations"], again
     assert again["started_at"] == job["started_at"], "still the same run"
     with pytest.raises(Exception, match="not finished"):

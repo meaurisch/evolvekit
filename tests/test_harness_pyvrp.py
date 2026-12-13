@@ -434,7 +434,9 @@ def _study(tmp_path: Path, template: str, time_limit: float) -> Path:
     study.training = ["cases/city-60.json"]
     study.test = ["cases/towns-80.json"]
     study.limits.time_per_case_s = time_limit
-    study.budget.hours = 0.1
+    # The final check takes up to 15 % of the hours in seeds: at 0.1 h that was 6 to 8 seeds (a minute of
+    # solving); at 0.04 h it is the 3 or 4 a check always has, and the two rounds still fit many times over.
+    study.budget.hours = 0.04
     study.plan = {"auto": False, "children": 2, "generations": 2}
     save_study(study, folder)
     return folder
