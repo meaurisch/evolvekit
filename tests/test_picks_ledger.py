@@ -290,6 +290,49 @@ def test_the_lock_says_who_holds_it_and_is_gone_afterwards(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_lock_that_could_not_be_deleted_does_not_shut_its_own_process_out(tmp_path, monkeypatch):
+    """On Windows another program (a virus scanner) can hold the lock while it is let go of. The file stays, with
+    this process in it: this process takes it again as its own, and removes it when it can (issue 113)."""
+    lock, unlink = tmp_path / "picks.lock", Path.unlink
+    held = {"by_another": True}
+
+    def scanned(self, *args, **kwargs):
+        if self == lock and held["by_another"]:
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", scanned)
+    monkeypatch.setattr(picks, "REPLACE_PAUSE_S", 0.0)
+    with study_lock(tmp_path):
+        left = lock.read_text(encoding="utf-8")
+    assert lock.read_text(encoding="utf-8") == left, "it could not be deleted"
+    with study_lock(tmp_path):  # the same process, later: its own leftover, taken again
+        assert locked_out(tmp_path) == GOING, "held, as any lock of this process"
+        picks._write(tmp_path, [])  # and it writes under it
+    assert lock.read_text(encoding="utf-8") == left, "still held open by the other program"
+    held["by_another"] = False
+    with study_lock(tmp_path):
+        pass
+    assert [p.name for p in tmp_path.iterdir()] == ["picks.json"], "gone once it can be deleted"
+    with study_lock(tmp_path):
+        assert lock.read_text(encoding="utf-8") != left, "a lock of its own again"
+    assert not lock.exists()
+
+
+def test_a_leftover_lock_that_is_another_s_by_now_is_not_taken(tmp_path, monkeypatch):
+    lock, unlink = tmp_path / "picks.lock", Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError(13, "in use"))
+                        if self == lock else unlink(self, *a, **k))
+    monkeypatch.setattr(picks, "REPLACE_PAUSE_S", 0.0)
+    with study_lock(tmp_path):
+        pass
+    monkeypatch.undo()
+    lock.unlink()
+    theirs = a_lock(tmp_path, pid=0)  # deleted by hand since, and made by somebody else that is alive
+    monkeypatch.setattr(picks, "lock_owner_alive", lambda owner: True)
+    assert locked_out(tmp_path) == GOING and lock.read_bytes() == theirs
+
+
 def test_this_process_is_refused_its_own_lock_whatever_its_clock_says(tmp_path, monkeypatch):
     """A clock set back makes this process look younger than its lock: it holds it all the same."""
     import datetime as dt
