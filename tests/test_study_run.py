@@ -139,6 +139,7 @@ def _copy_of(demo_run, tmp_path: Path) -> Path:
     return Path(shutil.copytree(demo_run[0], tmp_path / "study"))
 
 
+@pytest.mark.serial
 @pytest.mark.slow
 def test_a_study_runs_its_search_and_then_the_final_check(demo_run, tmp_path):
     folder = _copy_of(demo_run, tmp_path)
@@ -190,6 +191,7 @@ def _combinations_of_the_run(folder: Path, run_dir: Path) -> None:
     assert checked == ({decision} if decision in ("use", "keep", "worse", "single") else set())
 
 
+@pytest.mark.serial
 @pytest.mark.slow
 def test_a_study_run_writes_rounds_left_after_every_round(demo_run):
     """A4.1: the run re-plans after every round from what the rounds measured,
@@ -349,6 +351,7 @@ def test_the_round_event_records_the_best_tpe_score_and_the_big_steps_tried(tmp_
             assert event["tpe_ratio"] is None, generation
 
 
+@pytest.mark.serial
 @pytest.mark.slow
 def test_a_rerun_final_check_uses_the_cases_the_run_held_back(demo_run, tmp_path):
     folder = _copy_of(demo_run, tmp_path)
@@ -432,6 +435,7 @@ def test_a_stopped_search_is_resumed_to_the_end_of_its_plan(tmp_path):
     assert read_job(run_dir) == resumed
 
 
+@pytest.mark.serial
 @pytest.mark.slow
 def test_a_finished_study_goes_on_with_more_time(demo_run, tmp_path):
     folder = _copy_of(demo_run, tmp_path)

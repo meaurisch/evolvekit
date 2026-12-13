@@ -10,7 +10,8 @@ coverage `test` skips. CI splits it in two jobs that together are `check`:
 Every test run is two passes: the tests spread over the machine's cores
 (pytest-xdist, one file to a worker so a file's shared fixtures are built
 once), then the tests marked `serial` one at a time -- they assert wall-clock
-bounds or count processes, and a busy machine would fail them.
+bounds, count processes or size a study's rounds from measured time, and a busy
+machine would fail them.
 
 `stats` runs the statistical simulations (marker `stats`) at full strength
 (EVOLVEKIT_TEST_STRENGTH=full): the gate runs them with fewer repeats. A

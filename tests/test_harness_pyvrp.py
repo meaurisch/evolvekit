@@ -447,6 +447,7 @@ def _rows(run_dir: Path) -> list[dict]:
     return [json.loads(line) for line in (run_dir / "runs.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+@pytest.mark.serial
 @needs_pyvrp
 @pytest.mark.slow
 def test_a_settings_study_runs_end_to_end(tmp_path):
@@ -459,6 +460,7 @@ def test_a_settings_study_runs_end_to_end(tmp_path):
     assert set(config["problem"]["parameters"]) == RECOMMENDED
 
 
+@pytest.mark.serial
 @needs_pyvrp
 @pytest.mark.slow
 def test_a_lever_study_runs_end_to_end(tmp_path):

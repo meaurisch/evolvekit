@@ -46,6 +46,6 @@ evolvekit = ["dashboard/*.html", "app/static/*.html", "app/static/css/*.css", "a
 testpaths = ["tests"]
 markers = [
     "slow: a driver-level or timing-sensitive test, excluded from the fast `python tasks.py test` default -- run it with `python tasks.py full` (and always in `check`, the CI gate).",
-    "serial: asserts a wall-clock bound or counts processes, so it runs alone after the parallel pass (tasks.py) -- a busy machine would fail it.",
+    "serial: asserts a wall-clock bound, counts processes, or runs a study whose rounds are sized from measured time, so it runs alone after the parallel pass (tasks.py) -- a busy machine would fail it.",
     "stats: a statistical simulation test that repeats many seeded studies; quick counts by default, the full counts with EVOLVEKIT_TEST_STRENGTH=full (tests/_strength.py).",
 ]
