@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from evolvekit.evaluate import tradeoff
-from evolvekit.config import LevelConfig
+from evolvekit.config import GateConfig, LevelConfig
 from evolvekit.evaluate.cascade import Cascade
 from evolvekit.evaluate.levels import level_score, make_anchor
 from evolvekit.evaluate.stages import _cv
@@ -36,6 +36,7 @@ from evolvekit.evaluate.tradeoff import (
     balance_score,
     beats,
     breaks_limit,
+    over_limit,
     corner,
     curve,
     document,
@@ -1501,6 +1502,25 @@ def test_a_row_breaks_a_limit_by_its_gate_a_violation_it_was_stopped_before_or_w
     assert not breaks(gain=lost, margin=0.1)
     assert not breaks(gain=lost, id="s0")  # the start never gives up too much of itself
     assert breaks(id="s0", gated="missed = 2 > 0")
+
+
+def test_a_twin_breaks_a_limit_by_a_gate_of_the_config_its_own_numbers_break():
+    """A twin is stopped before `evaluate.gates` is judged (issue 108): its own numbers are judged here."""
+    gates = (GateConfig("missed", max=0), GateConfig("served", min=3))
+    twin = {"rejected": True, "behaviour_twin_id": "b"}
+
+    def breaks(**changes):
+        gain, bases = {"cost": 0.1, "speed": 1.0}, {"cost": 100.0, "speed": 50.0}
+        return breaks_limit(a_full_row(**changes), "full", (COST, SPEED), START, bases, gain, {"cost": 0.0, "speed": 0.0},
+                            gates=gates)
+
+    assert breaks(**twin, kpis={"a": 1.0, "missed": 2.0}) and breaks(**twin, kpis={"a": 1.0, "served": 2.0})
+    assert not breaks(**twin, kpis={"a": 1.0, "missed": 0.0, "served": 3.0})
+    assert not breaks(**twin, kpis={"a": 1.0})  # a measure that is not there is not judged, as in the search
+    assert not breaks(kpis={"a": 1.0, "missed": 2.0})  # no repeat: the search judged its gates
+    assert not breaks(**twin, kpis={"a": 1.0, "missed": 2.0}, stages_reached=["screen"])  # not of every case
+    assert over_limit(a_full_row(**twin, kpis={"a": 1.0, "missed": 2.0}), "full", gates)
+    assert not over_limit(a_full_row(**twin, kpis={"a": 1.0, "missed": 2.0}), "full")
 
 
 @pytest.mark.parametrize("measure, at_worst, inside, outside, says", AT_WORST)

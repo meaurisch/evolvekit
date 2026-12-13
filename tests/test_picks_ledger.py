@@ -61,10 +61,11 @@ def test_an_entry_fixes_the_pick_before_anything_runs(root):
     assert entry == picks.entries(root)[0] and not (root / "picks.lock").exists()
     assert json.loads((root / "picks.json").read_bytes()) == {"schema": 1, "entries": [entry]}
     assert b"\r" not in (root / "picks.json").read_bytes()
-    assert list(entry) == ["n", "ordinal", "run", "id", "settings", "by", "goal", "roles", "judged", "level", "fixed_at", "label",
+    assert list(entry) == ["n", "ordinal", "run", "run_started", "id", "settings", "by", "goal", "roles", "judged", "level", "fixed_at", "label",
                            "comparison", "reread_of", "cases", "state", "started_at", "finished_at", "active_s", "seeds",
                            "begun", "reads", "decision", "limited_by"]
     assert (entry["n"], entry["ordinal"], entry["run"], entry["id"], entry["by"]) == (1, 1, "r1", plan.id, "bend")
+    assert entry["run_started"] == json.loads((root / "runs" / "r1" / "job.json").read_text(encoding="utf-8"))["started_at"]
     assert entry["settings"] == plan.settings and entry["goal"] == "tradeoff.json" and entry["judged"] == plan.judged()
     assert list(entry["roles"]) == ["total", "picked_count"], "in the goal's order: the family of the study's picks"
     assert entry["roles"] == {k: r.to_json() for k, r in plan.roles.items()}
@@ -99,6 +100,33 @@ def test_the_number_is_of_every_pick_and_the_place_of_those_that_count(root):
 def test_an_unfinished_pick_of_a_deleted_run_counts_and_blocks_nothing(root):
     write_ledger(root, another(root, 1, run="gone", state="checking"))
     assert declared(root, plan_pick(root, "r1", some_point(root)))["ordinal"] == 2
+
+
+def test_a_run_made_anew_under_a_deleted_one_s_id_does_not_revive_its_unfinished_pick(root, tmp_path):
+    """A pick is of the run it was declared in, not of whatever run has that id later (issue 111)."""
+    run_dir, points = root / "runs" / "r1", other_points(root)
+    first = declared(root, plan_pick(root, "r1", points[0]))
+    job = json.loads((run_dir / "job.json").read_text(encoding="utf-8"))
+    assert first["run_started"] == job["started_at"]
+    assert picks.unfinished(root)["n"] == picks.unfinished(root, run="r1")["n"] == 1
+    with pytest.raises(PickRefused, match="pick 1 .* is not finished"):  # of the same run: it is finished first
+        plan_pick(root, "r1", points[1])
+    shutil.copytree(run_dir, tmp_path / "kept")
+    shutil.rmtree(run_dir)
+    assert picks.unfinished(root) is None
+    shutil.copytree(tmp_path / "kept", run_dir)  # a new run of the same id: the same points, started later
+    (run_dir / "job.json").write_text(json.dumps({**job, "started_at": "2031-01-01T00:00:00+00:00"}), encoding="utf-8")
+    assert picks.unfinished(root) is None and picks.unfinished(root, run="r1") is None
+    assert picks.finishes(root, "r1", points[0]) is None
+    second = declared(root, plan_pick(root, "r1", points[1]))
+    assert (second["n"], second["ordinal"]) == (2, 2), "the old pick still counts, and blocks nothing"
+    assert picks.unfinished(root)["n"] == 2
+
+
+def test_an_unfinished_pick_from_before_picks_said_their_run_s_start_is_of_the_run_of_its_id(root):
+    entry = {k: v for k, v in declared(root, plan_pick(root, "r1", some_point(root))).items() if k != "run_started"}
+    write_ledger(root, entry)
+    assert picks.unfinished(root)["n"] == 1
 
 
 def test_a_run_s_standing_pick_is_its_latest_use_else_its_latest(root):
@@ -288,6 +316,49 @@ def test_the_lock_says_who_holds_it_and_is_gone_afterwards(tmp_path):
         with study_lock(tmp_path):
             raise KeyError
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_lock_that_could_not_be_deleted_does_not_shut_its_own_process_out(tmp_path, monkeypatch):
+    """On Windows another program (a virus scanner) can hold the lock while it is let go of. The file stays, with
+    this process in it: this process takes it again as its own, and removes it when it can (issue 113)."""
+    lock, unlink = tmp_path / "picks.lock", Path.unlink
+    held = {"by_another": True}
+
+    def scanned(self, *args, **kwargs):
+        if self == lock and held["by_another"]:
+            raise PermissionError(13, "The process cannot access the file because it is being used by another process")
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", scanned)
+    monkeypatch.setattr(picks, "REPLACE_PAUSE_S", 0.0)
+    with study_lock(tmp_path):
+        left = lock.read_text(encoding="utf-8")
+    assert lock.read_text(encoding="utf-8") == left, "it could not be deleted"
+    with study_lock(tmp_path):  # the same process, later: its own leftover, taken again
+        assert locked_out(tmp_path) == GOING, "held, as any lock of this process"
+        picks._write(tmp_path, [])  # and it writes under it
+    assert lock.read_text(encoding="utf-8") == left, "still held open by the other program"
+    held["by_another"] = False
+    with study_lock(tmp_path):
+        pass
+    assert [p.name for p in tmp_path.iterdir()] == ["picks.json"], "gone once it can be deleted"
+    with study_lock(tmp_path):
+        assert lock.read_text(encoding="utf-8") != left, "a lock of its own again"
+    assert not lock.exists()
+
+
+def test_a_leftover_lock_that_is_another_s_by_now_is_not_taken(tmp_path, monkeypatch):
+    lock, unlink = tmp_path / "picks.lock", Path.unlink
+    monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: (_ for _ in ()).throw(PermissionError(13, "in use"))
+                        if self == lock else unlink(self, *a, **k))
+    monkeypatch.setattr(picks, "REPLACE_PAUSE_S", 0.0)
+    with study_lock(tmp_path):
+        pass
+    monkeypatch.undo()
+    lock.unlink()
+    theirs = a_lock(tmp_path, pid=0)  # deleted by hand since, and made by somebody else that is alive
+    monkeypatch.setattr(picks, "lock_owner_alive", lambda owner: True)
+    assert locked_out(tmp_path) == GOING and lock.read_bytes() == theirs
 
 
 def test_this_process_is_refused_its_own_lock_whatever_its_clock_says(tmp_path, monkeypatch):

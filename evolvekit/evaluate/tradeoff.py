@@ -648,15 +648,22 @@ def has_full_data(row: Mapping[str, Any], final: str) -> bool:
 # -- limits, and what may be given up ----------------------------------------
 
 
-def over_limit(row: Mapping[str, Any], final: str) -> bool:
+def over_limit(row: Mapping[str, Any], final: str, gates: Iterable[Any] = ()) -> bool:
     """Whether a row of `runs.jsonl` says itself that it breaks a limit: it
     was gated, or it is a twin with full data and a violation of its own -- a
     twin is stopped before its limits are judged, and is judged by its own
-    numbers, not by the combination it repeats."""
+    numbers, not by the combination it repeats. So no gate was judged for it
+    either: `gates`, the config's `evaluate.gates` (anything with their
+    `broken_by`), are judged here on the twin's numbers, as the search would
+    have. A study's gate is on `guardrail_violation`, which needs none."""
     if row.get("gated"):
         return True
-    violation = _number((row.get("kpis") or {}).get("guardrail_violation")) or 0.0
-    return violation > 0 and is_twin(row) and has_full_data(row, final)
+    if not (is_twin(row) and has_full_data(row, final)):
+        return False
+    kpis = row.get("kpis") or {}
+    if (_number(kpis.get("guardrail_violation")) or 0.0) > 0:
+        return True
+    return any(gate.broken_by(kpis) is not None for gate in gates)
 
 
 def _lowest_gain(m: Measure, start: Start, base: float) -> float | None:
@@ -716,13 +723,14 @@ def gives_up(
 
 def breaks_limit(
     row: Mapping[str, Any], final: str, measures: Sequence[Measure], start: Start, bases: Mapping[str, float | None],
-    gain: Mapping[str, float | None], margins: Mapping[str, float],
+    gain: Mapping[str, float | None], margins: Mapping[str, float], *, gates: Iterable[Any] = (),
 ) -> bool:
     """The one rule for a combination with full data that breaks a limit, and
-    so is not on the curve, in its ranges or ranked: `over_limit`, or it
-    `gives_up` too much -- which the starting point (`start.id`) never does.
-    (The document asks both halves apart: it says which.)"""
-    if over_limit(row, final):
+    so is not on the curve, in its ranges or ranked: `over_limit` (with the
+    config's `gates`, for a twin), or it `gives_up` too much -- which the
+    starting point (`start.id`) never does. (The document asks both halves
+    apart: it says which.)"""
+    if over_limit(row, final, gates):
         return True
     return row.get("id") != start.id and gives_up(measures, start, bases, gain, margins) is not None
 
