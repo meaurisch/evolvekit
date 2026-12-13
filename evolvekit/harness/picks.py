@@ -901,6 +901,10 @@ def answer(root: Path, run: str, *, read: Sequence[dict[str, Any]] | None = None
 _HELD: dict[Path, str] = {}
 """The locks this process holds, each with what its file says."""
 
+_LEFT: dict[Path, str] = {}
+"""The locks this process let go of and could not delete (`_let_go`), each with what its file says: its own
+leftovers, which it takes again (`_take`)."""
+
 GOING = "another check of this study is going"
 
 
@@ -973,9 +977,22 @@ BEING_MADE_S = 5.0
 """A lock without content younger than this is being written by its maker."""
 
 
+def _left_behind(path: Path) -> str | None:
+    """What the lock at `path` says when it is one this process let go of and could not delete, and still is
+    that one: then it is this process's to take again. Asked once: whoever asks next finds it held."""
+    text = _LEFT.pop(path, None)
+    try:
+        return text if text is not None and path.read_text(encoding="utf-8") == text else None
+    except (OSError, ValueError):
+        return None
+
+
 def _take(path: Path) -> str:
     if _holds(path):
         raise PickRefused(GOING)  # this process holds it, whatever its clock says of its age
+    left = _left_behind(path)
+    if left is not None:
+        return left  # its own, with nobody in it: held again as it is, and let go of at the end as any other
     text = json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "started": _now(), "token": uuid.uuid4().hex})
     if not _made(path, text):
         try:
@@ -1005,7 +1022,9 @@ def _holds(path: Path) -> bool:
 
 
 def _let_go(path: Path) -> None:
-    """Remove this process's lock, and no other."""
+    """Remove this process's lock, and no other. One that cannot be deleted (Windows: another program, a virus
+    scanner, holds the file all the while) stays, with this process in it: it is remembered as left behind
+    (`_LEFT`), so that this process is not shut out by its own lock until it ends."""
     for attempt in range(REPLACE_ATTEMPTS):
         try:
             if _holds(path):
@@ -1014,6 +1033,8 @@ def _let_go(path: Path) -> None:
         except PermissionError:  # somebody is reading it
             if attempt < REPLACE_ATTEMPTS - 1:
                 time.sleep(REPLACE_PAUSE_S)
+    else:
+        _LEFT[path] = _HELD[path]
     _HELD.pop(path, None)
 
 
