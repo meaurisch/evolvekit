@@ -73,7 +73,7 @@ __all__ = [
     "WORSE_CHANCE", "RULE_WORDS", "LEGACY_RULE_WORDS", "is_posterior", "apply_holm", "comparison_of",
     "read_on_row", "runs_can_help", "analysed", "PICKS_ALLOWED", "PICK_ALPHA", "PICK_ALPHA_STRICT", "FEW_CASES",
     "pick_alpha", "decide_measures", "apply_pick", "level_pct", "chance_pct", "pick_rule_words", "declare",
-    "complete_runs", "read_again", "stored_check", "store",
+    "complete_runs", "read_again", "stored_check", "store", "left_out_words", "LEFT_OUT_WHY",
 ]
 
 BASELINE = "baseline"
@@ -1254,6 +1254,7 @@ def _analyse(comparison: Comparison) -> None:
             if more is not None and measures["decision"] == "use":
                 measures["decision"], measures["confirmed"] = "keep", False
                 measures["verdict"] = f"passes on the results, but {failed_words(more)}"
+            measures["verdict"] += left_out_words(measures["left_out"])
             apply_pick(result, level=comparison.pick["level"])
             result["decision"] = decision_of(result)
 
@@ -1294,7 +1295,8 @@ def _pct_summary(summary: dict[str, Any], direction: str) -> dict[str, Any]:
     return out
 
 
-def _measure_gains(comparison: Comparison, cid: str, kpi: str, direction: str) -> dict[str, Any]:
+def _measure_gains(comparison: Comparison, cid: str, kpi: str, direction: str, *,
+                   shared_cases: bool = False) -> dict[str, Any]:
     """One measure's paired gains, positive when better, averaged over the
     seeds of an instance: the log ratio of the baseline's and the candidate's
     value (`unit` "percent") when every shared pair of values is above 0, else
@@ -1302,7 +1304,16 @@ def _measure_gains(comparison: Comparison, cid: str, kpi: str, direction: str) -
     the side that lacks it, as large as the largest difference measured on this
     measure. `gains` has one number per instance that has any, `per_case` says
     it with its pairs and their spread, and `failed` counts the pairs only one
-    side has (`failed_more` reads it)."""
+    side has (`failed_more` reads it).
+
+    With `shared_cases` (a pick's check, question A of the stage 1 review) an
+    instance counts only where both sides have at least one pair: one where a
+    side has no value at all has no gain, so the other side's crashes are
+    never a win, and is listed in `left_out` with `why` -- "start" (only the
+    pick has values there), "pick" (only the starting point has) or "apart"
+    (both have, never of the same run). Its one-sided pairs are still
+    counted in `failed`: a pick that failed every run of a case is held
+    back by `failed_more` all the same."""
     sign = 1.0 if direction == "maximize" else -1.0
     table: dict[str, dict[tuple[str, int], float]] = {}
     for run in comparison.runs:
@@ -1323,9 +1334,19 @@ def _measure_gains(comparison: Comparison, cid: str, kpi: str, direction: str) -
     failed = {"candidate_failed_pairs": 0, "baseline_failed_pairs": 0}
     per_instance: list[float] = []
     per_case: list[dict[str, Any]] = []
+    left_out: list[dict[str, str]] = []
     for instance in comparison.instances:
         differences = []
-        for key in [(instance, seed) for seed in comparison.seeds]:
+        keys = [(instance, seed) for seed in comparison.seeds]
+        if shared_cases and not any(key in shared for key in keys):
+            on_base, on_mine = any(key in base for key in keys), any(key in mine for key in keys)
+            failed["candidate_failed_pairs"] += sum(1 for key in keys if key in base)
+            failed["baseline_failed_pairs"] += sum(1 for key in keys if key in mine)
+            if on_base or on_mine:  # neither side has a value: nothing to leave out, as before
+                left_out.append({"instance": instance,
+                                 "why": "apart" if on_base and on_mine else "pick" if on_base else "start"})
+            continue
+        for key in keys:
             if key in shared:
                 differences.append(difference(key))
             elif key in base:
@@ -1340,7 +1361,8 @@ def _measure_gains(comparison: Comparison, cid: str, kpi: str, direction: str) -
             per_instance.append(fmean(differences))
             per_case.append({"instance": instance, "gain": per_instance[-1], "pairs": len(differences),
                              "seed_var": statistics.variance(differences) if len(differences) >= 2 else None})
-    return {"unit": unit, "baseline_mean": baseline_mean, "gains": per_instance, "per_case": per_case, "failed": failed}
+    return {"unit": unit, "baseline_mean": baseline_mean, "gains": per_instance, "per_case": per_case, "failed": failed,
+            "left_out": left_out}
 
 
 def _analyse_levels(comparison: Comparison, cid: str) -> dict[str, Any]:
@@ -1653,7 +1675,9 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     for measure in [*given, *(m for m in comparison.measures if m["role"] == "report")]:
         direction, role = measure["direction"], measure["role"]
-        found = _measure_gains(comparison, cid, str(measure["kpi"]), direction)
+        # Only the held-back cases where both sides finished a shared run count (question A): a case one side
+        # never finished is left out, and said so, rather than imputed a win or a loss as large as the largest.
+        found = _measure_gains(comparison, cid, str(measure["kpi"]), direction, shared_cases=True)
         unit, gains = found["unit"], found["gains"]
         summary = _level_summary(gains, unit, direction)
         allowed_in_unit, read_at = _read_at(measure, unit, found["baseline_mean"])
@@ -1661,8 +1685,8 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
         size = 1.0 if unit == "percent" else abs(found["baseline_mean"] or 0.0)
         step, span, differences, compared = _whole_steps(comparison, cid, str(measure["kpi"]))
         # Whether it is read by its signs, and on which cases, is decided on the held-back cases where a pair
-        # finished on both sides: a case one side failed every run of has an imputed gain (decision 14a), as large
-        # as the largest, which says nothing of a sign and would tie with that case (statistician 5, P1/P2, Q2).
+        # finished on both sides (statistician 5, P1/P2, Q2). Since question A these are every case `found` has:
+        # a case one side failed every run of is left out of `found` already, not imputed a gain.
         on_both = [case["gain"] for case in found["per_case"] if case["instance"] in compared]
         tied = len(on_both) >= 2 and _tied(on_both, size)
         signs = len(on_both) >= 2 and (tied or _by_signs(on_both, size, step, span))
@@ -1692,7 +1716,7 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
             "n_by_signs": len(read) if signs else None,
             # Per case, the change in the measure's own units, positive when better: how an absolute allowance is said.
             "in_units": [d if direction == "maximize" else -d for d in differences], "per_case": per_case,
-            "failed": found["failed"],
+            "failed": found["failed"], "left_out": found["left_out"],
         })
     judged = rows[:len(given)]
     chances = [row["chance"] for row in judged]
@@ -1701,8 +1725,36 @@ def _analyse_measures(comparison: Comparison, cid: str) -> dict[str, Any]:
     worse_at = WORSE_CHANCE / len(chances)
     units = [str(m.get("unit") or "") for m in given]
     return {"measures": rows, "chance": chances[read_on], "read_on": read_on + 1, "level": level, "worse_at": worse_at,
-            "decision": decision, "confirmed": decision == "use",
+            "decision": decision, "confirmed": decision == "use", "left_out": _left_out_of(judged),
             "verdict": _measures_verdict(judged, units, decision, read_on, level=level, worse=worse_at)}
+
+
+LEFT_OUT_WHY = {"start": "the starting point finished none of its runs", "pick": "it finished none of its runs",
+                "apart": "the two never finished the same run"}
+"""Why a held-back case is left out of a pick's check (`_measure_gains`' `shared_cases`), in the verdict's words."""
+
+
+def _left_out_of(judged: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """The held-back cases left out of a pick's judged measures, counted by why (`LEFT_OUT_WHY`): each case once, by
+    the first judged measure that left it out."""
+    why: dict[str, str] = {}
+    for row in judged:
+        for case in row.get("left_out") or []:
+            why.setdefault(str(case["instance"]), str(case["why"]))
+    return {key: sum(1 for w in why.values() if w == key) for key in LEFT_OUT_WHY}
+
+
+def left_out_words(left_out: Mapping[str, int] | None) -> str:
+    """What the verdict of a pick adds when held-back cases are left out ("" when none is): how many, and why."""
+    counts = {key: int((left_out or {}).get(key) or 0) for key in LEFT_OUT_WHY}
+    total = sum(counts.values())
+    if not total:
+        return ""
+    said = f"; {total} held-back case{' is' if total == 1 else 's are'} left out: "
+    reasons = [key for key in LEFT_OUT_WHY if counts[key]]
+    if len(reasons) == 1:
+        return said + LEFT_OUT_WHY[reasons[0]] + " there"
+    return said + ", ".join(f"on {counts[key]} {LEFT_OUT_WHY[key]}" for key in reasons)
 
 
 def _in_units(value: float, unit: str) -> str:
