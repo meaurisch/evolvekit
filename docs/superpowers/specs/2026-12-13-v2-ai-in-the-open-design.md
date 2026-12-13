@@ -1,7 +1,6 @@
 # evolvekit v2, stage 4: AI in the open
 
-13 December 2026 · app lane · design session with the owner (ticks of 13 December; the look on the
-canvas, see *The design pack*)
+13 December 2026 · app lane · design approved by the owner on the canvas (see *The design pack*)
 
 A study that uses AI help shows what the AI is doing, what it proposed, why, what came of each
 proposal, what it has used, and exactly what was sent to it and what it answered. This document is
@@ -111,7 +110,7 @@ Three ways to show the proposals were considered.
 | B | No list: the Combinations table with the *Proposed by AI* chip on and a *Why* column | one table for everything | a sentence does not fit a table of 20 settings; cost, the cap and *Right now* have no place; the reserved tab stays empty |
 | C | The proposals round by round, as a timeline | shows when the AI was asked | answers none of the nine questions better than a list sorted by round |
 
-A is built. The owner left the how to the designer and approves it on the canvas.
+A is built. The owner left the how to the designer and approved it on the canvas.
 
 ## 5. The design
 
@@ -522,8 +521,8 @@ document. No other key; nothing in the verdict judges the AI. The schema stays 2
 ## 9. The design pack's state
 
 The canvas is <https://claude.ai/artifact/VzRnG4aSsGgFxXNKZnGSMJ> (private to the owner), drawn by
-an Opus agent from a written brief and the stage 3 canvas's source. Shown to the owner on
-13 December 2026; **its approval is recorded here when given.**
+an Opus agent from a written brief and the stage 3 canvas's source. **Approved by the owner on
+13 December 2026** (*Approve*).
 
 Where the pictures and this document differ, this document wins:
 
@@ -573,11 +572,12 @@ Where the pictures and this document differ, this document wins:
 | 5 | The reason is asked as one `REASON:` line and never enforced | mine |
 | 6 | Who proposed a combination is read from its row's provider, not from a list of operator names | mine |
 | 7 | *Sent and answered* is shown in the app and nowhere else | mine; the prompt's concern about company code |
-| 8 | The checked combination's row says who proposed it (`checked_line`), as a fact and without a judgement, though B4 (*did any of its suggestions win?*) was skipped: the table already shows it by its *Proposed by AI* column | mine; the owner may strike it |
+| 8 | The checked combination's row says who proposed it (`checked_line`), as a fact and without a judgement, though B4 (*did any of its suggestions win?*) was skipped: the table already shows it by its *Proposed by AI* column | mine; kept by the owner (*keep line*) |
 | 9 | Found, not this stage's to change: the cap ends the whole search after its round, even with hours left. The page now says so before it happens | found, reported to the owner |
 | 10 | Found, not this stage's to change: every study started from the app has a second cap of 1,000,000 tokens, which on the Copilot CLI is counted on partly estimated tokens and is the only cap. The page shows it; *How it ran* is mended to word its stop | found, reported to the owner |
 | 11 | *Request* means one time a model was asked; a provider's own count of requests is a second figure with the provider's name; *Gave nothing* counts proposals | mine, from the builder check |
 | 12 | *Right now* repeats the strip's count of the round's combinations and predicts nothing: the engine does not plan a round's AI requests beforehand | mine, from the builder check |
 | 13 | A code study's *What it changed* is the proposal's own step, recorded when written; the table's `diff_stat` stays the whole change against today | mine, from the builder check |
 | 14 | A request the provider did not answer still writes no usage row | mine: a row would count against the cap's rule |
-| 15 | A fresh reader checked this document as a builder would; its seven questions were settled in the text (decisions 3, 4 and 10 to 14, the agent's brief, the checked picks) | mine |
+| 15 | The canvas *evolvekit AI tab v2* is the look | owner (*Approve*) |
+| 16 | A fresh reader checked this document as a builder would; its seven questions were settled in the text (decisions 3, 4 and 10 to 14, the agent's brief, the checked picks) | mine |
