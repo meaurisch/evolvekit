@@ -488,7 +488,7 @@ def pool(run_dir: Path, *, limits: list[Guardrail] | None, own_at_worst: bool = 
         if limits is not None and full:
             breach, missing = _broken(own, limits, rules, asked)
             return breach or missing
-        if not over_limit(row, final.id):
+        if not over_limit(row, final.id, config.evaluate.gates):
             return None
         if limits is not None:
             return f"{BREAKS} of the study"  # what stopped it before the full cases, where `limits` cannot be judged
