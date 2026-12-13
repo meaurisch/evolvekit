@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI tab on a phone, light</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800&amp;family=Overpass+Mono:wght@400;500;600&amp;family=Young+Serif&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#A84400}a:hover{color:#1A1218}
+.ek{--page:#FDFBFC;--panel:#F5EEF2;--raised:#FFFFFF;--wash:#FBE4EE;--ink1:#1A1218;--ink2:#5E525A;--ink3:#73666E;--rule:#E2D7DD;--edge:#8C7F87;--accent:#FF8A3D;--aink:#A84400;--aline:#C65300;--band:#FFE8D9;--good:#1D6B40;--good-t:#E1F1E6;--warn:#7A5400;--warn-t:#FDF0CF;--crit:#B02A2A;--crit-t:#FBE6DF;--seg:#1A1218;--dot:#1A1218;--card:#FDFBFC;--cardline:#E2D7DD;--shadow:0 0 0 1.5px #1A1218,0 8px 24px rgba(26,18,24,.16);--serif:"Young Serif",Georgia,serif;--sans:"Overpass",system-ui,sans-serif;--mono:"Overpass Mono",ui-monospace,monospace;width:100%;min-height:100%;background:var(--page);color:var(--ink1);font:400 16px/24px var(--sans);font-variant-numeric:tabular-nums}
+.ek.dk{--page:#1A1219;--panel:#261B24;--raised:#2E212B;--wash:#45263A;--ink1:#F7EEF3;--ink2:#BFAEB9;--ink3:#A8969F;--rule:#3F2F3B;--edge:#86737F;--aink:#FF8A3D;--aline:#FF8A3D;--band:#4A2B22;--good:#7CD39C;--good-t:#1D3326;--warn:#F1C55A;--warn-t:#3A2D14;--crit:#FF8F80;--crit-t:#4A1F1C;--seg:#BFAEB9;--dot:#BFAEB9;--card:#261B24;--cardline:#261B24;--shadow:0 0 0 1.5px #F7EEF3,0 8px 24px rgba(0,0,0,.5)}
+.ek *{box-sizing:border-box}
+.ek h1,.ek h2,.ek h3,.ek p{margin:0}
+.ek button{font-family:inherit}
+.bar{display:flex;align-items:center;gap:28px;padding:14px 32px;border-bottom:1px solid var(--rule)}
+.logo{font:400 21px/24px var(--serif);margin-right:8px;color:var(--ink1)}
+.nav{font:600 15px/20px var(--sans);color:var(--ink2);text-decoration:none;padding:6px 0;border-bottom:2px solid transparent}
+.nav.on{color:var(--ink1);border-color:var(--aline)}
+.sp{flex:1}
+.main{max-width:1280px;margin:0 auto;padding:24px 32px 48px;display:flex;flex-direction:column;gap:18px}
+.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px}
+.kick,.lab{font:700 12px/16px var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink2)}
+.h1{font:400 32px/38px var(--serif);margin:2px 0}
+.h3{font:400 19px/24px var(--serif)}
+.sm{font:400 14px/20px var(--sans);color:var(--ink2)}
+.xs{font:400 12px/16px var(--sans);color:var(--ink3)}
+.mono{font-family:var(--mono);font-weight:500}
+.lnk{color:var(--aink);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.links{display:flex;gap:18px;font-size:14px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 15px/20px var(--sans);min-height:44px;padding:0 18px;border-radius:4px;border:1.5px solid var(--ink1);background:transparent;color:var(--ink1);cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--ink1);color:var(--page)}
+.btn.s{min-height:36px;font-size:14px;padding:0 14px}
+.ib{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink2);font:400 13px/1 var(--serif);cursor:pointer;vertical-align:middle;padding:0;flex:none}
+.tag{display:inline-flex;align-items:center;gap:6px;font:700 12px/16px var(--sans);border:1.5px solid currentColor;border-radius:999px;padding:3px 10px;white-space:nowrap}
+.pulse{width:12px;height:12px;border-radius:99px;background:var(--accent);box-shadow:0 0 0 5px var(--band);flex:none}
+.rstrip{background:var(--panel);border-radius:12px;padding:10px 12px 10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.dk .rstrip{background:var(--raised);box-shadow:inset 0 0 0 1px var(--rule)}
+.vr{width:1px;align-self:stretch;background:var(--rule);margin:0 6px}
+.mid{font:400 24px/28px var(--serif);white-space:nowrap}
+.of{font:400 17px/22px var(--serif);color:var(--ink2)}
+.cstrip{background:var(--accent);color:#1A1218;border-radius:12px;padding:12px 16px 12px 14px;display:flex;align-items:center;gap:16px}
+.cstrip .kick{color:#1A1218}
+.cstrip .btn{border-color:#1A1218;color:#1A1218}.cstrip .btn.p{background:#1A1218;color:#FFFFFF}
+.vmark{width:32px;height:32px;border-radius:99px;background:#1A1218;display:grid;place-items:center;flex:none}
+.miv{position:relative;width:150px;height:26px;flex:none}
+.miv .ax{position:absolute;left:0;right:0;top:12px;height:2px;background:#1A1218;opacity:.4}
+.miv .rg{position:absolute;top:7px;height:12px;border-radius:3px;background:#1A1218}
+.miv .z{position:absolute;top:1px;height:24px;width:2px;background:#1A1218}
+.miv .est{position:absolute;top:13px;width:12px;height:12px;border-radius:99px;background:#FFF;border:2.5px solid #1A1218;transform:translate(-50%,-50%)}
+.tabs{display:flex;gap:28px;border-bottom:1px solid var(--rule);align-items:flex-end}
+.tab{font:600 15px/20px var(--sans);color:var(--ink2);padding:12px 0 10px;border:0;border-bottom:3px solid transparent;background:none;cursor:pointer;display:inline-flex;gap:6px;align-items:baseline;white-space:nowrap;flex:none}
+.tab.on{color:var(--ink1);border-bottom-color:var(--aline)}
+.tab small{font:500 12px/16px var(--mono);color:var(--ink3)}
+.tab.res{color:var(--ink3)}
+.tab em{font-style:normal;font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;border:1px dashed var(--edge);border-radius:99px;padding:1px 6px}
+.card{background:var(--card);border:1px solid var(--cardline);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.chead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.meter{height:6px;border-radius:99px;background:var(--rule);position:relative;overflow:hidden}
+.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--ink1);border-radius:99px}
+.meter i.a{background:var(--accent)}
+.kv{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.bnum{font:400 28px/32px var(--serif)}
+.seg{display:inline-flex;border:1.5px solid var(--edge);border-radius:999px;overflow:hidden;flex-wrap:nowrap}
+.seg button{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);min-height:38px;padding:0 13px;border:0;border-left:1px solid var(--rule);background:transparent;color:var(--ink1);white-space:nowrap}
+.seg button:first-child{border-left:0}
+.seg button[aria-pressed=true]{background:var(--ink1);color:var(--page)}
+.seg b{font:500 12px/16px var(--mono);color:inherit;opacity:.8}
+.chip{display:inline-flex;align-items:center;gap:8px;font:600 13px/18px var(--sans);min-height:36px;padding:0 13px;border-radius:999px;border:1.5px solid var(--edge);background:transparent;color:var(--ink1);white-space:nowrap}
+.chip[aria-pressed=true]{background:var(--ink1);color:var(--page);border-color:var(--ink1)}
+.chip b{font:500 12px/16px var(--mono)}
+.g{display:inline-block;width:10px;height:10px;border-radius:99px;flex:none}
+.g.full{background:var(--ink1)}
+.g.quick{border:1.5px solid var(--ink2)}
+.g.run{border:2px solid var(--ink2);border-right-color:transparent}
+.g.failed{background:var(--crit);border-radius:2px;transform:rotate(45deg);width:9px;height:9px}
+.g.out{border:1.5px dashed var(--warn);border-radius:2px}
+.st{display:inline-flex;align-items:center;gap:7px;font:600 13px/18px var(--sans);white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font:700 12px/18px var(--sans);padding:1px 9px;border-radius:99px;white-space:nowrap}
+.tw{overflow-x:auto}
+table.pt{border-collapse:separate;border-spacing:0;width:100%;min-width:760px;font:400 14px/20px var(--sans)}
+.pt th{font:700 11px/14px var(--sans);letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);text-align:left;padding:8px 8px;border-bottom:1.5px solid var(--edge);vertical-align:bottom}
+.pt th .td{display:block;font:500 11px/14px var(--mono);letter-spacing:0;text-transform:none;color:var(--ink3);margin-top:3px}
+.pt td{padding:10px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+.pt .n{font-family:var(--mono);font-size:13px}
+.chg{display:flex;flex-wrap:wrap;gap:4px}
+.chg span{font:400 12px/16px var(--mono);background:var(--band);border-radius:4px;padding:3px 7px;box-shadow:inset 0 -2px 0 var(--aline);white-space:nowrap;color:var(--ink1)}
+.chg b{font-weight:600}
+.chg s{text-decoration:none;color:var(--ink3)}
+.none{color:var(--ink3);font:500 14px/20px var(--mono)}
+.why{font:400 13px/18px var(--sans);color:var(--ink1);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0}
+.fig{font:600 13px/18px var(--mono)}
+.good{color:var(--good)}.bad{color:var(--crit)}
+.rsn{font:400 12px/16px var(--sans);color:var(--ink2)}
+.sa{font:600 12px/16px var(--sans);color:var(--aink);text-decoration:underline;text-underline-offset:2px;display:inline-block;margin-top:4px}
+.prov{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;font:400 13px/18px var(--sans);border-top:1px solid var(--rule);padding-top:8px}
+.prov .h{font:700 10px/14px var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink3)}
+.prov .v{font:500 13px/18px var(--mono);text-align:right;white-space:nowrap}
+.line{display:flex;align-items:baseline;gap:8px;font:400 14px/20px var(--sans);color:var(--ink1)}
+.line b{font:600 13px/20px var(--mono);min-width:14px}
+.bar{gap:16px;padding:6px 16px;min-height:56px}
+.logo{font-size:19px}
+.menu{width:44px;height:44px;display:grid;place-items:center;border:0;background:none;color:var(--ink1)}
+.main{padding:12px 16px 32px;gap:12px}
+.tabs{gap:20px;overflow:hidden;margin:0 -16px;padding:0 16px}
+.scroll{display:flex;gap:6px;overflow:hidden;margin:0 -16px;padding:0 16px}
+.scroll .chip{min-height:44px;flex:none}
+.pc{border:1px solid var(--rule);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;background:var(--page);text-decoration:none;color:var(--ink1)}
+.top{display:flex;align-items:center;gap:10px}
+.no{font:400 22px/26px var(--serif)}
+.card{padding:14px 16px;gap:10px}
+.ps{display:flex;align-items:center;gap:10px;background:var(--panel);border-radius:12px;padding:8px 8px 8px 14px}
+</style>
+</helmet>
+<div class="ek" style="width:390px">
+<header class="bar">
+<span class="logo">evolvekit</span><a class="nav on" href="#" aria-current="page" style="color:var(--ink1)">Study</a><span class="sp"></span>
+<button class="menu" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></button>
+</header>
+<main class="main">
+<div><div class="kick">Study · started Mon 20:00</div><div style="font:400 22px/28px var(--serif)">Tours with help from a model</div></div>
+<section class="ps" aria-label="Where the study is, short form"><span class="pulse" aria-hidden="true" style="width:11px;height:11px"></span><div style="flex:1;min-width:0"><span class="kick" style="color:var(--ink1)">Writing changes: 6 of 12</span><div style="font:600 14px/18px var(--sans)">Best so far 2.5 % lower <span class="tag" style="color:var(--aink);font-size:11px;padding:1px 7px">Not checked yet</span></div></div><button class="btn" style="padding:0 14px">Stop</button></section>
+<nav class="tabs" aria-label="Study views"><button class="tab">Cases <small>12</small></button><button class="tab">The run</button><button class="tab res">Trade-off</button><button class="tab on" aria-current="page">AI <small>20</small></button></nav>
+<section class="card">
+<div class="chead"><h2 class="h3">Used so far</h2><button class="ib" aria-label="About the cap">i</button></div>
+<div class="kv"><span class="bnum">$0.58</span><span class="sm">of $1.50</span></div>
+<div class="meter" aria-hidden="true"><i style="width:38.7%"></i></div>
+<span class="sm" style="color:var(--ink1)">OpenRouter · claude-sonnet-5</span>
+<span class="xs" style="margin-top:-8px">20 requests · 58,300 tokens</span>
+</section>
+<section class="card">
+<div class="chead"><h2 class="h3">Right now</h2><span class="xs">last answer 20 s ago</span></div>
+<div class="line">Writing round 5&#39;s changes: <b>6</b> of 12 combinations, the AI&#39;s among them</div>
+<div class="meter" aria-hidden="true"><i class="a" style="width:50%"></i></div>
+<span class="xs">a request takes about 34 s</span>
+</section>
+<section class="card" style="flex-direction:row;align-items:center;gap:12px">
+<div style="flex:1"><h2 class="h3">Gave nothing</h2><span class="sm">3 of 20 proposals</span></div><a class="btn s" href="#" style="min-height:44px;text-decoration:none">Which</a>
+</section>
+<div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:6px"><h2 class="h3">What it proposed</h2><span class="xs">newest first</span></div>
+<div class="scroll" role="group" aria-label="Show by state">
+<button class="chip" aria-pressed="true">All <b>20</b></button>
+<button class="chip" aria-pressed="false"><i class="g full"></i>Full look <b>5</b></button>
+<button class="chip" aria-pressed="false"><i class="g quick"></i>Quick look only <b>8</b></button>
+<button class="chip" aria-pressed="false"><i class="g run"></i>Running <b>2</b></button>
+<button class="chip" aria-pressed="false"><i class="g failed"></i>Failed <b>1</b></button>
+</div>
+<article class="pc">
+<div class="top"><a class="no lnk" href="#" style="text-decoration:none;color:var(--ink1);min-height:44px;display:inline-flex;align-items:center">52</a><span class="xs">round 5 · from 31</span><span class="sp"></span><span class="st" style=""><i class="g run"></i>Running</span></div>
+<div class="chg"><span>cooling <s>0.990</s> → <b>0.996</b></span><span>neighbours <s>8</s> → <b>12</b></span></div>
+<div><span class="xs">the AI's own words</span><p class="why" style="font-size:14px;line-height:20px">“Slower cooling kept gaining on the long tours; more neighbours should help the dense city cases.”</p></div>
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><div class="rsn">3 of 12 cases</div></div>
+<div style="display:flex;align-items:center;border-top:1px solid var(--rule);padding-top:4px"><span class="xs">on the cases it learned from · not checked yet</span><span class="sp"></span><a class="sa" href="#" style="min-height:44px;display:inline-flex;align-items:center;margin:0">Sent and answered</a></div>
+</article>
+<article class="pc">
+<div class="top"><a class="no lnk" href="#" style="text-decoration:none;color:var(--ink1);min-height:44px;display:inline-flex;align-items:center">51</a><span class="xs">round 5 · from 31</span><span class="sp"></span><span class="st" style="color:var(--warn)"><i class="g out"></i>Left out</span></div>
+<span class="none" aria-label="no change">—</span>
+
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><div class="rsn">the AI's answer was outside the allowed values</div></div>
+<div style="display:flex;align-items:center;border-top:1px solid var(--rule);padding-top:4px"><span class="xs"></span><span class="sp"></span><a class="sa" href="#" style="min-height:44px;display:inline-flex;align-items:center;margin:0">Sent and answered</a></div>
+</article>
+<article class="pc">
+<div class="top"><a class="no lnk" href="#" style="text-decoration:none;color:var(--ink1);min-height:44px;display:inline-flex;align-items:center">50</a><span class="xs">round 5 · from 29</span><span class="sp"></span><span class="st" style="color:var(--ink2)"><i class="g quick"></i>Quick look only</span></div>
+<div class="chg"><span>neighbours <s>8</s> → <b>10</b></span></div>
+<div><span class="xs">the AI's own words</span><p class="why" style="font-size:14px;line-height:20px">“A small step up from the best neighbour count so far.”</p></div>
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="fig good">0.2 % lower</span><div class="rsn">others of its round were ahead</div></div>
+<div style="display:flex;align-items:center;border-top:1px solid var(--rule);padding-top:4px"><span class="xs">on the cases it learned from · not checked yet</span><span class="sp"></span><a class="sa" href="#" style="min-height:44px;display:inline-flex;align-items:center;margin:0">Sent and answered</a></div>
+</article>
+<article class="pc">
+<div class="top"><a class="no lnk" href="#" style="text-decoration:none;color:var(--ink1);min-height:44px;display:inline-flex;align-items:center">49</a><span class="xs">round 5 · from 31</span><span class="sp"></span><span class="st" style=""><i class="g run"></i>Running</span></div>
+<div class="chg"><span>init <s>random</s> → <b>savings</b></span></div>
+<div><span class="xs">the AI's own words</span><p class="why" style="font-size:14px;line-height:20px">“Every good combination so far starts from a random tour; a savings start has not been tried with slow cooling.”</p></div>
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><div class="rsn">1 of 4 cases</div></div>
+<div style="display:flex;align-items:center;border-top:1px solid var(--rule);padding-top:4px"><span class="xs">on the cases it learned from · not checked yet</span><span class="sp"></span><a class="sa" href="#" style="min-height:44px;display:inline-flex;align-items:center;margin:0">Sent and answered</a></div>
+</article>
+<article class="pc">
+<div class="top"><a class="no lnk" href="#" style="text-decoration:none;color:var(--ink1);min-height:44px;display:inline-flex;align-items:center">48</a><span class="xs">round 5 · from 31</span><span class="sp"></span><span class="st" style="color:var(--ink2)"><i class="g quick"></i>Quick look only</span></div>
+<div class="chg"><span>or_opt <s>on</s> → <b>off</b></span><span>cooling <s>0.990</s> → <b>0.996</b></span></div>
+<div><span class="xs">the AI's own words</span><p class="why" style="font-size:14px;line-height:20px">“Without or-opt, slow cooling has more time on each case.”</p></div>
+<div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap"><span class="fig bad">0.6 % higher</span><div class="rsn">others of its round were ahead</div></div>
+<div style="display:flex;align-items:center;border-top:1px solid var(--rule);padding-top:4px"><span class="xs">on the cases it learned from · not checked yet</span><span class="sp"></span><a class="sa" href="#" style="min-height:44px;display:inline-flex;align-items:center;margin:0">Sent and answered</a></div>
+</article>
+<button class="btn" style="width:100%;justify-content:center">Show 15 more · 5 of 20</button>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":2200}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
