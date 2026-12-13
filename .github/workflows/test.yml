@@ -1,5 +1,10 @@
 name: test
-on: [push, pull_request]
+# A push to a PR branch is tested once, through its pull request; master is
+# tested after every merge.
+on:
+  push:
+    branches: [master]
+  pull_request:
 jobs:
   test:
     # Windows too: evaluate/process.py kills evaluator trees with Windows-only
