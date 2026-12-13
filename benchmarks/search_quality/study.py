@@ -71,6 +71,19 @@ raise SystemExit("the search-quality benchmark's harness cannot be run: see benc
 '''
 
 
+def kpis_of(problem: Any) -> tuple[str, ...]:
+    """What a run of `problem` reports: the cost, and for a problem of two goals its second measure too."""
+    return tuple(getattr(problem, "measures", (KPI,)))
+
+
+def goal_of(problem: Any) -> dict[str, Any]:
+    """One goal, or the trade-off between a problem's measures (all lower is better)."""
+    kpis = kpis_of(problem)
+    if len(kpis) == 1:
+        return {"levels": [{"kpi": KPI, "direction": "lower"}]}
+    return {"measures": [{"kpi": kpi, "direction": "lower"} for kpi in kpis]}
+
+
 def harness_manifest(problem: Problem) -> dict[str, Any]:
     settings = {}
     for name, spec in problem.settings.items():
@@ -83,8 +96,10 @@ def harness_manifest(problem: Problem) -> dict[str, Any]:
         "time_limit": {"accepts": True, "default_s": TIME_PER_CASE_S, "min_s": 1},
         "seeds": True,
         "settings": settings,
-        "tables": {"summary": {"source": "solution", "columns": {"cost": {"type": "float", "describe": "The cost"}}}},
-        "kpis": {KPI: {"label": "Cost", "direction": "lower", "positive": True, "sql": "SELECT cost FROM summary"}},
+        "tables": {"summary": {"source": "solution", "columns": {
+            kpi: {"type": "float", "describe": f"The {kpi}"} for kpi in kpis_of(problem)}}},
+        "kpis": {kpi: {"label": kpi.capitalize(), "direction": "lower", "positive": True, "sql": f"SELECT {kpi} FROM summary"}
+                 for kpi in kpis_of(problem)},
         "defaults": {"time_per_case_s": TIME_PER_CASE_S, "retries": 1, "budget_hours": 1, "test_share": 0.3, "runs_per_case": 1},
     }
 
@@ -105,7 +120,7 @@ def write_study(world: World, hours: float, folder: Path) -> Study:
         "application": {"path": sys.executable, "version": "1.0"},
         "cases": {"training": [f"cases/{c}.json" for c in world.training], "test": [f"cases/{c}.json" for c in world.test]},
         "vary": {"settings": dict.fromkeys(problem.settings, "tune")},
-        "kpis": {KPI: {"from": "harness"}}, "goal": {"levels": [{"kpi": KPI, "direction": "lower"}]},
+        "kpis": {kpi: {"from": "harness"} for kpi in kpis_of(problem)}, "goal": goal_of(problem),
         "limits": {"time_per_case_s": TIME_PER_CASE_S, "retries": 1, "runs_per_case": 1},
         "budget": {"hours": hours, "ai": {"enabled": False}},
         "plan": {"auto": True, "workers": 1, "pin_cpus": []}, "step": 7,
@@ -143,9 +158,10 @@ def engine(world: World) -> Iterator[None]:
     def execute_once(candidate_path: Path, stage: Any, *, seed: int, unit: Any = None, out_path: Path, **_: Any) -> StageOutcome:
         cid = candidate_path.name.split(".")[0]
         what = "check" if "confirm" in out_path.parts else "search"
-        cost = world.run(resolved[cid], unit.name, seed, what=what)
-        return StageOutcome(stage_id=stage.id, ok=True, duration_s=TIME_PER_CASE_S + OVERHEAD_S, kpis={KPI: round(cost, 6)},
-                            text_feedback=f"{KPI} {cost:.6g}")
+        said = world.run(resolved[cid], unit.name, seed, what=what)
+        kpis = {k: round(v, 6) for k, v in (said if isinstance(said, dict) else {KPI: said}).items()}
+        return StageOutcome(stage_id=stage.id, ok=True, duration_s=TIME_PER_CASE_S + OVERHEAD_S, kpis=kpis,
+                            text_feedback=" ".join(f"{k} {v:.6g}" for k, v in kpis.items()))
 
     def checks(source: str, problem: Any) -> Any:
         sources.append(source)
