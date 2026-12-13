@@ -11,6 +11,7 @@ import threading
 import time
 import urllib.request
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -311,6 +312,46 @@ def test_app_stop_shuts_the_service_down(tmp_path):
         if proc.poll() is None:
             proc.kill()
     assert not (home / "app.json").exists() and not (home / "clock.json").exists()
+
+
+@pytest.mark.parametrize("flags", [["--service"], ["--no-browser"]])
+def test_the_clock_is_in_place_before_the_app_says_it_runs(tmp_path, monkeypatch, flags):
+    """`app.json` is what other processes wait on: once it says the app runs, its rehearsal clock
+    is there too. The app used to write `clock.json` just after, and a reader in between saw the
+    real clock (the cause of a flaky `test_app_stop_shuts_the_service_down`)."""
+    from evolvekit.app import server as server_module
+
+    home = tmp_path / "my home"
+    seen = []
+
+    def announce(root, **kwargs):
+        seen.append((Path(root) / scheduler.CLOCK_FILE).is_file())
+        return write_running(root, **kwargs)
+
+    monkeypatch.setattr(server_module, "write_running", announce)
+    monkeypatch.setattr(AppServer, "serve_forever", lambda self: None)
+    out, err = sys.stdout, sys.stderr
+    try:
+        assert main(["app", *flags, "--home", str(home), "--port", "0", "--clock", "2026-11-13T17:30"]) == 0
+    finally:
+        sys.stdout, sys.stderr = out, err
+    assert seen == [True]
+    assert not (home / "app.json").exists() and not (home / "clock.json").exists()
+
+
+def test_a_clock_is_not_left_when_the_app_cannot_start(tmp_path, monkeypatch):
+    def cannot_bind(self, host, port):
+        raise OSError("no port")
+
+    home = tmp_path / "my home"
+    monkeypatch.setattr(AppServer, "_bind", cannot_bind)
+    out, err = sys.stdout, sys.stderr
+    try:
+        assert main(["app", "--service", "--home", str(home), "--port", "0", "--clock", "2026-11-13T17:30"]) == 1
+    finally:
+        sys.stdout, sys.stderr = out, err
+    assert main(["app", "--no-browser", "--home", str(home), "--port", "0", "--clock", "2026-11-13T17:30"]) != 0
+    assert not (home / "clock.json").exists() and not (home / "app.json").exists()
 
 
 def test_shutdown_needs_the_key(tmp_path):
