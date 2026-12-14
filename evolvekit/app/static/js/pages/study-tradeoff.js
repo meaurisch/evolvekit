@@ -135,10 +135,14 @@
       return html`<option${EK.attrs({ value: o.goal, selected: o.goal === chosen })}>${o.says || o.goal}</option>`;
     })}</select></label>`;
   }
+  /** The document's note on how the curve is drawn (`tradeoff.CURVE_NOTE`): behind an (i), not in the list. */
+  var CURVE_NOTE = /^A combination is left off the curve only when /;
   function head(d) {
-    var notes = (d.notes || []).filter(Boolean);
+    var all = (d.notes || []).filter(Boolean), notes = all.filter(function (n) { return !CURVE_NOTE.test(n); });
+    var curve = all.filter(function (n) { return CURVE_NOTE.test(n); })[0];
     return html`<p class="type-body tc-sentence">${SENTENCE}</p>
       ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
+      ${curve ? html`<p class="type-small ink-2 tc-how">How the curve is drawn ${S.openNote("curve-drawn", "How the curve is drawn", curve)}</p>` : ""}
       ${(d.served || {}).searching ? EK.notice("info", SEARCHING) : ""}
       ${goalChoice(d)}
       ${(d.served || {}).goal && d.why_not ? html`<p class="type-small ink-2 tc-why">${d.why_not}</p>` : ""}`;
@@ -262,7 +266,7 @@
 
   // ------------------------------------------------------------------ picking a point
   /** The roles a person gives a measure, as the plan's `roles` name them. */
-  var ROLES = [["must_gain", "must gain"], ["may_lose", "may lose up to"], ["report", "only shown"]];
+  var ROLES = [["must_gain", "must improve"], ["may_lose", "may worsen by up to"], ["report", "only shown"]];
   /** The pick being asked for on the tab: `{id, run, plan, roles: {kpi: {role, text}}, error}`; null when none is. */
   function asking() { return S.st.tradeoffPick || null; }
   /** What a role of the plan may lose, as a person types it: "3 %" of the starting point's value, else a number in the
@@ -310,7 +314,7 @@
         return html`<option${EK.attrs({ value: o[0], selected: r.role === o[0] })}>${o[1]}</option>`;
       })}</select>`;
       var lose = r.role === "may_lose" ? html`<input type="text" class="input tc-lose"${EK.attrs({ id: "tc-lose-" + m.kpi, "data-input": "tradeoff-lose", "data-arg": m.kpi,
-        value: r.text || "", placeholder: "3 %", disabled: fixed, autocomplete: "off", "aria-label": "How much " + says + " may lose" })}>${
+        value: r.text || "", placeholder: "3 %", disabled: fixed, autocomplete: "off", "aria-label": "How much " + says + " may worsen by" })}>${
         m.unit && m.unit !== "%" ? html`<span class="type-small ink-2">% or ${m.unit}</span>` : ""}` : "";
       return html`<li class="tc-role"><span class="tc-role-name">${EK.capital(says)} <span class="type-small ink-2"><span class="num">${EK.gainWords(gainOf(plan, m.kpi))}</span> in the search</span></span>
         <span class="tc-role-ask">${choose}${lose}</span></li>`;
@@ -325,7 +329,7 @@
       ${fixed ? html`<p class="type-small">Its check was not finished: it goes on with the roles it started with.</p>` : ""}
       <ul class="tc-roles">${lines}</ul>
       ${only ? html`<p class="type-small ink-2">${only}</p>` : ""}
-      ${fixed ? "" : html`<p class="type-small ink-2">A measure may lose a share of the starting point’s value (“3 %”) or an amount in its own units (“0.5”).</p>`}
+      ${fixed ? "" : html`<p class="type-small ink-2">A measure may worsen by a share of the starting point’s value (“3 %”) or an amount in its own units (“0.5”).</p>`}
       ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
       ${error}<div class="actions">${check}${close}</div></section>`;
   }

@@ -1361,7 +1361,7 @@ def test_study_pick_report_shows_a_measure_without_judging_it(toy, world, monkey
     point = points(toy)[0]
     assert _pick(toy, point, "--gain", "total", "--report", "picked_count", "--show") == 0
     out, err = capsys.readouterr()
-    assert "  Items picked is reported, not judged" in out.splitlines()
+    assert "  Items picked is only shown, not judged" in out.splitlines()
     assert "--gain total --report picked_count" in err
     assert _pick(toy, point, "--gain", "total", "--report", "picked_count") == 0
     assert launched == [["--pick", point, "--gain=total", "--report=picked_count"]]

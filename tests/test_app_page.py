@@ -786,7 +786,7 @@ def test_the_study_page_says_when_a_campaigns_run_ran():
 
 
 def test_more_time_for_a_scheduled_study_says_when():
-    """H5: "Continue for 18 min more" did not say whether it would run now or next weekend. On a study
+    """H5: "Continue for 18 min more" (now "Search 18 min more") did not say whether it would run now or next weekend. On a study
     with a schedule it says the next window and asks the engine to wait for it; "Search now instead"
     is a second, smaller act. Neither is offered while a renewed campaign waits to start a fresh run,
     and both are disabled from the first click until the answer."""
@@ -800,7 +800,7 @@ def test_more_time_for_a_scheduled_study_says_when():
     out = _node(*(_page_function(STUDY_PAGE, n) for n in ("continueHours", "continueWords", "continueActs")), """
       S.st = {run: "r1", status: {can_continue: true}, doc: {runs: [{id: "r1"}], study: {budget: {hours: 0.3}, schedule: {windows: []}},
         next_window: {at: "2026-11-21T00:00:00+01:00", edge: "start", words: "Sat 00:00"}, campaign: {state: "complete"}}};
-      function texts() { return continueActs("Continue for 18 min more").map(function (a) { return a.text + (a.disabled ? " [off]" : ""); }); }
+      function texts() { return continueActs("Search 18 min more").map(function (a) { return a.text + (a.disabled ? " [off]" : ""); }); }
       var out = {done: texts()};
       S.st.continuing = true; out.busy = texts(); S.st.continuing = false;
       S.st.doc.new_run_waits = true; out.waits = texts(); S.st.doc.new_run_waits = false;
@@ -811,7 +811,7 @@ def test_more_time_for_a_scheduled_study_says_when():
       process.stdout.write(JSON.stringify(out));""")
     assert out == {"done": ["Search 18 min more in the next window (Sat 00:00)", "Search now instead"],
                    "busy": ["Search 18 min more in the next window (Sat 00:00) [off]", "Search now instead [off]"],
-                   "waits": [], "armed": [], "cannot": [], "older": [], "plain": ["Continue for 18 min more"]}, out
+                   "waits": [], "armed": [], "cannot": [], "older": [], "plain": ["Search 18 min more"]}, out
     assert '"Search now instead"' in acts and 'kind: "quiet"' in acts and "new_run_waits" in acts
     assert "S.st.continuing" in acts, "drawn disabled while a request is out"
     run = _page_function(STUDY_PAGE, "continueRun")
@@ -1094,7 +1094,7 @@ def test_a_search_that_did_not_run_says_so_on_home_and_offers_continue():
                   line: "The search did not run: there was not enough time left for its first round.",
                   advice: "Keep today's settings for now: nothing was searched yet. Continue the run to give the search its time."}})));""")
     assert out["kicker"] == "The search did not run" and out["head"].startswith("The search did not run: ")
-    assert out["actions"] == [{"text": "Continue for 10 min more", "act": "continue-run", "arg": "t", "kind": "primary"}]
+    assert out["actions"] == [{"text": "Search 10 min more", "act": "continue-run", "arg": "t", "kind": "primary"}]
     act = HOME_PAGE[HOME_PAGE.index('"continue-run": function'):]
     assert 'EK.post(EK.studyPath(s.slug, "/continue"), { run: s.run })' in act[:800], "the Study page's request (M4)"
     words = _node("""process.stdout.write(JSON.stringify([EK.answerWords({decision: "skipped", not_run: true}).head,
@@ -1260,9 +1260,11 @@ def test_after_a_pick_the_hand_over_names_the_picked_point_not_what_the_search_f
       var pick = words(whatChanges());
       f = {decision: "keep"};
       process.stdout.write(JSON.stringify({pick: pick, one: words(whatChanges())}));""")
-    assert "Settings picked, not recommended" in out["pick"] and "Below them is the picked point: not proven" in out["pick"]
+    assert "Keep today’s settings" in out["pick"] and "The point you picked (not proven, so not recommended)" in out["pick"]
+    assert "Below them is the picked point: not proven" in out["pick"]
     assert "the search found" not in out["pick"] and "Settings found" not in out["pick"], out["pick"]
-    assert "Settings found, not recommended" in out["one"] and "Below them is what the search found: not proven" in out["one"]
+    assert "Keep today’s settings" in out["one"] and "What the search found (not proven, so not recommended)" in out["one"]
+    assert "Below them is what the search found: not proven" in out["one"]
     assert "!s.group && !unpicked()" in _page_function(STUDY_PAGE, "nextSteps"), "a checked pick may start a new study"
 
 
@@ -1290,15 +1292,15 @@ def test_a_pick_s_chance_is_captioned_in_the_server_s_own_words():
         compare: answer({{ final: f, what: "settings", goal: {{ tradeoff: true }} }})[2],
         levels: EK.isPick(levels), one: answer({{ final: levels, what: "settings", goal: {{}} }})[2] }}));""")
     assert said == "98.9 %"
-    assert out["strip"] == "Smallest chance among the judged measures: 98.9 % · 98 % range from 0.9 % worse to 4.6 % better"
-    assert out["low"].startswith("Smallest chance among the judged measures: 93 % · ") and "95 %" not in out["low"]
+    assert out["strip"] == "Least sure measure: total, 98.9 % chance that it gains · 98 % range from 0.9 % worse to 4.6 % better"
+    assert out["low"].startswith("Least sure measure: total, 93 % chance that it gains · ") and "95 %" not in out["low"]
     assert out["failed"].startswith("The chance does not decide: it failed 2 runs the starting point finished · ")
-    assert out["none"] == "Smallest chance among the judged measures: 98.9 %", "a measure in its own units has no range"
-    assert out["compare"] == "Smallest chance among the judged measures: 98.9 % · 4 held-back cases"
+    assert out["none"] == "Least sure measure: total, 98.9 % chance that it gains", "a measure in its own units has no range"
+    assert out["compare"] == "Least sure measure: total, 98.9 % chance that it gains · 4 held-back cases"
     assert out["levels"] is False and out["one"] == "Chance about 99 % · 4 held-back cases", "goals in order keep their words"
     body = _strip_branches(STUDY_PAGE)
     assert body.count("told: toldOf(f, ") == 2 and body.count('told: same ? "" : toldOf(f, ') == 1, "the use, keep and worse strips"
-    assert "return EK.isPick(f) ? EK.pickCaption(f) : " in _page_function(STUDY_PAGE, "toldOf")
+    assert "return EK.isPick(f) ? EK.pickCaption(f, (S.st.results || {}).measure) : " in _page_function(STUDY_PAGE, "toldOf")
 
 
 def test_a_pick_s_range_starts_at_its_sentence_s_at_least():
@@ -1312,20 +1314,21 @@ def test_a_pick_s_range_starts_at_its_sentence_s_at_least():
     from test_confirm_measures import _at_least, measure
     from test_verdict import _pick_words
 
-    # Read on the measure that must gain, at 98.33 %: its range is between its 98.33 % bounds.
+    # Read on the measure that must gain, at 98.33 %: its range is between its bounds, each end 98.33 % sure.
     words, _ = _pick_words([measure("rate")], {"rate": _at_least(2.1, "maximize")})
     tied, _ = _pick_words([measure("rate")], {"rate": [math.log(1.02)] * 4}, level=0.99)
-    assert words["decision"] == "use" and words["range_name"] == "98.33 % bounds"
+    assert words["decision"] == "use" and words["range_name"] == "98.33 % sure of each end"
     assert words["range_pct"][0] == words["bound_pct"] != words["range90"][0]
     out = _node(f"""var f = {json.dumps(words)}, t = {json.dumps(tied)};
       process.stdout.write(JSON.stringify({{ caption: EK.pickCaption(f), shown: EK.shownRange(f),
         tied: EK.pickCaption(t), tiedShown: EK.shownRange(t),
         one: EK.shownRange({{ mean: 2, range90: [1, 3] }}) }}));""")
     at_least = re.search(r"gains at least (\d+\.\d) %", words["line"]).group(1)
-    assert f"98.33 % bounds from {at_least} % better to " in out["caption"], (words["line"], out["caption"])
-    assert out["shown"][1:4] == [*words["range_pct"], "98.33 % bounds"]
+    assert f"Likely between {at_least} % better and " in out["caption"], (words["line"], out["caption"])
+    assert out["caption"].endswith(" (98.33 % sure of each end)"), out["caption"]
+    assert out["shown"][1:4] == [*words["range_pct"], "98.33 % sure of each end"]
     assert tied["tied"] is True and tied["range_pct"] is None and out["tiedShown"] is None
-    assert out["tied"] == ("Smallest chance among the judged measures: 94 % · The same on every held-back case: 2.0 % "
+    assert out["tied"] == ("Least sure measure: rate, 94 % chance that it gains · The same on every held-back case: 2.0 % "
                            "better, read by the signs of its 4 held-back cases")
     assert out["one"] == [2, 1, 3, "90 % range", 1], "a one-measure check keeps its 90 % range"
     assert "var r = EK.shownRange(f) || [f.mean, null, null];" in COMPARE_PAGE
@@ -1344,7 +1347,7 @@ def test_a_pick_read_by_its_signs_draws_no_range_and_says_so_as_its_line_does():
     out = _node(f"""var f = {json.dumps(words)};
       process.stdout.write(JSON.stringify({{ caption: EK.pickCaption(f), shown: EK.shownRange(f) }}));""")
     assert out["shown"] is None and "range" not in out["caption"].replace("no range", "")
-    assert out["caption"] == "Smallest chance among the judged measures: over 99 % · Read by the signs of its 8 held-back cases: no range"
+    assert out["caption"] == "Least sure measure: rate, over 99 % chance that it gains · Read by the signs of its 8 held-back cases: no range"
     assert "read by the signs of its 8 held-back cases" in words["line"]
 
 
@@ -2483,9 +2486,9 @@ def test_both_picks_are_ringed_and_the_checked_one_marked_in_every_plot():
 
 
 def test_a_click_on_a_dot_pins_its_card_with_the_mouse_too():
-    """Decision 9: *Pick it* / *Unpick* and *Details* on the card, which stays while the pointer passes over other dots; a click elsewhere lets it go."""
+    """Decision 9: *Select it* / *Deselect* (once *Pick it* / *Unpick*) and *Details* on the card, which stays while the pointer passes over other dots; a click elsewhere lets it go."""
     draw = _page_function(STUDY_PAGE, "drawPlots")
-    assert "show(i, true)" in draw and '"Pick it"' in draw and '"Unpick"' in draw and 'act: "details"' in draw and "Follow" not in draw
+    assert "show(i, true)" in draw and '"Select it"' in draw and '"Deselect"' in draw and 'act: "details"' in draw and "Follow" not in draw
     assert draw.count("!pinned()") == 3, "the pointer that moves and the one that leaves, over any plot, and the focus that goes to nothing (a press on the card's text)"
     assert "S.st.hover.pinned" in _page_function(STUDY_PAGE, "watchPresses")
     out = _study("""
@@ -3498,7 +3501,7 @@ def test_a_side_of_compare_that_is_a_pick_heads_with_the_pick_s_own_words():
         torn: answer({{ final: torn, what: "settings", goal: goal }})[1],
         one: answer({{ final: {{ state: "confirmed", decision: "use", mean: 4.2, chance: 0.99, n: 4, posterior: true }},
                       what: "settings", goal: {{ says: "tour length", direction: "lower" }} }})[1] }}));""")
-    assert out["use"] == ["use", "Pick 2 of 3: Use", "Smallest chance among the judged measures: 99.6 % · 4 held-back cases"]
+    assert out["use"] == ["use", "Pick 2 of 3: Use", "Least sure measure: total, 99.6 % chance that it gains · 4 held-back cases"]
     assert out["keep"][:2] == ["keep", "Pick 2 of 3: Keep"] and out["worse"][:2] == ["worse", "Pick 2 of 3: Worse"]
     assert out["same"] == ["keep", "Pick 2 of 3: Keep", "No run told the new settings from today’s."]
     assert out["by_pick"] == "Pick 2 of 3: Use", "known by `pick` too"
@@ -3607,10 +3610,10 @@ def test_compare_draws_a_pick_s_own_range_and_never_calls_it_one_case():
                numbers_from: {measure: 2, kpi: "picked", role: "may_lose", unit: "percent"}};
       function said(g) { return String(rangeOf({final: Object.assign({}, f, g), what: "settings", goal: {tradeoff: true}}, 200)); }
       process.stdout.write(JSON.stringify({
-        ranged: said({range_pct: [-1.1, 1.4], range_name: "99.4 % bounds"}), signs: said({by_signs: true}),
+        ranged: said({range_pct: [-1.1, 1.4], range_name: "99.4 % sure of each end"}), signs: said({by_signs: true}),
         tied: said({by_signs: true, tied: true}), units: said({mean: 0.2}),
         one: String(rangeOf({final: {state: "single", decision: "single", mean: 1.2, n: 1}, what: "settings", goal: {}}, 200)) }));""")
-    assert "99.4 % bounds from 1.1 % worse to 1.4 % better" in out["ranged"]
+    assert "Likely between 1.1 % worse and 1.4 % better (99.4 % sure of each end)" in out["ranged"]
     assert "No range: read by the signs of its held-back cases." in out["signs"]
     assert "No range: the same on every held-back case, read by the signs." in out["tied"]
     assert "No range: this measure is compared in its own units." in out["units"]

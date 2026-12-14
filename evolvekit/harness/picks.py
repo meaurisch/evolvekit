@@ -107,10 +107,10 @@ class Role:
 
     def words(self, says: str, unit: str = "") -> str:
         if self.role == "must_gain":
-            return f"{says} must gain"
+            return f"{says} must improve"
         if self.role == "may_lose":
-            return f"{says} may lose up to {_allowed_words({'value': self.value, 'relative': self.relative}, unit)}"
-        return f"{says} is reported, not judged"
+            return f"{says} may worsen by up to {_allowed_words({'value': self.value, 'relative': self.relative}, unit)}"
+        return f"{says} is only shown, not judged"
 
     def to_json(self) -> dict[str, Any]:
         return {"role": self.role, "value": self.value, "relative": self.relative}
@@ -670,7 +670,7 @@ def unchanged_note(says: str, cases: int) -> str:
     return (f"{says} was exactly the starting point's on every case of the search: if it is on the {cases} "
             f"held-back cases too, they can show at most {most} that it loses no more, and a pick on such a measure "
             "says use only on seven held-back cases or more (eight at the strict level); to show it without judging "
-            "it, report it (--report)")
+            "it, set it to only shown (--report)")
 
 
 def _changed(prefilled: Mapping[str, Role | None], measures: Sequence[tradeoff.Measure], start: tradeoff.Start, *,
@@ -682,11 +682,11 @@ def _changed(prefilled: Mapping[str, Role | None], measures: Sequence[tradeoff.M
             raise PickRefused(f"{kpi} is not a measure of this goal; it has {_listed(list(by_name))}")
     for kpi in may_lose:
         if kpi in gain:
-            raise PickRefused(f"{_says(by_name[kpi])}: either it must gain or it may lose, not both")
+            raise PickRefused(f"{_says(by_name[kpi])}: either it must improve or it may worsen, not both")
     for kpi in report:
         if kpi in gain or kpi in may_lose:
-            raise PickRefused(f"{_says(by_name[kpi])}: a measure that is reported is not judged, so it neither must "
-                              "gain nor may lose")
+            raise PickRefused(f"{_says(by_name[kpi])}: a measure that is only shown is not judged, so it neither must "
+                              "improve nor may worsen")
     roles: dict[str, Role] = {}
     for m in measures:
         role = prefilled[m.kpi]
@@ -701,7 +701,7 @@ def _changed(prefilled: Mapping[str, Role | None], measures: Sequence[tradeoff.M
             raise PickRefused(f"{_says(m)}: say how much it may lose{why}")
         roles[m.kpi] = role
     if not any(role.role == "must_gain" for role in roles.values()):
-        raise PickRefused(f"a check has to show a gain: say which must gain, {' or '.join(_says(m) for m in measures)}")
+        raise PickRefused(f"a check has to show a gain: say which must improve, {' or '.join(_says(m) for m in measures)}")
     return roles
 
 

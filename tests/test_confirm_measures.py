@@ -875,8 +875,8 @@ def test_the_page_says_the_answer_the_measures_and_the_level():
     assert "Use when the chance of a gain is at least 95 %" not in page
     assert "| measure | role | baseline mean | mean difference | 90 % range | chance | judged |" in page
     rows = [line for line in page.splitlines() if line.startswith("| ") and "imize) |" in line]
-    assert rows[0].startswith("| deliveries per hour (maximize) | must gain | 100 | +") and rows[0].endswith("% | yes |")
-    assert rows[1].startswith("| cost (minimize) | may lose up to 3 % | 100 | ") and rows[1].endswith("| yes |")
+    assert rows[0].startswith("| deliveries per hour (maximize) | must improve | 100 | +") and rows[0].endswith("% | yes |")
+    assert rows[1].startswith("| cost (minimize) | may worsen by up to 3 % | 100 | ") and rows[1].endswith("| yes |")
     assert rows[2].startswith("| lateness (minimize) | reported | 10 h | -0.3 h | [") and rows[2].endswith("| – | no |")
     assert page.count("**") == 2, "one bold answer"
     assert f"{OBJECTIVE_ALONE[:1].upper()}{OBJECTIVE_ALONE[1:]}: mean improvement" in page

@@ -73,7 +73,7 @@ hour cost more, a study can search the whole trade-off and end with its curve:
 the combinations nothing else beats on every measure. A point of it is then
 picked, by you, by the search at the bend of the curve, or first in the order
 of importance you gave, and checked on the held-back cases on your terms (this
-measure must gain, that one may lose up to 3 %). A study can check up to three
+measure must improve, that one may worsen by up to 3 %). A study can check up to three
 points ([picks of a trade-off](docs/reference.md#picks-of-a-trade-off)).
 
 **Fit around your time and budget.** You set the hours and the most it may

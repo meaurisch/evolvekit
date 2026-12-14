@@ -149,7 +149,7 @@ def test_overview_and_the_run_hold_what_the_page_had(drawn):
             assert said in views["run"], (state, said)
     assert "Settings to use" in drawn["use"]["wide"]["views"]["run"]
     assert "Settings to keep" in drawn["keep"]["wide"]["views"]["run"]
-    assert "Nothing to change: keep" in drawn["keep"]["wide"]["views"]["overview"]
+    assert "Keep today’s settings" in drawn["keep"]["wide"]["views"]["overview"]
     assert "What went wrong" in drawn["running"]["wide"]["views"]["run"]
     assert "Per kind of case" in drawn["per-group"]["wide"]["views"]["overview"]
     assert "The code change to use" in drawn["code"]["wide"]["views"]["run"] and "What changes" in drawn["code"]["wide"]["views"]["overview"]
@@ -1011,7 +1011,7 @@ def test_every_finished_state_keeps_its_buttons(answers):
         "bakeoff-keep": [report, "See the branches side by side"],
         "keep": [report], "same": [report], "failed-more": [report], "old-keep": [report], "recheck": ["Check with more runs", report],
         "worse": ["Start a new study", report], "single": ["Hold back more cases", report],
-        "skipped": ["Search for longer", report], "skipped-over": [report], "not-run": ["Continue for 18 h more", report], "missing": [report],
+        "skipped": ["Search for longer", report], "skipped-over": [report], "not-run": ["Search 18 h more", report], "missing": [report],
         "stopped": ["Continue the check"],
         "kinds-use": [report, "Copy a summary"], "kinds-keep": [report, "Copy a summary"], "kinds-waiting": [report, "Copy a summary"],
         "kinds-stopped": ["Start it again"], "kinds-owed": [],
@@ -1239,7 +1239,7 @@ def test_what_changes_is_not_recommended_unless_the_verdict_says_use(overviews):
         if decision == "use":
             assert head == "What changes" and "not recommended" not in card and "Nothing to change" not in card, (state, head)
         else:
-            assert head == "Settings found, not recommended" and "Nothing to change: keep today’s settings" in card, (state, head)
+            assert head == "Keep today’s settings" and "(not proven, so not recommended)" in card, (state, head)
             assert "Hand over" not in card and 'data-arg="keep"' in card, (state, "behind its (i)")
             assert "own defaults" not in card, (state, "what today's are is the strip's advice, and behind the (i)")
     opened = _overviews({k: overviews[0][k] for k in ("keep", "worse", "single", "not-run")}, notes=("keep",))
@@ -1417,7 +1417,7 @@ def test_a_bakeoff_has_its_sentence_its_branches_and_what_next(overviews):
 
 def test_what_next_keeps_todays_buttons_and_rules(overviews, study_documents):
     documents, got, _ = overviews
-    for said in ("Continue for 18 h more", "Start a new study from this", "Compare with…"):
+    for said in ("Search 18 h more", "Start a new study from this", "Compare with…"):
         assert said in got["use"]["slots"]["next"], said
     # A use begins with the hand-over, secondary (the strip's is the primary); where the strip has none there is none.
     def offered(words):
@@ -1431,7 +1431,7 @@ def test_what_next_keeps_todays_buttons_and_rules(overviews, study_documents):
     assert offered("Save settings file") >= {"use", "levels"}
     # A keep begins with the verdict's own advice, word for word behind its (i) (the word budget), where it has one.
     advice = documents["keep"]["results"]["final"]["next"]
-    assert _words(got["keep"]["slots"]["next"]).startswith("What next A firmer answer i Continue for") and advice not in _words(got["keep"]["slots"]["next"])
+    assert _words(got["keep"]["slots"]["next"]).startswith("What next A firmer answer i Search ") and advice not in _words(got["keep"]["slots"]["next"])
     assert advice in _words(_overviews({"k": documents["keep"]}, notes=("firmer",))["k"]["slots"]["next"])
     none = _overviews({"k": _final(documents["keep"], {"next": None})})["k"]["slots"]["next"]
     assert "firmer" not in none and offered("A firmer answer") == {s for s, d in DECIDED.items() if d == "keep" and documents[s]["results"]["final"].get("next")}

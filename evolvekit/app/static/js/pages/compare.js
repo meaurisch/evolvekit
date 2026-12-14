@@ -25,7 +25,7 @@
     var head = pick ? EK.pickHead(f)
       : EK.answerWords({ decision: f.decision, mean: f.mean, ci95: f.ci95, chance: f.chance, what: s.what, goal: s.goal }).head;
     // A pick's chance in the server's own words (`chance_words`, at its comparison's own level), never the 95 % rule's.
-    var chance = pick ? EK.pickChance(f) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
+    var chance = pick ? EK.pickChance(f, s.measure) : EK.capital(EK.chanceWords(f.chance, f.posterior)) || "";
     var sub = chance + (f.n ? (chance ? " · " : "") + EK.plural(f.n, "held-back case") : "");
     return [kind, head, sub];
   }

@@ -45,7 +45,7 @@ def _change(pct: Any, direction: str) -> str:
 
 def _sensed(pct: Any, direction: str) -> str:
     """`_change`, with whether it is better or worse in the goal's sense: "9.8 % lower (better)". A pick's
-    words, where "must gain" may sit beside "lower"."""
+    words, where "must improve" may sit beside "lower"."""
     said = _change(pct, direction)
     return said if pct is None or abs(pct) < 0.05 else f"{said} ({'better' if pct > 0 else 'worse'})"
 
@@ -124,13 +124,15 @@ def _measures_judged(measures: list[dict[str, Any]]) -> list[str]:
 
     own = any("range_name" in m for m in measures)
     name = next((m["range_name"] for m in measures if m.get("range_name")), "Range") if own else RANGE_NAME
+    if name.endswith(" sure of each end"):  # a pick's range: "Likely range (99 % sure of each end)"
+        name = f"Likely range ({name})"
     rows = []
     for m in measures:
         if not m.get("judged"):
             continue
         direction, unit = m.get("direction") or "lower", str(m.get("unit") or "")
-        role = ("must gain" if m.get("role") == "must_gain" else
-                f"may lose up to {_allowed_words(m['allowed'], unit)}" if m.get("allowed") else str(m.get("role") or ""))
+        role = ("must improve" if m.get("role") == "must_gain" else
+                f"may worsen by up to {_allowed_words(m['allowed'], unit)}" if m.get("allowed") else str(m.get("role") or ""))
         if m.get("compared_in") == "percent":
             change = _sensed(m.get("mean_pct"), direction)
             shown = m.get("range_pct") if own else m.get("range90_pct")
@@ -192,11 +194,15 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
         low, high = shown
         change = _sensed(verdict.get("mean_pct"), direction) if ranged else _change(verdict.get("mean_pct"), direction)
         facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
-                     f"{change}, {_between(low, high, direction)} ({range_name}).")
-    if verdict.get("chance_words"):
-        # A pick reads the smallest of its judged measures' chances: that each gains, or loses no more than allowed.
-        chance = "Smallest chance among the judged measures" if pick else "Chance of a gain"
-        facts.append(f"{chance}: {verdict['chance_words']}.")
+                     f"{change}, {'likely ' if ranged else ''}{_between(low, high, direction)} ({range_name}).")
+    if verdict.get("chance_words") and pick:
+        # A pick reads the smallest of its judged measures' chances: that each gains, or loses no more than allowed;
+        # said of the measure it is read on (the document's `measure`), by that measure's role.
+        role = (verdict.get("numbers_from") or {}).get("role")
+        of = "that it loses no more than allowed" if role == "may_lose" else "that it gains"
+        facts.append(f"Least sure measure: {measure.get('label') or 'the measure'}, {verdict['chance_words']} chance {of}.")
+    elif verdict.get("chance_words"):
+        facts.append(f"Chance of a gain: {verdict['chance_words']}.")
     reason = verdict.get("reason") or ""
     if reason and reason.lower() not in verdict.get("line", "").lower():
         facts.append(reason[0].upper() + reason[1:] + ".")

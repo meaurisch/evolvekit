@@ -17,7 +17,7 @@ Both skills, `evolvekit-study` and `evolvekit-harness`, read this file: the word
 | round | one pass of the search over a group of combinations | generation |
 | final check | the best combination against the starting point on the held-back cases, paired | confirm |
 | point | a combination on a trade-off's curve | |
-| pick | a point of a trade-off chosen to be checked on the held-back cases, with a role per measure: must gain, or may lose up to an amount; at most three per study, and one cannot be undone | |
+| pick | a point of a trade-off chosen to be checked on the held-back cases, with a role per measure: must improve, or may worsen by up to an amount (or only shown); at most three per study, and one cannot be undone | |
 | runs per case | how many times each held-back case is solved in the final check | seed |
 
 `--json` documents and `study.yaml` keep the engine's key names (`kpis`, `seeds`, ...); sentences for people never do.

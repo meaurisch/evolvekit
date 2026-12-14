@@ -541,7 +541,7 @@ own decision.
   *Hold back more cases*.
 - **The others**, each with the verdict's own words: *Worse* (*Start a new
   study*); *Search done*, when nothing beat the starting point or no case was
-  held back (*Search for longer*); *The search did not run* (*Continue for 22 h
+  held back (*Search for longer*); *The search did not run* (*Search 22 h
   more*); *Final check stopped*, with the range so far (*Continue the check*).
 
 ![A finished study whose final check says keep: the verdict, why keep, the settings found and not recommended](app/overview-keep-dark.png)
@@ -566,7 +566,7 @@ when it finished, up by its change against today on the cases it learned from.
 | arrowhead at the edge | further off than the axis goes |
 
 The time to come is hatched, the final check's place marked. Hover, focus or tap
-a dot for its card; click it (or Enter) to keep the card, with *Pick it* and
+a dot for its card; click it (or Enter) to keep the card, with *Select it* and
 *Details*; the arrow keys go from dot to dot, Escape closes the card. Beside the
 chart: *Right now* (each run that is going: combination, case, minutes of its
 time limit), *Runs that failed* by reason (*Which* opens them) and, with AI
@@ -576,12 +576,13 @@ help, *AI so far*.
 
 - *What changes*: each changed setting as *today → new* on the range that was
   tried, the others in a line, *All settings of combination 98*. Unless the
-  answer is use it says *Nothing to change: keep today's settings* first (the (i)
-  says which those are and what to hand over), and is headed *Settings found, not
-  recommended*. After a pick's check the changes are the standing pick's, *What
-  next* offers *Start a new study from this*, and a keep's card is headed
-  *Settings picked, not recommended* and names *the picked point*, not what the
-  search found.
+  answer is use it is headed *Keep today's settings* (*Keep today's code* of a
+  code study), and a subhead says what the rows below are: *What the search found
+  (not proven, so not recommended)*, or *Nothing to change* when it found no
+  change; the (i) says which settings are today's and what to hand over. After a
+  pick's check the changes are the standing pick's, *What next* offers *Start a
+  new study from this*, and a keep's subhead is *The point you picked (not
+  proven, so not recommended)*, not what the search found.
 - *Held-back cases*: how many came out better and worse, and a bar per case from
   *today*, the overall figure dashed. A case's change is the verdict's, the mean
   of the paired runs. Of a pick's check the cases are those of the measure its
@@ -599,9 +600,11 @@ help, *AI so far*.
 
 **What next**, at the foot: on a *use* first *Save settings file*, as in the
 strip; on a *keep* first *A firmer answer*, whose (i) has the verdict's own
-advice (*… bring more cases (other days or weeks) …*); then *Continue for 22 h
+advice (*… bring more cases (other days or weeks) …*); then *Search 22 h
 more* (the same run goes on: the rounds done are kept, then the final check runs
-again; on a study with a schedule *Search 18 min more in the next window (Sat 00:00)*, which waits for
+again; on a keep a line under it says *Searching longer can find a better
+combination. It does not make this answer firmer; for that, hold back more
+cases.*; on a study with a schedule *Search 18 min more in the next window (Sat 00:00)*, which waits for
 that window, and a smaller *Search now instead*; neither while the campaign is
 armed or a new campaign waits to start a fresh run, and both are disabled from
 the first click until the app answers), *Start a new study from this*, *Compare
@@ -651,9 +654,11 @@ muted, and its tooltip says today's on those very cases.
   says how many settings are further right.
 - **Find a number** opens a combination wherever it is, and is empty again for
   the next.
-- **Pick** up to two with the tick boxes (a third lets the first go). They stay
-  picked, are ringed in every plot (in a code study marked in Code), and *Compare
-  the two* puts them side by side.
+- **Select** up to two with the tick boxes of the *Compare* column (a third
+  lets the first go). They stay selected (*2 selected: 87 and 19*; on a phone on
+  top, *Selected stay on top*), are ringed in every plot (in a code study marked
+  in Code), and *Compare the two* puts them side by side. *Pick* means only a
+  point of a trade-off checked on the held-back cases (the Trade-off tab).
 - **Save as .csv** has every combination, whatever the filter shows, and opens in
   Excel with a double-click.
 
@@ -755,8 +760,8 @@ nothing itself:
   measure, and where none can be, the tab says why in the
   server's sentence (`why_not`: too few held-back cases, a pick still being
   checked, the three picks used, ...). It opens a panel under the table with what
-  the check would ask (*Pick 1 of 3: …*): a role per measure (*must gain*, *may
-  lose up to* a share or an amount, *only shown*), pre-filled as `study pick`
+  the check would ask (*Pick 1 of 3: …*): a role per measure (*must improve*,
+  *may worsen by up to* a share or an amount, *only shown*), pre-filled as `study pick`
   fills them; where the points carry other measures, it says that the check
   judges only these and names the others (*The check judges only these
   measures; waiting time is not part of it.*). *Check this pick on the held-back cases* starts its check, which
@@ -976,9 +981,9 @@ everything it does.
 | a case *cannot be read* | open it: it is not a request the harness knows, or it is damaged; remove it |
 | *… is thin* under the plan | take one of the fixes it offers, or accept that the search may miss the best |
 | *fewer than 3 rounds* | press one of the plan's buttons (*Give each case 19 s*, *Allow 30 minutes*): each sets its value and works the plan out again; or take the other way out it names |
-| *The search did not run: …* | the time or a limit ended the run before its first round, so nothing was searched or compared: *Continue for … more* gives the search its time |
+| *The search did not run: …* | the time or a limit ended the run before its first round, so nothing was searched or compared: *Search … more* gives the search its time |
 | *Not proven on … held-back cases* | keep what you use now, or press *Check with more runs* (offered once; not when the cases set the answer); for a firmer answer, a new study that holds back more cases |
-| *Keep today's settings* and you have time | *Continue for … more*: the search goes on from its best, and the check runs again |
+| *Keep today's settings* and you have time | *Search … more*: the search goes on from its best, and the check runs again; it may find a better combination, but it does not make the answer firmer: for that, hold back more cases |
 | *the starting point breaks a guardrail* | the guardrail is stricter than today's plans: loosen it, or give the application more time per case |
 | *No sign of life* | see [When nothing moves](#when-nothing-moves): *Stop it and continue where it stopped*, or *Keep waiting* |
 | *Stopped without finishing* (a restart of the computer, say) | *Continue where it stopped*: the run goes on from its last round |
@@ -1034,10 +1039,10 @@ a 400 -- and a 409 "no combination has been chosen yet" without one), `pick`
 would check, and records nothing: `id`, `settings`, `goal` (its trade-off
 document), `cases`, `measures`, `roles` and `prefilled` (`{measure: {"role":
 "must_gain" | "may_lose" | "report", "value", "relative"}}`), `words` (each
-role in a sentence: "total must gain", "items picked may lose up to 3 %"),
-`gain_pct`, `noise_pct`, `notes` (among them, for a measure that may lose and
+role in a sentence: "total must improve", "items picked may worsen by up to 3 %"),
+`gain_pct`, `noise_pct`, `notes` (among them, for a measure that may worsen and
 that the search shows exactly unchanged on every case of the point, how much the
-held-back cases can then show and that it may be reported), `reread_of` (the pick
+held-back cases can then show and that it may be only shown), `reread_of` (the pick
 whose stored runs answer it), and `pick`: `{"n", "ordinal", "allowed", "finishes"}` -- the number
 it is to be declared with in `picks.json`, its place among the picks that count
 ("pick 1 of 3"), and `finishes: true` when it finishes the run's pick whose
@@ -1166,8 +1171,9 @@ held-back cases (pick 1)" or "finished · worse on the held-back cases (pick 1)"
 whose answer is a pick's check (by `numbers_from.role` or `pick`) has, in
 `final`, also `chance_words`, `numbers_from`, `failed_more`, `pick` and `picks`,
 the verdict's; the Study and Compare pages caption a pick's chance with
-`chance_words` ("Smallest chance among the judged measures: 98.9 %", at the
-comparison's own level), never with the 95 % words of a one-measure check, and
+`chance_words` said of the measure the answer is read on and by its role ("Least
+sure measure: cost, 98.9 % chance that it loses no more than allowed", or "… that
+it gains"; the chance at the comparison's own level), never with the 95 % words of a one-measure check, and
 Compare heads such a side with the pick's place and its decision ("Pick 2 of 3:
 Use"; "The pick: Use" when `picks` cannot say its place), never one measure's
 figure. Each pick's range is of the measure it is read on

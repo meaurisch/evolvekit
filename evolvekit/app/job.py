@@ -76,9 +76,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hours", type=float, default=None, help="with --continue: how much more time")
     parser.add_argument("--bakeoff", action="store_true", help="compare the branches in bakeoff.json, with no search")
     parser.add_argument("--pick", metavar="ID", help="check this point of the run's trade-off on the held-back cases")
-    parser.add_argument("--gain", action="append", default=[], metavar="MEASURE", help="with --pick: it must gain")
+    parser.add_argument("--gain", action="append", default=[], metavar="MEASURE", help="with --pick: it must improve")
     parser.add_argument("--may-lose", action="append", default=[], metavar="MEASURE=AMOUNT",
-                        help="with --pick: it may lose up to AMOUNT (3%% of the starting point's value, or a number in its units)")
+                        help="with --pick: it may worsen by up to AMOUNT (3%% of the starting point's value, or a number in its units)")
     parser.add_argument("--report", action="append", default=[], metavar="MEASURE",
                         help="with --pick: shown, not judged")
     parser.add_argument("--goal", metavar="FILE", help="with --pick: under the goal of this file (the study's first pick only)")

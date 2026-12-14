@@ -65,6 +65,8 @@ def _side(home: Any, ref: str, document_of: jobs.DocumentOf) -> dict[str, Any]:
                                                        # its range at its own level, or why it has none (`EK.shownRange`)
                                                        "bound_pct", "range_pct", "range_name", "tied", "by_signs")}
                      if is_pick(final) else {})},
+        # a pick's chance is said of the measure it is read on, by its name (`EK.pickChance`)
+        **({"measure": {"label": (data.get("measure") or {}).get("label")}} if is_pick(final) else {}),
         "improvement_pct": data.get("improvement_pct"), "phase": data.get("phase"),
         "held": [{key: row.get(key) for key in ("case", "start", "best", "change_pct")} for row in data["by_case"]["held"]],
         "changes": [{key: change.get(key) for key in ("name", "label", "old_text", "new_text", "changed")}

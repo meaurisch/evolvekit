@@ -92,11 +92,16 @@
     return place + ": " + ({ use: "Use", worse: "Worse" }[f.decision] || "Keep");
   };
 
-  /** A pick's chance (`EK.isPick`): the smallest of its judged
-      measures' chances in the server's own words (`chance_words`, at the comparison's own level), never
-      a level or a rounding made here; "" without them. */
-  EK.pickChance = function (f) {
-    return f && f.chance_words ? "Smallest chance among the judged measures: " + f.chance_words : "";
+  /** A pick's chance (`EK.isPick`): the smallest of its judged measures' chances in the server's own words
+      (`chance_words`, at the comparison's own level), never a level or a rounding made here, said of the
+      measure it is read on and of what it is a chance of by that measure's role: "Least sure measure: cost,
+      13 % chance that it loses no more than allowed". `measure` is the results' `measure` (its `label`), else
+      the measure's key (`numbers_from.kpi`) names it. "" without a chance. */
+  EK.pickChance = function (f, measure) {
+    if (!f || !f.chance_words) return "";
+    var from = f.numbers_from || {}, name = (measure && measure.label) || from.kpi;
+    var of = from.role === "may_lose" ? "that it loses no more than allowed" : "that it gains";
+    return "Least sure measure: " + (name ? name + ", " : "") + f.chance_words + " chance " + of;
   };
 
   /** The caption under a pick's range: `pickChance`, or, on a keep that failed more runs than the
@@ -104,9 +109,9 @@
       one (`EK.shownRange`: a measure compared in percent), whose low end is the sentence's "at least"; for
       a measure read by the signs of its held-back cases (`by_signs`), that, and no range: the amount when
       every case moved the same (`tied`). */
-  EK.pickCaption = function (f) {
+  EK.pickCaption = function (f, measure) {
     var r = EK.shownRange(Object.assign({}, f, { mean: f.mean != null ? f.mean : 0 }));
-    var said = f.decision === "keep" && f.failed_more ? "The chance does not decide: it failed " + f.failed_more + " run" + (f.failed_more === 1 ? "" : "s") + " the starting point finished" : EK.pickChance(f);
+    var said = f.decision === "keep" && f.failed_more ? "The chance does not decide: it failed " + f.failed_more + " run" + (f.failed_more === 1 ? "" : "s") + " the starting point finished" : EK.pickChance(f, measure);
     var cases = f.n ? " of its " + EK.plural(f.n, "held-back case") : "";
     var signs = f.tied && f.mean != null ? "The same on every held-back case: " + EK.better(f.mean, 1) + ", read by the signs" + cases
       : f.by_signs ? "Read by the signs" + cases + ": no range" : "";
@@ -195,7 +200,7 @@
         c.kickerTone = "warning";
         if (s.can_continue) {
           var more = EK.hours(s.continue_h || 1);
-          c.actions = [{ text: s.scheduled ? "Search " + more + " more in the next window" : "Continue for " + more + " more",
+          c.actions = [{ text: s.scheduled ? "Search " + more + " more in the next window" : "Search " + more + " more",
             act: "continue-run", arg: s.slug, kind: "primary" }];
         }
       }

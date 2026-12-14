@@ -35,11 +35,11 @@ GAIN, LOSE = Role("must_gain"), lambda value, relative=True: Role("may_lose", va
 
 
 @pytest.mark.parametrize("role, words", [
-    (Role("must_gain"), "cost must gain"),
-    (Role("may_lose", 0.03), "cost may lose up to 3 %"),
-    (Role("may_lose", 0.025), "cost may lose up to 2.5 %"),
-    (Role("may_lose", 0.5, False), "cost may lose up to 0.5 h"),
-    (Role("report"), "cost is reported, not judged"),
+    (Role("must_gain"), "cost must improve"),
+    (Role("may_lose", 0.03), "cost may worsen by up to 3 %"),
+    (Role("may_lose", 0.025), "cost may worsen by up to 2.5 %"),
+    (Role("may_lose", 0.5, False), "cost may worsen by up to 0.5 h"),
+    (Role("report"), "cost is only shown, not judged"),
 ])
 def test_a_role_in_words_and_through_json(role, words):
     assert role.words("cost", "h") == words
@@ -47,7 +47,7 @@ def test_a_role_in_words_and_through_json(role, words):
 
 
 def test_an_allowance_without_a_unit_has_no_trailing_space():
-    assert Role("may_lose", 12.0, False).words("cost") == "cost may lose up to 12"
+    assert Role("may_lose", 12.0, False).words("cost") == "cost may worsen by up to 12"
 
 
 @pytest.mark.parametrize("raw", [
@@ -760,7 +760,7 @@ def test_the_roles_can_be_changed(root):
 def test_a_change_that_cannot_be_is_refused_by_the_measure_s_name(root):
     point = some_point(root)
     assert refused(root, point, gain=["total"], may_lose={"total": "2 %"}) == (
-        "Total: either it must gain or it may lose, not both")
+        "Total: either it must improve or it may worsen, not both")
     assert refused(root, point, gain=["value_moved"]) == (
         "value_moved is not a measure of this goal; it has total and picked_count")
     assert refused(root, point, may_lose={"wait": "2 %"}).startswith("wait is not a measure of this goal")
@@ -780,9 +780,9 @@ def test_a_measure_can_be_reported_and_the_level_stays_that_of_the_family(root):
     plan = plan_pick(root, "r1", point, gain=["total"], report=["picked_count"])
     assert plan.roles == {"total": GAIN, "picked_count": Role("report")}
     assert [m["role"] for m in plan.judged()] == ["must_gain", "report"]
-    assert "Items picked is reported, not judged" in plan.to_json()["words"]
+    assert "Items picked is only shown, not judged" in plan.to_json()["words"]
     assert refused(root, point, gain=["total"], report=["total"]) == (
-        "Total: a measure that is reported is not judged, so it neither must gain nor may lose")
+        "Total: a measure that is only shown is not judged, so it neither must improve nor may worsen")
     assert refused(root, point, report=["total", "picked_count"]) == (
         "a check has to show a gain: say which must gain, Total or Items picked")
     assert refused(root, point, report=["wait"]).startswith("wait is not a measure of this goal")
@@ -812,7 +812,7 @@ def test_the_plan_notes_a_measure_that_may_lose_and_the_search_shows_unchanged(r
     assert said == ["Items picked was exactly the starting point's on every case of the search: if it is on the 3 "
                     "held-back cases too, they can show at most 88 % that it loses no more, and a pick on such a "
                     "measure says use only on seven held-back cases or more (eight at the strict level); to show it "
-                    "without judging it, report it (--report)"]
+                    "without judging it, set it to only shown (--report)"]
     assert not any(n.startswith("Items picked") for n in plan_pick(
         root, "r1", point, gain=["total"], report=["picked_count"]).notes)
     assert not any(n.startswith("Total") for n in plan.notes), "a measure that must gain is not noted"

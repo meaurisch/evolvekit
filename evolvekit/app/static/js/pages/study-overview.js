@@ -138,7 +138,8 @@
 
   // ------------------------------------------------------------------ with an answer
   /** What changes: each changed setting on the range that was tried, the ones as today in a line. Nothing is recommended
-      unless the verdict says use: then today's is what to keep, and it says so first. */
+      unless the verdict says use: otherwise the card is called what to keep ("Keep today’s settings") and its subhead
+      says what the rows below are ("The point you picked (not proven, so not recommended)"). */
   function whatChanges() {
     var r = results(), use = answer() === "use", code = S.isCode(), notRun = !!S.finalOf().not_run;
     var picked = EK.isPick(S.finalOf());  // the changes are the standing pick's: a point a person picked, not a search's find
@@ -147,7 +148,8 @@
     var rows = changedRows(), listed = same.length > 6 ? same.slice(0, 5).join(", ") + " and " + (same.length - 5) + " more" : same.join(", ");
     var found = (r.changed || []).some(function (c) { return c.changed; });
     var today = (r.context || {}).compared_with ? " (" + r.context.compared_with + ")" : "";  // the strip's advice names it too
-    var keep = use ? "" : html`<div class="chg-keep"><p class="type-body strong">Nothing to change: ${EK.keepWords({ what: S.whatOf() }).replace(/^Keep /, "keep ")}.</p>
+    var below = !found ? "Nothing to change" : (code ? "The change that came closest" : picked ? "The point you picked" : "What the search found") + " (not proven, so not recommended)";
+    var keep = use ? "" : html`<div class="chg-keep"><p class="type-body strong">${below}</p>
       ${S.openNote("keep", "What to hand over", notRun ? "The search did not run, so there is nothing it found to show."
         : unpicked() ? "No point of the trade-off has been checked, so there is none to hand over."
         : (code ? "Keep today’s code" : "Hand over today’s settings") + today + "." + (!found ? "" : code ? " Below it is the change that came closest: not proven on held-back cases, so not recommended."
@@ -155,7 +157,7 @@
     var all = combo && !code ? EK.link("All settings of combination " + combo.n, { act: "details", arg: combo.id }) : "";
     var foot = listed && !code && !notRun || all ? html`<p class="chg-foot"><span>${listed && !code ? "As today: " + listed : ""}</span>${all}</p>` : "";
     var tracks = rows.tracks ? html`<span class="card-sub chg-key" aria-hidden="true"><i class="is-today"></i>today <i class="is-new"></i>new <span class="wide-only">· in its range tried</span></span>` : "";
-    return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : code ? "Change found, not recommended" : picked ? "Settings picked, not recommended" : "Settings found, not recommended") + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },
+    return EK.card({ id: "changes", cls: use ? "" : "is-found", title: (use ? "What changes" : EK.keepWords({ what: S.whatOf() })) + (S.perGroup() ? " · " + S.perGroup().group : ""), side: tracks },
       html`${keep}${rows.markup}${foot}`);
   }
   /** The changed settings as rows, `{markup, tracks (a range is drawn)}`; a sentence where nothing changed. */
@@ -228,12 +230,15 @@
     var said = done ? html`<p class="type-body">Each branch’s own answer is on the page that shows them side by side.</p>` : String(now) ? "" : S.noTries();
     return html`${now}${S.slot("branches", EK.card({ id: "branches", title: "Branches" }, said))}`;
   }
+  /** Under "Search … more" on a keep: what more search can do, and what it cannot. */
+  var LONGER = "Searching longer can find a better combination. It does not make this answer firmer; for that, hold back more cases.";
   /** What next: first the hand-over where the strip has it (there the primary button), and on a keep the verdict's own advice
       (`final.next`), word for word, behind an (i): it is as long as all the rest. Then what else there is to do. */
   function nextSteps() {
     var s = S.st.status, out = [], advice = answer() === "keep" && S.finalOf().next;
     S.strip().acts.filter(function (a) { return a.act === "save-settings"; }).forEach(function (a) { out.push(EK.button(a.text, Object.assign({}, a, { kind: "secondary" }))); });
-    S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").forEach(function (a) { out.push(EK.button(a.text, a)); });
+    var more = S.continueActs("Search " + EK.hours(S.continueHours()) + " more");
+    more.forEach(function (a) { out.push(EK.button(a.text, a)); });
     // A per-group run has one result per group, so no one result to start from (`s.group`).
     // Nor has a trade-off, of which no point has been chosen.
     if ((s.phase === "done" || s.phase === "stopped") && !s.group && !unpicked()) out.push(EK.button("Start a new study from this", { kind: "secondary", act: "next" }));
@@ -242,7 +247,7 @@
     // A run per kind of case is compared group by group on its own page, never as one side of a compare.
     if (!s.group) out.push(EK.link("Compare with…", { href: "#/compare?a=" + EK.q(S.st.slug + "/" + S.st.run) }));
     if (!out.length || s.phase === "queued" || s.phase === "starting") return "";
-    return html`<section class="next-row" aria-labelledby="next-title"><h2 id="next-title">What next</h2>${advice ? html`<p class="type-small">A firmer answer ${S.openNote("firmer", "How to get a firmer answer", advice)}</p>` : ""}<div class="actions">${out}</div></section>`;
+    return html`<section class="next-row" aria-labelledby="next-title"><h2 id="next-title">What next</h2>${advice ? html`<p class="type-small">A firmer answer ${S.openNote("firmer", "How to get a firmer answer", advice)}</p>` : ""}<div class="actions">${out}</div>${more.length && answer() === "keep" ? html`<p class="type-small ink-2">${LONGER}</p>` : ""}</section>`;
   }
 
   Object.assign(S, { overview: overview });

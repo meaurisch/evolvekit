@@ -204,17 +204,20 @@
     }
     if (mean != null) out.push('<circle cx="' + X(mean).toFixed(1) + '" cy="' + y + '" r="6" style="fill:' + ink + ";stroke:" + (o.onAccent ? "var(--accent)" : "var(--surface-panel)") + '" stroke-width="2"/>');
     var aria = mean == null ? "No estimate yet" : "Estimate " + EK.better(mean, digits) +
-      (has ? ", " + name + " from " + EK.better(lo, digits) + " to " + EK.better(hi, digits) : ", no range from one case");
+      (has ? ", " + EK.rangeWords(lo, hi, name, digits) : ", no range from one case");
     return html`<div class="interval-strip${o.onAccent ? " on-accent" : ""}"${attrs({ style: "max-width:" + w + "px" })}>
       ${raw('<svg width="100%" height="58" viewBox="0 0 ' + w + ' 58" role="img" aria-label="' + EK.esc(aria) + '" style="display:block;overflow:visible">' + out.join("") + "</svg>")}
       ${o.compact ? "" : html`<div class="strip-caption type-small"><span>← worse</span><span>better →</span></div>`}</div>`;
   };
   /** The range in one sentence, both ends, to one decimal as the verdict's sentence: "90 % range from
       4.5 % better to 8.0 % better", its low end the sentence's "at least" / "at worst" to the digit
-      (decision 15). A comparison written before A1 passes its own name and digits ("95 % range", 2). */
+      (decision 15). A comparison written before A1 passes its own name and digits ("95 % range", 2).
+      A pick's range, named by how sure each end is ("99 % sure of each end"), says the name after it:
+      "Likely between 2.1 % worse and 6.0 % better (99 % sure of each end)". */
   EK.rangeWords = function (lo, hi, name, digits) {
     if (lo == null || hi == null) return "One case: a number, no range.";
     var d = digits == null ? 1 : digits;
+    if (/ sure of each end$/.test(name || "")) return "Likely between " + EK.better(lo, d) + " and " + EK.better(hi, d) + " (" + name + ")";
     return (name || EK.RANGE_NAME) + " from " + EK.better(lo, d) + " to " + EK.better(hi, d);
   };
   /** What a person is shown of a final check's range: `range90` (A1's 90 % range) as
@@ -672,7 +675,9 @@
       else out.push(html`<span class="rb-label is-end" style="${l.style}">${low}</span><span class="rb-label is-end" style="${r.style}">${high}</span>`);
     }
     var gain = o.direction === "higher" ? "higher" : "lower", loss = gain === "higher" ? "lower" : "higher";
-    var aria = "Most likely " + says(mean) + (has ? ", " + (range[3] || EK.RANGE_NAME) + " from " + says(lo) + " to " + says(hi) : ", no range from one case") + "; today at 0.";
+    var pick = / sure of each end$/.test(range[3] || "");  // a pick's range says how sure each end is after it (`EK.rangeWords`)
+    var aria = "Most likely " + says(mean) + (!has ? ", no range from one case" : pick ? ", likely between " + says(lo) + " and " + says(hi) + " (" + range[3] + ")"
+      : ", " + (range[3] || EK.RANGE_NAME) + " from " + says(lo) + " to " + says(hi)) + "; today at 0.";
     return html`<div class="range-band${o.onAccent ? " on-accent" : ""}"><div class="rb" role="img" aria-label="${aria}"><span class="rb-axis"></span>${ticks}${out}</div>
       <div class="rb-sides type-small"><span>← ${loss}</span><span>${gain}${o.says ? " " + o.says : ""} →</span></div></div>`;
   };
@@ -946,7 +951,7 @@
 
     function cell(col, row, few) {
       var value, cls = col.first ? "is-first" : "", title = null;
-      if (col.key === "pick") return html`<td class="is-frozen c-pick"><label><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: o.picks.indexOf(row.id) >= 0 })}></label></td>`;
+      if (col.key === "pick") return html`<td class="is-frozen c-pick"><label><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Select ${row.n}"${attrs({ checked: o.picks.indexOf(row.id) >= 0 })}></label></td>`;
       if (col.key === "n") return html`<th scope="row" class="is-frozen c-n"><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a></th>`;
       if (col.key === "state") return html`<td class="is-frozen c-state">${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, pick: o.pickOf && !o.waits ? o.pickOf(row.id, row.checked) : "", best: o.live && row.best })}</td>`;
       if (col.key === "why") return html`<td class="c-why"><span${attrs({ title: row.why || null })}>${row.why || ""}</span></td>`;
@@ -1001,7 +1006,7 @@
       return !c.code ? change(c) : d ? html`<span class="cc-chg">${c.label} <b class="c-added">+${EK.int(d.added || 0)}</b> <b class="c-removed">−${EK.int(d.removed || 0)}</b></span>` : "";
     });
     return { id: row.id, label: "Combination " + row.n, cls: "combo-card is-" + row.state + (picked ? " is-picked" : "") + (few ? " is-few" : ""), cells: [
-      html`<div class="cc-top"><label class="c-pick"><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Pick ${row.n}"${attrs({ checked: picked })}></label><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a>${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, pick: o.pickOf && !o.waits ? o.pickOf(row.id, row.checked) : "", best: o.live && row.best })}</div>`,
+      html`<div class="cc-top"><label class="c-pick"><input type="checkbox" class="ck" data-change="tick" data-arg="${row.id}" aria-label="Select ${row.n}"${attrs({ checked: picked })}></label><a class="link" href="${o.href(row)}" data-act="row" data-arg="${row.id}">${row.n}</a>${EK.stateMark(row.state, { checked: o.waits ? null : row.checked, pick: o.pickOf && !o.waits ? o.pickOf(row.id, row.checked) : "", best: o.live && row.best })}</div>`,
       html`<div class="cc-goal"${attrs({ title: goal ? there(goal) : null })}>${figure}</div>`,
       html`<div class="cc-line">${o.onlyChanges ? "" : EK.join(line, " · ")}</div>`,
       html`<div class="cc-why">${row.why || ""}</div>`,
@@ -1014,8 +1019,8 @@
     function line(id, cls, cell) { return { id: id, line: true, cls: cls, cells: [String(cell)] }; }
     function card(row) { return EK.comboCard(row, o); }
     var rows = o.picked.map(card);
-    if (rows.length) rows.unshift(line("#picked", "cards-picked", html`<h3 class="type-label">Picked</h3>`));
-    if (rows.length && o.rest.length) rows.push(line("#then", "cards-then", html`<p>Picked stay on top · then by ${o.then}</p>`));
+    if (rows.length) rows.unshift(line("#picked", "cards-picked", html`<h3 class="type-label">Selected</h3>`));
+    if (rows.length && o.rest.length) rows.push(line("#then", "cards-then", html`<p>Selected stay on top · then by ${o.then}</p>`));
     rows = rows.concat(o.rest.map(card));
     return { head: "", rows: rows, markup: raw('<div class="combo-cards" id="combo-rows" tabindex="-1" role="group" aria-label="Combinations">' + rows.map(EK.cardItem).join("") + "</div>") };
   };
@@ -1148,13 +1153,13 @@
   EK.pickedBar = function (picks, href) {
     if (!picks.length) return "";
     var numbers = picks.map(function (p) { return html`<a class="link" href="${href(p)}" data-act="row" data-arg="${p.id}" aria-label="Open combination ${p.n}">${p.n}</a>`; });
-    return html`<div class="picked-bar"><p><b>${picks.length} picked:</b> ${EK.join(numbers, " and ")}</p><div class="actions">${EK.button("Clear", { kind: "secondary", size: "s", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare the two", { size: "s", act: "compare-two" }) : ""}</div></div>`;
+    return html`<div class="picked-bar"><p><b>${picks.length} selected:</b> ${EK.join(numbers, " and ")}</p><div class="actions">${EK.button("Clear", { kind: "secondary", size: "s", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare the two", { size: "s", act: "compare-two" }) : ""}</div></div>`;
   };
 
   /** PickedTray: the picked bar of a phone, at its bottom: how many, their numbers, and the presses on them. picks: [{id, n}]. */
   EK.pickedTray = function (picks) {
     if (!picks.length) return "";
-    return html`<div class="tray" role="region" aria-label="Picked combinations"><p>${picks.length} picked · ${picks.map(function (p) { return p.n; }).join(", ")}</p>${EK.button("Clear", { kind: "secondary", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare", { act: "compare-two" }) : ""}</div>`;
+    return html`<div class="tray" role="region" aria-label="Selected combinations"><p>${picks.length} selected · ${picks.map(function (p) { return p.n; }).join(", ")}</p>${EK.button("Clear", { kind: "secondary", act: "unpick-all" })}${picks.length > 1 ? EK.button("Compare", { act: "compare-two" }) : ""}</div>`;
   };
 
   /** HoverCard: the combination under the pointer (or focus, or tap). */
