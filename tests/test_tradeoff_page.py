@@ -43,7 +43,9 @@ def _two() -> dict[str, Any]:
         ],
         "suggested": [{"id": "g1-c1", "why": "lowest total cost"}, {"id": "g2-c3", "why": "best items picked"}],
         "picks": {"allowed": 3, "used": [], "left": 3},
-        "notes": ["5 of 6 combinations reached the full cases", "3 of 5 combinations with full-case results are on the curve"],
+        "notes": ["6 combinations tried (the starting point among them) · 5 measured on every case · 3 of those on the curve",
+                  "A combination is left off the curve only when another is at least as good on every measure and clearly "
+                  "better, by more than the noise, on one."],
         "others": [], "can_pick": True, "why_not": None,
         "served": {"run": "r1", "goal": None, "written": "2026-11-30T10:00:00+00:00", "searching": False},
     }
@@ -106,7 +108,11 @@ def test_two_measures_draw_the_sentence_the_curve_the_suggested_points_and_the_t
     out = _render({"two": _two()})["two"]
     view, words = out["view"], _words(out["view"])
     assert SENTENCE in words
-    assert "5 of 6 combinations reached the full cases" in words and "3 of 5 combinations with full-case results are on the curve" in words
+    assert "6 combinations tried (the starting point among them) · 5 measured on every case · 3 of those on the curve" in words
+    # How the curve is drawn is behind an (i), out of the list of notes (word pass, item 8).
+    notes = _between(view, '<ul class="tc-notes', "</ul>")
+    assert "left off the curve" not in notes and "How the curve is drawn" in words
+    assert 'aria-label="How the curve is drawn"' in view and 'data-arg="curve-drawn"' in view
     svg = _between(view, "<svg class=\"plot tradeoff-chart\"", "</svg>")
     assert svg.count('class="tc-dot') == 4, "four points with full-case data and both measures; the start apart"
     assert svg.count('class="tc-start"') == 1 and "Starting point" in _words(svg)
@@ -392,7 +398,7 @@ def _plan(id: str = "g1-c1", **pick: Any) -> dict[str, Any]:
             "measures": [{"kpi": "total", "says": "total cost", "unit": "eur", "direction": "lower"},
                          {"kpi": "picked", "says": "items picked", "unit": "", "direction": "higher"}],
             "roles": roles, "prefilled": copy.deepcopy(roles),
-            "words": ["total cost must gain", "items picked may lose up to 3 %"],
+            "words": ["total cost must improve", "items picked may worsen by up to 3 %"],
             "gain_pct": {"total": 4.0, "picked": -2.0}, "noise_pct": {"total": 1.2, "picked": 1.2},
             "notes": ["a made-up note the plan says as it is"], "reread_of": None,
             "pick": {"n": 7, "ordinal": 2, "allowed": 3, "finishes": False, **pick}}
@@ -495,9 +501,9 @@ def test_the_panel_says_the_plan_as_the_server_words_it_and_sends_exactly_the_ed
     assert "Pick 2 of 3: combination 2" in words, "its place among the picks as the server counts it"
     assert "a made-up note the plan says as it is" in words
     assert "Check this pick on the held-back cases" in words
-    assert re.search(r'<option value="must_gain" selected>must gain</option>', _between(panel, 'data-change="tradeoff-role" data-arg="total"', "</select>"))
+    assert re.search(r'<option value="must_gain" selected>must improve</option>', _between(panel, 'data-change="tradeoff-role" data-arg="total"', "</select>"))
     lose = _between(panel, 'data-change="tradeoff-role" data-arg="picked"', "</select>")
-    assert re.search(r'<option value="may_lose" selected>may lose up to</option>', lose) and "only shown" in lose
+    assert re.search(r'<option value="may_lose" selected>may worsen by up to</option>', lose) and "only shown" in lose
     assert re.search(r'data-input="tradeoff-lose" data-arg="picked"[^>]*value="3 %"', panel), "as a person types it"
     assert 'data-input="tradeoff-lose" data-arg="total"' not in panel
     assert "+4.0 %" in words and "−2.0 %" in words, "what the search showed of each measure"

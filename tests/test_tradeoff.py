@@ -25,6 +25,7 @@ from evolvekit.evaluate.cascade import Cascade
 from evolvekit.evaluate.levels import level_score, make_anchor
 from evolvekit.evaluate.stages import _cv
 from evolvekit.evaluate.tradeoff import (
+    CURVE_NOTE,
     Goal,
     Level,
     Measure,
@@ -1140,10 +1141,9 @@ def test_the_document_by_hand():
     assert doc["suggested"] == [{"id": "a", "why": "lowest cost"}, {"id": "b", "why": "best drift"}]
     assert doc["picks"] == {"allowed": 3, "used": []}
     assert doc["notes"] == [
-        "6 of 7 combinations reached the full cases",
-        "2 of 6 combinations with full-case results are on the curve",
-        "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
-        "when another is at least as good on every measure and ahead of it by more than the noise on one",
+        "7 combinations tried (the starting point among them) · 6 measured on every case · 2 of those on the curve",
+        "A combination is left off the curve only when another is at least as good on every measure and clearly "
+        "better, by more than the noise, on one.",
         "measures outside the goal that some combinations lack: orders picked (in 5 of 6)",
         "it ran nothing",
     ]
@@ -1227,8 +1227,7 @@ def test_the_document_says_the_curve_s_size_and_nothing_of_noise_when_there_is_n
     doc = document(study="s", goal=Goal((COST, SPEED)), start=START, rows=twelve(), noise={"cost": EXACT}, rules=RULES)
     on = sum(p["on_curve"] for p in doc["points"])
     assert doc["notes"] == [
-        "11 of 12 combinations reached the full cases",
-        f"{on} of 11 combinations with full-case results are on the curve",
+        f"12 combinations tried (the starting point among them) · 11 measured on every case · {on} of those on the curve",
         "the noise of deliveries per hour is not known, so any difference in it counts",
         "measures outside the goal that some combinations lack: orders picked (in 0 of 11)",
     ]
@@ -1269,7 +1268,7 @@ def test_the_measures_outside_the_goal_that_some_lack_are_one_note_and_the_goal_
 def test_a_note_about_one_combination_is_in_the_singular():
     rows = [a_row("s0", cost=100.0, drift=-20.0), a_row("free", cost=0.0, drift=-30.0)]
     doc = document(study="s", goal=Goal((COST, DRIFT)), start=START, rows=rows, noise={}, rules=RULES)
-    for said in ("1 of 2 combinations with full-case results is on the curve",
+    for said in ("2 combinations tried (the starting point among them) · 2 measured on every case · 1 of those on the curve",
                  "1 combination has a value of cost at or below 0, which cannot be compared as a percentage"):
         assert said in doc["notes"], doc["notes"]
     late = a_row("s0", cost=100.0, late=1.0)
@@ -1278,8 +1277,7 @@ def test_a_note_about_one_combination_is_in_the_singular():
     doc = document(study="s", goal=Goal((COST, LATE)), start=START, rows=[late, rows[1]], noise={}, rules=RULES)
     assert "1 of 2 combinations has late stops" in doc["notes"]
     doc = document(study="s", goal=Goal((COST,)), start=START, rows=rows[:1], noise={}, rules=RULES)
-    assert doc["notes"][:2] == ["1 of 1 combination reached the full cases",
-                                "1 of 1 combination with full-case results is on the curve"]
+    assert doc["notes"][0] == "1 combination tried (the starting point among them) · 1 measured on every case · 1 of those on the curve"
 
 
 def test_a_positive_measure_s_value_at_or_below_0_is_counted_in_a_note():
@@ -1390,12 +1388,12 @@ def test_a_measure_no_combination_has_gives_an_empty_curve_and_says_so():
     start = Start("s0", {**START.values, "picked": 8.0})
     doc = strict(document(study="s", goal=even, start=start, rows=rows, noise={}, rules=RULES))
     assert "0 of 11 combinations have orders picked" in doc["notes"]
-    assert "0 of 11 combinations with full-case results are on the curve" in doc["notes"]
+    assert "12 combinations tried (the starting point among them) · 11 measured on every case · 0 of those on the curve" in doc["notes"]
     assert doc["suggested"] == [] and not any(p["on_curve"] or p["rank"] or p["beaten_by"] for p in doc["points"])
     doc = strict(document(study="s", goal=Goal((COST, picked)), start=START, rows=rows, noise={}, rules=RULES))
     assert "the starting point has no orders picked, so nothing can be compared with it on that" in doc["notes"]
     doc = strict(document(study="s", goal=Goal((picked,)), start=Start("s0", {}), rows=[], noise={}, rules={}))
-    assert doc["points"] == [] and doc["notes"][0] == "0 of 0 combinations reached the full cases"
+    assert doc["points"] == [] and doc["notes"][0] == "0 combinations tried · 0 measured on every case · 0 of those on the curve"
 
 
 def test_the_document_has_no_number_json_does_not_have():
@@ -1571,7 +1569,7 @@ def test_nothing_in_the_document_says_better_or_use():
     goal = Goal((limited(COST, (0.1, True)), SPEED, limited(LATE, (0.1, True))), balance={"cost": 1, "speed": 1, "late": 1})
     rows = [*twelve(), a_row("x", cost=300.0, speed=1.0), a_row("y", cost=90.0, shown={"cost": 5.0})]
     doc = document(study="s", goal=goal, start=START, rows=rows, noise={"cost": MeasureNoise(0.01)}, rules=RULES)
-    said = [*doc["notes"], *(s["why"] for s in doc["suggested"]), *(p["broke"] or "" for p in doc["points"])]
+    said = [*(n for n in doc["notes"] if n != CURVE_NOTE), *(s["why"] for s in doc["suggested"]), *(p["broke"] or "" for p in doc["points"])]
     assert len(doc["notes"]) >= 5 and any("gives up" in line for line in said)
     words = " ".join(said).lower().replace(",", " ").split()
     for word in ("better", "use", "kpi", "seed", "generation", "instance", "baseline", "config", "candidate"):

@@ -317,8 +317,8 @@ def test_a_measure_read_by_its_signs_has_no_posterior_bound_or_range():
     assert row["by_signs"] is True and row["tied"] is False and row["chance"] == 1 - 1 / 256
     assert got["decision"] == "use" and row["bound"] is None and row["range_at_level"] is None
     assert got["verdict"] == ("deliveries per hour gains at least 25.0 % on every held-back case, read by the signs of "
-                              "its 8 held-back cases (chance over 99 %, the most 8 held-back cases can show by their "
-                              "signs)")
+                              "its 8 held-back cases (least sure measure: deliveries per hour, over 99 % chance that it gains, the most 8 "
+                              "held-back cases can show by their signs)")
 
 
 def test_a_keep_read_by_its_signs_says_how_much_its_cases_can_show():
@@ -328,7 +328,7 @@ def test_a_keep_read_by_its_signs_says_how_much_its_cases_can_show():
     got = judged([measure("rate")], {"rate": [(4.0, 5.0)] * 3 + [(4.0, 3.0)]}, level=0.99)
     assert got["measures"][0]["chance"] == 11 / 16 and got["decision"] == "keep"
     assert got["verdict"] == ("a gain on deliveries per hour is not shown: it gains 10.0 % on average over its 4 "
-                              "held-back cases, read by their signs (chance 69 %, where 4 held-back cases can show at "
+                              "held-back cases, read by their signs (69 % chance that it gains, where 4 held-back cases can show at "
                               "most 94 % by their signs)")
 
 
@@ -344,7 +344,7 @@ def test_an_absolute_allowance_is_said_in_its_units_and_a_ceiling_in_its_digits(
     assert row["in_units"] == [0.0] * 7 + [-1.0]
     assert got["decision"] == "use" and got["read_on"] == 2
     assert got["verdict"].endswith(", and lateness loses no more than the 1 deliveries you allowed (it loses 0.125 "
-                                   "deliveries on average over its 8 held-back cases, read by their signs) (chance 99 %, "
+                                   "deliveries on average over its 8 held-back cases, read by their signs) (least sure measure: lateness, 99 % chance that it loses no more than allowed, "
                                    "where 8 held-back cases can show at most 99.6 % by their signs)")
     every = judged([measure("rate"), measure("late", "may_lose", 3.0, unit="deliveries")],
                    {"rate": GAINS_8[:4], "late": [(7.0, 9.0)] * 4}, level=0.99)
@@ -374,7 +374,8 @@ def test_a_case_without_a_pair_both_sides_finished_is_not_read_by_the_signs():
     assert rate["chance"] > late["chance"] == 1 - 1 / 128 and at_99["decision"] == "use"
     assert at_99["measures"]["verdict"].endswith(
         "lateness loses no more than the 1 vehicles you allowed (it is unchanged on every held-back case, read by the "
-        "signs of its 7 held-back cases) (chance 99 %, the most 7 held-back cases can show by their signs); 1 "
+        "signs of its 7 held-back cases) (least sure measure: lateness, 99 % chance that it loses no more than allowed, the most 7 "
+        "held-back cases can show by their signs); 1 "
         "held-back case is left out: the starting point finished none of its runs there")
     strict = compared(measures, given(), level=0.994, seeds=(0, 1, 2)).per_candidate["c"]
     assert strict["decision"] == "keep" and strict["holm"]["own"] == "use", "1 - 1/256 would have read use"
@@ -422,15 +423,16 @@ def test_above_thirty_cases_the_signs_are_counted_exactly():
 def test_the_sentence_of_gains_that_tie_says_what_every_case_did():
     keep = of_gains([measure("rate")], {"rate": [math.log(1.02)] * 4}, level=0.99)
     assert keep["verdict"] == ("a gain on deliveries per hour is not shown: it gains 2.0 % on every held-back case, read "
-                               "by the signs of its 4 held-back cases (chance 94 %, the most 4 held-back cases can show "
+                               "by the signs of its 4 held-back cases (94 % chance that it gains, the most 4 held-back cases can show "
                                "by their signs)")
     use = of_gains([measure("rate")], {"rate": [math.log(1.02)] * 7}, level=0.99)
     assert use["verdict"] == ("deliveries per hour gains 2.0 % on every held-back case, read by the signs of its 7 "
-                              "held-back cases (chance 99 %, the most 7 held-back cases can show by their signs)")
+                              "held-back cases (least sure measure: deliveries per hour, 99 % chance that it gains, the most 7 held-back cases "
+                              "can show by their signs)")
     worse = judged([measure("cost", "may_lose", "3 %")], {"cost": [(100.0, 104.0)] * 5})
     assert worse["decision"] == "worse"
     assert worse["verdict"] == ("loses more than the 3 % you allowed on cost: it loses 4.0 % on every held-back case, "
-                                "read by the signs of its 5 held-back cases (chance that it loses no more: 3 %, the "
+                                "read by the signs of its 5 held-back cases (3 % chance that it loses no more than allowed, the "
                                 "least 5 held-back cases can show by their signs)")
     same = judged([measure("rate"), measure("cost", "may_lose", "3 %")],
                   {"rate": [(100.0, 103.0)] * 4, "cost": [(100.0, 100.0)] * 4}, level=0.99)
@@ -440,18 +442,18 @@ def test_the_sentence_of_gains_that_tie_says_what_every_case_did():
                        {"rate": GAINS_8, "cost": [(100.0, 100.0)] * 8}, level=0.99)
     assert unchanged["decision"] == "use" and unchanged["verdict"].startswith("deliveries per hour gains at least ")
     assert (", and cost loses no more than the 3 % you allowed (it is unchanged on every held-back case, read by the "
-            "signs of its 8 held-back cases) (chance ") in unchanged["verdict"]
+            "signs of its 8 held-back cases) (least sure measure: cost, over 99 % chance that it loses no more than allowed") in unchanged["verdict"]
     late = judged([measure("late", unit="h")], {"late": [(0.0, -1.0), (2.0, 1.0), (4.0, 3.0), (6.0, 5.0)]})
     assert late["verdict"] == ("a gain on lateness is not shown: it gains 1 h on every held-back case, read by the signs "
-                               "of its 4 held-back cases (chance 94 %, the most 4 held-back cases can show by their "
+                               "of its 4 held-back cases (94 % chance that it gains, the most 4 held-back cases can show by their "
                                "signs)")
     spread = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")],
                       {"rate": gains_with(0.9), "cost": [0.0] * 4}, level=0.99)
-    assert spread["read_on"] == 1 and spread["verdict"] == "a gain on deliveries per hour is not shown (chance 90 %)"
+    assert spread["read_on"] == 1 and spread["verdict"] == "a gain on deliveries per hour is not shown (90 % chance that it gains)"
     gone = of_gains([measure("rate", "may_lose", "100 %")], {"rate": [0.01] * 4})
     assert gone["decision"] == "use" and gone["chance"] == 1.0, "nothing left to lose: no bound of the cases"
     assert gone["verdict"] == ("deliveries per hour loses no more than the 100 % you allowed (it gains 1.0 % on every "
-                               "held-back case, read by the signs of its 4 held-back cases) (chance over 99 %)")
+                               "held-back case, read by the signs of its 4 held-back cases) (least sure measure: deliveries per hour, over 99 % chance that it loses no more than allowed)")
 
 
 GAINS_8 = values([0.02, 0.03, 0.025, 0.035, 0.028, 0.022, 0.031, 0.027], "maximize")
@@ -618,7 +620,7 @@ def test_a_case_the_starting_point_never_finished_is_left_out_of_a_pick():
     assert row["failed"] == {"candidate_failed_pairs": 0, "baseline_failed_pairs": 3}, "the failures are still counted"
     assert crashed["measures"]["left_out"] == {"start": 1, "pick": 0, "apart": 0}
     assert crashed["measures"]["verdict"] == (
-        "a gain on deliveries per hour is not shown (chance 95 %); 1 held-back case is left out: the starting point "
+        "a gain on deliveries per hour is not shown (95 % chance that it gains); 1 held-back case is left out: the starting point "
         "finished none of its runs there")
 
 
@@ -768,13 +770,13 @@ def test_the_sentence_of_a_use():
     got = of_gains([measure("cost", "may_lose", "3 %"), measure("rate")], {"rate": good, "cost": cost})
     assert got["decision"] == "use"
     assert got["verdict"] == ("deliveries per hour gains at least 2.1 %, and cost loses no more than the 3 % you allowed "
-                              "(chance 99 %)"), "the measure that must gain first"
+                              "(least sure measure: cost, 99 % chance that it loses no more than allowed)"), "the measure that must gain first"
     got = of_gains([measure("rate")], {"rate": good})
-    assert got["verdict"] == "deliveries per hour gains at least 2.1 % (chance over 99 %)"
+    assert got["verdict"] == "deliveries per hour gains at least 2.1 % (least sure measure: deliveries per hour, over 99 % chance that it gains)"
     got = of_gains([measure("rate"), measure("cost", "may_lose", "2.5 %"), measure("late")],
                    {"rate": good, "cost": GAINS, "late": _at_least(0.6, "minimize")})
     assert got["verdict"] == ("deliveries per hour gains at least 2.1 %, lateness gains at least 0.6 %, and cost loses no "
-                              "more than the 2.5 % you allowed (chance over 99 %)")
+                              "more than the 2.5 % you allowed (least sure measure: lateness, over 99 % chance that it gains)")
 
 
 @pytest.mark.parametrize("worst, words", [
@@ -782,7 +784,7 @@ def test_the_sentence_of_a_use():
     (0.14, "gains at least 0.1 %"), (12.0, "gains at least 12.0 %")])
 def test_a_bound_never_reads_at_least_0(worst, words):
     got = of_gains([measure("rate")], {"rate": _at_least(worst, "maximize", 1e-5)})
-    assert got["verdict"] == f"deliveries per hour {words} (chance over 99 %)"
+    assert got["verdict"] == f"deliveries per hour {words} (least sure measure: deliveries per hour, over 99 % chance that it gains)"
 
 
 def test_the_bound_beside_a_pick_s_chance_is_at_its_own_level():
@@ -796,10 +798,10 @@ def test_the_bound_beside_a_pick_s_chance_is_at_its_own_level():
     assert pct_from_log(post.mu - 4.5407 * post.scale, "maximize") == pytest.approx(1.2934, abs=1e-3)
     at_99 = of_gains([measure("rate")], {"rate": d}, level=0.99)
     assert at_99["measures"][0]["bound"] == pytest.approx(1.2934, abs=1e-3)
-    assert at_99["verdict"] == "deliveries per hour gains at least 1.3 % (chance over 99 %)"
+    assert at_99["verdict"] == "deliveries per hour gains at least 1.3 % (least sure measure: deliveries per hour, over 99 % chance that it gains)"
     assert at_99["measures"][0]["worst"] == pytest.approx(1.9917, abs=1e-3), "the 90 % range's low end stays"
     at_95 = of_gains([measure("rate")], {"rate": d}, level=0.95)
-    assert at_95["verdict"] == "deliveries per hour gains at least 2.0 % (chance over 99 %)"
+    assert at_95["verdict"] == "deliveries per hour gains at least 2.0 % (least sure measure: deliveries per hour, over 99 % chance that it gains)"
 
 
 @pytest.mark.parametrize("worst, unit, words", [(0.4, "h", "0.4 h"), (0.4321, "h", "0.43 h"), (1234.0, "min", "1200 min"),
@@ -810,31 +812,31 @@ def test_a_bound_in_the_measures_own_units_has_two_significant_digits(worst, uni
     given = {"late": [(0.0, -d[0])] + [(50.0, 50.0 - x) for x in d[1:]]}
     got = judged([measure("late", unit=unit)], given)
     assert got["measures"][0]["unit"] == "absolute"
-    assert got["verdict"] == f"lateness gains at least {words} (chance over 99 %)"
+    assert got["verdict"] == f"lateness gains at least {words} (least sure measure: lateness, over 99 % chance that it gains)"
 
 
 def test_the_sentence_of_a_keep_names_the_measure_it_is_read_on():
     got = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")],
                    {"rate": GAINS, "cost": gains_with(0.91, at=-M)})
     assert got["decision"] == "keep"
-    assert got["verdict"] == "a loss of more than 3 % on cost is not ruled out (chance that it loses no more: 91 %)"
+    assert got["verdict"] == "a loss of more than 3 % on cost is not ruled out (91 % chance that it loses no more than allowed)"
     got = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")], {"rate": gains_with(0.91), "cost": GAINS})
-    assert got["verdict"] == "a gain on deliveries per hour is not shown (chance 91 %)"
+    assert got["verdict"] == "a gain on deliveries per hour is not shown (91 % chance that it gains)"
     near = of_gains([measure("rate")], {"rate": gains_with(0.98331)})
-    assert near["decision"] == "keep" and near["verdict"].endswith("is not shown (chance 98 %)"), "on its own side of the level"
+    assert near["decision"] == "keep" and near["verdict"].endswith("is not shown (98 % chance that it gains)"), "on its own side of the level"
     half = judged([measure("late", "may_lose", 0.5, unit="h")],
                   {"late": [(0.0, 0.2), (8.0, 8.9), (12.0, 12.0), (20.0, 20.4)]})
-    assert half["verdict"].startswith("a loss of more than 0.5 h on lateness is not ruled out (chance ")
+    assert half["verdict"].startswith("a loss of more than 0.5 h on lateness is not ruled out (")
 
 
 def test_the_sentence_of_a_worse_says_which_kind():
     got = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")], {"rate": gains_with(0.01), "cost": GAINS})
-    assert got["decision"] == "worse" and got["verdict"] == "loses on deliveries per hour (chance of a gain 1 %)"
+    assert got["decision"] == "worse" and got["verdict"] == "loses on deliveries per hour (1 % chance that it gains)"
     got = of_gains([measure("rate"), measure("cost", "may_lose", "3 %")], {"rate": GAINS, "cost": gains_with(0.01, at=-M)})
     assert got["decision"] == "worse"
-    assert got["verdict"] == "loses more than the 3 % you allowed on cost (chance that it loses no more: 1 %)"
+    assert got["verdict"] == "loses more than the 3 % you allowed on cost (1 % chance that it loses no more than allowed)"
     got = of_gains([measure("rate")], {"rate": gains_with(0.001)})
-    assert got["verdict"] == "loses on deliveries per hour (chance of a gain less than 1 %)"
+    assert got["verdict"] == "loses on deliveries per hour (less than 1 % chance that it gains)"
 
 
 # -- the file and the page -------------------------------------------------------
@@ -875,9 +877,9 @@ def test_the_page_says_the_answer_the_measures_and_the_level():
     assert "Use when the chance of a gain is at least 95 %" not in page
     assert "| measure | role | baseline mean | mean difference | 90 % range | chance | judged |" in page
     rows = [line for line in page.splitlines() if line.startswith("| ") and "imize) |" in line]
-    assert rows[0].startswith("| deliveries per hour (maximize) | must gain | 100 | +") and rows[0].endswith("% | yes |")
-    assert rows[1].startswith("| cost (minimize) | may lose up to 3 % | 100 | ") and rows[1].endswith("| yes |")
-    assert rows[2].startswith("| lateness (minimize) | reported | 10 h | -0.3 h | [") and rows[2].endswith("| – | no |")
+    assert rows[0].startswith("| deliveries per hour (maximize) | must improve | 100 | +") and rows[0].endswith("% | yes |")
+    assert rows[1].startswith("| cost (minimize) | may worsen by up to 3 % | 100 | ") and rows[1].endswith("| yes |")
+    assert rows[2].startswith("| lateness (minimize) | only shown | 10 h | -0.3 h | [") and rows[2].endswith("| – | no |")
     assert page.count("**") == 2, "one bold answer"
     assert f"{OBJECTIVE_ALONE[:1].upper()}{OBJECTIVE_ALONE[1:]}: mean improvement" in page
     assert "Probably better" not in page and "probably better" not in page
@@ -887,14 +889,14 @@ def test_the_page_of_a_pick_its_level_holds_back_says_so_and_compares_no_picks()
     gains = {"rate": gains_with(0.97), "cost": gains_with(0.999)}
     comparison = compared([measure("rate"), measure("cost")], {k: values(d, DIRECTIONS[k]) for k, d in gains.items()})
     page = render_markdown(comparison)
-    assert "**Keep: a gain on deliveries per hour is not shown (chance 97 %).**" in page
+    assert "**Keep: a gain on deliveries per hour is not shown (97 % chance that it gains).**" in page
     assert ("As the only check of the study, at 95 %, its chances would pass; as one of the 3 points that may be "
             "checked they do not.") in page
     assert "Holm" not in page and "Chosen among" not in page and "picks" not in page
     answer = page[page.index("### Measure by measure"):page.index("The objective alone")]
     assert "better" not in answer.replace("positive is better", "") and "Use" not in answer
     worse = compared([measure("rate")], {"rate": values(gains_with(0.01), "maximize")})
-    assert "**Worse: loses on deliveries per hour (chance of a gain 1 %).**" in render_markdown(worse)
+    assert "**Worse: loses on deliveries per hour (1 % chance that it gains).**" in render_markdown(worse)
     assert "As the only check" not in render_markdown(worse)
 
 
@@ -921,7 +923,7 @@ def test_no_spread_is_no_division():
     got = judged([measure("rate"), measure("cost", "may_lose", "3 %")],
                  {"rate": [(100.0, 103.0)] * 8, "cost": [(100.0, 100.0)] * 8})
     assert got["decision"] == "use" and got["chance"] == 1 - 1 / 256
-    assert "(chance over 99 %, the most 8 held-back cases can show" in got["verdict"]
+    assert "over 99 % chance that it gains, the most 8 held-back cases can show" in got["verdict"]
     assert statistics.stdev([c["gain"] for c in got["measures"][0]["per_case"]]) == 0.0
 
 

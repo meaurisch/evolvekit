@@ -1063,19 +1063,29 @@ def _count(number: int, of: int | None = None) -> str:
     return f"{number} {noun}" if of is None else f"{number} of {of} {noun}"
 
 
+CURVE_NOTE = ("A combination is left off the curve only when another is at least as good on every measure and clearly "
+              "better, by more than the noise, on one.")
+"""How the curve is drawn, where the noise is counted: a note of the document, which the page puts behind an (i)
+"How the curve is drawn". It holds among the combinations that break no limit and have every measure."""
+
+
+def counts_note(tried: int, full: int, on_curve: int, with_start: bool) -> str:
+    """The document's counts in one line: "37 combinations tried (the starting point among them) · 36 measured on
+    every case · 12 of those on the curve". Every count holds the starting point when it is among the rows, which
+    the line says, as "How it ran" counts it; the Combinations table lists the others (one fewer)."""
+    among = " (the starting point among them)" if with_start else ""
+    return f"{_count(tried)} tried{among} · {full} measured on every case · {on_curve} of those on the curve"
+
+
 def _notes(
     goal: Goal, start: Start, rows: Sequence[Row], full: Sequence[Row], reading: Mapping[str, Measure],
     says: Mapping[str, str], noise: Mapping[str, MeasureNoise], on_curve: int,
 ) -> list[str]:
-    """What a reader of the document must know, in sentences."""
-    found = [
-        f"{_count(len(full), len(rows))} reached the full cases",
-        f"{_count(on_curve, len(full))} with full-case results {'is' if on_curve == 1 else 'are'} on the curve",
-    ]
+    """What a reader of the document must know, in sentences: first the counts in one line (`counts_note`), then,
+    where the noise is counted, how the curve is drawn (`CURVE_NOTE`, which the page shows behind an (i))."""
+    found = [counts_note(len(rows), len(full), on_curve, start.id in {row.id for row in rows})]
     if any(noise.get(m.kpi, MeasureNoise()).sigma > 0 for m in goal.measures):
-        found.append(
-            "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
-            "when another is at least as good on every measure and ahead of it by more than the noise on one")
+        found.append(CURVE_NOTE)
     for m in goal.measures:
         if m.kpi not in noise and any(_number(row.kpis.get(m.kpi)) is not None for row in full):
             found.append(f"the noise of {says[m.kpi]} is not known, so any difference in it counts")

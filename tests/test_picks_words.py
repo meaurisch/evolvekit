@@ -196,7 +196,7 @@ def test_the_report_has_a_table_of_the_judged_measures_and_a_line_per_pick(two_p
     picked = lines[lines.index("## Picks of this study") + 2:][:2]
     assert picked == [f"- Pick {u['n']} ({u['id']}, run r1): {u['line']}" for u in document["picks"]["used"]]
     assert "## What changed (recommended)" in lines
-    assert "Smallest chance among the judged measures: " + document["chance_words"] + "." in text
+    assert "Least sure measure: " in text and ", " + document["chance_words"] + " chance that it " in text
     assert "Chance that every judged measure passes" not in text, "the number is no joint chance"
     # A fresh reader's notes: what the chance is, beside the rule; better or worse in the goal's sense; the pick's
     # own column and the measure its outcome is on.
@@ -235,12 +235,12 @@ def test_a_pick_s_range_is_its_own_in_the_document_the_report_and_the_page(root,
     assert document["by_signs"] is False and document["range_pct"][0] == document["bound_pct"]
     assert document["range_pct"] == final["range_pct"] and document["range_name"] == final["range_name"]
     name, (low, high) = document["range_name"], document["range_pct"]
-    assert name.endswith(" % bounds") and "90 % range" not in text and f"| {name} |" in text
+    assert name.endswith(" % sure of each end") and "90 % range" not in text and f"| Likely range ({name}) |" in text
     fact = next(line for line in text.splitlines() if line.startswith("- Change in "))
     assert fact.endswith(f"({name}).")
     assert report._between(low, high, document["measure"]["direction"]) in fact, "its low end is the bound's"
-    assert f"| {name} |" in text, "the table's column is the pick's own range"
-    assert f"{name} from " in caption
+    assert f" Likely range ({name}) |" in text, "the table's column is the pick's own range"
+    assert f"({name})" in caption
     read = next(row for row in document["measures"] if row["read_on"])
     assert read["range_pct"] == document["range_pct"] and read["range_name"] == name
 
