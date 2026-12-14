@@ -2,9 +2,16 @@
 
 Through a launcher that exits at once, so the process is nobody's child -- a
 host that kills its caller's process tree (a terminal, an IDE) does not reach
-it -- detached from any console, in a process group (or session) of its own,
-and outside the caller's job object where Windows allows that. A study's run
-starts this way, and so does the app that `study open` starts.
+it -- in a process group (or session) of its own, and outside the caller's job
+object where Windows allows that. A study's run starts this way, and so does
+the app that `study open` starts.
+
+On Windows the process gets a hidden console of its own (`CREATE_NO_WINDOW`), not
+none (`DETACHED_PROCESS`, which makes Windows ignore `CREATE_NO_WINDOW`): every
+console program it starts then shares that hidden console. A process with no
+console makes Windows open a new, visible one for each console program it starts
+without the flag -- among them the interpreter that a venv's `python.exe` starts
+in its place, which no flag of ours reaches.
 """
 
 from __future__ import annotations
@@ -19,7 +26,7 @@ from evolvekit import resources
 
 __all__ = ["DetachError", "no_window_flags", "python_for_runs", "spawn_detached"]
 
-_DETACHED = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+_DETACHED = 0x00000200 | 0x08000000  # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW: never DETACHED_PROCESS (above)
 _BREAKAWAY = 0x01000000  # CREATE_BREAKAWAY_FROM_JOB
 _NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 LAUNCH_TIMEOUT_S = 60

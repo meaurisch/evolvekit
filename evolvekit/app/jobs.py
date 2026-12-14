@@ -3,8 +3,8 @@ read back for the page -- the status in plain words, the results, the
 downloads, and `report.html`.
 
 A run is `python -m evolvekit.app.job STUDY RUN` (`job.py`), started so that
-it outlives the app: on Windows `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP |
-CREATE_NO_WINDOW`, elsewhere a session of its own. Its output goes to
+it outlives the app: on Windows `CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`
+(a hidden console of its own, `detach`), elsewhere a session of its own. Its output goes to
 `runs/<id>/job.log`, the API keys it may need go into its environment
 explicitly, and `job.json` says which phase it is in. The app never keeps a
 handle on it: everything here is read from the run directory.
@@ -398,7 +398,7 @@ def _cap_holds(home: Any, study: Study) -> None:
 def _launch(home: Any, root: Path, run_dir: Path, extra: list[str], *, with_keys: bool, claimed: bool = False,
             restore: bool = False) -> int:
     """Start the run so that nothing that ends the app ends the run, through
-    `detach.spawn_detached`: nobody's child, detached from any console, in a
+    `detach.spawn_detached`: nobody's child, with a hidden console of its own, in a
     process group (or session) of its own, outside the app's job object where
     Windows allows that.
 
