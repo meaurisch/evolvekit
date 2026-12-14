@@ -2855,7 +2855,7 @@ stops `wait` and `watch`, never the run.
   study, "Run it again" and "Duplicate" included, draw different combinations.
   It is no `study.yaml` key. The run records it as `search.seed` in its
   `evolvekit.yaml` and as `seed` in `study-run.json`, and "The run" tab shows
-  it as "Random draw" ("seed" is a word the app does not put on screen). A run that is resumed or continued keeps its seed; to
+  it as "Seed". A run that is resumed or continued keeps its seed; to
   repeat a run exactly, compile with its recorded seed. The environment
   variable `EVOLVEKIT_SEED=<n>` pins the seed of every new run to `n` (the test
   suite sets it to 1).

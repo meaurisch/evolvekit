@@ -121,7 +121,7 @@ def test_every_script_parses():
         assert done.returncode == 0, f"{script.name}: {done.stderr}"
 
 
-BANNED = ["KPI", "seed", "generation", "instance", "config", "baseline", "confidence interval", "p-value"]
+BANNED = ["KPI", "generation", "instance", "config", "baseline", "confidence interval", "p-value"]
 """Words never on screen (the design's word rules); SQL only inside the expert box."""
 
 
