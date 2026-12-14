@@ -6,6 +6,8 @@ every test, unfiltered. `lint` runs ruff's mistake-only rules. `check` is
 `lint` and then `full`, and it is what CI calls, so it must never lose
 coverage `test` skips. CI splits it in two jobs that together are `check`:
 `check fast` (lint, then the tests `test` runs) and `check slow` (the rest).
+`check fast1` and `check fast2` are `check fast` in halves, for the slow
+Windows runner: the test files dealt out one by one, lint in the first half.
 
 Every test run is two passes: the tests spread over the machine's cores
 (pytest-xdist, one file to a worker so a file's shared fixtures are built
@@ -49,18 +51,29 @@ def _pytest(*extra_args, env=None, empty_ok=False):
     return 0 if rc == 5 and (empty_ok or not (ROOT / "tests").is_dir()) else rc
 
 
-def _two_passes(marks=None, env=None):
+def _two_passes(marks=None, env=None, files=()):
     """The tests `marks` selects (all, when None): in parallel, then the
-    `serial` ones alone. Both passes run even when the first fails."""
+    `serial` ones alone. Both passes run even when the first fails. `files`
+    narrows both passes to those test files (all of `tests/`, when empty)."""
     def both(extra):
         return f"({marks}) and {extra}" if marks else extra
-    spread = _pytest("-n", "auto", "--dist", "loadfile", "-m", both("not serial"), env=env, empty_ok=True)
-    alone = _pytest("-m", both("serial"), env=env, empty_ok=True)
+    spread = _pytest("-n", "auto", "--dist", "loadfile", "-m", both("not serial"), *files, env=env, empty_ok=True)
+    alone = _pytest("-m", both("serial"), *files, env=env, empty_ok=True)
     return spread or alone
 
 
-def test():
-    return _two_passes("not slow")
+HALVES = 2
+
+
+def test_files(half):
+    """The test files of half `half` (1 or 2): every file once, dealt out in
+    name order, so the halves together are all of `tests/` and never overlap."""
+    files = sorted((ROOT / "tests").glob("test_*.py"))
+    return [str(path.relative_to(ROOT)) for path in files[half - 1 :: HALVES]]
+
+
+def test(half=None):
+    return _two_passes("not slow", files=test_files(half) if half else ())
 
 
 def full():
@@ -110,11 +123,13 @@ def check(part=None):
     the tests `test` runs, `slow` the slow tests: the two parts are the gate."""
     if part == "slow":
         return _two_passes("slow")
-    if part not in (None, "fast"):
-        print(f"error: check takes fast, slow or nothing, not {part!r}", file=sys.stderr)
+    halves = {f"fast{n}": n for n in range(1, HALVES + 1)}
+    if part not in (None, "fast", *halves):
+        print(f"error: check takes fast, fast1, fast2, slow or nothing, not {part!r}", file=sys.stderr)
         return 2
-    linted = lint()
-    tested = test() if part == "fast" else full()
+    # Lint once: with the whole of fast, or with the first half.
+    linted = lint() if halves.get(part, 1) == 1 else 0
+    tested = full() if part is None else test(halves.get(part))
     return linted or tested
 
 

@@ -9,17 +9,23 @@ jobs:
   test:
     # Windows too: evaluate/process.py kills evaluator trees with Windows-only
     # code (a Job Object, parent-link watching) that Linux never runs.
-    # The gate is `python tasks.py check`, run as its two parts side by side:
-    # `fast` (lint and the tests `test` runs) and `slow` (the rest).
+    # The gate is `python tasks.py check`, run as its parts side by side:
+    # `fast` (lint and the tests `test` runs) and `slow` (the rest). Windows is
+    # the slow runner, so there `fast` is two jobs, `fast1` and `fast2`: half
+    # the test files each, together the same tests.
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.12"]
         part: [fast, slow]
+        exclude:
+          - {os: windows-latest, part: fast}
         # pyproject declares requires-python >=3.11: test that floor too.
         # Linux only; the Windows-only process code is covered at 3.12.
         include:
+          - {os: windows-latest, python: "3.12", part: fast1}
+          - {os: windows-latest, python: "3.12", part: fast2}
           - {os: ubuntu-latest, python: "3.11", part: fast}
           - {os: ubuntu-latest, python: "3.11", part: slow}
     runs-on: ${{ matrix.os }}
