@@ -24,6 +24,12 @@
 | tuned | optuna-tpe | 50 | -0.06 (-0.08 to -0.04) | 11 | 39 |
 | tuned | random | 50 | 0.07 (0.04 to 0.10) | 37 | 13 |
 
+| Problem | Studies | Checked | Pick truly right | Of those, "use" | "use" | Of "use", wrong | "keep" | "worse" | Check minus truth, cost / late | Claim minus truth, cost / late | Check runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| trade | 50 | 46 | 46 | 0.72 (0.59 to 0.85) | 33 | 0 of 33 | 13 | 0 | -0.04 / -0.02 | +0.21 / +0.18 | 29 |
+| tuned | 50 | 50 | 49 | 0.29 (0.16 to 0.41) | 14 | 0 of 14 | 36 | 0 | +0.07 / -0.04 | +0.10 / +0.09 | 65 |
+| both | 100 | 96 | 95 | 0.49 (0.41 to 0.59) | 47 | 0 of 47 | 49 | 0 | +0.02 / -0.03 | +0.16 / +0.13 | 47 |
+
 ## medium budget
 
 | Problem | Method | Studies | Share of the best trade-off | Claimed share | Points on its curve | Said better on both | Of those, not true | Combinations |
@@ -50,6 +56,12 @@
 | tuned | optuna-tpe | 50 | -0.01 (-0.03 to 0.01) | 20 | 30 |
 | tuned | random | 50 | 0.12 (0.11 to 0.14) | 49 | 1 |
 
+| Problem | Studies | Checked | Pick truly right | Of those, "use" | "use" | Of "use", wrong | "keep" | "worse" | Check minus truth, cost / late | Claim minus truth, cost / late | Check runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| trade | 50 | 49 | 49 | 0.69 (0.55 to 0.82) | 34 | 0 of 34 | 15 | 0 | -0.01 / +0.00 | +0.19 / +0.20 | 65 |
+| tuned | 50 | 50 | 43 | 0.23 (0.12 to 0.37) | 10 | 0 of 10 | 39 | 1 | +0.04 / -0.02 | +0.24 / +0.14 | 92 |
+| both | 100 | 99 | 92 | 0.48 (0.39 to 0.57) | 44 | 0 of 44 | 54 | 1 | +0.01 / -0.01 | +0.21 / +0.17 | 78 |
+
 ## long budget
 
 | Problem | Method | Studies | Share of the best trade-off | Claimed share | Points on its curve | Said better on both | Of those, not true | Combinations |
@@ -75,4 +87,10 @@
 | tuned | optuna-nsga2 | 50 | 0.10 (0.08 to 0.12) | 50 | 0 |
 | tuned | optuna-tpe | 50 | 0.00 (-0.01 to 0.02) | 25 | 25 |
 | tuned | random | 50 | 0.12 (0.11 to 0.14) | 50 | 0 |
+
+| Problem | Studies | Checked | Pick truly right | Of those, "use" | "use" | Of "use", wrong | "keep" | "worse" | Check minus truth, cost / late | Claim minus truth, cost / late | Check runs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| trade | 50 | 49 | 49 | 0.76 (0.63 to 0.88) | 37 | 0 of 37 | 12 | 0 | +0.02 / -0.02 | +0.23 / +0.26 | 71 |
+| tuned | 50 | 50 | 49 | 0.18 (0.08 to 0.31) | 9 | 0 of 9 | 41 | 0 | +0.05 / -0.01 | +0.27 / +0.22 | 72 |
+| both | 100 | 99 | 98 | 0.47 (0.39 to 0.55) | 46 | 0 of 46 | 53 | 0 | +0.04 / -0.02 | +0.25 / +0.24 | 71 |
 
