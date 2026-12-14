@@ -23,7 +23,7 @@ demo harness with more settings, in HOME's own `harnesses/`): 12 cases to learn 
     use, keep    finished: 14 of 14 rounds, the time ran out in a round 15; the best of round 9 (`use`) or, in a search
                  of its own, of round 10 (`keep`), flat since; `keep` has an earlier run of the same study, finished,
                  that says use
-    worse        finished: the search settled in round 11
+    worse        finished: the search settled in round 13
     single       finished with one held-back case
     failed       ended with a long message of its own in round 5
     stopped      stopped by a person in round 7
@@ -763,7 +763,7 @@ class Library:
         root = self.scratch / "settled"
         study = self.a_study(root, "settled")
         world = World("settled", {1: 0.8, 3: 1.7, 6: 2.6}, {(2, 4): "time", (5, 6): "error", (6, 5): "rule", (9, 3): "time"}, lucky=(8,))
-        tape = cut_rounds(world, study, self.a_plan(study), root, 11)
+        tape = cut_rounds(world, study, self.a_plan(study), root, 13)
         return tape.on_clock(noise_s=2 * world.full_s, scale=0.76)
 
     def _tape_big(self) -> Tape:
@@ -946,9 +946,9 @@ class Library:
         study, plan = self._main_study("worse", "Tours after the bridge closed")
         records = round_records([e for _, e in tape.events if e["type"] == "generation_finished"])
         settled = converged(records, planned_rounds=plan.rounds)
-        self.finished("worse", study, plan, tape, (-2.1, -3.0, -1.2, -2.6, -0.4), hours_ago=74, rounds=11, reason=settled.reason,
+        self.finished("worse", study, plan, tape, (-2.1, -3.0, -1.2, -2.6, -0.4), hours_ago=74, rounds=13, reason=settled.reason,
                       search={"converged": settled.converged, "flat_rounds": settled.flat_rounds, "window": settled.window,
-                              "used_s": round(tape.ends(11), 3)})
+                              "used_s": round(tape.ends(13), 3)})
 
     def _single(self) -> None:
         tape = self.tape("main")

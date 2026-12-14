@@ -110,3 +110,23 @@ def test_a_spread_round_that_found_nothing_does_not_count_towards_settled():
     found = [_round(1, -98.0, spread=True), _round(2, -98.5), _round(3, -98.2), _round(4, -97.95)]
     said = converged([start, *found], planned_rounds=6)
     assert said.converged and said.flat_rounds == 3, "-97.95 is within the noise of -98"
+
+
+def test_a_search_that_gained_is_given_half_its_rounds_before_it_is_settled():
+    start = _round(0, -100.0)
+    never = [_round(n, -100.5) for n in range(1, 5)]
+    said = converged([start, *never], planned_rounds=12)
+    assert said.converged and (said.window, said.flat_rounds) == (4, 4), "nothing ever beat the start: a third"
+    gained = [_round(1, -98.0), *(_round(n, -98.5) for n in range(2, 6))]
+    said = converged([start, *gained], planned_rounds=12)
+    assert not said.converged and (said.window, said.flat_rounds) == (6, 4)
+    said = converged([start, *gained, _round(6, -98.2), _round(7, -98.1)], planned_rounds=12)
+    assert said.converged and said.flat_rounds == 6
+    # In a plan of six rounds half and a third are both the three rounds it always takes.
+    assert converged([start, *gained[:4]], planned_rounds=6).converged
+
+
+def test_a_study_that_trades_measures_keeps_its_window():
+    flat = [_round(1, None, curve_changed=True), *(_round(n, None, curve_changed=False) for n in range(2, 6))]
+    said = converged([_round(0, None), *flat], planned_rounds=12, traded=True)
+    assert said.converged and said.window == 4

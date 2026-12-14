@@ -245,7 +245,7 @@ def test_a_searching_strip_says_now_left_ends_and_best_so_far(study_documents):
     assert list(reads) == ["Now", "Left", "Ends", "Best so far"]
     assert reads["Now"] == f"Round 6 of 14 {d['stage']['runs_done']} of 48 runs done · on 12 cases"
     assert reads["Left"] == f"{d['time']['left']} {d['time']['used']} used · check included"
-    assert reads["Ends"].startswith(f"{d['eta']['words']} give or take 3 h 41 min")
+    assert reads["Ends"].startswith(f"{d['eta']['words']} give or take 2 h 38 min")
     assert reads["Best so far"] == "2.5 % lower tour length, on cases it learned from Not checked yet"
     assert "best so far · " + d["best"]["found"]["words"] in strip, "on the timeline, where there is room right of now"
     assert d["pace"]["line"] not in _words(strip), "behind the (i) of Ends: the timeline has its own count of the rounds to come"
@@ -1064,7 +1064,7 @@ def test_how_it_ran_is_the_finished_timeline_and_one_line(answers):
             status, words = documents[state]["status"], _words(strips[state]["strip"])
             assert words.count("How it ran") == 1 and words.count(status["ran"]["line"]) == 1, state
             assert 'class="rtl"' in strips[state]["strip"] and f"{status['time']['started']} to {status['time']['ended']}." in strips[state]["strip"], state
-    assert "11 of 14 rounds · 125 combinations tried · 13 h 36 min" in _words(wide["worse"]["strip"])
+    assert "13 of 14 rounds · 145 combinations tried · 15 h 36 min" in _words(wide["worse"]["strip"])
     assert documents["keep"]["status"]["ran"]["line"] + " · no final check" in _words(wide["skipped"]["strip"])
     said, ran = _words(wide["not-run"]["strip"]), documents["not-run"]["status"]["ran"]
     assert "No round ran · no final check" in said and ran["line"] not in said
