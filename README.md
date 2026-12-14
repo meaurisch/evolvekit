@@ -96,7 +96,7 @@ has the details.
 **With Python 3.11 or newer** (any system):
 
 ```bash
-git clone https://github.com/meaurisch/evolvekit-private.git evolvekit
+git clone https://github.com/meaurisch/evolvekit.git
 ```
 
 ```bash
