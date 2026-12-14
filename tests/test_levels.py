@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from pathlib import Path
 
 import pytest
@@ -196,21 +197,43 @@ def _levels_config(tmp_path: Path, **search):
     return build_config(raw, base_dir=tmp_path)
 
 
-@pytest.mark.slow
-def test_the_run_ranks_by_the_levels_in_order(tmp_path):
-    config = _levels_config(tmp_path)
-    driver = Driver(config, run_dir=tmp_path / "run")
+@pytest.fixture(scope="module")
+def levels_run(tmp_path_factory):
+    """`(folder, summary, runs)`: the levels run of `_levels_config` (two generations), finished; `runs` is its
+    ledger. About 5 s, once per module; the run's children have ended: read it, or copy it before changing it."""
+    folder = tmp_path_factory.mktemp("levels run")
+    driver = Driver(_levels_config(folder), run_dir=folder / "run")
     summary = driver.run()
-    competing = [r for r in driver.ledger.runs() if r["competes"]]
+    return folder, summary, driver.ledger.runs()
+
+
+@pytest.fixture(scope="module")
+def levels_run_of_one_generation(tmp_path_factory):
+    """The folder of the levels run of `_levels_config` stopped after one generation (about 3 s, once per
+    module). Copy it into the test's own folder (`_copied`) before going on with it."""
+    folder = tmp_path_factory.mktemp("levels run of one generation")
+    Driver(_levels_config(folder, generations=1), run_dir=folder / "run").run()
+    return folder
+
+
+def _copied(folder: Path, tmp_path: Path) -> Path:
+    shutil.copytree(folder, tmp_path, dirs_exist_ok=True)
+    return tmp_path
+
+
+@pytest.mark.slow
+def test_the_run_ranks_by_the_levels_in_order(levels_run):
+    folder, summary, runs = levels_run
+    competing = [r for r in runs if r["competes"]]
     assert summary.best.kpis["wait"] == min(r["kpis"]["wait"] for r in competing)
     assert summary.best.kpis["dph"] < max(r["kpis"]["dph"] for r in competing), "level 1 alone would pick another"
-    anchors = json.loads((tmp_path / "run" / "work" / "levels.json").read_text(encoding="utf-8"))
+    anchors = json.loads((folder / "run" / "work" / "levels.json").read_text(encoding="utf-8"))
     assert anchors["full"]["values"] == {"dph": pytest.approx(10.2), "wait": pytest.approx(0.09)}
 
 
 @pytest.mark.slow
-def test_a_resumed_run_scores_against_the_same_anchor(tmp_path):
-    Driver(_levels_config(tmp_path, generations=1), run_dir=tmp_path / "run").run()
+def test_a_resumed_run_scores_against_the_same_anchor(levels_run_of_one_generation, tmp_path):
+    _copied(levels_run_of_one_generation, tmp_path)
     driver = Driver(_levels_config(tmp_path, generations=2), run_dir=tmp_path / "run")
     driver.run()
     anchors = json.loads((tmp_path / "run" / "work" / "levels.json").read_text(encoding="utf-8"))
@@ -223,8 +246,8 @@ def test_a_resumed_run_scores_against_the_same_anchor(tmp_path):
 
 
 @pytest.mark.slow
-def test_a_run_directory_remembers_its_levels(tmp_path):
-    Driver(_levels_config(tmp_path, generations=1), run_dir=tmp_path / "run").run()
+def test_a_run_directory_remembers_its_levels(levels_run_of_one_generation, tmp_path):
+    _copied(levels_run_of_one_generation, tmp_path)
     (tmp_path / "solver.py").write_text(SOLVER, encoding="utf-8")
     raw = _raw(_levels({"kpi": "dph", "direction": "maximize", "tolerance": 2.0}, LEVEL_2))
     raw["search"] = {"operators": {"param_lhs": 1.0}, "generations": 2}
@@ -258,9 +281,8 @@ from evolvekit.status import build_status, render_text  # noqa: E402
 
 
 @pytest.mark.slow
-def test_status_reports_progress_level_by_level(tmp_path):
-    Driver(_levels_config(tmp_path), run_dir=tmp_path / "run").run()
-    document = build_status(tmp_path / "run")
+def test_status_reports_progress_level_by_level(levels_run):
+    document = build_status(levels_run[0] / "run")
     levels = document["progress"]["levels"]
     assert levels["available"] is True
     first, second = levels["levels"]

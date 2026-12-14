@@ -837,9 +837,13 @@ def cmd_app(args: argparse.Namespace) -> int:
         return 0
     if logged:
         return _serve_service(home, args.port or DEFAULT_PORT, clock, browser=not args.service and not args.no_browser)
-    server = AppServer(home, port=args.port or DEFAULT_PORT)
+    _set_clock(home, clock)  # before AppServer writes app.json: see _set_clock
     try:
-        _set_clock(home, clock)
+        server = AppServer(home, port=args.port or DEFAULT_PORT)
+    except BaseException:
+        scheduler.clear_clock(home)
+        raise
+    try:
         print(f"evolvekit app : {server.url_with_token}  (open it in your browser, as printed: the address carries this launch's key)", flush=True)
         print(f"library home  : {server.home.root}", flush=True)
         if clock[0] is not None:
@@ -858,7 +862,9 @@ def cmd_app(args: argparse.Namespace) -> int:
 
 def _set_clock(home: Path, clock: tuple[datetime | None, float]) -> None:
     """The rehearsal clock of this app, or none: a `clock.json` left by an app that ended without
-    its `finally` is not this one's."""
+    its `finally` is not this one's. Set before `AppServer` writes `app.json`: other processes take
+    `app.json` to mean the app runs, and from then on its clock must be there too. Until then the
+    clock is not read (`clock_of` honours it only beside an `app.json` naming its pid)."""
     from evolvekit.app import scheduler
 
     start, speed = clock
@@ -888,14 +894,15 @@ def _serve_service(home: Path, port: int, clock: tuple[datetime | None, float], 
 
     logger = service.start_logging(home, redirect=True)
     try:
+        _set_clock(home, clock)  # before AppServer writes app.json: see _set_clock
         server = AppServer(home, port=port)
     except Exception:  # noqa: BLE001 - said in the log: there is no console to say it on
+        scheduler.clear_clock(home)
         logger.exception("the app could not start")
         service.stop_logging(logger)
         return 1
     code = 0
     try:
-        _set_clock(home, clock)
         logger.info("evolvekit app : %s  (the key is in app.json)", server.url)
         logger.info("library home  : %s", server.home.root)
         if clock[0] is not None:

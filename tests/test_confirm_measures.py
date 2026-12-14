@@ -165,13 +165,13 @@ def test_a_row_says_the_gains_themselves_and_only_its_chance_is_shifted():
     assert set(row) == {
         "kpi", "says", "direction", "unit", "role", "allowed", "allowed_in_unit", "baseline_mean", "mean_difference",
         "ci95", "range90", "worst", "bound", "n", "wins", "losses", "gain_chance", "chance", "range_at_level", "tied",
-        "by_signs", "quantum", "n_by_signs", "in_units", "per_case", "failed"}
+        "by_signs", "quantum", "n_by_signs", "in_units", "per_case", "failed", "left_out"}
     assert row["mean_difference"] == pytest.approx(summary["mean"]) and row["worst"] == pytest.approx(summary["worst"])
     assert row["ci95"] == pytest.approx(summary["ci95"]) and row["range90"] == pytest.approx(summary["range90"])
     assert row["gain_chance"] == pytest.approx(summary["chance"])
     assert (row["n"], row["wins"], row["losses"]) == (4, 0, 3) and row["allowed"] == {"value": 0.03, "relative": True}
     assert [c["gain"] for c in row["per_case"]] == pytest.approx(LOSSES) and row["baseline_mean"] == 100.0
-    assert row["failed"] == {"candidate_failed_pairs": 0, "baseline_failed_pairs": 0}
+    assert row["failed"] == {"candidate_failed_pairs": 0, "baseline_failed_pairs": 0} and row["left_out"] == []
     post = posterior_mean_t(LOSSES)
     assert row["bound"] == pytest.approx(pct_from_log(post.mu - t_quantile(LEVEL, 3) * post.scale, "minimize"))
     assert row["tied"] is False and row["by_signs"] is False and row["quantum"] is None
@@ -352,10 +352,10 @@ def test_an_absolute_allowance_is_said_in_its_units_and_a_ceiling_in_its_digits(
 
 
 def test_a_case_without_a_pair_both_sides_finished_is_not_read_by_the_signs():
-    """Statistician 5, P1 and P2: eight cases, the starting point failed every run of the eighth. Its gain there is
-    imputed (a win as large as the largest, decision 14a), which says nothing of a sign: both measures, read by
-    their signs, are read on the 7 cases compared, 1 - 1/128 = 99.2 %, not 1 - 1/256 = 99.6 %. That is a use at
-    99 % and a keep at 99.4 %."""
+    """Statistician 5, P1 and P2: eight cases, the starting point failed every run of the eighth. That case is left
+    out of every measure (question A; before it, its gain was imputed, a win as large as the largest, which says
+    nothing of a sign): both measures are read on the 7 cases compared, 1 - 1/128 = 99.2 %, not 1 - 1/256 = 99.6 %.
+    That is a use at 99 % and a keep at 99.4 %."""
     def given(failed_candidate: bool = False) -> dict:
         rate = [[(100.0, 110.0 + i)] * 3 for i in range(7)] + [[(None, 117.0)] * 3]
         late = [[(7.0, 7.0)] * 3 for _ in range(7)] + [[(None, 7.0)] * 3]
@@ -369,12 +369,13 @@ def test_a_case_without_a_pair_both_sides_finished_is_not_read_by_the_signs():
     rate, late = at_99["measures"]["measures"]
     # Q2: deliveries per hour gains 10 to 16 % on the seven compared cases, none alike: the imputed eighth (as large
     # as the largest, 16 %) would tie with the seventh, but a tie is looked for on the compared cases only.
-    assert (rate["n"], rate["n_by_signs"], late["n"], late["n_by_signs"]) == (8, None, 8, 7)
+    assert (rate["n"], rate["n_by_signs"], late["n"], late["n_by_signs"]) == (7, None, 7, 7)
     assert not rate["by_signs"] and late["by_signs"] and late["tied"] and late["in_units"] == [0.0] * 7
     assert rate["chance"] > late["chance"] == 1 - 1 / 128 and at_99["decision"] == "use"
     assert at_99["measures"]["verdict"].endswith(
         "lateness loses no more than the 1 vehicles you allowed (it is unchanged on every held-back case, read by the "
-        "signs of its 7 held-back cases) (chance 99 %, the most 7 held-back cases can show by their signs)")
+        "signs of its 7 held-back cases) (chance 99 %, the most 7 held-back cases can show by their signs); 1 "
+        "held-back case is left out: the starting point finished none of its runs there")
     strict = compared(measures, given(), level=0.994, seeds=(0, 1, 2)).per_candidate["c"]
     assert strict["decision"] == "keep" and strict["holm"]["own"] == "use", "1 - 1/256 would have read use"
     failed = compared(measures, given(failed_candidate=True), level=0.99, seeds=(0, 1, 2)).per_candidate["c"]
@@ -387,12 +388,12 @@ def test_a_case_without_a_pair_both_sides_finished_is_not_read_by_the_signs():
 
 def test_the_mean_of_a_measure_read_by_its_signs_is_of_its_compared_cases():
     """Statistician 5, Q1: counts of 10 that gain 1 on six cases and lose 1 on one; the starting point failed every
-    run of an eighth. Over the seven compared cases the mean log gain is (6 log 1.1 + log 0.9) / 7 = 0.06664, a
-    gain of 6.9 %; with the eighth's imputed win it would be 7.4 %."""
+    run of an eighth, which is left out (question A). Over the seven compared cases the mean log gain is
+    (6 log 1.1 + log 0.9) / 7 = 0.06664, a gain of 6.9 %; with the eighth's imputed win it would be 7.4 %."""
     given = {"rate": [[(10.0, 11.0)] * 3] * 6 + [[(10.0, 9.0)] * 3] + [[(None, 11.0)] * 3]}
     got = compared([measure("rate")], given, level=0.99, seeds=(0, 1, 2)).per_candidate["c"]["measures"]
     row = got["measures"][0]
-    assert row["by_signs"] and row["n_by_signs"] == 7 and row["n"] == 8
+    assert row["by_signs"] and row["n_by_signs"] == 7 and row["n"] == 7
     assert pct_from_log((6 * math.log(1.1) + math.log(0.9)) / 7, "maximize") == pytest.approx(6.89, abs=0.01)
     assert "it gains 6.9 % on average over its 7 held-back cases, read by their signs" in got["verdict"]
 
@@ -596,6 +597,61 @@ def test_the_starting_points_own_failed_runs_hold_nothing_back():
         given[kpi][0] = [*given[kpi][0][:2], (None, given[kpi][0][2][1])]
     result = compared(TWO, given, seeds=(0, 1, 2), level=0.97).per_candidate["c"]
     assert result["baseline_failed_pairs"] == 1 and result["decision"] == "use"
+
+
+CRASHED_START = {"rate": [[(100.0, 104.3)] * 3, [(100.0, 106.1)] * 3, [(None, 107.0)] * 3]}
+"""Two cases where both sides finished, and a third where the starting point failed every run (question A)."""
+
+
+def test_a_case_the_starting_point_never_finished_is_left_out_of_a_pick():
+    """Question A of the stage 1 review: a case where the starting point failed every run used to count as a win as
+    large as the largest, and turned two cases that read keep into a use. Only cases where both sides finished at
+    least one shared run are counted, so the pick reads what the two cases alone read."""
+    two = compared([measure("rate")], {"rate": CRASHED_START["rate"][:2]}, level=0.994, seeds=(0, 1, 2))
+    three = compared([measure("rate")], CRASHED_START, level=0.994, seeds=(0, 1, 2))
+    alone, crashed = two.per_candidate["c"], three.per_candidate["c"]
+    assert alone["decision"] == "keep"
+    assert crashed["decision"] == "keep", "the starting point's crashes are no gain of the pick"
+    row = crashed["measures"]["measures"][0]
+    assert row["n"] == 2 and row["chance"] == alone["measures"]["measures"][0]["chance"]
+    assert row["left_out"] == [{"instance": "i2", "why": "start"}]
+    assert row["failed"] == {"candidate_failed_pairs": 0, "baseline_failed_pairs": 3}, "the failures are still counted"
+    assert crashed["measures"]["left_out"] == {"start": 1, "pick": 0, "apart": 0}
+    assert crashed["measures"]["verdict"] == (
+        "a gain on deliveries per hour is not shown (chance 95 %); 1 held-back case is left out: the starting point "
+        "finished none of its runs there")
+
+
+def test_a_case_the_pick_never_finished_is_left_out_and_still_holds_it_back():
+    """The other side: a case where the pick failed every run is left out of the chance too, and its failed runs
+    still keep it from "use" (decision 14a)."""
+    given = {"rate": [[(100.0, 104.3)] * 3, [(100.0, 106.1)] * 3, [(100.0, 105.0)] * 3, [(100.0, None)] * 3]}
+    result = compared([measure("rate")], given, level=0.99, seeds=(0, 1, 2)).per_candidate["c"]
+    row = result["measures"]["measures"][0]
+    assert row["n"] == 3 and row["left_out"] == [{"instance": "i3", "why": "pick"}]
+    assert result["decision"] == "keep"
+    assert result["measures"]["verdict"] == (
+        "passes on the results, but it failed 3 runs the starting point finished; 1 held-back case is left out: "
+        "it finished none of its runs there")
+
+
+def test_cases_left_out_for_different_reasons_are_said_by_reason():
+    given = {"rate": [[(100.0, 104.3)] * 2, [(100.0, 106.1)] * 2, [(100.0, 105.2)] * 2, [(None, 107.0)] * 2,
+                      [(None, 107.0)] * 2, [(100.0, None), (None, 107.0)]]}
+    measures = compared([measure("rate")], given, level=0.99, seeds=(0, 1)).per_candidate["c"]["measures"]
+    assert measures["left_out"] == {"start": 2, "pick": 0, "apart": 1}
+    assert measures["verdict"].endswith(
+        "; 3 held-back cases are left out: on 2 the starting point finished none of its runs, on 1 the two never "
+        "finished the same run")
+
+
+def test_a_case_both_sides_finished_one_shared_run_of_still_counts():
+    """Only a case with no shared run is left out: a pair one side failed in a case both finished counts as before."""
+    given = {"rate": [[(100.0, 104.3), (None, 104.3)], [(100.0, 106.1)] * 2, [(100.0, 105.2)] * 2]}
+    measures = compared([measure("rate")], given, level=0.99, seeds=(0, 1)).per_candidate["c"]["measures"]
+    row = measures["measures"][0]
+    assert row["n"] == 3 and row["left_out"] == [] and row["failed"]["baseline_failed_pairs"] == 1
+    assert measures["left_out"] == {"start": 0, "pick": 0, "apart": 0} and "left out" not in measures["verdict"]
 
 
 def test_failed_runs_change_no_other_answer():

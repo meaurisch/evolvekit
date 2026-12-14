@@ -275,6 +275,41 @@ def test_a_pick_read_by_its_signs_has_no_range_in_the_document_the_report_or_the
     assert "read by the signs of its 3 held-back cases" in document["line"]
 
 
+def test_a_case_the_starting_point_never_finished_is_said_left_out_everywhere(root, world):  # noqa: F811
+    """Question A: the same pick's comparison, the starting point failing every run of the last held-back case. That
+    case is left out of the check, and the document, the report, the results, the card and the status say so alike."""
+    from evolvekit.confirm import BASELINE, _analyse, comparison_of
+
+    set_to(world, USE)
+    pick(root, points(root)[0])
+    entry = picks.entries(root)[-1]
+    path = root / entry["comparison"]
+    comparison = comparison_of(json.loads(path.read_text(encoding="utf-8")))
+    cid, last = comparison.candidates[0], comparison.instances[-1]
+    gains = {"total": (0.94, 0.93, 0.95), "picked_count": (1.001, 1.002, 1.0)}  # each case its own, none alike
+    comparison.runs = [{"configuration": who, "instance": instance, "seed": seed,
+                        "ok": not (who == BASELINE and instance == last),
+                        "kpis": {} if who == BASELINE and instance == last else {
+                            kpi: (100.0 + i) * (1.0 if who == BASELINE else gains[kpi][i] * (1 + seed % 7 / 1e4))
+                            for kpi in gains}}
+                       for i, instance in enumerate(comparison.instances) for seed in comparison.seeds
+                       for who in (BASELINE, cid)]
+    comparison.per_candidate = {}
+    _analyse(comparison)
+    path.write_text(json.dumps(comparison.to_json()), encoding="utf-8")
+    said = "1 held-back case is left out: the starting point finished none of its runs there"
+    document, text, final, _ = _said_everywhere(root)
+    assert said in document["line"] and document["left_out"] == 1
+    assert document["line"] in text and final["line"] == document["line"]
+    rows = comparison.per_candidate[comparison.candidates[0]]["measures"]["measures"]
+    assert all(row["n"] == len(comparison.instances) - 1 for row in rows), "the case is in no measure's count"
+    card = jobs.state_line(root, load_study(root), build_status)
+    assert " · 1 held-back case left out" in card["line"] and card["verdict"]["line"] == document["line"]
+    status = jobs.status(root, "r1", build_status)
+    assert status["picks"] == document["picks"]
+    strict(document), strict(card)
+
+
 def test_a_keep_standing_pick_says_the_picks_left(root, world):  # noqa: F811
     set_to(world, KEEP)
     pick(root, points(root)[0])

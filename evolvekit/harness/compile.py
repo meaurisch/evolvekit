@@ -26,7 +26,8 @@ to studies.
                                             recorded on every run, read by nothing that decides
     budget.hours                            budget.max_hours (what the plan leaves the search)
     budget.ai                               models, `rewrite` among the operators, budget.max_usd
-    the plan                                stages, workers, pin_cpus, children, generations
+    the plan                                stages, workers, pin_cpus, children, generations,
+                                            and for tuned values the rounds spread over the box
     vary.code (and the harness's code:)     problem.tree (no parameters), the brief in the
                                             description, a builtin-build stage with a build;
                                             write_run pins the base to a commit
@@ -54,7 +55,7 @@ __all__ = [
     "compile_study", "write_run", "runner_input", "runner_kpi", "base_settings", "runner_settings", "study_operators",
     "ai_cap_usd",
     "OPERATORS", "OPERATORS_WITH_AI", "OPERATORS_CODE", "OPERATORS_CODE_AGENT", "OPERATORS_NO_SEARCH",
-    "ACT_PROVIDERS", "STUDY_RUN", "CONFIG", "UP", "GROUP_UP", "GROUPS",
+    "SPREAD_COMBINATIONS", "spread_rounds", "ACT_PROVIDERS", "STUDY_RUN", "CONFIG", "UP", "GROUP_UP", "GROUPS",
 ]
 
 STUDY_RUN = "study-run.json"
@@ -62,6 +63,23 @@ CONFIG = "evolvekit.yaml"
 
 OPERATORS = {"param_local": 0.5, "param_tpe": 0.25, "param_lhs": 0.15, "param_cross": 0.1}
 """Without a model: the mix that worked on the PyVRP benchmark."""
+
+SPREAD_COMBINATIONS = 12
+"""A study that tunes values starts with about this many combinations spread
+over the whole box before any step from the starting point (`spread_rounds`).
+Measured on benchmarks/search_quality: about 12 is what closed the gap to
+Optuna on a small budget; 6 did not, and more than a third of the rounds cost
+a solver that is already tuned."""
+
+
+def spread_rounds(plan: Plan) -> int:
+    """`search.spread_rounds` of a study that tunes values: the rounds that
+    hold `SPREAD_COMBINATIONS` combinations, at most a third of the plan's
+    rounds. None in a plan of fewer than three rounds: a spread would be half
+    of such a search or all of it, which the benchmark did not measure."""
+    wanted = math.ceil(SPREAD_COMBINATIONS / max(1, plan.children))
+    return min(wanted, plan.rounds // 3)
+
 
 OPERATORS_WITH_AI = {"param_local": 0.35, "rewrite": 0.3, "param_tpe": 0.2, "param_lhs": 0.15}
 
@@ -415,6 +433,11 @@ def compile_study(
     }
     if parameters:
         config["search"]["archive"] = {"descriptors": archive_axes(list(parameters), harness)}
+        # Left out when there is none, so such a study compiles as it always did. A study with
+        # more than one goal (in order, or traded) has none yet: the benchmark measured the
+        # spread on one goal only.
+        if spread_rounds(plan) and len(study.goal) == 1 and not study.trades:
+            config["search"]["spread_rounds"] = spread_rounds(plan)
     if ai:
         config["models"] = models
     study_run = runner_input(study, harness, runner_settings(study, harness, root), up=up)

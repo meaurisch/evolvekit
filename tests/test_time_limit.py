@@ -16,6 +16,9 @@ from pathlib import Path
 
 import pytest
 
+# Wall-clock timeouts of a second or two: run alone, after the parallel pass (tasks.py).
+pytestmark = pytest.mark.serial
+
 from evolvekit import cli
 from evolvekit.config import ConfigError, build_config
 from evolvekit.events import read_events

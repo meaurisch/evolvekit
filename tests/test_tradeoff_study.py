@@ -350,6 +350,7 @@ def test_a_live_run_says_what_is_on_the_trade_off_so_far(root, monkeypatch):
 # -- every way to end -----------------------------------------------------------------
 
 
+@pytest.mark.serial
 def test_stopped_resumed_continued_and_checked_again_each_write_the_curve(tmp_path):
     root = a_study(tmp_path, TWO, generations=3)
     run = root / "runs" / "r1"

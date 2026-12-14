@@ -15,6 +15,8 @@ tables: 5
 
 # Search quality: evolvekit against random search and Optuna
 
+> **2026-12-13:** the numbers below are of the search as it was (results at commit 0758d0c). The first weak spot, the slow start, has been worked on since: see [20261213-search-spread-first.md](20261213-search-spread-first.md). `benchmarks/search_quality/results/` now holds the rerun.
+
 **Bottom line:** on this benchmark Optuna does not beat evolvekit's search. With few combinations (about 31) Optuna ends **0.10 points nearer the best** (range 0.05 to 0.16); at about 63 the two are **level** (0.01, range -0.04 to 0.06); at about 121 evolvekit is **0.06 points nearer** (range 0.02 to 0.10). Both beat random search once the budget is not tiny. evolvekit's search has three weak spots, all measured here: a slow start on small budgets, an early stop that gives up real gains on a noisy, already-tuned solver, and a claimed gain that is 1.6 to 1.9 times the truth where gains are small. The final check holds: it said "use" for a change with no gain in 3 of 150 studies.
 
 ## Your call

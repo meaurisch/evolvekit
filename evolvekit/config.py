@@ -2006,6 +2006,11 @@ class SearchConfig:
     reevaluate_best_every: int = 0
     """Every N rounds the archive's best runs once more at the final stage on a
     fresh seed, and its runs are pooled (`leaderboard.read_rows`); 0 is off."""
+    spread_rounds: int = 0
+    """The first N rounds are a spread over the whole box: every child takes
+    the next row of the run's Latin hypercube (`param_lhs`), whatever the
+    operator shares say. 0 is off. Only on a space that can be spread over
+    (`problem.parameters`, or a `# PARAMS` block)."""
     selection_temperature: float = 1.0
     """tau in the archive's parent weight `sigmoid(z(fitness) / tau) / (1 + c)`:
     below 1 the fitter elites are drawn harder, above 1 softer; > 0."""
@@ -2054,6 +2059,7 @@ class SearchConfig:
             "adaptive_children",
             "reevaluate_best_every",
             "selection_temperature",
+            "spread_rounds",
         }
         if "parent_top_k" in data:
             raise ConfigError(
@@ -2096,6 +2102,7 @@ class SearchConfig:
                 data.get("big_step_every", 5), "search.big_step_every", minimum=0
             ),
             seed=_as_int(data.get("seed", 0), "search.seed"),
+            spread_rounds=_as_int(data.get("spread_rounds", 0), "search.spread_rounds", minimum=0),
             operators=operators,
             archive=ArchiveConfig.parse(data.get("archive")),
             parents_per_generation=_as_int(

@@ -93,7 +93,9 @@ def run_agent(
     A command that cannot start raises `OSError`."""
     from evolvekit.evaluate.process import run_bounded
 
-    with tempfile.TemporaryDirectory(prefix="evolvekit-agent-") as scratch:
+    # A killed tree (timeout, Stop) can still hold its output open for a moment on Windows: the folder is
+    # then left in the temp directory rather than turning a Stop into a PermissionError.
+    with tempfile.TemporaryDirectory(prefix="evolvekit-agent-", ignore_cleanup_errors=True) as scratch:
         folder = Path(scratch)
         stdin_path = None
         if input is not None:

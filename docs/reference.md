@@ -42,6 +42,9 @@ starts climbing again.
 python tasks.py test          # the offline tests except the slow ones
 python tasks.py lint          # ruff, mistake-only rules (F, E9)
 python tasks.py check         # lint, then every test; the CI gate
+python tasks.py check fast    # lint and the tests `test` runs: one half of the gate
+python tasks.py check slow    # the slow tests: the other half (CI runs both side by side)
+python tasks.py stats         # the statistical simulations at full strength (weekly in CI)
 python tasks.py dist          # Windows: the app's zip and pyvrp-1.0.0.zip beside it (packaging/README.md)
 
 python -m evolvekit init my-problem/                     # scaffold a config
@@ -625,6 +628,23 @@ A cube is used up before a new one is built when only the run's size changes
 the space differently (names, types, ranges, scales, choices or priors).
 Building a cube takes one number from the run's random stream; a child takes
 none.
+
+**A spread first: `search.spread_rounds`.** With `search.spread_rounds: N`
+(default `0`, off) every child of the first N rounds is a `param_lhs` child,
+whatever the shares say: the search begins with a spread over the whole box
+and takes its first step from the best of it, not from the starting point
+alone. The cube is then sized for those children too (N × the children of a
+round, plus the other rounds' share). The key does nothing on a space with
+nothing to spread over (no `problem.parameters` and no `# PARAMS` line). A
+spread round's `generation_finished` event says `"spread": true`. A
+[study](#a-settings-study-studyyaml) sets it by itself: the rounds that hold about
+12 combinations, at most a third of its rounds, and none in a study of fewer
+than three rounds or one with more than one goal, where it is not measured yet
+(`harness/compile.py`'s `spread_rounds`). Measured on
+`benchmarks/search_quality` (250 studies a budget, against the search without
+it): at about 30 combinations the final pick is 0.08 points nearer the best
+(0.03 to 0.13), 0.34 where settings work together; at about 60 and 120
+combinations 0.04 nearer.
 
 `param_local`, `param_cross` and `param_tpe` work on a declared
 [`problem.parameters`](#tuning-a-command-problemparameters) space and are what
@@ -2194,6 +2214,20 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   comparison's own level as chance (in percent when it is compared in percent), and
   `range_at_level` the central range from it (`[bound, high]`); both are `null` for a
   measure read `by_signs`.
+  **A pick counts only the held-back cases where both sides finished at least one
+  shared run** (the same case and seed). A case where the starting point finished
+  none of its runs, where the picked point finished none, or where the two never
+  finished the same run is left out of every number and chance of the measure; the
+  row lists it in `left_out` (`{instance, why}`, `why` one of `start`, `pick`,
+  `apart`), the candidate's `measures.left_out` counts the judged measures' cases by
+  why, and the sentence ends with how many were left out and why ("1 held-back case
+  is left out: the starting point finished none of its runs there"). So the
+  starting point's crashes are never a gain of the pick: a point that only crashes
+  less often is not *use* on that measure. The runs of a left-out case still count
+  as failed: a pick that failed every run of a case is held back from *use* as
+  below. Within a counted case a pair only one side finished counts as in the
+  one-measure check. The page, the report and the Home page's line say the same; the
+  line adds "· 1 held-back case left out".
   Its `chance` is the same posterior read above 0 when the
   measure must gain, and above minus the allowance when it may lose; a reported
   measure has none. `quantum` is the step the measure's values are whole numbers of
@@ -2834,7 +2868,10 @@ stops `wait` and `watch`, never the run.
   uninterrupted one would): the bar is the starting point's best; a round
   whose best beats it by more than the noise sd (`max(1e-6, 1e-9·|bar|,
   noise_sd)`) moves the bar there, any other round counts as flat, and a
-  re-evaluation of the best moves the bar, never the count. After
+  re-evaluation of the best moves the bar, never the count. A round that was
+  a spread over the whole box (`search.spread_rounds`) and did not move the
+  bar is not counted as flat: it took no step from the best, so it cannot
+  show that the steps have stopped. After
   `max(3, ⌈rounds / 3⌉)` flat rounds in a row -- with `stop.min_big_steps`
   big steps tried among them in a run that takes big steps, and no round from
   before these events among them -- the search ends with the stop reason
@@ -3464,8 +3501,7 @@ over their distinct sums beyond (exact: values in whole steps have few); only
 gains of many unrelated sizes on more than 40 cases take the normal limit. On n
 cases the signs can show at most 1 − 2^−n (93.75 % on four, 98.4 % on six, 99.2 %
 on seven; n counts the held-back cases where a pair of runs finished on both sides,
-`n_by_signs`: a case one side failed every run of has an imputed gain, which says
-nothing of a sign, and is left out), so a *use* on such a measure needs seven held-back cases at 99 % and
+`n_by_signs`: a case one side failed every run of is left out of a pick), so a *use* on such a measure needs seven held-back cases at 99 % and
 eight at 99.4 %. It has no posterior bound and no range (`bound` and
 `range_at_level` `null`); its sentence says what its held-back cases did and that
 their signs read it: "gains 2.0 % on every held-back case" when they tie, "gains at

@@ -131,6 +131,7 @@ def test_the_app_opens_at_an_address_that_carries_its_key(app):
         other.stop()
 
 
+@pytest.mark.serial
 def test_a_request_without_the_token_is_refused_before_its_body_is_read(app):
     # The right Origin, the right Host, no key, and a body that never comes: the refusal
     # must arrive at once. Were the body read first, `recv` would wait for it and time out.
