@@ -44,7 +44,7 @@ from .run import BUDGETS, read_records, write_records
 from .summary import interval
 
 MEASURES = ("cost", "late")
-METHODS = ("evolvekit", "evolvekit-spread", "optuna-nsga2", "optuna-tpe", "random")
+METHODS = ("evolvekit", "evolvekit-before", "optuna-nsga2", "optuna-tpe", "random")
 RESULTS = Path(__file__).parent / "results" / "tradeoff"
 
 Bowl = dict[str, tuple[float, float]]
@@ -244,11 +244,15 @@ def marks(problem: TwoGoal, curve: list[dict[str, Any]]) -> dict[str, Any]:
     true = [problem.true_gains(point["settings"]) for point in curve]
     claimed = [tuple(point["claimed"]) for point in curve]
     both = [(c, t) for c, t in zip(claimed, true) if c[0] > 0 and c[1] > 0]
+    # Of those, the ones whose gain is beyond the point's own noise on both (a method that states none has none).
+    sure = [(c, t) for (c, t), point in zip(zip(claimed, true), curve)
+            if all(c[i] > max(0.0, (point.get("noise") or (0.0, 0.0))[i]) for i in range(2))]
     really = [t for t in true if t[0] > 0 and t[1] > 0]
     return {
         "share": area(list(true), corner) / whole, "claimed_share": area(list(claimed), corner) / whole,
         "points": len(curve), "said_both": len(both), "false_both": sum(1 for _, t in both if not (t[0] > 0 and t[1] > 0)),
         "true_both": len(really),
+        "sure_both": len(sure), "false_sure": sum(1 for _, t in sure if not (t[0] > 0 and t[1] > 0)),
         # Of the points truly better on both, the one whose smaller gain is largest: what a careful user could take.
         "best_both": max((min(t) for t in really), default=0.0),
     }
@@ -259,12 +263,19 @@ def marks(problem: TwoGoal, curve: list[dict[str, Any]]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: bool = False) -> dict[str, Any]:
-    """A real study of two measures on `world`; its curve is `tradeoff.json`'s. `spread`: with the spread at the
-    start of the search that a study of one goal has (`search.spread_rounds`), which a trade-off does not get yet."""
+BEFORE: dict[str, Any] = {"spread": 0, "search": {"operators": {"param_local": 0.5, "param_tpe": 0.25, "param_lhs": 0.15,
+                                                                "param_cross": 0.1}}}
+"""The trade-off search as it was before 2026-12-14: no spread at the start, the one-goal operator shares."""
+
+
+def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: int | None = None,
+                    shape: tuple[int, int] | None = None, search: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A real study of two measures on `world`; its curve is `tradeoff.json`'s. For trials: `spread` rounds at the
+    start in place of the compiled ones (0: none), `shape` (rounds, combinations a round) in place of the plan's,
+    `search` keys over the compiled ones."""
     from evolvekit.config import load_config
     from evolvekit.harness import execute
-    from evolvekit.harness.compile import CONFIG, spread_rounds, write_run
+    from evolvekit.harness.compile import CONFIG, write_run
     from evolvekit.harness.manifest import load_harness
     from evolvekit.harness.study import require_valid
     from evolvekit.search.driver import Driver
@@ -276,11 +287,17 @@ def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: bool = 
     harness = load_harness(folder / "harness")
     require_valid(study, harness, root=folder)
     plan = bench.plan_of(problem, hours)  # type: ignore[arg-type]
+    if shape:  # a trial: the same combinations in other rounds
+        import dataclasses
+        plan = dataclasses.replace(plan, rounds=shape[0], generations=shape[0], children=shape[1])
     run_dir = write_run(study, harness, plan, folder, "bench", log=lambda _line: None)
     compiled = yaml.safe_load((run_dir / CONFIG).read_text(encoding="utf-8"))
     compiled["search"]["seed"] = world.seed
-    if spread and spread_rounds(plan):
-        compiled["search"]["spread_rounds"] = spread_rounds(plan)
+    compiled["search"].update(search or {})
+    if spread:
+        compiled["search"]["spread_rounds"] = int(spread)
+    elif spread == 0:
+        compiled["search"].pop("spread_rounds", None)
     (run_dir / CONFIG).write_text(yaml.safe_dump(compiled, sort_keys=False, allow_unicode=True), encoding="utf-8")
     job = execute.Job(run_dir, run_id="bench", study=study.name, plan=plan.to_json())
     said: list[str] = []
@@ -294,7 +311,8 @@ def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: bool = 
             raise RuntimeError(f"the search of {study.name} failed: {summary.stop_reason}")
         written = execute.write_tradeoff(folder, run_dir, study, harness)
     document = json.loads(written.read_text(encoding="utf-8")) if written else {"points": [], "suggested": []}
-    curve = [{"settings": point["settings"], "claimed": tuple(point["gain_pct"][m] for m in problem.measures)}
+    curve = [{"settings": point["settings"], "claimed": tuple(point["gain_pct"][m] for m in problem.measures),
+              "noise": tuple(point["noise_pct"].get(m) or 0.0 for m in problem.measures)}
              for point in document["points"] if point.get("on_curve")]
     bend = next((s["id"] for s in document.get("suggested") or [] if s.get("why") == "the bend"), None)
     bend_point = next((p for p in document["points"] if p["id"] == bend), None)
@@ -382,11 +400,11 @@ def one_study(problem_name: str, seed: int, budget: str, methods: tuple[str, ...
     scratch = Path(tempfile.mkdtemp(prefix="search-quality-two-"))
     try:
         combinations = 0
-        for method in ("evolvekit", "evolvekit-spread"):
+        for method in ("evolvekit", "evolvekit-before"):
             if method not in methods and method != "evolvekit":
                 continue
             world = World(problem, seed)
-            ours = evolvekit_curve(world, hours, scratch / method, spread=method.endswith("spread"))
+            ours = evolvekit_curve(world, hours, scratch / method, **(BEFORE if method.endswith("before") else {}))
             bend = ours["bend"]
             records.append({**base, "method": method, **marks(problem, ours["curve"]), "runs": ours["runs"],
                             "combinations": ours["combinations"], "rounds": ours["rounds"], "stop": ours["stop"],

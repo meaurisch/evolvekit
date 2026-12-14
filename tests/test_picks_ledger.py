@@ -25,6 +25,9 @@ from test_picks import (
 from test_picks import ran  # noqa: F401  (a fixture)
 
 
+pytestmark = pytest.mark.usefixtures("search_as_recorded")  # the trade-offs here are counted in
+
+
 @pytest.fixture
 def root(ran, tmp_path):  # noqa: F811
     shutil.copytree(ran, tmp_path / "home")

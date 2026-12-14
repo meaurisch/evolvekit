@@ -639,8 +639,12 @@ nothing to spread over (no `problem.parameters` and no `# PARAMS` line). A
 spread round's `generation_finished` event says `"spread": true`. A
 [study](#a-settings-study-studyyaml) sets it by itself: the rounds that hold about
 12 combinations, at most a third of its rounds, and none in a study of fewer
-than three rounds or one with more than one goal, where it is not measured yet
-(`harness/compile.py`'s `spread_rounds`). Measured on
+than three rounds or one with goals in order, where it is not measured yet
+(`harness/compile.py`'s `spread_rounds`). A study that trades measures gets
+about 24, and with them other shares when it searches without AI: half
+`param_tpe`, a quarter `param_local` (`OPERATORS_TRADED`); on
+`benchmarks/search_quality/tradeoff.py` the two together cover 0.04 more of
+the best possible trade-off at about 36 combinations (0.01 to 0.07). Measured on
 `benchmarks/search_quality` (250 studies a budget, against the search without
 it): at about 30 combinations the final pick is 0.08 points nearer the best
 (0.03 to 0.13), 0.34 where settings work together; at about 60 and 120

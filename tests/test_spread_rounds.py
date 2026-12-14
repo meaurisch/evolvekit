@@ -93,6 +93,20 @@ def test_a_study_spreads_about_twelve_combinations_within_a_third_of_its_rounds(
     assert spread_rounds(Plan.fixed(children=6, generations=3)) == 0    # under three rounds the search is left as it was
 
 
+def test_a_study_that_trades_measures_spreads_twice_as_many():
+    assert spread_rounds(Plan.fixed(children=6, generations=8), traded=True) == 2    # a third of its 6 rounds, not 4
+    assert spread_rounds(Plan.fixed(children=12, generations=8), traded=True) == 2   # two rounds of 12
+    assert spread_rounds(Plan.fixed(children=12, generations=15), traded=True) == 2
+    assert spread_rounds(Plan.fixed(children=6, generations=3), traded=True) == 0
+
+
+def test_a_study_that_trades_measures_searches_more_by_the_model_of_what_was_tried():
+    from evolvekit.harness.compile import OPERATORS, OPERATORS_TRADED
+
+    assert sum(OPERATORS_TRADED.values()) == pytest.approx(1.0) and set(OPERATORS_TRADED) == set(OPERATORS)
+    assert OPERATORS_TRADED["param_tpe"] == OPERATORS["param_local"] and OPERATORS_TRADED["param_local"] == OPERATORS["param_tpe"]
+
+
 def _round(generation, best, **more):
     return RoundRecord(generation=generation, duration_s=1.0, breed_s=0.0, children=6, best=best, rebased=None,
                        noise_sd=0.1, tpe_ratio=None, breadth_at_ceiling=None, legacy=False, **more)

@@ -15,6 +15,8 @@ tables: 3
 
 # Search quality with two goals
 
+> **Since this report** (2026-12-14): the trade-off search was improved; see [20261214-search-two-goals-improved.md](20261214-search-two-goals-improved.md). The kept results now hold the search before and after; "evolvekit" below is "evolvekit-before" there, and the 12-combination spread of Table 2 is one of the variants tried.
+
 **Bottom line:** with two goals evolvekit's search finds **59 % of the best possible trade-off at about 36 combinations, 74 % at about 71 and 83 % at about 158**. That is clearly better than random search and than the sampler Optuna picks by default for several goals. Optuna's other sampler (multi-goal TPE) is ahead: **by 10 points at the small budget** (range 7 to 13), 4 at the medium and 2 at the large. One weak spot showed up: on a solver whose settings are already the best for one goal, evolvekit's curve says a few points beat today's values on both goals, and none of them does.
 
 ## Your call

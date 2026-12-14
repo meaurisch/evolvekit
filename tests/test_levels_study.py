@@ -32,6 +32,8 @@ from evolvekit.harness.manifest import load_harness  # noqa: E402
 from evolvekit.harness.plan import Plan  # noqa: E402
 from evolvekit.harness.study import Study, load_study, save_study, study_from_template  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures("search_as_recorded")  # the trade-offs here are counted in
+
 GOLDEN = Path(__file__).parent / "golden" / "levels_unfolded.json"
 DEMO = ROOT / "harnesses" / "demo-tour"
 SOURCE = (ROOT / "examples" / "cli-solver").resolve()
