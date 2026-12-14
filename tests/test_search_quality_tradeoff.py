@@ -62,3 +62,58 @@ def test_the_kept_tables_are_what_the_kept_records_say():
     records = read_records(T.RESULTS / "records.jsonl")
     assert len(records) == 2 * 3 * 50 * len(T.METHODS)
     assert (T.RESULTS / "summary.md").read_text(encoding="utf-8") == T.text(records) + "\n"
+    # Only evolvekit as it is today goes on to its pick and final check, and every one of its studies says how.
+    assert all(("pick_decision" in r) == (r["method"] == "evolvekit") for r in records)
+    assert all("pick_right" in r or r["pick_skipped"] for r in records if r["method"] == "evolvekit")
+
+
+# -- the pick and its final check -------------------------------------------------
+
+
+def test_a_pick_is_right_when_its_roles_hold_for_its_true_gains():
+    problem = T.PROBLEMS["tuned"]
+    today = problem.defaults()
+    assert not T.right(problem, today, {"cost": ("must_gain", None), "late": ("may_lose", 0.05)}), "today gains nothing"
+    late_only = {**today, "or_opt": True}  # pays cost for the second measure
+    cost, late = problem.true_gains(late_only)
+    assert cost < 0 < late
+    allowed = -cost / 100.0
+    assert T.right(problem, late_only, {"cost": ("may_lose", allowed * 1.01), "late": ("must_gain", None)})
+    assert not T.right(problem, late_only, {"cost": ("may_lose", allowed * 0.99), "late": ("must_gain", None)})
+    assert not T.right(problem, late_only, {"cost": ("must_gain", None), "late": ("must_gain", None)})
+
+
+def test_the_study_picks_its_bend_checks_it_and_searches_as_without_a_pick(tmp_path):
+    problem = T.PROBLEMS["trade"]
+    with_pick = T.evolvekit_curve(T.World(problem, 2), T.BUDGETS["short"], tmp_path / "pick", pick=True)
+    without = T.evolvekit_curve(T.World(problem, 2), T.BUDGETS["short"], tmp_path / "none")
+    assert with_pick["curve"] == without["curve"] and with_pick["runs"] == without["runs"], "the pick changes no search"
+    assert "pick" not in without
+    pick = with_pick["pick"]
+    assert problem.true_gains(pick["settings"]) == with_pick["bend"], "the search picks the bend"
+    assert pick["decision"] in ("use", "keep", "worse") and pick["check_runs"] >= 2 * 3 * 3
+    assert set(pick["roles"]) == set(pick["claimed"]) == set(pick["checked"]) == set(problem.measures)
+    marks = T.pick_marks(problem, pick)
+    assert marks["pick_right"] == T.right(problem, pick["settings"], pick["roles"])
+    assert marks["pick_cost"] == pytest.approx(with_pick["bend"][0])
+
+
+def _picked(problem, seed, decision, right, *, budget="short"):
+    return {"budget": budget, "problem": problem, "method": "evolvekit", "seed": seed, "pick_decision": decision,
+            "pick_right": right, "check_runs": 30, "pick_cost": 2.0, "pick_late": 1.0, "check_cost": 2.5,
+            "check_late": 1.0, "claim_cost": 3.0, "claim_late": 0.5}
+
+
+def test_the_pick_table_counts_use_among_right_picks_and_wrong_use_among_use():
+    rows = [_picked("trade", 1, "use", True), _picked("trade", 2, "keep", True), _picked("tuned", 3, "use", False),
+            _picked("tuned", 4, "worse", False),
+            {"budget": "short", "problem": "trade", "method": "evolvekit", "seed": 5, "pick_decision": None,
+             "pick_skipped": "the trade-off has no bend", "check_runs": 0}]
+    lines = T.pick_table(rows, ["trade", "tuned"])
+    cells = {line.split(" | ")[0].strip("| "): line.split(" | ") for line in lines[2:]}
+    # Studies, checked, truly right, of those "use", "use", of "use" wrong, "keep", "worse", check and claim off
+    assert cells["trade"][1:9] == ["3", "2", "2", "0.50 (0.00 to 1.00)", "1", "0 of 1", "1", "0"]
+    assert cells["tuned"][1:9] == ["2", "2", "0", "n/a", "1", "1 of 1", "0", "1"]
+    assert cells["both"][1:7] == ["5", "4", "2", "0.50 (0.00 to 1.00)", "2", "1 of 2"]
+    assert cells["both"][9:11] == ["+0.50 / +0.00", "+1.00 / -0.50"]
+    assert T.pick_table([], ["trade"]) == [], "no table for records without a pick"

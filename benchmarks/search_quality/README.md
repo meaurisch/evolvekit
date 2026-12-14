@@ -37,7 +37,7 @@ Every range is a 95 % bootstrap interval over the studies (`summary.py`). Method
 
 ## What it does not cover
 
-- Picking a point of a trade-off and checking it on the held-back cases (the two-goal side below stops at the curve).
+- A point picked by a person, and the second and third picks of a trade-off (the two-goal side below checks only the search's own first pick, the bend).
 - AI help (`rewrite`): it needs a real model, and so money.
 - The screen (six or more cases to learn from and a time limit of 10 s or more) and several runs per case.
 - Failing runs, guardrails and constraints: every combination here runs and is allowed.
@@ -55,3 +55,5 @@ python -m benchmarks.search_quality.tradeoff --summarise  # the tables again, fr
 A method hands in its curve. Its mark is the **share of the best trade-off**: the area its curve covers by its true gains, as a share of the area the best possible curve covers. Also counted: the points it says beat today's values on both measures, and how many of those truly do not.
 
 The methods: evolvekit as a study of two measures runs it (its curve is the run's `tradeoff.json`), the same as its search was before 2026-12-14 (`evolvekit-before`: no spread at the start, the one-goal operator shares), random search, and Optuna with two objectives under two samplers (NSGA-II, which it uses for several objectives when none is named, and its multi-objective TPE). All get the application runs evolvekit's search used.
+
+evolvekit then goes on to its answer, as a study whose `pick` is `bend` does: the search picks the bend of its curve with the roles the app fills in, and the engine's final check reads it on the held-back cases. A pick is **right** when its roles hold for its true gains (each measure that must gain truly gains, each that may lose truly loses no more than it may); "use" is then the right answer. Counted per budget: of the right picks, the share that end in "use"; of the "use" answers, how many were wrong; and what the check measured against the truth, beside what the search claimed. The other methods stop at their curve.
