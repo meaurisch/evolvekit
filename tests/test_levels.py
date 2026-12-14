@@ -387,11 +387,27 @@ def test_confirm_says_equal_on_level_1_and_better_on_level_2():
 
 def test_confirm_says_worse_when_level_1_falls_beyond_its_tolerance():
     comparison = _comparison(dph_factor=0.95, wait_shift=-1.0)
+    comparison.instances = [*comparison.instances, "d", "e"]
+    for instance in ("d", "e"):  # five held-back cases, each 5 % down: the signs can say worse
+        for seed in (1, 2):
+            comparison.runs.append({"configuration": BASELINE, "instance": instance, "seed": seed, "ok": True,
+                                    "cached": False, "kpis": {"dph": 30.0, "wait": 5.0}, "failure": None})
+            comparison.runs.append({"configuration": "g003-c0014", "instance": instance, "seed": seed, "ok": True,
+                                    "cached": False, "kpis": {"dph": 30.0 * 0.95, "wait": 4.0}, "failure": None})
     _analyse(comparison)
     levels = comparison.per_candidate["g003-c0014"]["levels"]
-    assert levels["verdict"] == "worse on level 1 (dph): clear"
+    assert levels["verdict"] == "worse on level 1 (dph): clear, read by the signs of its 5 held-back cases"
     assert levels["deciding"] == 1 and levels["confirmed"] is False
     assert levels["decision"] == "worse" and decision_of(comparison.per_candidate["g003-c0014"]) == "worse"
+
+
+def test_three_cases_each_5_percent_down_are_not_yet_worse():
+    """Brief 2: three held-back cases that all moved the same are three signs: a chance of 1/8, not a "worse"."""
+    comparison = _comparison(dph_factor=0.95, wait_shift=-1.0)
+    _analyse(comparison)
+    levels = comparison.per_candidate["g003-c0014"]["levels"]
+    assert levels["verdict"] == "level 1 (dph) is not proven either way, read by the signs of its 3 held-back cases"
+    assert levels["decision"] == "keep" and levels["levels"][0]["chance"] == pytest.approx(0.125)
 
 
 def test_a_level_that_does_not_differ_clearly_is_not_confirmed():

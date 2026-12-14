@@ -188,6 +188,8 @@ def render_report(verdict: dict[str, Any], results: dict[str, Any] | None = None
             facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: "
                          f"{_sensed(verdict.get('mean_pct'), direction)}, read by the signs of its held-back cases: "
                          "no range.")
+    if verdict.get("tied") and verdict.get("signs") and not pick:  # one measure or levels: no range of zero width
+        facts.append(f"Change in {measure.get('label') or 'the measure'} on the held-back cases: {verdict['signs']}.")
     if shown:
         low, high = shown
         change = _sensed(verdict.get("mean_pct"), direction) if ranged else _change(verdict.get("mean_pct"), direction)

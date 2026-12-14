@@ -1430,7 +1430,7 @@ def _analyse_levels(comparison: Comparison, cid: str) -> dict[str, Any]:
         direction = "maximize" if level.get("direction") == "maximize" else "minimize"
         gains = _measure_gains(comparison, cid, kpi, direction)
         unit, baseline_mean, per_case = gains["unit"], gains["baseline_mean"], gains["per_case"]
-        summary = _level_summary(gains["gains"], unit, direction)
+        summary = _level_summary(gains["gains"], unit, direction, 1.0 if unit == "percent" else abs(baseline_mean or 0.0))
         tolerance = level.get("tolerance")
         tolerance_abs = within = None
         if not last and tolerance is not None:
@@ -1460,13 +1460,14 @@ def _analyse_levels(comparison: Comparison, cid: str) -> dict[str, Any]:
             state = "better" if mean > 0 else "worse" if mean < 0 else "equal"
         # The rule that decides without levels, on this level's posterior: "use" or "worse" when it speaks.
         spoke = {"better": "use", "worse": "worse"}.get(state) == summary["decision"]
-        clear = spoke if last else state in ("better", "worse")
+        clear = spoke if last or summary["tied"] else state in ("better", "worse")  # tied: the signs' chance must speak
         rows.append({
             "level": index + 1, "kpi": kpi, "direction": level.get("direction"), "unit": unit,
             "tolerance": tolerance, "relative": bool(level.get("relative")), "tolerance_abs": tolerance_abs,
             "tolerance_in_unit": within, "baseline_mean": baseline_mean, "mean_difference": mean,
-            "ci95": interval, "range90": summary["range90"], "worst": summary["worst"], "chance": summary["chance"],
-            "n": summary["n"],
+            "ci95": interval, "range90": None if summary["tied"] else summary["range90"], "worst": summary["worst"],
+            "chance": summary["chance"],
+            "n": summary["n"], "tied": summary["tied"],
             "wins": summary["wins"], "losses": summary["losses"], "state": state, "clear": clear,
             "per_case": per_case,
         })
@@ -1479,8 +1480,9 @@ def _analyse_levels(comparison: Comparison, cid: str) -> dict[str, Any]:
         elif state in ("better", "worse"):
             deciding, judging = index + 1, False
             decision = summary["decision"] if spoke else "keep"
-            parts.append(f"{state} on level {index + 1} ({kpi}): clear" if clear
-                         else f"level {index + 1} ({kpi}) is not proven either way")
+            signs = f", read by the signs of its {summary['n']} held-back cases" if summary["tied"] else ""
+            parts.append(f"{state} on level {index + 1} ({kpi}): clear{signs}" if clear
+                         else f"level {index + 1} ({kpi}) is not proven either way{signs}")
         elif state == "undecided":
             deciding, judging = index + 1, False
             parts.append(f"level {index + 1} ({kpi}) is not yet decided within {within_words}")
@@ -1884,22 +1886,32 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
     return f"{sentence} (chance {said})"
 
 
-def _level_summary(gains: Sequence[float], unit: str, direction: str) -> dict[str, Any]:
+def _level_summary(gains: Sequence[float], unit: str, direction: str, size: float = 1.0) -> dict[str, Any]:
     """One level's per-instance gains to its mean, 95 % interval, chance of
     a gain and `decide`'s decision. In percent: `verdict_summary` of the log
     gains, as for the objective. In the KPI's own units: the same posterior
-    (`posterior_mean_t`) on the plain differences."""
+    (`posterior_mean_t`) on the plain differences, `size` the size of the
+    values they are of.
+
+    Gains that are all the same, to the last bits (`_tied`), have no spread to
+    read a posterior by: as for the objective, their chance is the exact
+    `sign_flip_chance` of their signs (a "use" or a "worse" needs five
+    held-back cases) and the summary says `tied`; its intervals stay the
+    cases' own, but a person is shown no range of zero width."""
     if unit == "percent":
-        s = verdict_summary(gains, direction=direction, ties_by_signs=False)  # a level keeps its posterior
-        return {key: s[key] for key in ("n", "mean", "ci95", "range90", "worst", "chance", "wins", "losses", "decision")}
+        s = verdict_summary(gains, direction=direction)
+        return {**{key: s[key] for key in ("n", "mean", "ci95", "range90", "worst", "chance", "wins", "losses", "decision")},
+                "tied": bool(s.get("tied"))}
     n = len(gains)
     out: dict[str, Any] = {"n": n, "mean": fmean(gains) if gains else None, "ci95": None, "range90": None, "worst": None,
                            "chance": None, "wins": sum(1 for g in gains if g > 0),
-                           "losses": sum(1 for g in gains if g < 0)}
+                           "losses": sum(1 for g in gains if g < 0), "tied": False}
     if n >= 2:
         post = posterior_mean_t(gains)
         out.update(mean=post.mu, ci95=list(post.interval95()), range90=list(post.interval90()), worst=post.quantile_low(0.05),
                    chance=post.p_above(0.0), posterior={"mu": post.mu, "scale": post.scale, "df": post.df})
+        if _tied(gains, size):
+            out.update(chance=sign_flip_chance(gains, 0.0, size), tied=True)
     out["decision"] = decide(out)
     out.pop("posterior", None)
     return out
@@ -2177,7 +2189,8 @@ def _levels_markdown(levels: dict[str, Any], rule: str = RULE_WORDS, *, verdict:
     for row in levels["levels"]:
         unit = row.get("unit", "absolute")
         interval = (
-            f"[{number(row['ci95'][0], unit, True)}, {number(row['ci95'][1], unit, True)}]" if row.get("ci95") else "n/a"
+            f"[{number(row['ci95'][0], unit, True)}, {number(row['ci95'][1], unit, True)}]"
+            if row.get("ci95") and not row.get("tied") else "n/a"
         )
         lines.append(
             f"| {row['level']} | {row['kpi']} ({row['direction']}) | {number(row.get('baseline_mean'), 'absolute')} | "
@@ -2185,6 +2198,13 @@ def _levels_markdown(levels: dict[str, Any], rule: str = RULE_WORDS, *, verdict:
             f"{interval} | {row['state']}{', clear' if row.get('clear') else ''} |"
         )
     lines.append("")
+    for row in levels["levels"]:  # no range of zero width: what the signs of the cases say instead
+        if row.get("tied") and row.get("mean_difference") is not None:
+            size = abs(row["mean_difference"])
+            size_text = f"{size:.1f} %" if row.get("unit") == "percent" else f"{size:.4g}"
+            lines += [f"Level {row['level']} ({row['kpi']}): The same on every held-back case: "
+                      f"{size_text} {'better' if row['mean_difference'] > 0 else 'worse'}, "
+                      f"read by the signs of its {row['n']} held-back cases.", ""]
     return lines
 
 

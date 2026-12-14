@@ -947,6 +947,7 @@
     ],
     "read_on": true,
     "state": "undecided",
+    "tied": false,
     "unit": "",
     "worst_pct": 17.030144794974177
    },
@@ -970,6 +971,7 @@
     ],
     "read_on": false,
     "state": "worse",
+    "tied": false,
     "unit": "",
     "worst_pct": -76.25819636136782
    }

@@ -3037,6 +3037,14 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                           "chance": row.get("chance"), "n": int(row.get("n") or 0)})
             if row.get("kpi") != goal.get("kpi"):
                 mean = None  # "N % lower <the goal>" would name another measure than the one read
+        # Every held-back case moved the same: no range of zero width, the signs of the cases say it (`tied_words`).
+        of_levels = row if isinstance(own.get("levels"), dict) else None
+        tied = bool(of_levels.get("tied")) if of_levels is not None else row is None and bool(summary.get("tied"))
+        if tied:
+            unit = of_levels.get("unit") if of_levels is not None else "percent"
+            size = of_levels.get("mean_difference") if of_levels is not None else summary.get("mean")
+            facts.update({"tied": True, "ci95": None, "range90": None,
+                          "signs": verdict_doc.tied_words(size, int(facts.get("n") or 0), unit or "percent")})
         if final.get("pick") is not None:
             facts["pick"] = final["pick"]  # a trade-off: its standing pick, whose check this card says
         if same:

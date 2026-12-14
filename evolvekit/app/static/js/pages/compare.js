@@ -37,8 +37,8 @@
     if (f.state === "same") return html`<p class="type-small ink-2">No range: every run gave today’s result.</p>`;
     if (!checked(s) || f.mean == null) return html`<p class="type-small ink-2">No range: no final check.</p>`;
     // A pick has the range of its own level, or none (read by signs, or compared in its own units): never "one case".
-    if (EK.isPick(f) && !EK.shownRange(f)) {
-      return html`<p class="type-small ink-2">${f.tied ? "No range: the same on every held-back case, read by the signs."
+    if ((EK.isPick(f) || f.tied) && !EK.shownRange(f)) {
+      return html`<p class="type-small ink-2">${f.tied ? (f.signs ? "No range. " + f.signs + "." : "No range: the same on every held-back case, read by the signs.")
         : f.by_signs ? "No range: read by the signs of its held-back cases." : "No range: this measure is compared in its own units."}</p>`;
     }
     var r = EK.shownRange(f) || [f.mean, null, null];
