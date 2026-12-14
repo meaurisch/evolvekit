@@ -143,6 +143,27 @@ def test_two_measures_draw_the_sentence_the_curve_the_suggested_points_and_the_t
     _clean(view, "two")
 
 
+def test_the_tab_says_the_served_sentence_of_better_points_and_marks_their_rows():
+    """The server works out which points beat today's settings beyond the noise; the page says it and calculates nothing."""
+    doc = _two()
+    doc["points"][2]["beats_start"] = True
+    doc["better"] = {"ids": ["g1-c2"], "unknown": [], "says": "1 point is better than today on every measure, beyond the "
+                     "noise: combination 3.", "row": "better than today on every measure, beyond the noise"}
+    none = copy.deepcopy(_two())
+    none["better"] = {"ids": [], "unknown": [], "says": "No point is better than today on every measure beyond the noise: "
+                      "each one gives something up.", "row": "better than today on every measure, beyond the noise"}
+    old = _two()  # a document written before the key: the tab says what it always did
+    out = _render({"some": doc, "none": none, "old": old})
+    some = _words(out["some"]["view"])
+    assert "1 point is better than today on every measure, beyond the noise: combination 3." in some
+    assert some.count("better than today on every measure, beyond the noise") == 2, "the sentence and the one row's note"
+    assert "No point is better than today on every measure beyond the noise: each one gives something up." in _words(out["none"]["view"])
+    assert "better than today" not in _words(_between(out["none"]["view"], "<tbody", "</tbody>"))
+    assert "better than today" not in _words(out["old"]["view"])
+    for key in ("some", "none", "old"):
+        _clean(out[key]["view"], key)
+
+
 def test_the_points_off_the_curve_are_added_and_rows_sort_by_any_measure():
     docs = {"off": _two(), "sorted": _two()}
     out = _render(docs, off={"ui": {"off": True}}, sorted={"ui": {"sort": {"kpi": "picked", "best": True}}})

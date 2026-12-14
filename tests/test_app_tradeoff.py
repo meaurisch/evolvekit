@@ -66,6 +66,8 @@ def as_written(document: dict) -> dict:
     out = {key: value for key, value in document.items() if key not in SERVED}
     out["points"] = [{k: v for k, v in p.items() if k != "n"} for p in document["points"]]
     out["start"] = {k: v for k, v in document["start"].items() if k != "n"}
+    if "better" in out:
+        out["better"] = {k: v for k, v in out["better"].items() if k not in ("says", "row")}
     return out
 
 
@@ -102,6 +104,16 @@ def test_the_served_document_is_the_file_with_the_study_s_picks_now_and_the_tabl
                                   "searching": False}
     assert served(root) == document, "the latest run without ?run="
     assert snapshot(root) == before, "the route writes nothing"
+
+
+def test_the_better_points_are_said_by_their_numbers_in_the_table(root):
+    document = served(root, run="r1")
+    numbers = {p["id"]: p["n"] for p in document["points"]}
+    ids = document["better"]["ids"]
+    assert ids and ids == [p["id"] for p in document["points"] if p["beats_start"]]
+    says = document["better"]["says"]
+    assert says.startswith(f"{len(ids)} points are better than today on every measure, beyond the noise: combinations ")
+    assert all(str(numbers[i]) in says for i in ids) and not any(i in says for i in ids)
 
 
 def test_a_point_the_table_has_no_row_for_has_no_number(root):

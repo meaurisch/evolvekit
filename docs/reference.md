@@ -3022,7 +3022,23 @@ stops `wait` and `watch`, never the run.
   re-ranked one) and `served` (`run`, `goal`, `written`, `searching`: true only
   while a search after the run's search ended is launched, before it begins);
   `picks` is `null` when `picks.json` cannot be read or the run trades no
-  measures (a re-rank of a one-measure run). Without one it answers in one
+  measures (a re-rank of a one-measure run).
+  **Better than today on every measure, beyond the noise.** The document says
+  which points simply beat the starting point: `better.ids`, and `beats_start`
+  on each point. A point counts when it has full-case data, breaks no limit and
+  its gain on *every measure of the goal* is above that point's own noise
+  margin (`noise_pct`, the "±" the page shows beside the gain; two sd of one
+  run over the root of its runs). It is the rule the
+  [two-goal benchmark](20261214-search-two-goals-improved.md) measured: it keeps
+  97 % of the true points where a real gain on both goals exists and leaves
+  almost none where there is none. A measure of the goal whose noise was not
+  estimated cannot be read this way, so no point is counted while one is
+  unknown (`better.unknown` names them). The route adds `better.says`, the
+  sentence the tab opens with ("2 points are better than today on every
+  measure, beyond the noise: combinations 3 and 7." or "No point is better than
+  today on every measure beyond the noise: each one gives something up."), and
+  `better.row`, the Note of those points' rows. Documents written before this
+  have no `better`; their tab says neither. Without one it answers in one
   sentence why ([app.md](app.md#for-developers)). While a pick is checked the
   file stays; a run that searches again (more time, a resume) removes it when
   that search begins, so the tab says "The trade-off is drawn when the search

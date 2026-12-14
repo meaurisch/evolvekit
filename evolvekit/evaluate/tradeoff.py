@@ -1007,13 +1007,25 @@ def document(
     spans = ranges([found[i] for i in on], noise, goal.measures, start)
 
     points = []
+    better: list[str] = []
     for row, broke in zip(rows, broken):
         gain_pct: dict[str, float | None] = {}
         noise_pct: dict[str, float | None] = {}
+        beyond = row.full_data and broke is None and row.id != start.id
+        beyond_unknown = False
         for kpi, m in reading.items() if row.full_data else ():
             gain = gain_of(m, start, row.kpis.get(kpi))
             margin = margin_of(noise[kpi], row.runs) if gain is not None and kpi in noise else None
             gain_pct[kpi], noise_pct[kpi] = pct_of(gain, m, start), pct_of(margin, m, start)
+        for m in goal.measures:
+            gain = gain_of(reading[m.kpi], start, row.kpis.get(m.kpi)) if row.full_data else None
+            if m.kpi not in noise:
+                beyond_unknown = True  # nothing estimated: no gain in it is counted as beyond the noise
+            elif gain is None or not gain > margin_of(noise[m.kpi], row.runs):
+                beyond = False
+        beyond = beyond and not beyond_unknown
+        if beyond:
+            better.append(row.id)
         stands = row.full_data and broke is None
         points.append({
             "id": row.id,
@@ -1022,6 +1034,7 @@ def document(
             "values": _values(row, reading),
             "gain_pct": gain_pct,
             "noise_pct": noise_pct,
+            "beats_start": beyond,
             "full_data": row.full_data,
             "on_curve": stands and row.id in members,
             "beaten_by": beaten.get(row.id) if stands else None,
@@ -1051,10 +1064,38 @@ def document(
         "goal": said,
         "start": {"id": start.id, "values": _values(_start_row(rows, start), reading)},
         "points": points,
+        "better": {
+            "ids": better,
+            "unknown": [says[m.kpi] for m in goal.measures if m.kpi not in noise],
+        },
         "suggested": suggested(on, found, goal, spans, says),
         "picks": None if picks is None else _plain(picks) if picks else {"allowed": 3, "used": []},
         "notes": [*_notes(goal, start, rows, full, reading, says, noise, len(on)), *notes],
     }
+
+
+BETTER_ROW = "better than today on every measure, beyond the noise"
+"""What the Note of a point that beats the starting point beyond the noise says."""
+
+
+def better_sentence(better: Mapping[str, Any], name_of: Callable[[str], str]) -> str:
+    """The sentence the trade-off page opens with, from a document's `better`
+    (`ids`: the points better than the starting point on every measure of the
+    goal by more than that point's own noise margin, `unknown`: the measures of
+    the goal whose noise was not estimated, which no point is counted beyond).
+    `name_of` says a point as the reader knows it (its number in the
+    Combinations table)."""
+    ids = [str(i) for i in better.get("ids") or []]
+    unknown = [str(u) for u in better.get("unknown") or []]
+    if unknown:  # a measure without noise: no point is counted as beyond it, so none is named
+        return (f"No point is counted as better than today on every measure beyond the noise: the noise of "
+                f"{', '.join(unknown)} is not known.")
+    if not ids:
+        return "No point is better than today on every measure beyond the noise: each one gives something up."
+    names = [name_of(i) for i in ids]
+    listed = names[0] if len(names) < 2 else ", ".join(names[:-1]) + " and " + names[-1]
+    count = "1 point is" if len(ids) == 1 else f"{len(ids)} points are"
+    return f"{count} {BETTER_ROW}: combination{'' if len(ids) == 1 else 's'} {listed}."
 
 
 def _count(number: int, of: int | None = None) -> str:
