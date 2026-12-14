@@ -2214,6 +2214,20 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   comparison's own level as chance (in percent when it is compared in percent), and
   `range_at_level` the central range from it (`[bound, high]`); both are `null` for a
   measure read `by_signs`.
+  **A pick counts only the held-back cases where both sides finished at least one
+  shared run** (the same case and seed). A case where the starting point finished
+  none of its runs, where the picked point finished none, or where the two never
+  finished the same run is left out of every number and chance of the measure; the
+  row lists it in `left_out` (`{instance, why}`, `why` one of `start`, `pick`,
+  `apart`), the candidate's `measures.left_out` counts the judged measures' cases by
+  why, and the sentence ends with how many were left out and why ("1 held-back case
+  is left out: the starting point finished none of its runs there"). So the
+  starting point's crashes are never a gain of the pick: a point that only crashes
+  less often is not *use* on that measure. The runs of a left-out case still count
+  as failed: a pick that failed every run of a case is held back from *use* as
+  below. Within a counted case a pair only one side finished counts as in the
+  one-measure check. The page, the report and the Home page's line say the same; the
+  line adds "· 1 held-back case left out".
   Its `chance` is the same posterior read above 0 when the
   measure must gain, and above minus the allowance when it may lose; a reported
   measure has none. `quantum` is the step the measure's values are whole numbers of
@@ -3487,8 +3501,7 @@ over their distinct sums beyond (exact: values in whole steps have few); only
 gains of many unrelated sizes on more than 40 cases take the normal limit. On n
 cases the signs can show at most 1 − 2^−n (93.75 % on four, 98.4 % on six, 99.2 %
 on seven; n counts the held-back cases where a pair of runs finished on both sides,
-`n_by_signs`: a case one side failed every run of has an imputed gain, which says
-nothing of a sign, and is left out), so a *use* on such a measure needs seven held-back cases at 99 % and
+`n_by_signs`: a case one side failed every run of is left out of a pick), so a *use* on such a measure needs seven held-back cases at 99 % and
 eight at 99.4 %. It has no posterior bound and no range (`bound` and
 `range_at_level` `null`); its sentence says what its held-back cases did and that
 their signs read it: "gains 2.0 % on every held-back case" when they tie, "gains at

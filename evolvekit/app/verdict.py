@@ -422,6 +422,8 @@ def _pick_words(base: dict[str, Any], result: dict[str, Any], comparison: dict[s
         "numbers_from": {"measure": measures.get("read_on"), "kpi": row.get("kpi"), "role": row.get("role"),
                          "allowed": row.get("allowed"), "unit": row.get("unit")},
         "failed_more": _failed_of(result),
+        # The held-back cases left out because one side finished none of their runs, by why (question A).
+        "left_out": _left_out_count(measures),
     })
     line, left = pick_line(result, what), _left_words(picked)
     if result.get("identical"):
@@ -849,6 +851,12 @@ def _pick_measures(study: Any, harness: Any, measures: dict[str, Any]) -> list[d
     return entries
 
 
+def _left_out_count(measures: dict[str, Any]) -> int:
+    """How many held-back cases a pick's check left out because one side finished none of their runs (`confirm`'s
+    `left_out`, question A); 0 of a check written before it, which counted every case."""
+    return sum(int(n or 0) for n in (measures.get("left_out") or {}).values())
+
+
 def read_on_goal(goal: dict[str, Any], comparison: dict[str, Any] | None, candidate: str) -> dict[str, Any]:
     """`goal` (`jobs._goal`), of a pick's check with the measure its answer is read on as its `kpi` and
     `direction`: the held-back rows are that measure's."""
@@ -1109,7 +1117,8 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
             # A pick's range is at its own level, its low end the sentence's "at least"; read by the signs of its
             # held-back cases it has none, and no posterior figure stands in for one (statistician 4, N1).
             document.update({key: words.get(key) for key in ("bound_pct", "range_pct", "range_name")})
-            document.update(by_signs=bool(words.get("by_signs")), tied=bool(words.get("tied")))
+            document.update(by_signs=bool(words.get("by_signs")), tied=bool(words.get("tied")),
+                            left_out=words.get("left_out") or 0)
             if words.get("by_signs"):
                 document.update(range90_pct=None, worst_pct=None, ci95_pct=None)
         if words.get("numbers_from"):
