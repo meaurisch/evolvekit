@@ -2,7 +2,7 @@
    It draws the served trade-off document (GET …/tradeoff, `S.st.tradeoff`; while the route answers 404 or 409
    `{error, status}`, whose sentence is all the tab says): the curve's sentence and the document's notes, one chart
    (`EK.tradeoffChart`), the table of the points on the curve, those off it on request, and the points without
-   full-case data apart. It computes no gain, curve, suggestion or decision: it scales the served numbers, sorts the
+   full-case data apart. It computes no gain, curve, suggestion or decision (the sentence of the points better than today is the server's): it scales the served numbers, sorts the
    rows and says the served percentages. A point is picked from its row, its card or its dot ("Pick this point", only
    where the server's `can_pick` is true): a panel under the table says the pick's plan (GET …/pick, its words as the
    server says them), takes a role per measure, and launches the check (POST …/pick); a refusal is said in the server's
@@ -111,6 +111,7 @@
   /** What else is said of a point: why it is suggested; off the curve, the limit it breaks or what beats it. */
   function noteOf(d, p, suggested) {
     var said = (suggested[p.id] || []).slice();
+    if (p.beats_start && (d.better || {}).row) said.push(d.better.row);
     if (p.full_data && !p.on_curve) {
       var by = p.beaten_by != null ? pointOf(d, p.beaten_by) || { id: p.beaten_by } : null;
       said.push(p.broke ? String(p.broke) : by ? "beaten by " + (by.id === startOf(d) ? "the starting point" : "combination " + nameOf(d, by)) : "off the curve");
@@ -138,6 +139,7 @@
   function head(d) {
     var notes = (d.notes || []).filter(Boolean);
     return html`<p class="type-body tc-sentence">${SENTENCE}</p>
+      ${(d.better || {}).says ? html`<p class="type-body tc-better">${d.better.says}</p>` : ""}
       ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
       ${(d.served || {}).searching ? EK.notice("info", SEARCHING) : ""}
       ${goalChoice(d)}

@@ -32,6 +32,7 @@ from evolvekit.evaluate.tradeoff import (
     Row,
     Start,
     area,
+    better_sentence,
     area_share,
     balance_score,
     beats,
@@ -1106,8 +1107,9 @@ def test_the_document_by_hand():
     rules = {name: RULES[name] for name in ("cost", "drift", "picked")}
     doc = document(study="study-1", goal=Goal((cost, DRIFT)), start=start, rows=rows, noise=noise, rules=rules,
                    notes=["it ran nothing"])
-    assert list(doc) == ["schema", "study", "goal", "start", "points", "suggested", "picks", "notes"]
+    assert list(doc) == ["schema", "study", "goal", "start", "points", "better", "suggested", "picks", "notes"]
     assert strict(doc) == doc
+    assert doc["better"] == {"ids": [], "unknown": []}
     assert doc["schema"] == 1 and doc["study"] == "study-1"
     assert doc["goal"] == {"measures": [
         {"kpi": "cost", "says": "cost", "direction": "lower", "unit": "%", "compared": "log",
@@ -1122,7 +1124,7 @@ def test_the_document_by_hand():
         "gain_pct": {"cost": pytest.approx(20.0), "drift": 0.0, "picked": pytest.approx(25.0)},
         # two sd of one run over root 4 runs: 0.01 and 0.2
         "noise_pct": {"cost": pytest.approx(100 * (1 - math.exp(-0.01))), "drift": pytest.approx(1.0), "picked": None},
-        "full_data": True, "on_curve": True, "beaten_by": None, "broke": None, "rank": None,
+        "beats_start": False, "full_data": True, "on_curve": True, "beaten_by": None, "broke": None, "rank": None,
     }
     assert points["b"]["values"] == {"cost": 105.0, "drift": -10.0}
     assert points["b"]["gain_pct"] == {"cost": pytest.approx(-5.0), "drift": 50.0, "picked": None}
@@ -1136,7 +1138,7 @@ def test_the_document_by_hand():
     assert points["f"]["broke"] == "late stops = 4 on case-1 (limit: at most 3)"
     assert points["e"] == {
         "id": "e", "settings": {"n": 6}, "round": 2, "values": {}, "gain_pct": {}, "noise_pct": {},
-        "full_data": False, "on_curve": False, "beaten_by": None, "broke": None, "rank": None}
+        "beats_start": False, "full_data": False, "on_curve": False, "beaten_by": None, "broke": None, "rank": None}
     assert doc["suggested"] == [{"id": "a", "why": "lowest cost"}, {"id": "b", "why": "best drift"}]
     assert doc["picks"] == {"allowed": 3, "used": []}
     assert doc["notes"] == [
@@ -1147,6 +1149,40 @@ def test_the_document_by_hand():
         "measures outside the goal that some combinations lack: orders picked (in 5 of 6)",
         "it ran nothing",
     ]
+
+
+def _beyond(noise, **rows):
+    base = [a_row("s0", cost=100.0, speed=50.0)]
+    made = [a_row(i, runs=1, cost=v[0], speed=v[1]) for i, v in rows.items()]
+    return document(study="s", goal=Goal((COST, SPEED)), start=START, rows=base + made, noise=noise, rules={})
+
+
+def test_the_document_says_which_points_beat_the_start_on_every_measure_beyond_the_noise():
+    noise = {"cost": MeasureNoise(0.01), "speed": MeasureNoise(0.01)}
+    doc = _beyond(noise, win=(80.0, 60.0), costly=(80.0, 50.2), slow=(120.0, 80.0), same=(100.0, 50.0))
+    flags = {p["id"]: p["beats_start"] for p in doc["points"]}
+    # `win` is far beyond 2 sd on both; `costly` gains on speed by less than the margin; the start never beats itself
+    assert flags == {"s0": False, "win": True, "costly": False, "slow": False, "same": False}
+    assert doc["better"] == {"ids": ["win"], "unknown": []}
+
+
+def test_a_measure_without_known_noise_counts_no_point_as_beyond_it():
+    doc = _beyond({"cost": MeasureNoise(0.01)}, win=(80.0, 60.0))
+    assert doc["better"] == {"ids": [], "unknown": ["deliveries per hour"]}
+    assert not any(p["beats_start"] for p in doc["points"])
+
+
+def test_the_sentence_of_better_points():
+    name = {"a": "3", "b": "7", "c": "9"}.get
+    assert better_sentence({"ids": ["a", "b"], "unknown": []}, name) == (
+        "2 points are better than today on every measure, beyond the noise: combinations 3 and 7.")
+    assert better_sentence({"ids": ["a"], "unknown": []}, name) == (
+        "1 point is better than today on every measure, beyond the noise: combination 3.")
+    assert better_sentence({"ids": ["a", "b", "c"], "unknown": []}, name).endswith("combinations 3, 7 and 9.")
+    assert better_sentence({"ids": [], "unknown": []}, name) == (
+        "No point is better than today on every measure beyond the noise: each one gives something up.")
+    unknown = better_sentence({"ids": [], "unknown": ["deliveries per hour"]}, name)
+    assert "the noise of deliveries per hour is not known" in unknown and "each one gives something up" not in unknown
 
 
 def test_noise_pct_in_the_log_unit_is_on_the_scale_of_gain_pct_in_both_directions():

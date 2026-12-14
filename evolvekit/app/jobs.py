@@ -44,7 +44,7 @@ from evolvekit.app.verdict import (  # noqa: F401 - the words live in verdict.py
 from evolvekit.confirm import BASELINE, PICKS_ALLOWED, read_on_row
 from evolvekit.evaluate.balance import HELD_OPEN
 from evolvekit.evaluate.process import scrubbed_environment
-from evolvekit.evaluate.tradeoff import GIVES_UP
+from evolvekit.evaluate.tradeoff import BETTER_ROW, GIVES_UP, better_sentence
 from evolvekit.events import HEARTBEAT_INTERVAL_S, read_heartbeat
 from evolvekit.harness import HarnessError
 from evolvekit.harness.compile import CONFIG, GROUPS, STUDY_RUN
@@ -1079,8 +1079,13 @@ def tradeoff(root: Path, run: str, *, goal: str | None = None, document_of: Docu
     numbers = _numbers(root, run_dir, job)
     start = document["start"]
     reranked = name != TRADEOFF
+    better = document.get("better")
+    if isinstance(better, dict):  # said with the numbers the Combinations table gives
+        better = {**better, "says": better_sentence(better, lambda i: str(numbers.get(i) if numbers.get(i) is not None else i)),
+                  "row": BETTER_ROW}
     return {
         **document,
+        **({"better": better} if isinstance(better, dict) else {}),
         "start": {"id": start.get("id"), "n": numbers.get(str(start.get("id"))), **start},
         "points": [{"id": p.get("id"), "n": numbers.get(str(p.get("id"))), **p} for p in document["points"]],
         "picks": picked["picks"],
