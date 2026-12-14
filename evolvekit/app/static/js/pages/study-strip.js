@@ -52,7 +52,7 @@
   function trades() { return !!(S.goalOf() || {}).tradeoff; }
   function tradeHead() { return "A trade-off between " + ((S.goalOf() || {}).says || "its measures"); }
   /** What the strip says under the range of a final check: a pick's own caption (`EK.pickCaption`), else the range's. */
-  function toldOf(f, o) { return EK.isPick(f) ? EK.pickCaption(f, (S.st.results || {}).measure) : o ? EK.rangeCaption(o) : ""; }
+  function toldOf(f, o) { return EK.isPick(f) ? EK.pickCaption(f, (S.st.results || {}).measure) : f.tied && f.signs ? EK.tiedCaption(f) : o ? EK.rangeCaption(o) : ""; }
   /** What a stopped run per kind of case says under its strip: it starts again (D37). */
   var PER_GROUP_STOPPED = "A run per kind of case cannot carry on yet: start the study again.";
   /** The phases in which a code study's strip offers "Compare branches": no run is live (of a finished one, What next offers it). */
@@ -129,7 +129,7 @@
         sub: verdictSub(f), range: EK.shownRange(f) || (f.mean != null ? [f.mean, null, null] : null), rule: true,  // a pick read in its own units has no percent
         // The chance in figures and the 90 % range, whose low end is the sentence's "at least" (decision 15); a run
         // written before A1 has no such sentence.
-        told: toldOf(f, f.range90 ? { decision: "use", chance: f.chance, range90: f.range90, posterior: f.posterior } : null),
+        told: toldOf(f, f.range90 || f.tied ? { decision: "use", chance: f.chance, range90: f.range90, posterior: f.posterior } : null),
         acts: [S.hasExport("settings_json") ? { text: "Save settings file", act: "save-settings" } : null, report, copy] });
     } else if (d === "keep") {
       // "No difference in any run" (`state: same`): the verdict's line, and no band, range or chance.
@@ -137,13 +137,13 @@
       Object.assign(x, { mark: "keep", kickerTone: "", kicker: "Keep · final check on " + EK.plural(f.n || S.heldCount(), "held-back case"), head: verdictHead(f),
         sub: verdictSub(f), range: kept, rule: true,
         under: f.failed_more ? EK.failedMoreWords(f.failed_more) : S.isBakeoff() && !same && !f.ci95 ? "Each branch’s answer is on the page that shows them side by side" : "",
-        told: same ? "" : toldOf(f, kept ? { decision: "keep", chance: f.failed_more ? null : f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior } : null),
+        told: same ? "" : toldOf(f, kept || f.tied ? { decision: "keep", chance: f.failed_more ? null : f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior } : null),
         keptWhy: resultsOf().why_not_search && kept ? { learned: resultsOf().learned_pct, range: kept, text: resultsOf().why_not_search } : null,
         acts: [f.recheck ? { text: "Check with more runs", act: "recheck" } : null, report] });
     } else if (d === "worse") {
       Object.assign(x, { mark: "worse", kickerTone: "", kicker: "Worse · final check on " + EK.plural(f.n || S.heldCount(), "case"), head: verdictHead(f),
         sub: verdictSub(f), range: EK.shownRange(f), rule: true,
-        told: toldOf(f, EK.shownRange(f) ? { decision: "worse", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior } : null),
+        told: toldOf(f, EK.shownRange(f) || f.tied ? { decision: "worse", chance: f.chance, ci95: f.ci95, range90: f.range90, posterior: f.posterior } : null),
         acts: [{ text: "Start a new study", kind: "secondary", act: "next" }, report] });
     } else if (d === "single") {
       Object.assign(x, { mark: "none", kickerTone: "", kicker: "Final check done · 1 held-back case", head: verdictHead(f),

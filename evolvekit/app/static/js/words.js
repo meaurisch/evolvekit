@@ -80,6 +80,15 @@
     return s.chance != null ? EK.capital(EK.chanceWords(s.chance, s.posterior)) + " · " + range : range;
   };
 
+  /** The caption of an answer in which every held-back case moved the same (`tied`, one measure or levels): the
+      chance, and the server's `signs` ("The same on every held-back case: 20.0 % better, read by the signs of its
+      3 held-back cases") in place of a range of zero width. */
+  EK.tiedCaption = function (f) {
+    var said = f.decision === "keep" && f.failed_more ? EK.failedMoreWords(f.failed_more)
+      : f.chance != null ? EK.capital(EK.chanceWords(f.chance, f.posterior)) : "";
+    return [said, f.signs].filter(Boolean).join(" · ");
+  };
+
   /** Whether a `final` is a pick's check: its `numbers_from` names the role of the measure the answer is
       read on (goals in order name a level instead). */
   EK.isPick = function (f) { return !!(f && f.numbers_from && "role" in f.numbers_from); };

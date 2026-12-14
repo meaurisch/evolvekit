@@ -981,6 +981,21 @@ level. This key, in a run configured without a study, works as it always did; a 
 or more is, where it can be, searched as a trade-off of its levels instead and its first point in
 their order checked as a pick ([who picks first](#who-picks-first)).
 
+#### Levels read zero spread by signs
+
+*Use* means the same with levels as without. When the gains on the level a check is read on are all the
+same, to the last bits (every held-back case moved by exactly the same amount), a posterior would be a
+point and read a chance of 1 whatever the number of cases. So the level, in percent or in its own
+units, is read as the one-measure check reads it: its chance is the exact sign-flip chance of the
+signs of its held-back cases, 1 − 2^−n when every one gained (0.75 on two, 0.875 on three; a *use* or
+a *worse* needs five cases, 96.9 %). The level's row has `tied: true`, the verdict's sentence for it
+ends "read by the signs of its n held-back cases", and the level is *clear* only when that chance
+speaks. Its mean stays the cases' own, but no range of zero width is shown or kept: `range90` of the
+row is `null`, and the page, the report and `study verdict` say "The same on every held-back case: X
+better, read by the signs of its n held-back cases". Which level decides, and every pick, is as
+before; only an answer whose gains on the deciding level were all the same can move, from *use* or
+*worse* on fewer than five cases to *keep*.
+
 ### A trade-off: `evaluate.score.measures`
 
 "More deliveries per hour and a lower cost, and I do not know yet how much of one I would give for
@@ -2148,8 +2163,12 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   moved. A *use* on such gains needs five instances (96.9 %); on four it is keep
   (93.75 %). The summary then has `tied: true` and its sentence ends "(read by
   the signs of its 4 cases: every case moved the same)" instead of "(reference
-  prior)"; its mean and intervals stay the instances' own. Goals in order of
-  importance (levels) keep the posterior. The chance is printed to two places and
+  prior)"; its mean and intervals stay the instances' own, but a person is shown no
+  range: it would have zero width. The page, the report and `study verdict` say
+  "The same on every held-back case: 20.0 % better, read by the signs of its 4
+  held-back cases" instead (the verdict document has `tied` and that sentence as
+  `signs`, and `range90_pct` and `ci95_pct` are `null`). Goals in order of
+  importance (levels) read zero spread the same way ([below](#levels-read-zero-spread-by-signs)). The chance is printed to two places and
   never on the far side of a threshold: a keep never prints 0.95 or 0.05. `worst` is the posterior's 5 % quantile,
   so a *use* never shows a loss as its worst case; `ci95` is its 95 % interval
   (for engineers), `range90` its 90 % interval (the 5 % and 95 % quantiles,

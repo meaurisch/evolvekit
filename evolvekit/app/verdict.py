@@ -158,6 +158,45 @@ def number_text(value: float, digits: int = 1) -> str:
     return text[1:] if text.startswith("-") and float(text) == 0 else text
 
 
+SIGNS_WORDS = "The same on every held-back case"
+"""What a tied answer says in place of a range (`EK.tiedWords` in words.js says the same)."""
+
+
+def tied_words(mean: float | None, n: int, unit: str = "percent") -> str:
+    """"The same on every held-back case: 20.0 % better, read by the signs of its 3 held-back cases": what an
+    answer in which every case moved by the same amount says in place of a range of zero width."""
+    size = "" if mean is None else f"{abs(mean):.1f} %" if unit == "percent" else f"{abs(mean):.4g}"
+    way = "better" if (mean or 0) >= 0 else "worse"
+    return f"{SIGNS_WORDS}: {size + ' ' if size else ''}{way}, read by the signs of its {n} held-back case{'s' if n != 1 else ''}"
+
+
+def _tied_words(base: dict[str, Any], decision: str, mean: float, chance: float | None, posterior: bool,
+                goal: dict[str, Any], better: str, worse: str, cases: str, keep: str, new: str, use_advice: str,
+                result: dict[str, Any]) -> dict[str, Any]:
+    """The line of a one-measure answer in which every held-back case moved the same: its chance is the signs',
+    and no range is given (it would have zero width)."""
+    said = tied_words(mean, int(base["n"]))
+    words = _chance_words(chance, posterior)
+    of_gain = "" if not words else f"a chance of {words} of a gain"
+    lead = f"{_pct(mean)} {better if mean >= 0 else worse} {goal['says']}"
+    if decision == "use":
+        return {**base, "state": "confirmed", "line": f"Probably better: {lead}, {of_gain}; {said[0].lower() + said[1:]}.",
+                "advice": use_advice}
+    if decision == "worse":
+        return {**base, "state": "worse", "line": f"Worse on {cases}: {lead}, {of_gain}; {said[0].lower() + said[1:]}.",
+                "advice": f"{keep}: {new} did worse on cases the search never saw."}
+    held = result.get("holm") or {}
+    if held.get("passed") is False and held.get("own") == "use":
+        return {**base, "state": "unclear",
+                "line": f"Not proven on {cases} with {held['k']} {held['what']} compared: {lead}, {of_gain}.",
+                "advice": f"{keep} for now: the gain is not proven among {held['k']} {held['what']} compared."}
+    more = failed_more(result)
+    parts = [failed_words(more)] if more is not None else []
+    return {**base, "state": "unclear",
+            "line": f"Not proven on {cases}: {'; '.join([*parts, lead + ', ' + of_gain if of_gain else lead, said[0].lower() + said[1:]])}.",
+            "advice": f"{keep} for now: the gain is not proven."}
+
+
 def _span(low: float, high: float) -> str:
     """A 95 % interval of an improvement in percent, in words."""
     if low > 0:
@@ -504,7 +543,12 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
     # The range a person is shown (decision 15): A1's 90 % range, whose low end is `worst`; a comparison
     # written before A1 has only its 95 % interval, and keeps it.
     shown = range90_of(summary, str(comparison.get("direction") or "minimize")) if posterior else None
+    # Every held-back case moved the same (`tied`): the signs of its cases read it, and a range of zero width is no range.
+    tied = bool(summary.get("tied")) and "levels" not in result and "measures" not in result
+    if tied:
+        shown = None
     base = {"n": n, "seeds": seeds, "mean": mean, "ci95": ci, "range90": shown, "decision": decision, "chance": chance,
+            "tied": tied,
             "chance_words": _chance_words(chance, posterior), "worst_pct": worst,
             "rule": rule_words(summary),
             "posterior": posterior,
@@ -531,7 +575,7 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
             percent = row.get("unit") == "percent"
             row_chance = row.get("chance")
             base.update({
-                "n": int(row.get("n") or 0),
+                "n": int(row.get("n") or 0), "tied": bool(row.get("tied")),
                 "mean": _number(row.get("mean_difference")) if percent else None,
                 "ci95": list(row["ci95"]) if percent and row.get("ci95") else None,
                 "range90": list(row["range90"]) if percent and row.get("range90") else None,
@@ -566,6 +610,8 @@ def _final_words(job: dict[str, Any], comparison: dict[str, Any] | None, goal: d
                 "line": f"Not proven, one held-back case: {_pct(mean)} {word} {goal['says']}.",
                 "advice": f"{keep}: one held-back case is too few cases to tell{on_it}; "
                           "a study that holds back three or more can."}
+    if tied:
+        return _tied_words(base, decision, mean, chance, posterior, goal, better, worse, cases, keep, new, use_advice, result)
     low, high = ci
     if shown:
         # A1's words read the 90 % range, whose low end is "at least" / "at worst" to the digit (decision 15).
@@ -803,7 +849,7 @@ def _levels(study: Any, harness: Any, levels: dict[str, Any]) -> list[dict[str, 
     entries = []
     for index, row in enumerate(levels.get("levels") or [], start=1):
         percent = row.get("unit") == "percent"
-        ci = row.get("ci95") if percent else None
+        ci = row.get("ci95") if percent and not row.get("tied") else None
         shown = row.get("range90") if percent else None
         entries.append({
             **_measure_of(study, harness, str(row.get("kpi") or ""), _level_direction(row)),
@@ -811,7 +857,7 @@ def _levels(study: Any, harness: Any, levels: dict[str, Any]) -> list[dict[str, 
             "ci95_pct": list(ci) if ci else None, "range90_pct": list(shown) if shown else None,
             "worst_pct": _number(row.get("worst")) if percent else None,
             "chance": row.get("chance"), "chance_words": _chance_words(row.get("chance"), True),
-            "state": row.get("state"), "compared_in": row.get("unit"), "difference": _number(row.get("mean_difference")),
+            "tied": bool(row.get("tied")), "state": row.get("state"), "compared_in": row.get("unit"), "difference": _number(row.get("mean_difference")),
             "deciding": deciding == row.get("level", index),
             "read_on": levels.get("read_on", deciding) == row.get("level", index),
         })
@@ -1110,9 +1156,16 @@ def _document(root: Path, run_dir: Path, study: Any, harness: Any, job: dict[str
     # A change every run of which gave exactly today's result has no figures: no range, no chance.
     same = words.get("state") == "same"
     if decision not in _NO_ANSWER and named and not same:
+        if words.get("tied") and not judged:  # one measure or levels: no range; the server says what the signs read
+            row = next((level for level in levels if level["read_on"]), None)
+            unit = (row or {}).get("compared_in") or "percent"
+            document.update(tied=True, signs=tied_words(words.get("mean") if unit == "percent" else (row or {}).get("difference"),
+                                                        int(words.get("n") or 0), unit))
         document.update({"mean_pct": words.get("mean"), "ci95_pct": words.get("ci95"), "range90_pct": words.get("range90"),
                          "worst_pct": words.get("worst_pct"), "chance": words.get("chance"),
                          "chance_words": words.get("chance_words", "")})
+        if document.get("tied") and not judged:
+            document.update(ci95_pct=None, range90_pct=None)  # a range of zero width is no range
         if judged:
             # A pick's range is at its own level, its low end the sentence's "at least"; read by the signs of its
             # held-back cases it has none, and no posterior figure stands in for one (statistician 4, N1).
