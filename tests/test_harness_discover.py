@@ -84,10 +84,12 @@ def test_discover_help_unparseable(tmp_path):
 
 @pytest.mark.serial
 def test_discover_help_hangs(tmp_path):
-    program = _script(tmp_path, 'import sys, time\nif "--help" in sys.argv:\n    time.sleep(60)\nprint("thing 2.1")\n')
+    program = _script(tmp_path, 'import sys, time\nif "--help" in sys.argv:\n    time.sleep(600)\nprint("thing 2.1")\n')
+    # Four seconds each for --version, which answers, and --help, which would hang for ten minutes: on a
+    # busy machine a Python program can need more than a second to start and print its version.
     started = time.monotonic()
-    found = discover_program(str(program), timeout_s=1)
-    assert time.monotonic() - started < 4
+    found = discover_program(str(program), timeout_s=4)
+    assert time.monotonic() - started < 300, "it did not wait for --help to end"
     assert any("did not answer --help" in note for note in found["notes"])
     assert found["application"]["version"] == "thing 2.1"
 

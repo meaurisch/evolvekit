@@ -1321,7 +1321,9 @@ def test_a_launched_pick_is_not_refused_by_its_own_launch(toy, monkeypatch):
     point = points(toy)[0]
     assert jobs.pick(home_of(toy), toy, "r1", point, **ASKED) == {"run": "r1", "pick": 1}
     pid = json.loads((run_dir / "launch.json").read_text(encoding="utf-8"))["pid"]
-    deadline = time.monotonic() + 120
+    # The wait ends when the process does (a few seconds on a quiet machine, a minute with every core busy);
+    # the deadline is only for a process that never ends, so it is far from both.
+    deadline = time.monotonic() + 600
     while pid_alive(pid) and time.monotonic() < deadline:
         time.sleep(0.1)
     log = (run_dir / "job.log").read_text(encoding="utf-8", errors="replace")

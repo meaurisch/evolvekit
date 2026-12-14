@@ -23,12 +23,26 @@ from evolvekit.preflight import (
     BASELINE_QUIET_MACHINE_S,
     PROVIDER_CHECK_PROMPT,
     TIMEOUT_HEADROOM,
+    PreflightReport,
+    _check_timeouts,
     format_report,
     preflight,
 )
 from evolvekit.providers.fake import FakeProvider
 
 REPLY = "```python\ndef f():\n    return 2\n```"
+
+
+def _timeout_judged(config, report, *, took_s: float, timeout: float) -> PreflightReport:
+    """What preflight says of the `full` stage's timeout, had its run taken `took_s` under `timeout`.
+    How long a run really takes is the machine's: a second of sleep is 1.1 s on a quiet one and 3 s on
+    a busy one, and a test that needs it inside a window of half a second fails there. So the run is
+    real, under a timeout no machine misses, and the judgement is asked with the figures written out."""
+    full = next(s for s in report.stages if s.label == "full")
+    assert full.ok, full.failure
+    again = PreflightReport(stages=[replace(full, duration_s=took_s, timeout=timeout)])
+    _check_timeouts(config, again)
+    return again
 
 
 def _sleeper(tmp_path: Path, seconds: float, *, value: float = 1.0) -> str:
@@ -119,19 +133,21 @@ def test_a_timeout_with_no_headroom_warns(minimal_raw, tmp_path):
             {
                 "id": "full",
                 "kind": "command",
-                # 1.0s of sleep plus interpreter start-up, under a timeout that
-                # is comfortably above the duration but below 1.5x it.
-                "command": _sleeper(tmp_path, 1.0),
-                "timeout": 1.4,
+                "command": _sleeper(tmp_path, 0.05),
+                "timeout": 60,
             },
         ],
         budget={"max_full_evals_per_day": 200},
         search={"generations": 2, "children_per_generation": 2},
     )
     report = preflight(config)
-    assert report.exit_code == 1
-    assert any("timeout" in w and "full" in w for w in report.warnings)
-    assert not report.failures
+    assert not report.failures and not report.warnings
+    # A run of 1.0 s under a timeout of 1.4 s: above what the run took, below 1.5 times it.
+    tight = _timeout_judged(config, report, took_s=1.0, timeout=1.4)
+    assert tight.exit_code == 1
+    assert any("timeout" in w and "full" in w for w in tight.warnings)
+    assert not tight.failures
+    assert not _timeout_judged(config, report, took_s=0.9, timeout=1.4).warnings, "1.5 times 0.9 s fits"
 
 
 def test_a_generous_timeout_is_a_note_not_a_warning(minimal_raw, tmp_path):
@@ -151,8 +167,11 @@ def test_a_generous_timeout_is_a_note_not_a_warning(minimal_raw, tmp_path):
         search={"generations": 2, "children_per_generation": 2},
     )
     report = preflight(config)
-    assert not report.warnings
-    assert any("Generous is fine" in n for n in report.notes)
+    assert not report.warnings and not report.failures
+    roomy = _timeout_judged(config, report, took_s=0.3, timeout=120)
+    assert not roomy.warnings
+    assert any("Generous is fine" in n for n in roomy.notes)
+    assert not any("Generous is fine" in n for n in _timeout_judged(config, report, took_s=2.0, timeout=120).notes)
 
 
 def test_the_headroom_multiple_is_the_documented_one(minimal_raw, tmp_path):
@@ -215,12 +234,9 @@ def test_candidate_swaps_in_a_real_candidates_source(minimal_raw, tmp_path):
     """The seed is trivial (0 X's, near-instant); a saved candidate can be
     much heavier. `candidate=` should time the candidate, not the seed.
 
-    The warning needs the candidate to *finish* inside the timeout yet take
-    more than timeout / TIMEOUT_HEADROOM (3.3 s of 5 s): ~3.4 s of sleep plus
-    interpreter start-up (0.1-1.5 s on a loaded machine) lands in that window
-    with over a second to spare each side, and the seed (start-up only) stays
-    far under it. A candidate killed by the timeout would be a failure (exit
-    2), not this warning."""
+    The candidate sleeps 3.4 s more than the seed, whatever the machine: that
+    difference is what shows whose time was taken. Under a timeout of 5 s such
+    a run has no headroom (3.4 s times 1.5), and the seed's has."""
     config = _config(
         minimal_raw,
         tmp_path,
@@ -230,7 +246,7 @@ def test_candidate_swaps_in_a_real_candidates_source(minimal_raw, tmp_path):
                 "id": "full",
                 "kind": "command",
                 "command": _content_timed_command(tmp_path),
-                "timeout": 5.0,
+                "timeout": 60,
             },
         ],
         budget={"max_full_evals_per_day": 200},
@@ -243,10 +259,12 @@ def test_candidate_swaps_in_a_real_candidates_source(minimal_raw, tmp_path):
     heavy = tmp_path / "heavy_candidate.py"
     heavy.write_text("# " + "X" * 170 + "\ndef f():\n    return 1\n", encoding="utf-8")
     candidate_report = preflight(config, candidate=heavy)
-    assert candidate_report.exit_code == 1
-    assert any("timeout" in w and "full" in w for w in candidate_report.warnings)
+    assert not candidate_report.failures
     full = next(s for s in candidate_report.stages if s.label == "full")
-    assert full.duration_s > 3.3
+    assert full.duration_s > 3.3, "the candidate's 3.4 s of sleep were timed"
+    tight = _timeout_judged(config, candidate_report, took_s=3.4, timeout=5.0)
+    assert tight.exit_code == 1 and any("timeout" in w and "full" in w for w in tight.warnings)
+    assert not _timeout_judged(config, seed_report, took_s=0.2, timeout=5.0).warnings
 
 
 def test_format_report_notes_the_candidate_path(minimal_raw, tmp_path):

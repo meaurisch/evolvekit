@@ -296,13 +296,34 @@ def test_the_seeds_stages_are_read_back_from_the_events_of_earlier_sessions():
 @pytest.mark.slow
 def test_a_screening_run_with_time_for_a_round_searches_it(tmp_path):
     # The seed takes about 2 s (0.1 s screening, 1.5 s on both cases); six times that (12 s) would not fit in
-    # the 8 s the run has, but a round of six screened on 2 workers and one promoted takes about 3.5 s.
+    # the time the run has, but a round of six screened on 2 workers and one promoted takes about 3.5 s.
+    # How long "about 2 s" is depends on the machine, so the limit is set from what the seed took here:
+    # halfway between the round as it is projected and six times the seed. The question was asked with
+    # both figures measured, and the answer is the search's own.
     (tmp_path / "solver.py").write_text(STAGED_SOLVER, encoding="utf-8")
     (tmp_path / "control.json").write_text(json.dumps({"sleep_screen": 0.1, "sleep_full": 1.5}), encoding="utf-8")
-    raw = _staged_raw(children=6, max_hours=8 / 3600, screen_cases=2, full_cases=2, workers=2, top_k=1)
+    raw = _staged_raw(children=6, max_hours=1.0, screen_cases=2, full_cases=2, workers=2, top_k=1)
+    raw["search"]["generations"] = 1
     driver = Driver(build_config(raw, base_dir=tmp_path), run_dir=tmp_path / "run")
+    stop, asked = driver.run_stop, []
+    ask = stop.before_generation
+
+    def with_the_limit_between(projected_s, *, first=False):
+        if not asked:
+            six_seeds = 6 * driver._durations[0]
+            assert set(driver._seed_stages) == {"screen", "full"} and projected_s < six_seeds
+            stop.max_s = stop.elapsed_s() + (projected_s + six_seeds) / 2
+            stop.max_hours = stop.max_s / 3600
+            assert stop.elapsed_s() + six_seeds > stop.max_s, "six times the seed would not fit"
+        asked.append(ask(projected_s, first=first))
+        if len(asked) == 1 and asked[0] is None:
+            stop.max_s = stop.max_hours = None  # the round was let in: how long it then takes is not the question
+        return asked[-1]
+
+    stop.before_generation = with_the_limit_between
     summary = driver.run()
-    assert summary.generations >= 1, summary.stop_reason
+    assert asked[0] is None, asked[0]
+    assert summary.generations == 1, summary.stop_reason
     assert 1 in {r["generation"] for r in driver.ledger.runs()}
 
 

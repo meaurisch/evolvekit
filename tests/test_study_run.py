@@ -117,9 +117,10 @@ def test_the_test_run_says_when_the_starting_point_breaks_a_guardrail(tmp_path):
 def demo_run(tmp_path_factory):
     """`(folder, job, written)`: the demo study of `_study` with the plan fixed at three rounds, run as "r1" from
     start to finish -- the search and the final check -- once per module (about 15 s; 30 s on a busy machine).
+    Its hours are more than the three rounds and the check take on any machine: the plan ends the search, not the clock.
     `written` is the `rounds_done` of `job.json`'s plan at every write of it. The run's children have ended. Do not
     change the folder: `_copy_of` it into the test's own first."""
-    folder = _study(tmp_path_factory.mktemp("demo run"))
+    folder = _study(tmp_path_factory.mktemp("demo run"), hours=0.2)
     _fix_plan(folder)
     written: list[object] = []
     write = Job._write
@@ -443,15 +444,18 @@ def test_a_finished_study_goes_on_with_more_time(demo_run, tmp_path):
     job = demo_run[1]
     assert job["phase"] == "done", job
     before = job["search"]["generations"]
-    more = continue_study(folder, "r1", hours=0.004, log=lambda _m: None)
+    # Time for a round or two more: 14 s on a quiet machine, and three rounds as this machine ran them
+    # when that is longer -- a round that took 20 s under load does not fit in 14 s, and none would start.
+    hours = max(0.004, round(3 * job["plan"]["measured"]["round_s"] / 3600, 4))
+    more = continue_study(folder, "r1", hours=hours, log=lambda _m: None)
     assert more["phase"] == "done", more
     assert more["search"]["generations"] > before, "the rounds of the first session and the new ones, in all"
-    assert more["final"] and more["continued_at"] and more["hours_added"] == 0.004
+    assert more["final"] and more["continued_at"] and more["hours_added"] == hours
     assert more["started_at"] == job["started_at"], "the same run, with more time: not a second one"
     assert read_job(run_dir) == more
     # A continuation whose process died: job.json still says `search`, with the plan's search on record.
     (run_dir / "job.json").write_text(json.dumps({**more, "phase": "search"}), encoding="utf-8")
-    again = continue_study(folder, "r1", hours=0.004, log=lambda _m: None)
+    again = continue_study(folder, "r1", hours=hours, log=lambda _m: None)
     assert again["phase"] == "done" and again["search"]["generations"] > more["search"]["generations"], again
     assert again["started_at"] == job["started_at"], "still the same run"
     with pytest.raises(Exception, match="not finished"):

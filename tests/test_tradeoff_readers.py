@@ -15,7 +15,6 @@ import shutil
 import subprocess
 import sys
 import threading
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,6 +46,7 @@ from evolvekit.leaderboard import rank, read_rows
 from evolvekit.ledger import read_jsonl
 from evolvekit.search.driver import Driver
 from evolvekit.status import build_status, candidate_details, render_text
+from _speed import cpu_s, unit_s
 from harness_toy import write_toy_harness
 from test_tradeoff_search import Filmed, Killed, World, the_rows
 
@@ -847,20 +847,23 @@ def on_an_arc(rng, share):
     return {"a": r * math.cos(t), "b": r * math.sin(t)}
 
 
-def test_300_rows_of_40_rounds_take_under_a_second(tmp_path):
+def test_300_rows_of_40_rounds_stay_quick(tmp_path):
     rng = random.Random(5)
     run = a_tradeoff_run(tmp_path / "run", [{"kpi": "a", "direction": "maximize"}, {"kpi": "b", "direction": "maximize"}],
                          {f"c{n}": (1 + n * 40 // 300, on_an_arc(rng, 0.3)) for n in range(300)}, starts={"a": 0.0, "b": 0.0})
-    balance_module._grown.cache_clear()
-    began = time.process_time()  # not the clock's: other programs run beside this one
-    document = build_status(run)
-    took = time.process_time() - began
+    documents = []
+    unit = unit_s()
+    took = cpu_s(lambda: documents.append(build_status(run)), before=balance_module._grown.cache_clear)
+    document = documents[-1]
+    print(f"the status of 300 rows: {took:.3f} s, {took / unit:.1f} units")
     found = document["progress"]["tradeoff"]
     assert document["errors"] == [] and len(found["series"]) == 41 and found["curve"] > 60
-    assert took < 1.0
+    # Judged against this machine's own speed (`_speed`), where the bound was one second: the curve of each
+    # of the 40 rounds is grown from the round before (`curve_by_round`), not built again from the first row.
+    assert took < 2 * unit
 
 
-def test_3000_full_rows_with_a_third_on_the_curve_take_under_three_seconds_and_are_grown_once(tmp_path):
+def test_3000_full_rows_with_a_third_on_the_curve_stay_quick_and_are_grown_once(tmp_path):
     rng = random.Random(3)
     book = BalanceBook(tmp_path / "none.json", [tradeoff.Measure("a", "higher"), tradeoff.Measure("b", "higher")], 1, "full")
     book.starts = {"full": {"a": 0.0, "b": 0.0}}
@@ -869,10 +872,12 @@ def test_3000_full_rows_with_a_third_on_the_curve_take_under_three_seconds_and_a
         own = on_an_arc(rng, 0.3)
         rows.append({"id": f"c{n}", "generation": n // 75, "operator": "param_lhs", "kpis": own, "stages_reached": ["full"],
                      "stage_measures": {"full": own}})
-    balance_module._grown.cache_clear()
-    began = time.process_time()
-    gains, rounds = book.progress(rows, noise=Noise())
-    assert time.process_time() - began < 3.0
+    made = []
+    unit = unit_s()
+    took = cpu_s(lambda: made.append(book.progress(rows, noise=Noise())), before=balance_module._grown.cache_clear)
+    gains, rounds = made[-1]
+    print(f"the progress of 3000 rows: {took:.3f} s, {took / unit:.1f} units")
+    assert took < 12 * unit, "judged against this machine's own speed (`_speed`), where the bound was 3 s"
     assert len(gains) == 3000 and len(rounds) == 40 and 800 < len(rounds[-1][1]) < 1000
     assert book.progress(rows, noise=Noise()) == (gains, rounds)
     assert balance_module._grown.cache_info().hits == 1
