@@ -37,8 +37,21 @@ Every range is a 95 % bootstrap interval over the studies (`summary.py`). Method
 
 ## What it does not cover
 
-- Two or more goals at once: the benchmark has no problem with a trade-off yet.
+- Picking a point of a trade-off and checking it on the held-back cases (the two-goal side below stops at the curve).
 - AI help (`rewrite`): it needs a real model, and so money.
 - The screen (six or more cases to learn from and a time limit of 10 s or more) and several runs per case.
 - Failing runs, guardrails and constraints: every combination here runs and is allowed.
 - Optuna beyond its default sampler (TPE).
+
+## Two goals
+
+```
+python -m benchmarks.search_quality.tradeoff              # both problems, 50 studies each, three budgets: about 2 minutes on 6 cores
+python -m benchmarks.search_quality.tradeoff --summarise  # the tables again, from results/tradeoff/records.jsonl
+```
+
+`tradeoff.py` is the same benchmark for a study with two measures, where there is no best combination, only a best curve: the combinations no other beats on both measures at once. A problem has a formula per measure, so that curve is known. Two problems: `trade` (today's values are poor on both measures: first a gain on both, then a real trade) and `tuned` (today's values are the best for the cost, so nothing beats them on both).
+
+A method hands in its curve. Its mark is the **share of the best trade-off**: the area its curve covers by its true gains, as a share of the area the best possible curve covers. Also counted: the points it says beat today's values on both measures, and how many of those truly do not.
+
+The methods: evolvekit as a study of two measures runs it (its curve is the run's `tradeoff.json`), the same with the spread at the start that a one-goal study has, random search, and Optuna with two objectives under two samplers (NSGA-II, which it uses for several objectives when none is named, and its multi-objective TPE). All get the application runs evolvekit's search used.
