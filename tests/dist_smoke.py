@@ -39,7 +39,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 PYTHON_NAMES = ("python.exe", "python3.exe", "pythonw.exe", "py.exe")
-DETACHED_PROCESS = 0x00000008
+CREATE_NO_WINDOW = 0x08000000  # never DETACHED_PROCESS: see tests/test_no_window.py
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 CLI_TIMEOUT_S = 180
 APP_WAIT_S = 15
@@ -236,7 +236,7 @@ class Smoke:
         self.app = subprocess.Popen([str(self.bundle / "evolvekit-app.exe"), "--no-browser", "--port", PORT],
                                     cwd=str(self.profile), env=self.env, stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                    creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+                                    creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
         app_json = self.home / "app.json"
         deadline = time.monotonic() + APP_WAIT_S
         while time.monotonic() < deadline:

@@ -100,3 +100,55 @@ def test_the_windows_tree_starts_with_the_flag(monkeypatch):
     with pytest.raises(OSError):
         process._WindowsTree.spawn(["prog"], {})
     assert seen and seen[0] & CREATE_NO_WINDOW and seen[0] & 0x00000004, "suspended, and no window"
+
+
+# -- A process with no console at all ------------------------------------------------------------
+# `DETACHED_PROCESS` gives a process no console, and Windows then ignores `CREATE_NO_WINDOW` on it;
+# `CREATE_NEW_CONSOLE` gives it a visible one. A console-less process opens a new, visible console
+# for every console program it starts without the flag -- the interpreter a venv's `python.exe`
+# starts in its place among them, which no flag of ours reaches. So nothing here makes one: a
+# process that must outlive its caller gets a hidden console of its own (`detach.spawn_detached`).
+
+DETACHED_PROCESS, CREATE_NEW_CONSOLE = 0x00000008, 0x00000010
+REPO = ROOT.parent
+CODE = [REPO / "tasks.py", *(p for top in ("evolvekit", "tests", "benchmarks", "harnesses", "examples")
+                             for p in sorted((REPO / top).rglob("*.py")))]
+
+
+def test_a_detached_process_gets_a_hidden_console_not_none():
+    assert detach._DETACHED & CREATE_NO_WINDOW
+    assert not detach._DETACHED & (DETACHED_PROCESS | CREATE_NEW_CONSOLE)
+
+
+@pytest.mark.parametrize("path", CODE, ids=lambda p: p.relative_to(REPO).as_posix())
+def test_no_code_starts_a_process_without_a_hidden_console(path):
+    """By name (`DETACHED_PROCESS`, `CREATE_NEW_CONSOLE`, plain or `subprocess.`'s), outside comments and strings."""
+    import io
+    import tokenize
+
+    if path == Path(__file__):
+        return
+    with io.open(path, encoding="utf-8") as f:
+        names = [(t.start[0], t.string) for t in tokenize.generate_tokens(f.readline)
+                 if t.type == tokenize.NAME and t.string in ("DETACHED_PROCESS", "CREATE_NEW_CONSOLE")]
+    assert not names, f"use CREATE_NO_WINDOW (detach.no_window_flags) and, to outlive the caller, detach.spawn_detached: {names}"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows consoles")
+def test_a_detached_process_has_a_console_and_it_is_hidden(tmp_path):
+    """The real thing: what `spawn_detached` starts has a console (else every console program it started
+    would open a window), and no one sees it. Under a venv the code runs in the interpreter the venv's
+    `python.exe` started, which is the one that opened a window when its parent had no console."""
+    said = tmp_path / "console.txt"
+    code = ("import ctypes, sys; k = ctypes.windll.kernel32; w = k.GetConsoleWindow(); "
+            "open(sys.argv[1], 'w').write(f'{k.GetConsoleCP()} {ctypes.windll.user32.IsWindowVisible(w) if w else 0}')")
+    detach.spawn_detached([detach.python_for_runs(), "-c", code, str(said)], log=tmp_path / "log.txt")
+    import time
+
+    until = time.monotonic() + 60
+    while not said.exists() or not said.read_text():
+        assert time.monotonic() < until, (tmp_path / "log.txt").read_text()
+        time.sleep(0.05)
+    code_page, visible = map(int, said.read_text().split())
+    assert code_page != 0, "no console: each console program it starts would open a window"
+    assert not visible, "a console window anyone can see"
