@@ -438,7 +438,14 @@ def test_held_out_instances_are_scored_apart_and_against_their_own_baseline(tmp_
 def test_workers_run_side_by_side_but_never_more_than_asked_for(tmp_path):
     specs = {f"s{i}": {"scale": 100, "sleep": 0.8} for i in range(6)}
     config = build_config(_raw(_instances(tmp_path, **specs), workers=3), base_dir=tmp_path)
-    cascade = Cascade(config, work_dir=tmp_path / "work")
+    going, peaks, lock = [0], [0], threading.Lock()
+
+    def count(type, **_fields):
+        with lock:  # as the runs are started and ended, whatever a process then needs to start
+            going[0] += {"eval_started": 1, "eval_finished": -1}.get(type, 0)
+            peaks[0] = max(peaks[0], going[0])
+
+    cascade = Cascade(config, work_dir=tmp_path / "work", on_event=count)
     results = cascade.evaluate_generation(
         [_candidate(config, "g000-c0001", seed=True), _candidate(config, "g001-c0002", small=0.1)]
     )
@@ -453,12 +460,7 @@ def test_workers_run_side_by_side_but_never_more_than_asked_for(tmp_path):
     generation, check = calls[:12], calls[12:]
     assert sorted(seed for _name, seed, *_ in check) == [0, 1] and len({name for name, *_ in check}) == 1
     assert min(a for *_, a, _b in check) >= max(b for *_, _a, b in generation), "the check runs after the generation"
-    moments = sorted([(a, 1) for *_, a, _b in calls] + [(b, -1) for *_, _a, b in calls])
-    in_flight = peak = 0
-    for _moment, change in moments:
-        in_flight += change
-        peak = max(peak, in_flight)
-    assert peak == 3, "three at a time: not two, and never four"
+    assert peaks[0] == 3 and going[0] == 0, "three at a time: not two, and never four"
     # Side by side throughout, not once: most of the twelve ran while another did (in a row, none would).
     # In the runs' own times, so that a machine slow to start a process changes nothing; the seconds the
     # generation took say how busy the machine is, not how the runs were spread.
