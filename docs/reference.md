@@ -43,6 +43,7 @@ python tasks.py test          # the offline tests except the slow ones
 python tasks.py lint          # ruff, mistake-only rules (F, E9)
 python tasks.py check         # lint, then every test; the CI gate
 python tasks.py check fast    # lint and the tests `test` runs: one half of the gate
+python tasks.py check fast1   # half the test files of fast, with lint (fast2: the other half; CI's Windows runner)
 python tasks.py check slow    # the slow tests: the other half (CI runs both side by side)
 python tasks.py stats         # the statistical simulations at full strength (weekly in CI)
 python tasks.py dist          # Windows: the app's zip and pyvrp-1.0.0.zip beside it (packaging/README.md)
