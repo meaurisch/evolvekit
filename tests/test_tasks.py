@@ -39,3 +39,18 @@ def test_agents_md_names_every_entry_point_tasks_py_has():
     line = next(line for line in agents.splitlines() if "Entry points" in line)
     for name in ("test", "full", "run", "check", "lint"):
         assert name in line, name
+
+
+def test_the_two_fast_halves_are_every_test_file_once():
+    first, second = tasks.test_files(1), tasks.test_files(2)
+    everything = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob("test_*.py"))
+    assert sorted(first + second) == everything
+    assert not set(first) & set(second)
+    assert first and second
+
+
+def test_windows_runs_fast_as_two_halves_and_every_other_part_whole():
+    workflow = (ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+    assert "windows-latest, part: fast}" in workflow, "whole fast is excluded on Windows"
+    for part in ("fast1", "fast2"):
+        assert f'{{os: windows-latest, python: "3.12", part: {part}}}' in workflow
