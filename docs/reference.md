@@ -2136,7 +2136,16 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   it is keep, and its sentence says *it failed N runs the starting point
   finished*. A crash costs at most a lost pair the size of the best finished
   gain, so without this a program that crashes on a third of its runs could
-  read *use* at a chance of 0.99996. The chance is printed to two places and
+  read *use* at a chance of 0.99996. **No spread is no certainty**: when every
+  instance moved by exactly the same amount (to the last bits) the posterior is a
+  point and would read 1 or 0, so then `chance` and `chance_margin` are the exact
+  sign-flip chance a pick uses ([the level of a pick](#the-level-of-a-pick)):
+  1 − 2^−n when every instance gained, 2^−n when every one lost, 0.5 when none
+  moved. A *use* on such gains needs five instances (96.9 %); on four it is keep
+  (93.75 %). The summary then has `tied: true` and its sentence ends "(read by
+  the signs of its 4 cases: every case moved the same)" instead of "(reference
+  prior)"; its mean and intervals stay the instances' own. Goals in order of
+  importance (levels) keep the posterior. The chance is printed to two places and
   never on the far side of a threshold: a keep never prints 0.95 or 0.05. `worst` is the posterior's 5 % quantile,
   so a *use* never shows a loss as its worst case; `ci95` is its 95 % interval
   (for engineers), `range90` its 90 % interval (the 5 % and 95 % quantiles,

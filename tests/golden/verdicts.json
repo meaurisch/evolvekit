@@ -2378,7 +2378,7 @@
        0.0
       ],
       "chance": 0.5,
-      "chance_margin": 1.0,
+      "chance_margin": 0.9375,
       "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
       "worst": 0.0,
       "range90": [
@@ -2437,8 +2437,9 @@
        "candidate_failed_pairs": 0,
        "baseline_failed_pairs": 0
       },
+      "tied": true,
       "decision": "keep",
-      "verdict": "not proven: a chance of a gain of 0.50 (reference prior)"
+      "verdict": "not proven: a chance of a gain of 0.50 (read by the signs of its 4 cases: every case moved the same)"
      },
      "finished_only": {
       "n": 4,
@@ -2448,7 +2449,7 @@
        0.0
       ],
       "chance": 0.5,
-      "chance_margin": 1.0,
+      "chance_margin": 0.9375,
       "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
       "worst": 0.0,
       "range90": [
@@ -2503,8 +2504,9 @@
        },
        "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
       },
+      "tied": true,
       "decision": "keep",
-      "verdict": "not proven: a chance of a gain of 0.50 (reference prior)"
+      "verdict": "not proven: a chance of a gain of 0.50 (read by the signs of its 4 cases: every case moved the same)"
      },
      "failure_counted_as_log": 0.0,
      "failure_counted_as_pct": {
@@ -2524,7 +2526,7 @@
     }
    }
   },
-  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n**Every run gave exactly the baseline's result**, on every instance and seed: the candidate's change may not be exercised by these runs, so the interval below says nothing about it.\n\n**Mean improvement +0.000 %** (the paired mean, the posterior's), 95 % credible interval [+0.000, +0.000] over 4 instance(s); 0 better, 0 worse; chance of a gain 0.50, of losing more than 1 % 0.00 (for engineers: it does not decide); prior reference. **Not proven: a chance of a gain of 0.50 (reference prior).**\n\nFrequentist, for engineers: mean +0.000 %, 95 % CI [+0.000, +0.000], Wilcoxon signed-rank p = n/a.\n\n12 of 12 (instance, seed) pairs are in the comparison, 12 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of -0 %, a win of 0 %): only the candidate failed 0, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 0 run(s) failed.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100 | 100 | +0.000 % | 0 of 3 | \u2013 |\n| case-1 | 200 | 200 | +0.000 % | 0 of 3 | \u2013 |\n| case-2 | 300 | 300 | +0.000 % | 0 of 3 | \u2013 |\n| case-3 | 400 | 400 | +0.000 % | 0 of 3 | \u2013 |\n",
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n**Every run gave exactly the baseline's result**, on every instance and seed: the candidate's change may not be exercised by these runs, so the interval below says nothing about it.\n\n**Mean improvement +0.000 %** (the paired mean, the posterior's), 95 % credible interval [+0.000, +0.000] over 4 instance(s); 0 better, 0 worse; chance of a gain 0.50, of losing more than 1 % 0.06 (for engineers: it does not decide); prior reference. **Not proven: a chance of a gain of 0.50 (read by the signs of its 4 cases: every case moved the same).**\n\nFrequentist, for engineers: mean +0.000 %, 95 % CI [+0.000, +0.000], Wilcoxon signed-rank p = n/a.\n\n12 of 12 (instance, seed) pairs are in the comparison, 12 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of -0 %, a win of 0 %): only the candidate failed 0, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 0 run(s) failed.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100 | 100 | +0.000 % | 0 of 3 | \u2013 |\n| case-1 | 200 | 200 | +0.000 % | 0 of 3 | \u2013 |\n| case-2 | 300 | 300 | +0.000 % | 0 of 3 | \u2013 |\n| case-3 | 400 | 400 | +0.000 % | 0 of 3 | \u2013 |\n",
   "candidates": {
    "c": {
     "decision_of": "keep",
@@ -2656,7 +2658,7 @@
        0.0
       ],
       "chance": 0.5,
-      "chance_margin": 1.0,
+      "chance_margin": 0.9375,
       "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
       "worst": 0.0,
       "range90": [
@@ -2715,8 +2717,9 @@
        "candidate_failed_pairs": 0,
        "baseline_failed_pairs": 0
       },
+      "tied": true,
       "decision": "keep",
-      "verdict": "not proven: a chance of a gain of 0.50 (reference prior)"
+      "verdict": "not proven: a chance of a gain of 0.50 (read by the signs of its 4 cases: every case moved the same)"
      },
      "finished_only": {
       "n": 4,
@@ -2726,7 +2729,7 @@
        0.0
       ],
       "chance": 0.5,
-      "chance_margin": 1.0,
+      "chance_margin": 0.9375,
       "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
       "worst": 0.0,
       "range90": [
@@ -2781,8 +2784,9 @@
        },
        "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
       },
+      "tied": true,
       "decision": "keep",
-      "verdict": "not proven: a chance of a gain of 0.50 (reference prior)"
+      "verdict": "not proven: a chance of a gain of 0.50 (read by the signs of its 4 cases: every case moved the same)"
      },
      "failure_counted_as_log": 0.0,
      "failure_counted_as_pct": {
@@ -2802,7 +2806,7 @@
     }
    }
   },
-  "markdown": "# Confirmation `final`\n\nStage `full`, objective `rate` (maximize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n**Every run gave exactly the baseline's result**, on every instance and seed: the candidate's change may not be exercised by these runs, so the interval below says nothing about it.\n\n**Mean improvement +0.000 %** (the paired mean, the posterior's), 95 % credible interval [+0.000, +0.000] over 4 instance(s); 0 better, 0 worse; chance of a gain 0.50, of losing more than 1 % 0.00 (for engineers: it does not decide); prior reference. **Not proven: a chance of a gain of 0.50 (reference prior).**\n\nFrequentist, for engineers: mean +0.000 %, 95 % CI [+0.000, +0.000], Wilcoxon signed-rank p = n/a.\n\n12 of 12 (instance, seed) pairs are in the comparison, 12 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of -0 %, a win of 0 %): only the candidate failed 0, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 0 run(s) failed.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100 | 100 | +0.000 % | 0 of 3 | \u2013 |\n| case-1 | 200 | 200 | +0.000 % | 0 of 3 | \u2013 |\n| case-2 | 300 | 300 | +0.000 % | 0 of 3 | \u2013 |\n| case-3 | 400 | 400 | +0.000 % | 0 of 3 | \u2013 |\n",
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `rate` (maximize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n**Every run gave exactly the baseline's result**, on every instance and seed: the candidate's change may not be exercised by these runs, so the interval below says nothing about it.\n\n**Mean improvement +0.000 %** (the paired mean, the posterior's), 95 % credible interval [+0.000, +0.000] over 4 instance(s); 0 better, 0 worse; chance of a gain 0.50, of losing more than 1 % 0.06 (for engineers: it does not decide); prior reference. **Not proven: a chance of a gain of 0.50 (read by the signs of its 4 cases: every case moved the same).**\n\nFrequentist, for engineers: mean +0.000 %, 95 % CI [+0.000, +0.000], Wilcoxon signed-rank p = n/a.\n\n12 of 12 (instance, seed) pairs are in the comparison, 12 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of -0 %, a win of 0 %): only the candidate failed 0, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 0 run(s) failed.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100 | 100 | +0.000 % | 0 of 3 | \u2013 |\n| case-1 | 200 | 200 | +0.000 % | 0 of 3 | \u2013 |\n| case-2 | 300 | 300 | +0.000 % | 0 of 3 | \u2013 |\n| case-3 | 400 | 400 | +0.000 % | 0 of 3 | \u2013 |\n",
   "candidates": {
    "c": {
     "decision_of": "keep",
@@ -2823,6 +2827,578 @@
      "state": "same",
      "line": "No difference in any run: every run of this change gave exactly today's result, so the study may not exercise it: the setting may not reach the program.",
      "advice": "Keep today's settings (width 8) for now: nothing in these runs tells the change from today's."
+    }
+   }
+  }
+ },
+ "the same gain on every case, minimize": {
+  "comparison": {
+   "label": "final",
+   "objective": "cost",
+   "direction": "minimize",
+   "stage": "full",
+   "seeds": [
+    100,
+    101,
+    102
+   ],
+   "instances": [
+    "case-0",
+    "case-1",
+    "case-2",
+    "case-3"
+   ],
+   "baseline_id": "g000-c0001",
+   "candidates": [
+    "c"
+   ],
+   "prior": "reference",
+   "run_noise": null,
+   "looks": 1,
+   "levels": [],
+   "per_candidate": {
+    "c": {
+     "per_instance": [
+      {
+       "instance": "case-0",
+       "pairs": 3,
+       "baseline": 100.0,
+       "candidate": 80.0,
+       "log_gain": 0.2231435513142106,
+       "seed_var": 0.0,
+       "improvement_pct": 20.000000000000064,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-1",
+       "pairs": 3,
+       "baseline": 200.0,
+       "candidate": 160.0,
+       "log_gain": 0.2231435513142097,
+       "seed_var": 0.0,
+       "improvement_pct": 19.999999999999996,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-2",
+       "pairs": 3,
+       "baseline": 300.0,
+       "candidate": 240.0,
+       "log_gain": 0.2231435513142097,
+       "seed_var": 0.0,
+       "improvement_pct": 19.999999999999996,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-3",
+       "pairs": 3,
+       "baseline": 400.0,
+       "candidate": 320.0,
+       "log_gain": 0.2231435513142097,
+       "seed_var": 0.0,
+       "improvement_pct": 19.999999999999996,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      }
+     ],
+     "log_gains": [
+      0.2231435513142106,
+      0.2231435513142097,
+      0.2231435513142097,
+      0.2231435513142097
+     ],
+     "summary": {
+      "n": 4,
+      "mean": 20.000000000000018,
+      "ci95": [
+       19.99999999999996,
+       20.000000000000075
+      ],
+      "chance": 0.9375,
+      "chance_margin": 0.9375,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": 19.99999999999997,
+      "range90": [
+       19.99999999999997,
+       20.00000000000005
+      ],
+      "wins": 4,
+      "losses": 0,
+      "log": {
+       "mean": 0.22314355131420993,
+       "sd": 4.440892098500626e-16,
+       "ci95": [
+        0.22314355131420924,
+        0.22314355131421063
+       ],
+       "range90": [
+        0.2231435513142094,
+        0.22314355131421046
+       ],
+       "worst": 0.2231435513142094
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": 0.22314355131420993,
+       "scale": 2.220446049250313e-16,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": 20.000000000000018,
+       "ci95": [
+        19.99999999999996,
+        20.000000000000075
+       ],
+       "chance": 1.0,
+       "worst": 19.99999999999996,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 10.0,
+        "p": 0.125
+       },
+       "wins": 4,
+       "losses": 0,
+       "verdict": "better than the baseline: the 95 % interval lies above zero",
+       "log": {
+        "mean": 0.22314355131420993,
+        "sd": 4.440892098500626e-16,
+        "ci95": [
+         0.22314355131420924,
+         0.22314355131421063
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "failed": {
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0
+      },
+      "tied": true,
+      "decision": "keep",
+      "verdict": "not proven: a chance of a gain of 0.94 (read by the signs of its 4 cases: every case moved the same)"
+     },
+     "finished_only": {
+      "n": 4,
+      "mean": 20.000000000000018,
+      "ci95": [
+       19.99999999999996,
+       20.000000000000075
+      ],
+      "chance": 0.9375,
+      "chance_margin": 0.9375,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": 19.99999999999997,
+      "range90": [
+       19.99999999999997,
+       20.00000000000005
+      ],
+      "wins": 4,
+      "losses": 0,
+      "log": {
+       "mean": 0.22314355131420993,
+       "sd": 4.440892098500626e-16,
+       "ci95": [
+        0.22314355131420924,
+        0.22314355131421063
+       ],
+       "range90": [
+        0.2231435513142094,
+        0.22314355131421046
+       ],
+       "worst": 0.2231435513142094
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": 0.22314355131420993,
+       "scale": 2.220446049250313e-16,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": 20.000000000000018,
+       "ci95": [
+        19.99999999999996,
+        20.000000000000075
+       ],
+       "chance": 1.0,
+       "worst": 19.99999999999996,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 10.0,
+        "p": 0.125
+       },
+       "wins": 4,
+       "losses": 0,
+       "verdict": "better than the baseline: the 95 % interval lies above zero",
+       "log": {
+        "mean": 0.22314355131420993,
+        "sd": 4.440892098500626e-16,
+        "ci95": [
+         0.22314355131420924,
+         0.22314355131421063
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "tied": true,
+      "decision": "keep",
+      "verdict": "not proven: a chance of a gain of 0.94 (read by the signs of its 4 cases: every case moved the same)"
+     },
+     "failure_counted_as_log": 0.2231435513142106,
+     "failure_counted_as_pct": {
+      "loss": 25.00000000000011,
+      "win": 20.000000000000064
+     },
+     "pairs": 12,
+     "pairs_planned": 12,
+     "failed_runs": 0,
+     "finished_pairs": 12,
+     "candidate_failed_pairs": 0,
+     "baseline_failed_pairs": 0,
+     "both_failed_pairs": 0,
+     "nonpositive_pairs": 0,
+     "failed_pairs": 0,
+     "identical": false
+    }
+   }
+  },
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `cost` (minimize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n**Mean improvement +20.000 %** (the paired mean, the posterior's), 95 % credible interval [+20.000, +20.000] over 4 instance(s); 4 better, 0 worse; chance of a gain 0.94, of losing more than 1 % 0.06 (for engineers: it does not decide); prior reference. **Not proven: a chance of a gain of 0.94 (read by the signs of its 4 cases: every case moved the same).**\n\nFrequentist, for engineers: mean +20.000 %, 95 % CI [+20.000, +20.000], Wilcoxon signed-rank p = 0.1250.\n\n12 of 12 (instance, seed) pairs are in the comparison, 12 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of 25 %, a win of 20 %): only the candidate failed 0, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 0 run(s) failed.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100 | 80 | +20.000 % | 3 of 3 | \u2013 |\n| case-1 | 200 | 160 | +20.000 % | 3 of 3 | \u2013 |\n| case-2 | 300 | 240 | +20.000 % | 3 of 3 | \u2013 |\n| case-3 | 400 | 320 | +20.000 % | 3 of 3 | \u2013 |\n",
+  "candidates": {
+   "c": {
+    "decision_of": "keep",
+    "runs_can_help": false,
+    "words": {
+     "n": 4,
+     "seeds": 3,
+     "mean": 20.000000000000018,
+     "ci95": [
+      19.99999999999996,
+      20.000000000000075
+     ],
+     "range90": [
+      19.99999999999997,
+      20.00000000000005
+     ],
+     "decision": "keep",
+     "chance": 0.9375,
+     "chance_words": "about 94 %",
+     "worst_pct": 19.99999999999997,
+     "rule": "Use when the chance of a gain is at least 95 %.",
+     "posterior": true,
+     "failed_more": null,
+     "state": "unclear",
+     "line": "Not proven on 4 held-back cases: 20.0 % lower the total, a chance of about 94 % of a gain; at least 20.0 % better; its 90 % range is likely between 20.0 % and 20.0 % better.",
+     "advice": "Keep today's settings (width 8) for now: the gain is not proven."
+    }
+   }
+  }
+ },
+ "the same gain on every case, maximize": {
+  "comparison": {
+   "label": "final",
+   "objective": "rate",
+   "direction": "maximize",
+   "stage": "full",
+   "seeds": [
+    100,
+    101,
+    102
+   ],
+   "instances": [
+    "case-0",
+    "case-1",
+    "case-2",
+    "case-3"
+   ],
+   "baseline_id": "g000-c0001",
+   "candidates": [
+    "c"
+   ],
+   "prior": "reference",
+   "run_noise": null,
+   "looks": 1,
+   "levels": [],
+   "per_candidate": {
+    "c": {
+     "per_instance": [
+      {
+       "instance": "case-0",
+       "pairs": 3,
+       "baseline": 100.0,
+       "candidate": 125.0,
+       "log_gain": 0.2231435513142097,
+       "seed_var": 0.0,
+       "improvement_pct": 25.0,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-1",
+       "pairs": 3,
+       "baseline": 200.0,
+       "candidate": 250.0,
+       "log_gain": 0.2231435513142097,
+       "seed_var": 0.0,
+       "improvement_pct": 25.0,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-2",
+       "pairs": 3,
+       "baseline": 300.0,
+       "candidate": 375.0,
+       "log_gain": 0.2231435513142097,
+       "seed_var": 0.0,
+       "improvement_pct": 25.0,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      },
+      {
+       "instance": "case-3",
+       "pairs": 3,
+       "baseline": 400.0,
+       "candidate": 500.0,
+       "log_gain": 0.2231435513142097,
+       "seed_var": 0.0,
+       "improvement_pct": 25.0,
+       "pair_wins": 3,
+       "finished_pairs": 3,
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0,
+       "both_failed_pairs": 0,
+       "nonpositive_pairs": 0,
+       "failed_pairs": 0
+      }
+     ],
+     "log_gains": [
+      0.2231435513142097,
+      0.2231435513142097,
+      0.2231435513142097,
+      0.2231435513142097
+     ],
+     "summary": {
+      "n": 4,
+      "mean": 25.0,
+      "ci95": [
+       25.0,
+       25.0
+      ],
+      "chance": 0.9375,
+      "chance_margin": 0.9375,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": 25.0,
+      "range90": [
+       25.0,
+       25.0
+      ],
+      "wins": 4,
+      "losses": 0,
+      "log": {
+       "mean": 0.2231435513142097,
+       "sd": 0.0,
+       "ci95": [
+        0.2231435513142097,
+        0.2231435513142097
+       ],
+       "range90": [
+        0.2231435513142097,
+        0.2231435513142097
+       ],
+       "worst": 0.2231435513142097
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": 0.2231435513142097,
+       "scale": 0.0,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": 25.0,
+       "ci95": [
+        25.0,
+        25.0
+       ],
+       "chance": 1.0,
+       "worst": 25.0,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 10.0,
+        "p": 0.125
+       },
+       "wins": 4,
+       "losses": 0,
+       "verdict": "better than the baseline: the 95 % interval lies above zero",
+       "log": {
+        "mean": 0.2231435513142097,
+        "sd": 0.0,
+        "ci95": [
+         0.2231435513142097,
+         0.2231435513142097
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "failed": {
+       "candidate_failed_pairs": 0,
+       "baseline_failed_pairs": 0
+      },
+      "tied": true,
+      "decision": "keep",
+      "verdict": "not proven: a chance of a gain of 0.94 (read by the signs of its 4 cases: every case moved the same)"
+     },
+     "finished_only": {
+      "n": 4,
+      "mean": 25.0,
+      "ci95": [
+       25.0,
+       25.0
+      ],
+      "chance": 0.9375,
+      "chance_margin": 0.9375,
+      "chance_margin_label": "the chance of losing no more than 1 %, for engineers: it does not decide",
+      "worst": 25.0,
+      "range90": [
+       25.0,
+       25.0
+      ],
+      "wins": 4,
+      "losses": 0,
+      "log": {
+       "mean": 0.2231435513142097,
+       "sd": 0.0,
+       "ci95": [
+        0.2231435513142097,
+        0.2231435513142097
+       ],
+       "range90": [
+        0.2231435513142097,
+        0.2231435513142097
+       ],
+       "worst": 0.2231435513142097
+      },
+      "prior": "reference",
+      "posterior": {
+       "mu": 0.2231435513142097,
+       "scale": 0.0,
+       "df": 3
+      },
+      "frequentist": {
+       "n": 4,
+       "mean": 25.0,
+       "ci95": [
+        25.0,
+        25.0
+       ],
+       "chance": 1.0,
+       "worst": 25.0,
+       "wilcoxon": {
+        "n": 4,
+        "w_plus": 10.0,
+        "p": 0.125
+       },
+       "wins": 4,
+       "losses": 0,
+       "verdict": "better than the baseline: the 95 % interval lies above zero",
+       "log": {
+        "mean": 0.2231435513142097,
+        "sd": 0.0,
+        "ci95": [
+         0.2231435513142097,
+         0.2231435513142097
+        ]
+       },
+       "label": "frequentist 95 % confidence interval and Wilcoxon test, for engineers"
+      },
+      "tied": true,
+      "decision": "keep",
+      "verdict": "not proven: a chance of a gain of 0.94 (read by the signs of its 4 cases: every case moved the same)"
+     },
+     "failure_counted_as_log": 0.2231435513142097,
+     "failure_counted_as_pct": {
+      "loss": 19.999999999999996,
+      "win": 25.0
+     },
+     "pairs": 12,
+     "pairs_planned": 12,
+     "failed_runs": 0,
+     "finished_pairs": 12,
+     "candidate_failed_pairs": 0,
+     "baseline_failed_pairs": 0,
+     "both_failed_pairs": 0,
+     "nonpositive_pairs": 0,
+     "failed_pairs": 0,
+     "identical": false
+    }
+   }
+  },
+  "markdown": "# Confirmation `final`\n\nStage `full`, objective `rate` (maximize), seeds [100, 101, 102], 4 instance(s). Baseline: `g000-c0001`. Improvement is the log ratio of the baseline's and the candidate's value on the same instance and seed, averaged over the seeds of an instance, and shown in percent of the baseline; positive is better. The rule: Use when the chance of a gain is at least 95 %. The answer was read 1 time(s).\n\n## `c` against the baseline\n\n**Mean improvement +25.000 %** (the paired mean, the posterior's), 95 % credible interval [+25.000, +25.000] over 4 instance(s); 4 better, 0 worse; chance of a gain 0.94, of losing more than 1 % 0.06 (for engineers: it does not decide); prior reference. **Not proven: a chance of a gain of 0.94 (read by the signs of its 4 cases: every case moved the same).**\n\nFrequentist, for engineers: mean +25.000 %, 95 % CI [+25.000, +25.000], Wilcoxon signed-rank p = 0.1250.\n\n12 of 12 (instance, seed) pairs are in the comparison, 12 of them finished by both. A pair only one side finished counts against the side that failed, as large as the largest difference measured (a loss of 20 %, a win of 25 %): only the candidate failed 0, only the baseline 0; left out: both failed 0, a value of 0 or below 0. 0 run(s) failed.\n\n| instance | baseline | candidate | improvement | pairs won | dropped |\n|---|--:|--:|--:|--:|--:|\n| case-0 | 100 | 125 | +25.000 % | 3 of 3 | \u2013 |\n| case-1 | 200 | 250 | +25.000 % | 3 of 3 | \u2013 |\n| case-2 | 300 | 375 | +25.000 % | 3 of 3 | \u2013 |\n| case-3 | 400 | 500 | +25.000 % | 3 of 3 | \u2013 |\n",
+  "candidates": {
+   "c": {
+    "decision_of": "keep",
+    "runs_can_help": false,
+    "words": {
+     "n": 4,
+     "seeds": 3,
+     "mean": 25.0,
+     "ci95": [
+      25.0,
+      25.0
+     ],
+     "range90": [
+      25.0,
+      25.0
+     ],
+     "decision": "keep",
+     "chance": 0.9375,
+     "chance_words": "about 94 %",
+     "worst_pct": 25.0,
+     "rule": "Use when the chance of a gain is at least 95 %.",
+     "posterior": true,
+     "failed_more": null,
+     "state": "unclear",
+     "line": "Not proven on 4 held-back cases: 25.0 % higher the total, a chance of about 94 % of a gain; at least 25.0 % better; its 90 % range is likely between 25.0 % and 25.0 % better.",
+     "advice": "Keep today's settings (width 8) for now: the gain is not proven."
     }
    }
   }

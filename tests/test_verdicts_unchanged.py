@@ -48,6 +48,8 @@ ONE_MEASURE = {
     "single": {"gains": (0.030,)},
     "none": {"gains": GAIN, "c_fails": [(i, s) for i in range(4) for s in range(RUNS)]},
     "identical": {"gains": (0.0,) * 4, "noise": 0.0},
+    # Every case 25 % better, to the last bits: zero spread is read by the signs (question B), 93.75 %, keep.
+    "the same gain on every case": {"gains": (math.log(1.25),) * 4, "noise": 0.0},
     "failed more": {"gains": GAIN, "c_fails": [(i, 2) for i in range(4)]},
     "a value of 0": {"gains": GAIN, "zero": [(0, 0)]},
     "a pair both failed": {"gains": GAIN, "c_fails": [(1, 1)], "start_fails": [(1, 1)]},
