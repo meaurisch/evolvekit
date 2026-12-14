@@ -739,7 +739,7 @@ nothing itself:
 
 - **The curve's sentence** on top, *Each point is a combination no other beats
   on every measure. Moving along it trades one measure for another.*, and the
-  document's notes (how many combinations reached the full cases, whether the
+  document's notes (how many combinations were tried, measured on every case and are on the curve (one line), whether the
   noise was counted, how the search ended).
 - **One chart** of the points, a measure across and one up, each in % against
   the starting point, as the search found it (not checked). With three measures
@@ -1514,7 +1514,7 @@ nothing in it was checked on the held-back cases. Its keys keep the engine's nam
 | `points` | one entry per combination that was run, the starting point among them: `id`, `settings` (name to value), `round`, `values` (every measure the study and the harness declare, in its own units), `gain_pct` (against the starting point in percent, positive in the goal's direction; in the declared one for a measure that is not in the goal; `null` where a percentage says nothing), `noise_pct` (on the same scale: two equal combinations read further apart than this about 16 % of the time; `null` where nothing was estimated), `full_data`, `on_curve`, `beaten_by` (a combination of the curve that beats it, or `null`), `broke` (the limit it breaks, in words, or `null`) and `rank` (from 1; `null` when it is not ranked, and for every point of two or three measures without a balance). Without full data `values`, `gain_pct` and `noise_pct` are empty: those cases were others |
 | `suggested` | points of the curve worth a look, `{"id", "why"}`: "lowest …" or "best …" per measure, and "the bend". Nothing is chosen by it |
 | `picks` | `allowed` (3), `used`, the picks that count for the study's held-back cases (`n`, `run`, `id`, `roles`, `decision` -- `null` until its check is finished -- and `comparison`, its file relative to the study folder), and `left`; `null` when `picks.json` cannot be read |
-| `notes` | what a reader must know, in sentences: how many combinations reached the full cases and how many are on the curve, whether the noise was counted and for which measure of the goal it is not known, how many have a measure, which are compared per case, and which measure of the goal does not count broken rules; in `tradeoff.json` also that no point was checked (while none of the run was), how many rounds the search ran and how it ended, and how many combinations broke a limit |
+| `notes` | what a reader must know, in sentences: how many combinations were tried (the starting point among them), measured on every case and are on the curve, in one line, whether the noise was counted and for which measure of the goal it is not known, how many have a measure, which are compared per case, and which measure of the goal does not count broken rules; in `tradeoff.json` also that no point was checked (while none of the run was), how many rounds the search ran and how it ended, and how many combinations broke a limit |
 
 **`tradeoff`** (`GET /api/studies/<slug>/tradeoff?run=&goal=`, `jobs.tradeoff`)
 serves the trade-off document of a run (else the latest): `runs/<id>/tradeoff.json`,
