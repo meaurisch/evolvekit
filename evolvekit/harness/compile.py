@@ -37,6 +37,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import secrets
 import shutil
 import sys
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -52,7 +54,7 @@ from evolvekit.harness.study import Study, parse_within, resolve_kpi
 from evolvekit.space import Parameter, SpaceError
 
 __all__ = [
-    "compile_study", "write_run", "runner_input", "runner_kpi", "base_settings", "runner_settings", "study_operators",
+    "compile_study", "new_seed", "write_run", "runner_input", "runner_kpi", "base_settings", "runner_settings", "study_operators",
     "ai_cap_usd",
     "OPERATORS", "OPERATORS_TRADED", "SPREAD_COMBINATIONS_TRADED", "OPERATORS_WITH_AI", "OPERATORS_CODE", "OPERATORS_CODE_AGENT", "OPERATORS_NO_SEARCH",
     "SPREAD_COMBINATIONS", "spread_rounds", "ACT_PROVIDERS", "STUDY_RUN", "CONFIG", "UP", "GROUP_UP", "GROUPS",
@@ -300,6 +302,7 @@ def compile_study(
     bakeoff: bool = False,
     priors: dict[str, dict] | None = None,
     up: str = UP,
+    seed: int = 1,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """`(evolvekit.yaml as a dict, study-run.json as a dict)` for a run of
     `study` in `<root>/runs/<id>/`. `models` is the engine's `models` section
@@ -430,7 +433,7 @@ def compile_study(
             "operators": dict(operators),
             "children_per_generation": plan.children,
             "generations": plan.generations,
-            "seed": 1,
+            "seed": seed,
             "big_step_every": 0,
             "scratchpad_every": 0,
             "novelty": novelty,
@@ -577,6 +580,18 @@ def _pin(study: Study, source: Path, run_dir: Path) -> None:
     save_study(study, run_dir)
 
 
+def new_seed() -> int:
+    """A search seed for a new run: random, from the operating system, in 1 ... 2**31 - 1.
+    The environment variable `EVOLVEKIT_SEED` (a whole number of 1 or more) pins it instead,
+    for the test suite and for repeating a run's draw from outside."""
+    pinned = os.environ.get("EVOLVEKIT_SEED", "").strip()
+    if pinned:
+        if not pinned.isdigit() or int(pinned) < 1:
+            raise HarnessError(f"EVOLVEKIT_SEED: expected a whole number of 1 or more, got {pinned!r}")
+        return int(pinned)
+    return secrets.randbelow(2**31 - 1) + 1
+
+
 def write_run(
     study: Study,
     harness: Harness,
@@ -588,6 +603,7 @@ def write_run(
     bakeoff: bool = False,
     log: Callable[[str], None] | None = None,
     group: str | None = None,
+    seed: int | None = None,
 ) -> Path:
     """Compile `study` into `<root>/runs/<run_id>/` and return that directory.
     The run keeps a copy of `study.yaml` as it was when it started, so what
@@ -604,7 +620,12 @@ def write_run(
     With `group` (a per-group run, design §6.4), the folder is
     `<root>/runs/<run_id>/groups/<slug_of(group)>/`, every path is compiled
     four levels up (`GROUP_UP`), and its `study.yaml` is `study` itself, that
-    group's cases, not a copy of the study folder's."""
+    group's cases, not a copy of the study folder's.
+
+    `seed` is the search's. None draws a new one (`new_seed`), so two runs of
+    one study draw different combinations; it is written into `evolvekit.yaml`
+    (`search.seed`) and into `study-run.json` (`seed`), so a run can be repeated
+    exactly and a resumed or continued run keeps its own."""
     if study.code is not None:  # the bake-off writes runs without study_problems' search check
         repo = study.code.repo
         if not repo:
@@ -626,8 +647,10 @@ def write_run(
         except (HarnessError, OSError, ValueError) as exc:  # other studies that cannot be read: the run goes on without
             priors, not_applied = None, f"not applied: {exc}"
     up = UP if group is None else GROUP_UP
+    seed = new_seed() if seed is None else seed
     config, study_run = compile_study(study, harness, plan, root=root, models=models, bakeoff=bakeoff, priors=priors,
-                                      up=up)
+                                      up=up, seed=seed)
+    study_run["seed"] = seed
     if priors is not None:  # the priors the run applied, as `priors_for` gave them, for engineers
         compiled = config["problem"].get("parameters") or {}
         study_run["priors"] = {name: {key: prior.get(key) for key in PRIOR_KEYS}

@@ -402,3 +402,52 @@ def test_a_file_with_an_empty_pick_is_written_whole_and_never_names_pick_twice(t
     root, pinned, read, study = _pinned(tmp_path, harness, text + "pick:\n")
     assert read == study and read.pick == "levels"
     assert pinned.count("pick:") == 1 and pinned.startswith("study: 1\n"), "written whole, one pick"
+
+
+def _first_draws(run_dir, count=5):
+    """What the search's random stream gives first for the run in `run_dir`, as the driver seeds it."""
+    from evolvekit.search.driver import _random_stream
+
+    config = build_config(yaml.safe_load((run_dir / "evolvekit.yaml").read_text(encoding="utf-8")), base_dir=run_dir)
+    rng = _random_stream(config.search.seed, 0)
+    return config.search.seed, [rng.random() for _ in range(count)]
+
+
+def test_two_runs_of_one_study_get_different_seeds_and_first_draws(tmp_path, harness, monkeypatch):
+    monkeypatch.delenv("EVOLVEKIT_SEED")
+    root = _study_folder(tmp_path, EXAMPLE)
+    study = Study.parse(EXAMPLE)
+    first = write_run(study, harness, PLAN, root, "r1")
+    second = write_run(study, harness, PLAN, root, "r2")
+    one, draws_one = _first_draws(first)
+    two, draws_two = _first_draws(second)
+    assert one != two and draws_one != draws_two
+    for run_dir, seed in ((first, one), (second, two)):  # the run's own record says it
+        assert json.loads((run_dir / "study-run.json").read_text(encoding="utf-8"))["seed"] == seed
+
+
+def test_a_run_compiled_again_with_its_recorded_seed_draws_the_same(tmp_path, harness, monkeypatch):
+    monkeypatch.delenv("EVOLVEKIT_SEED")
+    root = _study_folder(tmp_path, EXAMPLE)
+    study = Study.parse(EXAMPLE)
+    seed, draws = _first_draws(write_run(study, harness, PLAN, root, "r1"))
+    again = write_run(study, harness, PLAN, root, "r2", seed=seed)
+    assert _first_draws(again) == (seed, draws)
+    assert (again / "evolvekit.yaml").read_text(encoding="utf-8") == (root / "runs" / "r1" / "evolvekit.yaml").read_text(encoding="utf-8")
+
+
+def test_compiling_with_seed_1_is_what_it_always_was(tmp_path, harness):
+    config, _ = _compile(tmp_path, harness)
+    assert config["search"]["seed"] == 1
+    assert _compile(tmp_path, harness, seed=1)[0] == config
+    assert _compile(tmp_path, harness, seed=7)[0]["search"]["seed"] == 7
+
+
+def test_the_environment_pins_the_seed_of_a_new_run(tmp_path, harness, monkeypatch):
+    from evolvekit.harness.compile import new_seed
+
+    monkeypatch.setenv("EVOLVEKIT_SEED", "42")
+    assert new_seed() == 42
+    monkeypatch.setenv("EVOLVEKIT_SEED", "zero")
+    with pytest.raises(HarnessError, match="EVOLVEKIT_SEED"):
+        new_seed()

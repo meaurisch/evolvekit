@@ -24,7 +24,7 @@ search starts no round that its time (`plan.search_s`) would not let finish, and
 while the study's hours last, as in a study on a real clock.
 
 Two things differ from a study as the app compiles it, both on purpose: `search.seed` is the study's seed instead of
-always 1 (else every study of the benchmark would draw the same combinations), and `early_stop=False` leaves out the
+the app's (a new random one per run; the benchmark needs the same draw every time it is repeated), and `early_stop=False` leaves out the
 round hook's "the search has settled" (the diagnostic arm: what the early stop costs or saves).
 """
 

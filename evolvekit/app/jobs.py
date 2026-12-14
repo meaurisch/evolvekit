@@ -2226,6 +2226,7 @@ def _results_at(root: Path, run: str, run_dir: Path, job: dict[str, Any], docume
     context = {
         "time_per_case_s": float(compiled.get("time_limit_s") or study.limits.time_per_case_s),
         "hours": float(plan.get("hours") or study.budget.hours),
+        "seed": compiled.get("seed"),
         "runs_per_case": study.limits.runs_per_case,
         "tried": facts["tried"],
         "started_at": started.astimezone().strftime("%Y-%m-%d %H:%M") if started else None,
