@@ -17,7 +17,7 @@ Both skills, `evolvekit-study` and `evolvekit-harness`, read this file: the word
 | round | one pass of the search over a group of combinations | generation |
 | final check | the best combination against the starting point on the held-back cases, paired | confirm |
 | point | a combination on a trade-off's curve | |
-| pick | a point of a trade-off chosen to be checked on the held-back cases, with a role per measure: must gain, or may lose up to an amount; at most three per study, and one cannot be undone | |
+| pick | a point of a trade-off chosen to be checked on the held-back cases, with a role per measure: must improve, or may worsen by up to an amount (or only shown); at most three per study, and one cannot be undone | |
 | runs per case | how many times each held-back case is solved in the final check | seed |
 
 `--json` documents and `study.yaml` keep the engine's key names (`kpis`, `seeds`, ...); sentences for people never do.
@@ -154,7 +154,8 @@ A study that trades measures writes it as `runs/<id>/tradeoff.json` when its sea
 | `schema`, `study` | 1, and the study's slug |
 | `goal` | `measures` (`kpi`, `says`, `direction`, `unit`, `compared`: `log` or `absolute`, `at_worst`), with `levels` or `balance` when the goal has them |
 | `start` | `id`, `values` of the starting point |
-| `points` | one per combination that was run: `id`, `settings`, `round`, `values`, `gain_pct` (against the starting point, positive in the goal's direction), `noise_pct`, `full_data`, `on_curve`, `beaten_by`, `broke` (the limit it breaks, in words), `rank` |
+| `points` | one per combination that was run: `id`, `settings`, `round`, `values`, `gain_pct` (against the starting point, positive in the goal's direction), `noise_pct`, `beats_start` (better than the starting point on every measure of the goal by more than its own `noise_pct`), `full_data`, `on_curve`, `beaten_by`, `broke` (the limit it breaks, in words), `rank` |
+| `better` | `ids` of the points with `beats_start`, `unknown`: the goal's measures without a noise estimate (no point is counted while one is); the app adds the sentence it says them in |
 | `suggested` | points of the curve worth a look: `id`, `why` |
 | `picks` | `allowed`, `used` (the study's picks: `n`, `run`, `id`, `roles`, `decision`, `comparison`), `left`; `null` when they cannot be read |
 | `notes` | what a reader must know, in sentences; quote them as they are |

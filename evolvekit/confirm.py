@@ -1846,7 +1846,10 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
     row, unit = judged[read_on], units[read_on]
     if row["chance"] is None:
         return f"{row['says']} could not be compared: fewer than two held-back cases have a result"
-    said = chance_pct(row["chance"], level=level, worse=worse)
+    must_gain = row["role"] == "must_gain"
+    # The chance is said of what it is a chance of, by the role of the measure it is read on.
+    said = (f"{chance_pct(row['chance'], level=level, worse=worse)} chance that it "
+            f"{'gains' if must_gain else 'loses no more than allowed'}")
     signs = bool(row.get("by_signs") or row.get("tied"))
     if signs and 0.0 < row["chance"] < 1.0 and row["chance"] != 0.5:  # not a line at minus infinity
         n = int(row.get("n_by_signs") or row["n"])
@@ -1856,15 +1859,15 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
         else:
             said += f", where {n} held-back cases can show at most {_ceiling(most, level=level, worse=worse)} by their signs"
     did = f": it {_by_their_signs(row, unit)}" if signs else ""
-    must_gain = row["role"] == "must_gain"
     if decision == "worse":
-        return (f"loses on {row['says']}{did} (chance of a gain {said})" if must_gain else
+        return (f"loses on {row['says']}{did} ({said})" if must_gain else
                 f"loses more than the {_allowed_words(row['allowed'], unit)} you allowed on {row['says']}{did} "
-                f"(chance that it loses no more: {said})")
+                f"({said})")
     if decision != "use":
-        return (f"a gain on {row['says']} is not shown{did} (chance {said})" if must_gain else
+        return (f"a gain on {row['says']} is not shown{did} ({said})" if must_gain else
                 f"a loss of more than {_allowed_words(row['allowed'], unit)} on {row['says']} is not ruled out{did} "
-                f"(chance that it loses no more: {said})")
+                f"({said})")
+    least = row["says"]  # the measure the answer is read on, before the loop below names each judged one
     parts = []
     for row, unit in sorted(zip(judged, units), key=lambda pair: pair[0]["role"] != "must_gain"):
         allowed = f"the {_allowed_words(row['allowed'], unit)} you allowed" if row["role"] != "must_gain" else ""
@@ -1883,7 +1886,7 @@ def _measures_verdict(judged: Sequence[Mapping[str, Any]], units: Sequence[str],
         else:
             parts.append(f"{row['says']} gains at least {bound:.1f} %")
     sentence = parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])}, and {parts[-1]}"
-    return f"{sentence} (chance {said})"
+    return f"{sentence} (least sure measure: {least}, {said})"
 
 
 def _level_summary(gains: Sequence[float], unit: str, direction: str, size: float = 1.0) -> dict[str, Any]:
@@ -2095,10 +2098,11 @@ def pick_rule_words(level: float) -> str:
 
 
 def pick_range_name(level: float) -> str:
-    """The name of a pick's range at its level: "99 % bounds". Its low end is what that chance supports (the
-    change is above it with that chance) and its high end the same from above, so the range sits beside a rule of
-    the same figure, not of 2 x level - 1, the central share between them."""
-    return f"{level_pct(level)} bounds"
+    """The name of a pick's range at its level: "99 % sure of each end", said after the range ("Likely between 2.1 %
+    worse and 6.0 % better (99 % sure of each end)"). Its low end is what that chance supports (the change is above
+    it with that chance) and its high end the same from above, so the range sits beside a rule of the same figure,
+    not of 2 x level - 1, the central share between them."""
+    return f"{level_pct(level)} sure of each end"
 
 
 PICK_CHANCE_IS = ("The chance is how sure the check is, from the held-back cases, that a judged measure gains, or "
@@ -2133,8 +2137,8 @@ def _measures_markdown(comparison: Comparison, result: dict[str, Any]) -> list[s
         def number(value: float | None) -> str:
             return "–" if value is None else f"{value:+.4g} {shown_in}".rstrip()
 
-        role = (f"may lose up to {_allowed_words(row['allowed'], own)}" if row["role"] == "may_lose"
-                else "must gain" if row["role"] == "must_gain" else "reported")
+        role = (f"may worsen by up to {_allowed_words(row['allowed'], own)}" if row["role"] == "may_lose"
+                else "must improve" if row["role"] == "must_gain" else "only shown")
         mean = "–" if row["baseline_mean"] is None else f"{row['baseline_mean']:.4g} {own}".rstrip()
         span = f"[{number(row['range90'][0])}, {number(row['range90'][1])}]" if row.get("range90") else "n/a"
         chance = ("–" if row["chance"] is None

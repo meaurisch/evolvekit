@@ -2,7 +2,7 @@
    It draws the served trade-off document (GET …/tradeoff, `S.st.tradeoff`; while the route answers 404 or 409
    `{error, status}`, whose sentence is all the tab says): the curve's sentence and the document's notes, one chart
    (`EK.tradeoffChart`), the table of the points on the curve, those off it on request, and the points without
-   full-case data apart. It computes no gain, curve, suggestion or decision: it scales the served numbers, sorts the
+   full-case data apart. It computes no gain, curve, suggestion or decision (the sentence of the points better than today is the server's): it scales the served numbers, sorts the
    rows and says the served percentages. A point is picked from its row, its card or its dot ("Pick this point", only
    where the server's `can_pick` is true): a panel under the table says the pick's plan (GET …/pick, its words as the
    server says them), takes a role per measure, and launches the check (POST …/pick); a refusal is said in the server's
@@ -111,6 +111,7 @@
   /** What else is said of a point: why it is suggested; off the curve, the limit it breaks or what beats it. */
   function noteOf(d, p, suggested) {
     var said = (suggested[p.id] || []).slice();
+    if (p.beats_start && (d.better || {}).row) said.push(d.better.row);
     if (p.full_data && !p.on_curve) {
       var by = p.beaten_by != null ? pointOf(d, p.beaten_by) || { id: p.beaten_by } : null;
       said.push(p.broke ? String(p.broke) : by ? "beaten by " + (by.id === startOf(d) ? "the starting point" : "combination " + nameOf(d, by)) : "off the curve");
@@ -135,10 +136,15 @@
       return html`<option${EK.attrs({ value: o.goal, selected: o.goal === chosen })}>${o.says || o.goal}</option>`;
     })}</select></label>`;
   }
+  /** The document's note on how the curve is drawn (`tradeoff.CURVE_NOTE`): behind an (i), not in the list. */
+  var CURVE_NOTE = /^A combination is left off the curve only when /;
   function head(d) {
-    var notes = (d.notes || []).filter(Boolean);
+    var all = (d.notes || []).filter(Boolean), notes = all.filter(function (n) { return !CURVE_NOTE.test(n); });
+    var curve = all.filter(function (n) { return CURVE_NOTE.test(n); })[0];
     return html`<p class="type-body tc-sentence">${SENTENCE}</p>
+      ${(d.better || {}).says ? html`<p class="type-body tc-better">${d.better.says}</p>` : ""}
       ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
+      ${curve ? html`<p class="type-small ink-2 tc-how">How the curve is drawn ${S.openNote("curve-drawn", "How the curve is drawn", curve)}</p>` : ""}
       ${(d.served || {}).searching ? EK.notice("info", SEARCHING) : ""}
       ${goalChoice(d)}
       ${(d.served || {}).goal && d.why_not ? html`<p class="type-small ink-2 tc-why">${d.why_not}</p>` : ""}`;
@@ -262,7 +268,7 @@
 
   // ------------------------------------------------------------------ picking a point
   /** The roles a person gives a measure, as the plan's `roles` name them. */
-  var ROLES = [["must_gain", "must gain"], ["may_lose", "may lose up to"], ["report", "only shown"]];
+  var ROLES = [["must_gain", "must improve"], ["may_lose", "may worsen by up to"], ["report", "only shown"]];
   /** The pick being asked for on the tab: `{id, run, plan, roles: {kpi: {role, text}}, error}`; null when none is. */
   function asking() { return S.st.tradeoffPick || null; }
   /** What a role of the plan may lose, as a person types it: "3 %" of the starting point's value, else a number in the
@@ -310,7 +316,7 @@
         return html`<option${EK.attrs({ value: o[0], selected: r.role === o[0] })}>${o[1]}</option>`;
       })}</select>`;
       var lose = r.role === "may_lose" ? html`<input type="text" class="input tc-lose"${EK.attrs({ id: "tc-lose-" + m.kpi, "data-input": "tradeoff-lose", "data-arg": m.kpi,
-        value: r.text || "", placeholder: "3 %", disabled: fixed, autocomplete: "off", "aria-label": "How much " + says + " may lose" })}>${
+        value: r.text || "", placeholder: "3 %", disabled: fixed, autocomplete: "off", "aria-label": "How much " + says + " may worsen by" })}>${
         m.unit && m.unit !== "%" ? html`<span class="type-small ink-2">% or ${m.unit}</span>` : ""}` : "";
       return html`<li class="tc-role"><span class="tc-role-name">${EK.capital(says)} <span class="type-small ink-2"><span class="num">${EK.gainWords(gainOf(plan, m.kpi))}</span> in the search</span></span>
         <span class="tc-role-ask">${choose}${lose}</span></li>`;
@@ -325,7 +331,7 @@
       ${fixed ? html`<p class="type-small">Its check was not finished: it goes on with the roles it started with.</p>` : ""}
       <ul class="tc-roles">${lines}</ul>
       ${only ? html`<p class="type-small ink-2">${only}</p>` : ""}
-      ${fixed ? "" : html`<p class="type-small ink-2">A measure may lose a share of the starting point’s value (“3 %”) or an amount in its own units (“0.5”).</p>`}
+      ${fixed ? "" : html`<p class="type-small ink-2">A measure may worsen by a share of the starting point’s value (“3 %”) or an amount in its own units (“0.5”).</p>`}
       ${notes.length ? html`<ul class="tc-notes type-small ink-2">${notes.map(function (n) { return html`<li>${n}</li>`; })}</ul>` : ""}
       ${error}<div class="actions">${check}${close}</div></section>`;
   }

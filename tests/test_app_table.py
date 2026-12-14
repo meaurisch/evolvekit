@@ -570,8 +570,8 @@ def test_picks_are_two_at_most_never_the_starting_point_and_survive_the_filter()
       S.st.view = "run"; var run = String(S.pickedHtml());
       process.stdout.write(JSON.stringify({gone: gone, both: both, bar: bar, same: filtered === bar, ticked: (rows.match(/is-picked/g) || []).length, one: one, run: run}));""")
     assert out["gone"] == [None, None, None, None, "g000-c0001"] and out["both"] == ["g000-c0002", "g000-c0004"], "the older one goes"
-    assert _plain(out["bar"]) == "2 picked: 2 and 4 Clear Compare the two" and out["same"] and out["ticked"] == 1, "one of them is not in the filter, and is picked all the same"
-    assert _plain(out["one"]) == "1 picked: 2 Clear" and out["run"] == ""
+    assert _plain(out["bar"]) == "2 selected: 2 and 4 Clear Compare the two" and out["same"] and out["ticked"] == 1, "one of them is not in the filter, and is picked all the same"
+    assert _plain(out["one"]) == "1 selected: 2 Clear" and out["run"] == ""
 
 
 def test_a_number_that_is_not_in_the_run_says_so():
@@ -806,7 +806,7 @@ def test_a_card_says_its_number_state_goal_round_measures_changes_and_reason():
     out = _cards(doc, DRAWN)
     best = _parts(_card(out, 2))
     assert 'href="#/study/t?run=r1&amp;view=combinations&amp;n=2"' in best["top"] and _plain(best["top"]) == "2 Full look"
-    assert 'aria-label="Pick 2"' in best["top"] and "c-pick" in best["top"]
+    assert 'aria-label="Select 2"' in best["top"] and "c-pick" in best["top"]
     assert "goal-bar" in best["goal"] and _plain(best["goal"]) == "9.5 % lower"
     assert _plain(best["line"]) == "Round 1 · time 39.9 s"
     assert _changes(_card(out, 2)) == ["Size 40 → 1,200", "Mode fast → slow", "Keep off → on"], "in the study's order, today's value first"
@@ -871,12 +871,12 @@ def test_picked_cards_are_on_top_whatever_the_filter_and_the_tray_names_them():
     assert _order(out["full"]) == [7, 3, 2, 8, 12, 1, 11, 9], "one is not a full look, and stays on top all the same"
     assert _order(out["failed"]) == [7, 3, 10] and _order(out["nothing"]) == [7, 3] and "Nothing matches" in out["nothing"]
     body = out["all"][out["all"].index('id="combo-rows"'):]
-    assert body.index(">Picked<") < body.index("c0007") < body.index("c0003") < body.index("Picked stay on top · then by cost") < body.index("c0002")
-    assert "Picked stay on top" not in out["nothing"] and "Picked stay on top" not in out["none"]
+    assert body.index(">Selected<") < body.index("c0007") < body.index("c0003") < body.index("Selected stay on top · then by cost") < body.index("c0002")
+    assert "Selected stay on top" not in out["nothing"] and "Selected stay on top" not in out["none"]
     assert "12 combinations shown" in _plain(out["all"]) and "7 combinations shown" in _plain(out["full"]), "the rows the filter leaves"
     tray = re.search(r'<div class="tray".*?</div>', out["all"], re.S)[0]
-    assert _plain(tray) == "2 picked · 7, 3 Clear Compare" and 'data-act="unpick-all"' in tray and 'role="region" aria-label="Picked combinations"' in tray
-    assert "1 picked · 3 Clear" in _plain(out["one"]) and 'class="tray"' not in out["none"] and "picked-bar" not in out["all"]
+    assert _plain(tray) == "2 selected · 7, 3 Clear Compare" and 'data-act="unpick-all"' in tray and 'role="region" aria-label="Selected combinations"' in tray
+    assert "1 selected · 3 Clear" in _plain(out["one"]) and 'class="tray"' not in out["none"] and "picked-bar" not in out["all"]
     assert _card(out["all"], 7).count("is-picked") == 1 and " checked" in _card(out["all"], 7) and " checked" not in _card(out["all"], 2)
     on_cases = _cards(document(), "S.pick('g000-c0002'); S.st.view = 'cases'; process.stdout.write(JSON.stringify(String(S.pickedHtml())));")
     assert 'class="tray"' in on_cases, "on the other tabs too"
@@ -1014,7 +1014,7 @@ def test_a_tick_on_a_phone_takes_no_one_to_the_top():
       window.scrollBy = function () { followed += 1; };
       S.combinationActs().tick({checked: true, getAttribute: function () { return "g000-c0007"; }, getBoundingClientRect: function () { followed += 1; return {top: 0}; }});
       process.stdout.write(JSON.stringify([drew, followed, S.picks(), said.textContent]));""")
-    assert out == [1, 0, ["g000-c0007"], "7 is picked, on top of the list"]
+    assert out == [1, 0, ["g000-c0007"], "7 is selected, on top of the list"]
 
 
 def test_turning_the_phone_keeps_what_was_chosen_typed_and_open():
@@ -1434,9 +1434,9 @@ def test_compare_with_another_asks_for_a_number_and_picks_the_two():
       S.comboDrawer(id(1)); opened.acts.compare(); opened.acts["compare-cancel"](); seen.push(/Compare with another/.test(all()), els["compare-ask"].focused);
       process.stdout.write(JSON.stringify(seen));""")
     assert out[:3] == [True, True, True]
-    assert out[3:8] == ["Type a number.", "Type a number.", "No combination 900 in this run", "That is this one. Type another number.", "The starting point cannot be picked."]
+    assert out[3:8] == ["Type a number.", "Type a number.", "No combination 900 in this run", "That is this one. Type another number.", "The starting point cannot be selected."]
     assert out[8] == ["g000-c0007", "g000-c0008"] and out[9] == ["g000-c0001", "g000-c0012"], "the two, and no other"
-    assert out[10] == [["g000-c0001", "g000-c0012"], "drawn", "1 and 12 are picked"] and out[11:] == [True, True], "and side by side at once"
+    assert out[10] == [["g000-c0001", "g000-c0012"], "drawn", "1 and 12 are selected"] and out[11:] == [True, True], "and side by side at once"
 
 
 def test_its_settings_file_is_offered_where_the_run_has_one_and_it_has_values():
@@ -1526,7 +1526,7 @@ def test_the_picked_bar_and_the_tray_compare_two_and_not_one():
       var asked = []; S.pairDrawer = function (a, b) { asked.push(a, b); return Promise.resolve(); };
       var answer = S.combinationActs()["compare-two"]({});
       process.stdout.write(JSON.stringify([one, two, asked, answer === undefined]));""")
-    assert [_plain(x) for x in out[1]] == ["2 picked: 2 and 7 Clear Compare the two", "2 picked · 2, 7 Clear Compare"]
+    assert [_plain(x) for x in out[1]] == ["2 selected: 2 and 7 Clear Compare the two", "2 selected · 2, 7 Clear Compare"]
     assert all('data-act="compare-two"' in x and "btn-primary" in x for x in out[1]) and not any("ompare" in x for x in out[0])
     assert out[2] == ["g000-c0002", "g000-c0007"] and out[3] is True, "no promise: its button keeps the focus"
 
@@ -1897,7 +1897,7 @@ def test_compare_with_another_opens_the_two_at_once_and_closing_goes_back_to_the
       pair(1, 12); var kept = JSON.stringify([S.st.table, S.st.picks]);
       EK.closeDrawer();
       process.stdout.write(JSON.stringify([two, one, opened, kept === JSON.stringify([S.st.table, S.st.picks]), S.st.drawer, views]));""")
-    assert out[0] == ["Side by side", True, ["g000-c0001", "g000-c0012"], 1, "1 and 12 are picked", None]
+    assert out[0] == ["Side by side", True, ["g000-c0001", "g000-c0012"], 1, "1 and 12 are selected", None]
     assert out[1] == "Combination 12 · round 3" and out[2] is None and out[3] is True and out[4] is None and out[5] == [], "the tab stays what it was"
 
 

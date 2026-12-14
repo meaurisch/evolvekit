@@ -185,7 +185,7 @@
       <div class="cases-wrap"><table class="changed-table"><thead><tr><th>Combination</th><th>What it changed</th><th><span class="sr-only">Details</span></th></tr></thead><tbody>
       ${shown.map(function (c) {
         var picked = S.picks().indexOf(c.id) >= 0, state = c.failed ? " · did not finish" : c.excluded ? " · left out" : c.running ? " · running" : "";
-        var mark = [c.id === bestId ? (done ? "the one the final check checked" : "best so far, not checked") : "", picked ? "picked" : ""].filter(Boolean).join(" · ");
+        var mark = [c.id === bestId ? (done ? "the one the final check checked" : "best so far, not checked") : "", picked ? "selected" : ""].filter(Boolean).join(" · ");
         return html`<tr${EK.raw(picked ? ' class="is-picked"' : "")}><td>No. ${c.n} · round ${c.round}${state}${mark ? html`<br><span class="ink-2">${mark}</span>` : ""}</td>
           <td>${diffWords(c.diff_stat)}</td><td>${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: c.id, label: "Details of combination " + c.n })}</td></tr>`;
       })}</tbody></table></div>
@@ -215,12 +215,12 @@
         var old = document.getElementById("hover-card");
         if (old) old.remove();
         var picked = S.picks().indexOf(p.id) >= 0, own = !!group.card;
-        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(own ? group.card(p) : cardLines(p), { hint: pinned ? "" : own ? group.hint || "" : "Click to pick or open it", close: !!pinned })));
+        host.insertAdjacentHTML("beforeend", String(EK.hoverCard(own ? group.card(p) : cardLines(p), { hint: pinned ? "" : own ? group.hint || "" : "Click to select or open it", close: !!pinned })));
         var card = document.getElementById("hover-card");
         card.style.left = left + "px"; card.style.top = top + "px";
         if (pinned) {
           card.classList.add("is-pinned");
-          card.insertAdjacentHTML("beforeend", String(own ? group.actions ? group.actions(p) : "" : html`<span class="actions">${EK.button(picked ? "Unpick" : "Pick it", { kind: "secondary", size: "s", act: picked ? "unpick" : "pick", arg: p.id })}
+          card.insertAdjacentHTML("beforeend", String(own ? group.actions ? group.actions(p) : "" : html`<span class="actions">${EK.button(picked ? "Deselect" : "Select it", { kind: "secondary", size: "s", act: picked ? "unpick" : "pick", arg: p.id })}
             ${EK.button("Details", { kind: "quiet", size: "s", act: "details", arg: p.id })}</span>`));
         }
         svg.setAttribute("aria-describedby", "hover-card");

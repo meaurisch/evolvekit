@@ -52,7 +52,7 @@
   function trades() { return !!(S.goalOf() || {}).tradeoff; }
   function tradeHead() { return "A trade-off between " + ((S.goalOf() || {}).says || "its measures"); }
   /** What the strip says under the range of a final check: a pick's own caption (`EK.pickCaption`), else the range's. */
-  function toldOf(f, o) { return EK.isPick(f) ? EK.pickCaption(f) : f.tied && f.signs ? EK.tiedCaption(f) : o ? EK.rangeCaption(o) : ""; }
+  function toldOf(f, o) { return EK.isPick(f) ? EK.pickCaption(f, (S.st.results || {}).measure) : f.tied && f.signs ? EK.tiedCaption(f) : o ? EK.rangeCaption(o) : ""; }
   /** What a stopped run per kind of case says under its strip: it starts again (D37). */
   var PER_GROUP_STOPPED = "A run per kind of case cannot carry on yet: start the study again.";
   /** The phases in which a code study's strip offers "Compare branches": no run is live (of a finished one, What next offers it). */
@@ -153,7 +153,7 @@
       // The search stopped before its first round (persona p5, J1): why, in plain words, and Continue first.
       Object.assign(x, { mark: "none", kickerTone: "warning", kicker: ["The search did not run", ranUsed()].filter(Boolean).join(" · "),
         head: verdictHead(f), sub: verdictSub(f), ran: "No round ran · no final check",
-        acts: S.continueActs("Continue for " + EK.hours(S.continueHours()) + " more").map(function (a, i) { return i === 0 ? Object.assign({}, a, { kind: "primary" }) : a; }).concat(report) });
+        acts: S.continueActs("Search " + EK.hours(S.continueHours()) + " more").map(function (a, i) { return i === 0 ? Object.assign({}, a, { kind: "primary" }) : a; }).concat(report) });
     } else if (d === "skipped") {
       Object.assign(x, { mark: "none", kickerTone: "", kicker: ["Search done", ranUsed()].filter(Boolean).join(" · "),
         head: verdictHead(f), sub: verdictSub(f), ran: [(s.ran || {}).line || roundsRan(), "no final check"].filter(Boolean).join(" · "),
@@ -433,7 +433,10 @@
     var measure = measureOf(), width = phone ? Math.max(260, window.innerWidth - 64) : window.innerWidth < 1100 ? 440 : Math.min(440, (Math.min(1280, window.innerWidth) - 164) / 2.45);
     var band = EK.rangeBand(x.range, { direction: measure.direction, says: measure.says, width: width, onAccent: acc }), name = (x.range || [])[3];
     if (!band && !x.under) return "";
-    var label = x.label || (name ? name + (phone ? "" : ", held-back cases") : "Held-back cases");
+    // A pick's range is named by how sure each end is: "Likely range, held-back cases (99 % sure of each end)".
+    var sure = / sure of each end$/.test(name || "");
+    var label = x.label || (sure ? "Likely range" + (phone ? "" : ", held-back cases") + " (" + name + ")"
+      : name ? name + (phone ? "" : ", held-back cases") : "Held-back cases");
     return html`<div class="strip-range">${band ? html`<span class="type-label">${label}</span>${band}` : ""}${x.under ? html`<span class="type-small">${x.under}</span>` : ""}</div>`;
   }
   /** How a run that is over ran: its timeline, finished, and one line of facts (`ran.line`). Not of a run per kind of

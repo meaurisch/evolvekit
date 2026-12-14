@@ -41,13 +41,13 @@
     return Object.assign({ key: key, group: "fixed", name: name, label: label, today: null, unit: "", align: "left", help: "", frozen: false, hide: false, sort: true }, extra);
   }
 
-  /** Every column of the table in the spec's order: Pick, No., State, Why it stopped, the goal, the other measures,
+  /** Every column of the table in the spec's order: Compare (key `pick`), No., State, Why it stopped, the goal, the other measures,
       the settings in the study's order (a code study: one Change column), Round, and last, off until asked for, Proposed
       by AI (only when some row says `by` is "ai"). `opts.code`: it is a code study, though no row has its change yet. `today` is the starting point's value (raw). */
   function columns(doc, opts) {
     var start = (doc.start || {}), measures = start.measures || {}, cols = [];
     var goal = goalOf(doc);
-    cols.push(fixed("pick", "pick", "Pick", { align: "center", frozen: true, sort: false }));
+    cols.push(fixed("pick", "pick", "Compare", { align: "center", frozen: true, sort: false }));
     cols.push(fixed("n", "n", "No.", { align: "right", frozen: true }));
     cols.push(fixed("state", "state", "State", { frozen: true }));
     cols.push(fixed("why", "why", "Why it stopped"));
@@ -751,8 +751,8 @@
       tick: function (el) {
         var id = arg(el), gone = null;
         if (el.checked) gone = pick(id); else unpick(id);
-        if (gone) EK.toast("done", "Two at most: " + numberOf(gone) + " is not picked any more");
-        if (EK.isPhone()) sayTable(numberOf(id) + (el.checked ? " is picked, on top of the list" : " is not picked any more"));
+        if (gone) EK.toast("done", "Two at most: " + numberOf(gone) + " is not selected any more");
+        if (EK.isPhone()) sayTable(numberOf(id) + (el.checked ? " is selected, on top of the list" : " is not selected any more"));
         inPlace(el, '#combo-rows input[data-arg="' + id + '"]');
       },
       /** No promise: its button keeps the focus, which the drawer gives back. */

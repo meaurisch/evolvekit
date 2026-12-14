@@ -18,8 +18,20 @@ the best possible curve (`reference`). The mark:
     false both  how many points of the curve are said to beat today's values on both measures and truly do not
 
 evolvekit's side is a real study of two measures (`study.py`'s engine, the automatic plan, the search with the
-round hook of a study that trades), and its curve is `tradeoff.json`'s. Not covered: picking a point and checking
-it on the held-back cases (the final check of a trade-off starts from a pick somebody makes).
+round hook of a study that trades), and its curve is `tradeoff.json`'s.
+
+evolvekit's study then goes on to its answer, as a study whose `pick` is `bend` does: the search picks the bend of
+its curve by itself, with the roles the app fills in (`picks.first_pick`), and the engine's final check reads that
+pick on the held-back cases (`execute._final_check`, the check's runs on the study's clock as in `study.run_study`).
+What is marked of it (`pick_marks`):
+
+    right       the pick's roles hold for its true gains: each measure that must gain truly gains, each that may
+                lose truly loses no more than it may. "use" is then the right answer, "keep" a miss
+    decision    the check's answer: `use`, `keep`, `worse`; None when nothing was checked (`pick_skipped` says why)
+    wrong use   "use" for a pick whose roles do not truly hold
+    checked     the gain the check measured on each measure, in percent, beside the claim and the truth
+
+`evolvekit-before` and the other methods stop at their curve: the pick and its check are evolvekit's as it is today.
 """
 
 from __future__ import annotations
@@ -33,6 +45,7 @@ import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -269,21 +282,27 @@ BEFORE: dict[str, Any] = {"spread": 0, "search": {"operators": {"param_local": 0
 
 
 def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: int | None = None,
-                    shape: tuple[int, int] | None = None, search: dict[str, Any] | None = None) -> dict[str, Any]:
+                    shape: tuple[int, int] | None = None, search: dict[str, Any] | None = None,
+                    pick: bool = False) -> dict[str, Any]:
     """A real study of two measures on `world`; its curve is `tradeoff.json`'s. For trials: `spread` rounds at the
     start in place of the compiled ones (0: none), `shape` (rounds, combinations a round) in place of the plan's,
-    `search` keys over the compiled ones."""
+    `search` keys over the compiled ones. With `pick`, the study's `pick` is `bend` and it goes on to its final
+    check: the search picks the bend and the engine checks it on the held-back cases (`pick` in what is returned,
+    `_pick_of`). The pick changes no combination the search tries: `pick` changes the plan's words only."""
     from evolvekit.config import load_config
     from evolvekit.harness import execute
     from evolvekit.harness.compile import CONFIG, write_run
     from evolvekit.harness.manifest import load_harness
-    from evolvekit.harness.study import require_valid
+    from evolvekit.harness.study import Study, require_valid, save_study
     from evolvekit.search.driver import Driver
 
     from . import study as bench
 
     problem = world.problem
     study = bench.write_study(world, hours, folder)  # type: ignore[arg-type]
+    if pick:
+        study = Study.parse({**study.to_yaml(), "pick": "bend"})
+        save_study(study, folder)
     harness = load_harness(folder / "harness")
     require_valid(study, harness, root=folder)
     plan = bench.plan_of(problem, hours)  # type: ignore[arg-type]
@@ -310,6 +329,13 @@ def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: int | N
         if summary.aborted:
             raise RuntimeError(f"the search of {study.name} failed: {summary.stop_reason}")
         written = execute.write_tradeoff(folder, run_dir, study, harness)
+        if pick:
+            # As `study.run_study`: the check's first look is paid for by the plan; it may add runs with the hours
+            # the search left unused, on the benchmark's clock.
+            job.update(search=execute._searched(job, summary, summary.generations))
+            spent_s = world.runs.get("search", 0) * plan.run_s + plan.final_check_s
+            job.state.update(started_at=(datetime.now(timezone.utc) - timedelta(seconds=spent_s)).isoformat())
+            execute._final_check(study, plan, config, run_dir, job, said.append, tradeoff=written)
     document = json.loads(written.read_text(encoding="utf-8")) if written else {"points": [], "suggested": []}
     curve = [{"settings": point["settings"], "claimed": tuple(point["gain_pct"][m] for m in problem.measures),
               "noise": tuple(point["noise_pct"].get(m) or 0.0 for m in problem.measures)}
@@ -318,7 +344,60 @@ def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: int | N
     bend_point = next((p for p in document["points"] if p["id"] == bend), None)
     return {"curve": curve, "runs": world.runs.get("search", 0), "rounds": summary.generations,
             "stop": summary.stop_reason, "combinations": len(document["points"]),
-            "bend": problem.true_gains(bend_point["settings"]) if bend_point else None}
+            "bend": problem.true_gains(bend_point["settings"]) if bend_point else None,
+            **({"pick": _pick_of(problem, folder, run_dir, job.state.get("final") or {}, document,
+                                 world.runs.get("check", 0))} if pick else {})}
+
+
+def _pick_of(problem: TwoGoal, folder: Path, run_dir: Path, final: dict[str, Any], document: dict[str, Any],
+             check_runs: int) -> dict[str, Any]:
+    """What the study's own pick was and what its final check answered (`final`, `job.json`'s), by measure: its
+    role (`must_gain`, or `may_lose` with the share of today's value it may lose), the gain the search claimed, the
+    gain the check measured on the held-back cases, all in percent. Nothing but why when nothing was checked."""
+    if not final.get("pick"):
+        return {"skipped": final.get("skipped") or "nothing was checked", "decision": final.get("decision"),
+                "check_runs": check_runs}
+    entry = next(e for e in json.loads((folder / "picks.json").read_text(encoding="utf-8"))["entries"]
+                 if e["n"] == final["pick"])
+    comparison = json.loads((run_dir / final["comparison"]).read_text(encoding="utf-8"))
+    (result,) = comparison["per_candidate"].values()
+    checked = {m["kpi"]: m["mean_difference"] for m in result["measures"]["measures"]}
+    point = next(p for p in document["points"] if p["id"] == entry["id"])
+    roles = {}
+    for m in problem.measures:
+        role = entry["roles"][m]
+        if role["role"] == "may_lose" and not role["relative"]:
+            raise RuntimeError(f"{m} may lose an amount in its own units; the benchmark's measures are in percent")
+        roles[m] = (role["role"], role["value"])
+    return {"id": entry["id"], "settings": entry["settings"], "decision": final["decision"], "roles": roles,
+            "claimed": {m: point["gain_pct"][m] for m in problem.measures}, "checked": checked,
+            "check_runs": check_runs, "seeds": final.get("seeds")}
+
+
+def right(problem: TwoGoal, settings: Settings, roles: dict[str, tuple[str, float | None]]) -> bool:
+    """Whether a pick's roles hold for its true gains: each measure that must gain truly gains, each that may lose
+    truly loses no more than its share of today's value (`value`: 0.02 is 2 %). Then "use" is the right answer."""
+    true = dict(zip(problem.measures, problem.true_gains(settings)))
+    for m, (role, value) in roles.items():
+        if role == "must_gain" and not true[m] > 0:
+            return False
+        if role == "may_lose" and true[m] < -100.0 * float(value or 0.0):
+            return False
+    return True
+
+
+def pick_marks(problem: TwoGoal, pick: dict[str, Any]) -> dict[str, Any]:
+    """A record's fields for the study's own pick (`_pick_of`): flat, so that `write_records` rounds them."""
+    if "skipped" in pick:
+        return {"pick_decision": pick["decision"], "pick_skipped": pick["skipped"], "check_runs": pick["check_runs"]}
+    true = dict(zip(problem.measures, problem.true_gains(pick["settings"])))
+    said: dict[str, Any] = {"pick_decision": pick["decision"], "pick_right": right(problem, pick["settings"], pick["roles"]),
+                            "check_runs": pick["check_runs"], "check_seeds": pick["seeds"]}
+    for m in problem.measures:
+        role, value = pick["roles"][m]
+        said.update({f"role_{m}": role, f"may_lose_{m}": value, f"pick_{m}": true[m],
+                     f"claim_{m}": pick["claimed"][m], f"check_{m}": pick["checked"][m]})
+    return said
 
 
 def _measured(world: World, settings: Settings, today: dict[tuple[str, str], float]) -> tuple[float, float]:
@@ -404,11 +483,13 @@ def one_study(problem_name: str, seed: int, budget: str, methods: tuple[str, ...
             if method not in methods and method != "evolvekit":
                 continue
             world = World(problem, seed)
-            ours = evolvekit_curve(world, hours, scratch / method, **(BEFORE if method.endswith("before") else {}))
+            ours = evolvekit_curve(world, hours, scratch / method,
+                                   **(BEFORE if method.endswith("before") else {"pick": True}))
             bend = ours["bend"]
             records.append({**base, "method": method, **marks(problem, ours["curve"]), "runs": ours["runs"],
                             "combinations": ours["combinations"], "rounds": ours["rounds"], "stop": ours["stop"],
-                            "bend_cost": bend[0] if bend else None, "bend_late": bend[1] if bend else None})
+                            "bend_cost": bend[0] if bend else None, "bend_late": bend[1] if bend else None,
+                            **(pick_marks(problem, ours["pick"]) if "pick" in ours else {})})
             if method == "evolvekit":
                 combinations = ours["runs"] // problem.training
         for method, search in (("optuna-nsga2", lambda w, n: optuna_curve(w, n, "nsga2")),
@@ -485,8 +566,47 @@ def text(records: list[dict[str, Any]]) -> str:
                 if pairs:
                     lines.append(f"| {problem} | {method} | {len(pairs)} | {_range(interval([[a - b for a, b in pairs]]))} | "
                                  f"{sum(a > b + 1e-9 for a, b in pairs)} | {sum(a < b - 1e-9 for a, b in pairs)} |")
+        lines += ["", *pick_table([r for (b, _p, m, _s), r in by.items() if b == budget and m == "evolvekit"], problems)]
         lines.append("")
     return "\n".join(lines)
+
+
+def _share(hits: list[bool]) -> str:
+    return f"{sum(hits)} of {len(hits)}" if hits else "none"
+
+
+def _off(rows: list[dict[str, Any]], said: str) -> str:
+    """The mean of what `said` (`check` or `claim`) gives minus the truth, per measure, in percentage points."""
+    if not rows:
+        return "n/a"
+    return " / ".join(f"{sum(r[f'{said}_{m}'] - r[f'pick_{m}'] for r in rows) / len(rows):+.2f}" for m in MEASURES)
+
+
+def pick_table(rows: list[dict[str, Any]], problems: list[str]) -> list[str]:
+    """evolvekit's own pick (the bend) and its final check, per problem and both together: how many picks were
+    truly right by their roles, how many of those the check said "use" for (with its 95 % bootstrap interval,
+    resampled within each problem), how many "use" answers were wrong, and what the check and the search said of
+    the pick's gain against the truth."""
+    if not any("pick_decision" in r for r in rows):
+        return []
+    lines = ["| Problem | Studies | Checked | Pick truly right | Of those, \"use\" | \"use\" | Of \"use\", wrong | "
+             "\"keep\" | \"worse\" | Check minus truth, cost / late | Claim minus truth, cost / late | Check runs |",
+             "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for problem in [*problems, "both"]:
+        part = [r for r in rows if problem == "both" or r["problem"] == problem]
+        if not part:
+            continue
+        checked = [r for r in part if "pick_right" in r]
+        right = [r for r in checked if r["pick_right"]]
+        groups = [[1.0 if r["pick_decision"] == "use" else 0.0 for r in right if r["problem"] == p] for p in problems]
+        found = _range(interval(groups), 2) if right else "n/a"
+        use = [r for r in checked if r["pick_decision"] == "use"]
+        lines.append(
+            f"| {problem} | {len(part)} | {len(checked)} | {len(right)} | {found} | {len(use)} | "
+            f"{_share([not r['pick_right'] for r in use])} | {sum(r['pick_decision'] == 'keep' for r in checked)} | "
+            f"{sum(r['pick_decision'] == 'worse' for r in checked)} | {_off(checked, 'check')} | {_off(checked, 'claim')} | "
+            f"{sum(r['check_runs'] for r in part) / len(part):.0f} |")
+    return lines
 
 
 def main(argv: list[str] | None = None) -> int:

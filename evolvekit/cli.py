@@ -502,12 +502,12 @@ def build_parser() -> argparse.ArgumentParser:
     s_pick.add_argument("slug", help="the study's name in the library home")
     s_pick.add_argument("id", help="the point of the trade-off, by its id")
     s_pick.add_argument("--gain", action="append", default=[], metavar="MEASURE",
-                        help="a measure that must gain (once per measure; default: as the search's numbers say)")
+                        help="a measure that must improve (once per measure; default: as the search's numbers say)")
     s_pick.add_argument("--may-lose", action="append", default=[], metavar="MEASURE=AMOUNT",
-                        help="how much a measure may lose: 3%% of the starting point's value, or a number in its "
+                        help="how much a measure may worsen by: 3%% of the starting point's value, or a number in its "
                              "units (once per measure)")
     s_pick.add_argument("--report", action="append", default=[], metavar="MEASURE",
-                        help="a measure shown, not judged (once per measure); one must still gain")
+                        help="a measure shown, not judged (once per measure); one must still improve")
     s_pick.add_argument("--goal", metavar="FILE", help="judge it under the goal of this file (the study's first pick only)")
     s_pick.add_argument("--run", help="a run's id (default: the latest)")
     s_pick.add_argument("--show", action="store_true", help="print the pick and its roles, and start nothing")

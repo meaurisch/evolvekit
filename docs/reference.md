@@ -2261,8 +2261,8 @@ stage that [runs once per instance](#one-run-per-instance-instances-workers-retr
   one-measure check. The page, the report and the Home page's line say the same; the
   line adds "· 1 held-back case left out".
   Its `chance` is the same posterior read above 0 when the
-  measure must gain, and above minus the allowance when it may lose; a reported
-  measure has none. `quantum` is the step the measure's values are whole numbers of
+  measure must improve, and above minus the allowance when it may worsen; a measure
+  only shown has none. `quantum` is the step the measure's values are whole numbers of
   (`null` when there is none), `tied` is true when every held-back case with a
   result moved by the same amount, and `by_signs` when its chance is read from the
   signs of its per-case gains rather than from a posterior (`n_by_signs` the cases
@@ -3041,7 +3041,23 @@ stops `wait` and `watch`, never the run.
   re-ranked one) and `served` (`run`, `goal`, `written`, `searching`: true only
   while a search after the run's search ended is launched, before it begins);
   `picks` is `null` when `picks.json` cannot be read or the run trades no
-  measures (a re-rank of a one-measure run). Without one it answers in one
+  measures (a re-rank of a one-measure run).
+  **Better than today on every measure, beyond the noise.** The document says
+  which points simply beat the starting point: `better.ids`, and `beats_start`
+  on each point. A point counts when it has full-case data, breaks no limit and
+  its gain on *every measure of the goal* is above that point's own noise
+  margin (`noise_pct`, the "±" the page shows beside the gain; two sd of one
+  run over the root of its runs). It is the rule the
+  [two-goal benchmark](20261214-search-two-goals-improved.md) measured: it keeps
+  97 % of the true points where a real gain on both goals exists and leaves
+  almost none where there is none. A measure of the goal whose noise was not
+  estimated cannot be read this way, so no point is counted while one is
+  unknown (`better.unknown` names them). The route adds `better.says`, the
+  sentence the tab opens with ("2 points are better than today on every
+  measure, beyond the noise: combinations 3 and 7." or "No point is better than
+  today on every measure beyond the noise: each one gives something up."), and
+  `better.row`, the Note of those points' rows. Documents written before this
+  have no `better`; their tab says neither. Without one it answers in one
   sentence why ([app.md](app.md#for-developers)). While a pick is checked the
   file stays; a run that searches again (more time, a resume) removes it when
   that search begins, so the tab says "The trade-off is drawn when the search
@@ -3260,9 +3276,9 @@ pick yet; a run continued after a pick picks nothing more. It is checked as a pi
 by hand is, with the roles pre-filled, and recorded with `by` `bend` or `levels`.
 A pick of the levels' order gets its roles from the order: the first level on which
 the point is half a tolerance or more from the starting point (as the ranking
-counts steps), else the last level where the point is better, must gain; each level
-above it may lose up to its `equal_within` (in its units where the starting value is
-0), and the levels below are reported. When the first point in the order is the
+counts steps), else the last level where the point is better, must improve; each level
+above it may worsen by up to its `equal_within` (in its units where the starting value is
+0), and the levels below are only shown. When the first point in the order is the
 starting point the run ends `final: {skipped: "the starting point stayed the best:
 there is nothing to check"}`; when it equals it within every tolerance,
 `final: {skipped: "the best point equals the starting point within the
@@ -3277,15 +3293,17 @@ order is pre-filled the same way.
 
 A **pick** is one point of a finished run's trade-off, with full-case results and
 no broken limit, checked against the starting point on the held-back cases with a
-role per measure of its goal: *must gain* (the check has to show a gain), *may lose*
-up to an amount (it has to rule out a larger loss), or, for the levels below the
-deciding one of goals in order, *reported* (shown, not judged). At least one must
-gain. The roles are pre-filled from the search's numbers: a measure whose gain in
-the search is beyond its noise must gain; any other may lose the loss the search
+role per measure of its goal: *must improve* (the check has to show a gain), *may
+worsen by up to* an amount (it has to rule out a larger loss), or, for the levels
+below the deciding one of goals in order, *only shown* (not judged). At least one
+must improve. In `study pick`, the app's request and `picks.json` the roles keep
+their names: `--gain` / `must_gain`, `--may-lose` / `may_lose`, `--report` /
+`report`. The roles are pre-filled from the search's numbers: a measure whose gain in
+the search is beyond its noise must improve; any other may worsen by the loss the search
 saw plus one noise margin, rounded up to the next half percent and at least 1 %
 (where a percentage says nothing, in its units, rounded up to two digits), never
 more than its `at_worst`; when no measure gains beyond its noise, the one nearest
-to it must gain and the plan notes *no gain was beyond the noise in the search*.
+to it must improve and the plan notes *no gain was beyond the noise in the search*.
 `study pick` (`--gain`, `--may-lose`) and the app change them until the check
 starts; from then on they are fixed.
 
@@ -3400,9 +3418,10 @@ before a point is picked. Nothing is spent or written.
   `compared_in`, `difference`), the same `bound_pct`, `range_pct`, `range_name`,
   `tied` and `by_signs` at the top for the measure the answer is read on: a pick's
   range is `range_pct`, between its bounds at its own level, so named (`range_name`,
-  "99 % bounds" at 99 %: the change is above the low end with that chance, its
-  sentence's "at least", and below the high end with it), and the report draws it
-  under that name; `range90_pct` and `worst_pct` are the posterior's, for engineers,
+  "99 % sure of each end" at 99 %: the change is above the low end with that
+  chance, its sentence's "at least", and below the high end with it); the page and
+  the report say it "Likely between 2.1 % worse and 6.0 % better (99 % sure of each
+  end)"; `range90_pct` and `worst_pct` are the posterior's, for engineers,
   and `null` (with `ci95_pct`) for a measure read by its signs, which has no range
   anywhere. It has `rule` at the comparison's own level, and `chance_is` beside it: "The
   chance is how sure the check is, from the held-back cases, that a judged measure
@@ -3430,7 +3449,8 @@ before a point is picked. Nothing is spent or written.
   whose answer is a pick's check (by `numbers_from.role` or `pick`) also has
   `final.chance_words`, `numbers_from`, `failed_more`, `pick` and `picks`, the
   verdict's. The Study and Compare pages caption a pick's chance with
-  `chance_words` ("Smallest chance among the judged measures: 98.9 %"), never with
+  `chance_words`, said of the measure the answer is read on ("Least sure measure:
+  cost, 98.9 % chance that it loses no more than allowed", or "… that it gains"), never with
   a one-measure check's 95 % words, and Compare heads such a side with the pick's
   place and its decision ("Pick 2 of 3: Use"; "The pick: Use" when `picks` cannot
   say its place), never one measure's figure. The time such a run
@@ -3555,7 +3575,7 @@ page draws no range for it and says the same.
 unchanged vehicle count, an identical cost) is such a measure: it holds the whole
 pick at 1 − 2^−n, so *keep* on four to six held-back cases however well the other
 measures do. The plan says so before the check when the search shows the point
-unchanged on that measure on every case. The remedy is to name it **reported**
+unchanged on that measure on every case. The remedy is to name it **only shown**
 (`study pick --report MEASURE`, the app's `report`): it is then shown and not
 judged; the level stays the one of the pick's family, which counts the goal's
 measures, not the judged ones. Or hold back seven cases or more.
@@ -3567,13 +3587,13 @@ held-back runs: the line moves a little with those runs, and it is not corrected
 gains (`tests/picks_null.py`; every number below is in the build log,
 `docs/superpowers/reviews/2026-11-29-v2-tradeoffs-build-log.md`, project 3, Task
 5). Each study checks up to three picks, through the real `execute._extend_check`
-and the rule's own analysis, and stops at its first *use*: one measure must gain,
-the others may lose anything, the starting point's runs are shared, and only the
+and the rule's own analysis, and stops at its first *use*: one measure must improve,
+the others may worsen by anything, the starting point's runs are shared, and only the
 first pick may be read twice. Four settings (runs noisier than cases, pure run
 noise, cases noisier than runs, no repeated runs) and two choosers:
 
 - *search only*: each pick a combination the search tried, chosen without the
-  held-back results, the measures in turn must gain;
+  held-back results, the measures in turn must improve;
 - *informed*: before picks 2 and 3 it reads every earlier check's stored results.
   It picks a checked combination again with another measure to gain when that
   measure's stored chance is no more than 0.1 points short of the chance a pick needs (read on
@@ -3661,7 +3681,7 @@ statisticians' third review):
 | −1 to +3 (a fifth each) | 8 | 7.65 % ± 0.27 |
 
 So hold back **eight cases or more** when a judged measure is a count; a count that
-is only a side effect (vehicles used, say) can be reported instead (`study pick
+is only a side effect (vehicles used, say) can be only shown instead (`study pick
 --report MEASURE`), shown and not judged.
 
 ### Code studies

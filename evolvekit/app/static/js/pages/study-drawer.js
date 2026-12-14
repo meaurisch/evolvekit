@@ -290,7 +290,7 @@
     if (n == null) return { wrong: "Type a number." };
     if (!row) return { wrong: S.notHere(text) };
     if (row.id === d.id) return { wrong: "That is this one. Type another number." };
-    return S.rowOf(row.id) ? { row: row } : { wrong: "The starting point cannot be picked." };
+    return S.rowOf(row.id) ? { row: row } : { wrong: "The starting point cannot be selected." };
   }
   function drawerActs(d) {
     return whileThere(d, {
@@ -307,7 +307,7 @@
         if (!S.pairDrawer(d.id, found.row.id)) return;
         S.st.picks = [d.id, found.row.id];
         S.holdCards(S.drawView);
-        S.sayTable(d.item.n + " and " + found.row.n + " are picked");
+        S.sayTable(d.item.n + " and " + found.row.n + " are selected");
       }
     });
   }

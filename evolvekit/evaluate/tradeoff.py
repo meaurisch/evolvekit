@@ -1007,13 +1007,25 @@ def document(
     spans = ranges([found[i] for i in on], noise, goal.measures, start)
 
     points = []
+    better: list[str] = []
     for row, broke in zip(rows, broken):
         gain_pct: dict[str, float | None] = {}
         noise_pct: dict[str, float | None] = {}
+        beyond = row.full_data and broke is None and row.id != start.id
+        beyond_unknown = False
         for kpi, m in reading.items() if row.full_data else ():
             gain = gain_of(m, start, row.kpis.get(kpi))
             margin = margin_of(noise[kpi], row.runs) if gain is not None and kpi in noise else None
             gain_pct[kpi], noise_pct[kpi] = pct_of(gain, m, start), pct_of(margin, m, start)
+        for m in goal.measures:
+            gain = gain_of(reading[m.kpi], start, row.kpis.get(m.kpi)) if row.full_data else None
+            if m.kpi not in noise:
+                beyond_unknown = True  # nothing estimated: no gain in it is counted as beyond the noise
+            elif gain is None or not gain > margin_of(noise[m.kpi], row.runs):
+                beyond = False
+        beyond = beyond and not beyond_unknown
+        if beyond:
+            better.append(row.id)
         stands = row.full_data and broke is None
         points.append({
             "id": row.id,
@@ -1022,6 +1034,7 @@ def document(
             "values": _values(row, reading),
             "gain_pct": gain_pct,
             "noise_pct": noise_pct,
+            "beats_start": beyond,
             "full_data": row.full_data,
             "on_curve": stands and row.id in members,
             "beaten_by": beaten.get(row.id) if stands else None,
@@ -1051,10 +1064,38 @@ def document(
         "goal": said,
         "start": {"id": start.id, "values": _values(_start_row(rows, start), reading)},
         "points": points,
+        "better": {
+            "ids": better,
+            "unknown": [says[m.kpi] for m in goal.measures if m.kpi not in noise],
+        },
         "suggested": suggested(on, found, goal, spans, says),
         "picks": None if picks is None else _plain(picks) if picks else {"allowed": 3, "used": []},
         "notes": [*_notes(goal, start, rows, full, reading, says, noise, len(on)), *notes],
     }
+
+
+BETTER_ROW = "better than today on every measure, beyond the noise"
+"""What the Note of a point that beats the starting point beyond the noise says."""
+
+
+def better_sentence(better: Mapping[str, Any], name_of: Callable[[str], str]) -> str:
+    """The sentence the trade-off page opens with, from a document's `better`
+    (`ids`: the points better than the starting point on every measure of the
+    goal by more than that point's own noise margin, `unknown`: the measures of
+    the goal whose noise was not estimated, which no point is counted beyond).
+    `name_of` says a point as the reader knows it (its number in the
+    Combinations table)."""
+    ids = [str(i) for i in better.get("ids") or []]
+    unknown = [str(u) for u in better.get("unknown") or []]
+    if unknown:  # a measure without noise: no point is counted as beyond it, so none is named
+        return (f"No point is counted as better than today on every measure beyond the noise: the noise of "
+                f"{', '.join(unknown)} is not known.")
+    if not ids:
+        return "No point is better than today on every measure beyond the noise: each one gives something up."
+    names = [name_of(i) for i in ids]
+    listed = names[0] if len(names) < 2 else ", ".join(names[:-1]) + " and " + names[-1]
+    count = "1 point is" if len(ids) == 1 else f"{len(ids)} points are"
+    return f"{count} {BETTER_ROW}: combination{'' if len(ids) == 1 else 's'} {listed}."
 
 
 def _count(number: int, of: int | None = None) -> str:
@@ -1063,19 +1104,29 @@ def _count(number: int, of: int | None = None) -> str:
     return f"{number} {noun}" if of is None else f"{number} of {of} {noun}"
 
 
+CURVE_NOTE = ("A combination is left off the curve only when another is at least as good on every measure and clearly "
+              "better, by more than the noise, on one.")
+"""How the curve is drawn, where the noise is counted: a note of the document, which the page puts behind an (i)
+"How the curve is drawn". It holds among the combinations that break no limit and have every measure."""
+
+
+def counts_note(tried: int, full: int, on_curve: int, with_start: bool) -> str:
+    """The document's counts in one line: "37 combinations tried (the starting point among them) · 36 measured on
+    every case · 12 of those on the curve". Every count holds the starting point when it is among the rows, which
+    the line says, as "How it ran" counts it; the Combinations table lists the others (one fewer)."""
+    among = " (the starting point among them)" if with_start else ""
+    return f"{_count(tried)} tried{among} · {full} measured on every case · {on_curve} of those on the curve"
+
+
 def _notes(
     goal: Goal, start: Start, rows: Sequence[Row], full: Sequence[Row], reading: Mapping[str, Measure],
     says: Mapping[str, str], noise: Mapping[str, MeasureNoise], on_curve: int,
 ) -> list[str]:
-    """What a reader of the document must know, in sentences."""
-    found = [
-        f"{_count(len(full), len(rows))} reached the full cases",
-        f"{_count(on_curve, len(full))} with full-case results {'is' if on_curve == 1 else 'are'} on the curve",
-    ]
+    """What a reader of the document must know, in sentences: first the counts in one line (`counts_note`), then,
+    where the noise is counted, how the curve is drawn (`CURVE_NOTE`, which the page shows behind an (i))."""
+    found = [counts_note(len(rows), len(full), on_curve, start.id in {row.id for row in rows})]
     if any(noise.get(m.kpi, MeasureNoise()).sigma > 0 for m in goal.measures):
-        found.append(
-            "among the combinations that break no limit and can be compared on every measure, one is off the curve only "
-            "when another is at least as good on every measure and ahead of it by more than the noise on one")
+        found.append(CURVE_NOTE)
     for m in goal.measures:
         if m.kpi not in noise and any(_number(row.kpis.get(m.kpi)) is not None for row in full):
             found.append(f"the noise of {says[m.kpi]} is not known, so any difference in it counts")
