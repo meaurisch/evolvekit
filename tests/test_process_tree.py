@@ -136,9 +136,9 @@ def test_a_timed_out_evaluation_keeps_what_it_printed_before_it_hung(tmp_path):
         "sys.stderr.write('restart 1: no feasible solution' + chr(10))\n"
         "sys.stderr.flush()\n"
         "time.sleep(60)\n",
-        timeout=1.0,
+        timeout=4.0,  # time to start and print, on a busy machine too; then it hangs
     )
-    assert outcome.ok is False and "timeout after 1s" in (outcome.failure or "")
+    assert outcome.ok is False and "timeout after 4s" in (outcome.failure or "")
     assert "loaded instance" in outcome.stdout
     assert "no feasible solution" in outcome.stderr
 

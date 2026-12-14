@@ -13,11 +13,11 @@ import itertools
 import json
 import math
 import random
-import time
 from statistics import NormalDist, fmean, stdev
 from types import SimpleNamespace
 
 import pytest
+from _speed import cpu_s, unit_s
 
 from evolvekit.evaluate import tradeoff
 from evolvekit.config import GateConfig, LevelConfig
@@ -487,9 +487,14 @@ def test_the_curve_of_3000_combinations_with_900_members_is_quick():
         angle = rng.random() * math.pi / 2
         radius = 1.0 if n % 10 < 3 else rng.uniform(0.2, 0.99)
         pool[str(n)] = {"a": radius * math.cos(angle), "b": radius * math.sin(angle)}
-    began = time.process_time()
-    on, beaten = curve(pool, flat(a=0.0, b=0.0), runs={})
-    assert time.process_time() - began < 3.0
+    found = []
+    unit = unit_s()
+    took = cpu_s(lambda: found.append(curve(pool, flat(a=0.0, b=0.0), runs={})))
+    on, beaten = found[-1]
+    print(f"the curve of 3000: {took:.3f} s, {took / unit:.1f} units")
+    # Judged against this machine's own speed (`_speed`), where the bound was 3 s: every status document of a
+    # study that trades measures pays for this curve.
+    assert took < 12 * unit
     assert len(on) >= 900 and len(on) + len(beaten) == 3000
 
 

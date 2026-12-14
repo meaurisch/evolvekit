@@ -901,13 +901,15 @@ def test_only_siblings_are_compared_and_a_child_drawn_anew_is_left_out():
     assert got["value"] is None, "two points are not a correlation"
 
 
-@pytest.mark.serial
 @pytest.mark.slow
-def test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second():
+def test_the_permutation_p_on_300_rows_and_8_settings_stays_quick():
     """Review focus 5: a long run's status page stays quick -- precomputed ranks, one dot product per
-    shuffle, the shuffles drawn once per run's rounds."""
+    shuffle, the shuffles drawn once per run's rounds. Losing any of the three costs several times
+    the work. Judged against this machine's own speed (`_speed`), where the bound was one second:
+    a desktop takes 0.9 s, and a shared runner took 2 s with nothing lost."""
     import random
-    import time
+
+    from _speed import cpu_s, unit_s
 
     from evolvekit import status
 
@@ -915,14 +917,17 @@ def test_the_permutation_p_on_300_rows_and_8_settings_takes_under_a_second():
     rounds = [g for g in range(30) for _ in range(10)]
     ys = [rng.gauss(0.0, 1.0) for _ in rounds]
     settings = [[rng.random() for _ in rounds] for _ in range(7)] + [[rng.choice("abc") for _ in rounds]]
-    status._shuffles.cache_clear()
-    started = time.perf_counter()
-    ps = [status._permutation_p(xs, ys, None if i < 7 else status._correlation_ratio, rounds=rounds)
-          for i, xs in enumerate(settings)]
-    took = time.perf_counter() - started
-    print(f"8 settings x 300 rows: {took:.3f} s")
+    ps = []
+
+    def every_setting():
+        ps[:] = [status._permutation_p(xs, ys, None if i < 7 else status._correlation_ratio, rounds=rounds)
+                 for i, xs in enumerate(settings)]
+
+    unit = unit_s()
+    took = cpu_s(every_setting, before=status._shuffles.cache_clear)  # from nothing each time: the shuffles too
+    print(f"8 settings x 300 rows: {took:.3f} s, {took / unit:.1f} units")
     assert all(p is not None for p in ps)
-    assert took < 1.0
+    assert took < 15 * unit
 
 
 def test_a_problem_without_declared_parameters_says_so(tmp_path):

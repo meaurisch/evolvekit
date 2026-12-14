@@ -108,6 +108,12 @@ def test_a_study_from_the_command_line(tmp_path, capsys):
     save_study(study, folder)
     assert main(["study", "preview", str(folder)]) == 0
     assert "preview on cases/town-40.json" in capsys.readouterr().out
+    # The plan is sized from what the preview measured, and a start-up of a few seconds on a busy machine
+    # leaves this study of 72 s fewer than three rounds: `compile` then refuses it. The plan has its own
+    # tests; here the preview's time is that of a quiet machine.
+    measured = folder / "preview" / "preview.json"
+    measured.write_text(json.dumps({**json.loads(measured.read_text(encoding="utf-8")), "wall_s": 0.8, "overhead_s": 0.3}),
+                        encoding="utf-8")
     assert main(["study", "compile", str(folder), "--run-id", "first"]) == 0
     out = capsys.readouterr().out
     assert "compiled into" in out and "rounds" in out

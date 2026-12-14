@@ -439,11 +439,9 @@ def test_workers_run_side_by_side_but_never_more_than_asked_for(tmp_path):
     specs = {f"s{i}": {"scale": 100, "sleep": 0.8} for i in range(6)}
     config = build_config(_raw(_instances(tmp_path, **specs), workers=3), base_dir=tmp_path)
     cascade = Cascade(config, work_dir=tmp_path / "work")
-    started = time.perf_counter()
     results = cascade.evaluate_generation(
         [_candidate(config, "g000-c0001", seed=True), _candidate(config, "g001-c0002", small=0.1)]
     )
-    elapsed = time.perf_counter() - started
     assert all(r.competes for r in results.values())
 
     calls = sorted(_calls(tmp_path), key=lambda call: call[2])
@@ -461,7 +459,12 @@ def test_workers_run_side_by_side_but_never_more_than_asked_for(tmp_path):
         in_flight += change
         peak = max(peak, in_flight)
     assert peak == 3, "three at a time: not two, and never four"
-    assert elapsed < 12 * 0.8, "fourteen runs of 0.8 s took less than twelve would in a row"
+    # Side by side throughout, not once: most of the twelve ran while another did (in a row, none would).
+    # In the runs' own times, so that a machine slow to start a process changes nothing; the seconds the
+    # generation took say how busy the machine is, not how the runs were spread.
+    beside = sum(1 for i, (*_, a, b) in enumerate(generation)
+                 if any(a < d and c < b for j, (*_, c, d) in enumerate(generation) if j != i))
+    assert beside > 6, (beside, generation)
     # Instance by instance across candidates: the first three runs to start are
     # both candidates' s0 and one s1 -- not one candidate's s0, s1 and s2.
     order = [name for name, *_ in generation]
