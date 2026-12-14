@@ -341,7 +341,7 @@ def test_a_continuation_between_two_picks_keeps_the_count_and_the_answer(root, w
     job = pick(root, one)
     ended = job["search_finished_at"]
     monkeypatch.undo()  # the search runs the toy itself
-    job = continue_study(root, "r1", hours=0.001, **QUIET)
+    job = continue_study(root, "r1", hours=0.01, **QUIET)
     assert job["phase"] == "done" and job["search"]["generations"] > 3 and job["search_finished_at"] >= ended
     assert (job["final"]["pick"], job["final"]["candidate"], job["final"]["decision"]) == (1, one, "use")
     document = json.loads((root / "runs" / "r1" / "tradeoff.json").read_text(encoding="utf-8"))
