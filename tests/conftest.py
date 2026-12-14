@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import multiprocessing.spawn  # noqa: F401  (see below)
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +17,12 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# A run's search seed is random in the app; the suite pins it to 1 (what every run used before)
+# so a test of a whole search sees the same combinations every time, in this process and in the
+# processes it starts. Set here, at import, because session- and module-scoped fixtures run
+# searches before any function-scoped fixture could. Tests of the seed itself unset it.
+os.environ["EVOLVEKIT_SEED"] = "1"
 
 EXAMPLES_ROOT = ROOT / "examples"
 EXAMPLE_DIR = EXAMPLES_ROOT / "binpacking"

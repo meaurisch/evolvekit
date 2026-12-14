@@ -2871,6 +2871,14 @@ stops `wait` and `watch`, never the run.
   about 1 % of the time, and one that says nothing about the full run sent
   more on about 91 % of the time
   ([`promote.adapt`](#how-it-works), *A screen that checks itself*).
+- **The search seed** is drawn anew for every run (`new_seed`): two runs of one
+  study, "Run it again" and "Duplicate" included, draw different combinations.
+  It is no `study.yaml` key. The run records it as `search.seed` in its
+  `evolvekit.yaml` and as `seed` in `study-run.json`, and "The run" tab shows
+  it as "Seed". A run that is resumed or continued keeps its seed; to
+  repeat a run exactly, compile with its recorded seed. The environment
+  variable `EVOLVEKIT_SEED=<n>` pins the seed of every new run to `n` (the test
+  suite sets it to 1).
 - **The run** is an ordinary run directory, `runs/<id>/`, with
   `study-run.json` (what the harness's runner reads: the study's own measures
   under `kpis`, and every other measure the harness declares under

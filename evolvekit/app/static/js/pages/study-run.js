@@ -51,6 +51,7 @@
     if (hours != null) time.push(EK.hours(hours) + (S.st.status.continued ? " planned" : " in total"));
     if (own && c.runs_per_case != null) time.push(EK.plural(c.runs_per_case, "run") + " a case");
     row("Time", time.join(" · "));
+    if (c.seed != null) row("Seed", String(c.seed));
     row("Application", named(app, app && app.name));
     row("Harness", named(harness, harness && harness.title));
     return EK.card({ id: "setup", title: ofKind("The set-up"), side: EK.link("Open Set up", { href: "#/setup/" + EK.q(S.st.slug) }) },
