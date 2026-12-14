@@ -1476,13 +1476,13 @@ def test_results_that_could_not_be_read_are_kept_and_asked_for_again():
 
 
 def test_a_run_whose_results_have_not_arrived_claims_nothing_and_is_asked_again():
-    """The poll that lands `done` and fails to read the results: no decision, no *Settings found, not recommended*, nothing announced, and
+    """The poll that lands `done` and fails to read the results: no decision, no "what changes" card, nothing announced, and
     the poll goes on until they arrive; then the page is drawn as ever. Nothing was read at first: the same."""
     out = _study("""
       var keep = {decision: "keep", state: "unclear", line: "Not proven.", advice: "Keep today's settings."};
       function look(o, owed) {
         study(o); S.st.owed = owed;
-        return {decision: S.decisionOf(), strip: String(S.statusStrip()).replace(/<[^>]*>/g, " "), hand: String(S.overview()).indexOf("not recommended") >= 0,
+        return {decision: S.decisionOf(), strip: String(S.statusStrip()).replace(/<[^>]*>/g, " "), hand: String(S.overview()).indexOf("ov-changes") >= 0,
                 compact: String(S.compactStrip()), kinds: S.perGroup()};
       }
       var done = {phase: "done"}, stale = {final: {state: "missing", line: "There is no final check for this run."}, per_group: {line: "Not all.", groups: []}};
@@ -2451,7 +2451,7 @@ def test_the_code_tab_marks_the_picked_rows():
       S.st.picks = ["c3"];
       process.stdout.write(JSON.stringify(String(S.viewHtml("code"))));""")
     rows = re.findall(r"<tr.*?</tr>", out, re.S)[1:]
-    assert 'class="is-picked"' in rows[0] and "picked" in re.sub(r"<[^>]*>", "", rows[0]) and "is-picked" not in rows[1] and "picked" not in re.sub(r"<[^>]*>", "", rows[1])
+    assert 'class="is-picked"' in rows[0] and "selected" in re.sub(r"<[^>]*>", "", rows[0]) and "is-picked" not in rows[1] and "selected" not in re.sub(r"<[^>]*>", "", rows[1])
     assert ".changed-table tr.is-picked" in (STATIC / "css" / "app.css").read_text(encoding="utf-8")
 
 

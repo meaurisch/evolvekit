@@ -1392,7 +1392,7 @@ def test_each_kind_of_case_has_its_own_overview(kinds):
         assert "Per kind of case" in page["slots"]["kinds"] and page["markup"].index("Per kind of case") < page["markup"].index('data-slot="chart"')
         assert "Compare with" not in page["markup"]
     assert {"changes", "held", "measures"} <= set(compact["slots"]) and "now" not in compact["slots"] and "bc-now" not in compact["slots"]["chart"]
-    assert "Settings found, not recommended" in compact["slots"]["changes"] and "bc-whisker" in compact["slots"]["chart"]
+    assert "What the search found (not proven, so not recommended)" in compact["slots"]["changes"] and "bc-whisker" in compact["slots"]["chart"]
     assert not {"changes", "held", "measures", "now"} & set(scattered["slots"]) and "bc-whisker" not in scattered["markup"] and "bc-check" not in scattered["markup"]
     assert "· not checked" in _words(scattered["slots"]["chart"]) and "bc-mark" not in scattered["slots"]["chart"]
     assert "now" in longhaul["slots"] and "bc-now" in longhaul["slots"]["chart"]
@@ -1434,7 +1434,7 @@ def test_what_next_keeps_todays_buttons_and_rules(overviews, study_documents):
     assert _words(got["keep"]["slots"]["next"]).startswith("What next A firmer answer i Search ") and advice not in _words(got["keep"]["slots"]["next"])
     assert advice in _words(_overviews({"k": documents["keep"]}, notes=("firmer",))["k"]["slots"]["next"])
     none = _overviews({"k": _final(documents["keep"], {"next": None})})["k"]["slots"]["next"]
-    assert "firmer" not in none and offered("A firmer answer") == {s for s, d in DECIDED.items() if d == "keep" and documents[s]["results"]["final"].get("next")}
+    assert "A firmer answer" not in none and offered("A firmer answer") == {s for s, d in DECIDED.items() if d == "keep" and documents[s]["results"]["final"].get("next")}
     assert "Compare branches" in got["code"]["slots"]["next"] and "Compare branches" not in got["use"]["slots"]["next"]
     over = {"stopped": _changed(overviews[0]["code"], phase="stopped"), "failed": _changed(overviews[0]["code"], phase="failed")}
     for state, page in _strips({**over, "code": overviews[0]["code"], "bakeoff": overviews[0]["bakeoff"]}).items():
@@ -1497,7 +1497,7 @@ def test_overview_says_few_words_before_a_click(overviews, study_documents):
     """The budget: about 100 words, the chart's labels, the tables and the help behind an (i) apart."""
     pages = {**{k: overviews[1][k] for k in ("use", "keep", "worse", "single", "levels", "code", "bakeoff")}, **_overviews({k: study_documents[k] for k in ("running", "ai-running")})}
     counts = {state: _count(page["markup"]) for state, page in pages.items()}
-    assert max(counts.values()) <= 105, counts
+    assert max(counts.values()) <= 125, counts  # a keep with more search to offer says what it cannot do (LONGER)
 
 
 def test_no_label_of_the_chart_stands_on_a_dot_or_on_the_zero_line(overviews, study_documents, kinds):

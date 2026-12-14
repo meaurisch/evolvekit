@@ -765,7 +765,7 @@ def test_a_change_that_cannot_be_is_refused_by_the_measure_s_name(root):
         "value_moved is not a measure of this goal; it has total and picked_count")
     assert refused(root, point, may_lose={"wait": "2 %"}).startswith("wait is not a measure of this goal")
     assert refused(root, point, may_lose={"total": "2 %", "picked_count": "2 %"}) == (
-        "a check has to show a gain: say which must gain, Total or Items picked")
+        "a check has to show a gain: say which must improve, Total or Items picked")
     assert refused(root, point, gain=["picked_count"], may_lose={"total": "9 %"}) == (
         "Total: the goal allows a loss of at most 8 %")
     assert refused(root, point, gain=["total"], may_lose={"picked_count": "100 %"}) == (
@@ -784,7 +784,7 @@ def test_a_measure_can_be_reported_and_the_level_stays_that_of_the_family(root):
     assert refused(root, point, gain=["total"], report=["total"]) == (
         "Total: a measure that is only shown is not judged, so it neither must improve nor may worsen")
     assert refused(root, point, report=["total", "picked_count"]) == (
-        "a check has to show a gain: say which must gain, Total or Items picked")
+        "a check has to show a gain: say which must improve, Total or Items picked")
     assert refused(root, point, report=["wait"]).startswith("wait is not a measure of this goal")
     with picks.study_lock(root):
         entry = picks.declare(root, root / "runs" / "r1", plan, by="person")

@@ -1421,7 +1421,7 @@ def test_a_use_of_a_pick_says_its_measures_and_the_settings_of_the_pick():
     words, result = _pick_words(_two(), _gains("use"), n=2)
     assert result["decision"] == "use" and words["decision"] == "use" and words["state"] == "confirmed"
     assert words["line"] == ("Use: deliveries per hour gains at least 2.1 %, and cost loses no more than the 3 % you "
-                             "allowed (chance 99 %).")
+                             "allowed (least sure measure: cost, 99 % chance that it loses no more than allowed).")
     assert words["line"] == f"Use: {result['measures']['verdict']}.", "Task 2's sentence, exactly"
     assert words["advice"] == ("Use the settings of pick 2: they are probably better on cases the search never saw, on "
                                "the terms you set.")
@@ -1437,7 +1437,7 @@ def test_a_keep_and_a_worse_of_a_pick_name_the_measure_read_and_the_picks_left()
     words, result = _pick_words(_two(), _gains("keep"))
     assert words["decision"] == "keep" and words["state"] == "unclear"
     assert words["line"] == f"Keep: {result['measures']['verdict']}."
-    assert words["line"].startswith("Keep: a gain on deliveries per hour is not shown (chance ")
+    assert words["line"].startswith("Keep: a gain on deliveries per hour is not shown (")
     assert words["advice"] == "Keep today's settings for now: the gain is not proven. You have 2 picks left."
     words, result = _pick_words(_two(), _gains("worse"), picked={**LEFT_2, "picks": {"allowed": 3, "used": [], "left": 1}})
     assert words["decision"] == "worse" and words["line"].startswith("Worse: loses on deliveries per hour")

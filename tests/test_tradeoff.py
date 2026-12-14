@@ -25,6 +25,7 @@ from evolvekit.evaluate.cascade import Cascade
 from evolvekit.evaluate.levels import level_score, make_anchor
 from evolvekit.evaluate.stages import _cv
 from evolvekit.evaluate.tradeoff import (
+    CURVE_NOTE,
     Goal,
     Level,
     Measure,
@@ -1267,7 +1268,7 @@ def test_the_measures_outside_the_goal_that_some_lack_are_one_note_and_the_goal_
 def test_a_note_about_one_combination_is_in_the_singular():
     rows = [a_row("s0", cost=100.0, drift=-20.0), a_row("free", cost=0.0, drift=-30.0)]
     doc = document(study="s", goal=Goal((COST, DRIFT)), start=START, rows=rows, noise={}, rules=RULES)
-    for said in ("1 of 2 combinations with full-case results is on the curve",
+    for said in ("2 combinations tried (the starting point among them) · 2 measured on every case · 1 of those on the curve",
                  "1 combination has a value of cost at or below 0, which cannot be compared as a percentage"):
         assert said in doc["notes"], doc["notes"]
     late = a_row("s0", cost=100.0, late=1.0)
@@ -1387,7 +1388,7 @@ def test_a_measure_no_combination_has_gives_an_empty_curve_and_says_so():
     start = Start("s0", {**START.values, "picked": 8.0})
     doc = strict(document(study="s", goal=even, start=start, rows=rows, noise={}, rules=RULES))
     assert "0 of 11 combinations have orders picked" in doc["notes"]
-    assert "0 of 11 combinations with full-case results are on the curve" in doc["notes"]
+    assert "12 combinations tried (the starting point among them) · 11 measured on every case · 0 of those on the curve" in doc["notes"]
     assert doc["suggested"] == [] and not any(p["on_curve"] or p["rank"] or p["beaten_by"] for p in doc["points"])
     doc = strict(document(study="s", goal=Goal((COST, picked)), start=START, rows=rows, noise={}, rules=RULES))
     assert "the starting point has no orders picked, so nothing can be compared with it on that" in doc["notes"]
@@ -1568,7 +1569,7 @@ def test_nothing_in_the_document_says_better_or_use():
     goal = Goal((limited(COST, (0.1, True)), SPEED, limited(LATE, (0.1, True))), balance={"cost": 1, "speed": 1, "late": 1})
     rows = [*twelve(), a_row("x", cost=300.0, speed=1.0), a_row("y", cost=90.0, shown={"cost": 5.0})]
     doc = document(study="s", goal=goal, start=START, rows=rows, noise={"cost": MeasureNoise(0.01)}, rules=RULES)
-    said = [*doc["notes"], *(s["why"] for s in doc["suggested"]), *(p["broke"] or "" for p in doc["points"])]
+    said = [*(n for n in doc["notes"] if n != CURVE_NOTE), *(s["why"] for s in doc["suggested"]), *(p["broke"] or "" for p in doc["points"])]
     assert len(doc["notes"]) >= 5 and any("gives up" in line for line in said)
     words = " ".join(said).lower().replace(",", " ").split()
     for word in ("better", "use", "kpi", "seed", "generation", "instance", "baseline", "config", "candidate"):

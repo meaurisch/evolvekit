@@ -239,8 +239,8 @@ def test_a_pick_s_range_is_its_own_in_the_document_the_report_and_the_page(root,
     fact = next(line for line in text.splitlines() if line.startswith("- Change in "))
     assert fact.endswith(f"({name}).")
     assert report._between(low, high, document["measure"]["direction"]) in fact, "its low end is the bound's"
-    assert f"| {name} |" in text, "the table's column is the pick's own range"
-    assert f"{name} from " in caption
+    assert f" Likely range ({name}) |" in text, "the table's column is the pick's own range"
+    assert f"({name})" in caption
     read = next(row for row in document["measures"] if row["read_on"])
     assert read["range_pct"] == document["range_pct"] and read["range_name"] == name
 
