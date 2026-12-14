@@ -24,6 +24,8 @@ from evolvekit.harness.plan import Plan
 from evolvekit.harness.study import load_study, save_study, study_from_template, study_problems
 from evolvekit.ledger import read_jsonl
 
+pytestmark = pytest.mark.usefixtures("search_as_recorded")  # the trade-offs here are counted in
+
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = ROOT / "examples" / "trade-off"
 SAMPLES = sorted((HARNESS / "samples").glob("*.json"))

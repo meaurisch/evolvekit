@@ -101,3 +101,18 @@ def study_documents(made_up_library):
     """`{state: {"study", "harness", "runs", "status", "tries", "results", "combinations", "verdict"}}` of every made-up
     study but `big`, as the JSON API gives them (`made_up_studies.documents`). Do not change them: they are the session's."""
     return made_up_library[1]
+
+
+@pytest.fixture(scope="module")
+def search_as_recorded():
+    """A study that trades measures, searched as it was when a module's numbers were written: the one-goal
+    operator shares and no spread at the start. For modules that count in what such a search found (which point
+    is the bend, how many rounds); the shares and the spread have their own tests (`test_spread_rounds`) and the
+    benchmark (`benchmarks/search_quality/tradeoff.py`). Use: `pytestmark = pytest.mark.usefixtures(...)`."""
+    from evolvekit.harness import compile as compiled
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(compiled, "OPERATORS_TRADED", dict(compiled.OPERATORS))
+    patch.setattr(compiled, "SPREAD_COMBINATIONS_TRADED", 0)
+    yield
+    patch.undo()

@@ -1305,6 +1305,8 @@ from evolvekit.harness import picks  # noqa: E402
 from test_picks import ran, snapshot  # noqa: E402,F401  (a fixture)
 from test_picks_run import USE, a_root, points, set_to, world  # noqa: E402,F401  (a fixture)
 
+pytestmark = pytest.mark.usefixtures("search_as_recorded")  # the trade-offs here are counted in
+
 PICK_SLUG = "toy-depot"
 ASKED = ["--gain", "total", "--may-lose", "picked_count=3%"]
 

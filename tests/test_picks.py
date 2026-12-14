@@ -22,6 +22,8 @@ from evolvekit.harness.study import load_study, save_study
 from evolvekit.ledger import read_jsonl
 from test_tradeoff_study import CAPPED, LOWER_TOTAL, MORE_PICKED, a_home, a_study
 
+pytestmark = pytest.mark.usefixtures("search_as_recorded")  # the trade-offs here are counted in
+
 COST = Measure("cost", "lower", "cost", "EUR", True)
 RATE = Measure("rate", "higher", "deliveries per hour", "1/h", True)
 WAIT = Measure("wait", "lower", "waiting time", "h", False)
