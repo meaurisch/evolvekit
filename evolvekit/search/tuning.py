@@ -25,9 +25,9 @@ stage's score), then the raced-out and vetoed ones, then the failed and gated
 ones. Only the order matters to a split into good and bad, so a configuration
 screened out early tells the estimator where not to look on any scale.
 
-In a study that trades measures the rank score is one round's mix of them.
-With `TRADEOFF_MODEL` on, the split into good and bad follows the trade-off
-itself instead, the best curve of the gains (`search/tradeoff_model.py`).
+In a study that trades measures the rank score is one round's mix of them, so
+there the split into good and bad follows the trade-off itself instead, the best
+curve of the gains (`search/tradeoff_model.py`).
 
 A parameter's `prior` (what an earlier study's winner suggests) is part of
 both densities: a narrow bump at its value beside the uniform, weighed by the
@@ -46,14 +46,7 @@ from typing import Any, Mapping, Sequence
 from evolvekit.search.tradeoff_model import tradeoff_ranked
 from evolvekit.space import CONSTRAINT_ATTEMPTS, Parameter, ParameterSpace
 
-__all__ = ["Observation", "propose_tpe", "n_good", "MIN_OBSERVATIONS", "TRADEOFF_MODEL", "tradeoff_ranked"]
-
-TRADEOFF_MODEL = False
-"""The switch of the model step that knows the trade-off (`search/tradeoff_model.py`):
-on, a study that trades measures splits good from bad by the best curve of
-the gains (`Observation.goals`) instead of by the round's rank score. Off by
-default: the search is as it was. A study of one goal is the same either way.
-Set from code, e.g. by the trade-off benchmark: `tuning.TRADEOFF_MODEL = True`."""
+__all__ = ["Observation", "propose_tpe", "n_good", "MIN_OBSERVATIONS", "tradeoff_ranked"]
 
 MIN_OBSERVATIONS = 8
 """Below this there is nothing to estimate a density from; the caller falls
@@ -105,7 +98,7 @@ class Observation:
     values: Mapping[str, Any]
     fitness: float
     goals: tuple[float, ...] | None = None
-    """In a study that trades measures, with `TRADEOFF_MODEL` on: the gain on
+    """In a study that trades measures: the gain on
     every traded measure, higher better, in the study's measure order
     (`BalanceBook.gains`). None otherwise, and for a combination that did not
     finish."""
@@ -142,7 +135,7 @@ def propose_tpe_scored(
     if len(usable) < MIN_OBSERVATIONS:
         return None
     split = n_good(len(usable))
-    if TRADEOFF_MODEL and any(o.goals is not None and len(o.goals) >= 2 for o in usable):
+    if any(o.goals is not None and len(o.goals) >= 2 for o in usable):
         ranked = tradeoff_ranked(usable, split)
     else:
         ranked = sorted(usable, key=lambda o: -o.fitness)

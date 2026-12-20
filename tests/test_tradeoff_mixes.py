@@ -1,5 +1,5 @@
-"""A trade-off searched with a mix of its own for every combination of a round
-(`Driver(own_mixes=True)`), instead of one mix for the whole round.
+"""A trade-off searched with a mix of its own for every combination of a round,
+instead of one mix for the whole round.
 
 The program, the world and the config are `test_tradeoff_search`'s. All data is made up.
 """
@@ -96,7 +96,7 @@ class Mixed(Driver):
 
 
 def test_every_child_of_a_round_is_bred_under_a_mix_of_its_own(world, tmp_path):
-    driver, summary = a_run(tmp_path, cls=Mixed, own_mixes=True)
+    driver, summary = a_run(tmp_path, cls=Mixed)
     assert summary.generations == 4
     for generation in range(1, 5):
         mixes = [w for i, w in driver.mixes.items() if driver.by_id[i].generation == generation]
@@ -106,23 +106,21 @@ def test_every_child_of_a_round_is_bred_under_a_mix_of_its_own(world, tmp_path):
 
 
 def test_the_rows_and_the_rounds_are_still_of_the_round_s_balance(world, tmp_path):
-    a_run(tmp_path, own_mixes=True)
+    a_run(tmp_path)
     for row in the_rows(tmp_path / "run")[1:]:
         if row.get("stage_measures"):
             assert row["balance_round"] == row["generation"]
     assert set(finished(tmp_path / "run")) == {0, 1, 2, 3, 4}
 
 
-def test_without_the_switch_every_child_of_a_round_is_bred_under_its_balance(world, tmp_path):
-    driver, _ = a_run(tmp_path, cls=Mixed)
-    assert driver.own_mixes is False
+def test_a_trade_off_is_bred_under_a_mix_for_every_child_unless_the_benchmark_swaps_the_step(world, tmp_path, monkeypatch):
+    """The benchmark reruns the search as it was before this round by swapping `_breed_mixed` for the one-mix step."""
+    monkeypatch.setattr(Driver, "_breed_mixed", lambda self, generation, plan: self._breed_shared(generation, plan))
+    driver, _ = a_run(tmp_path, cls=Mixed, run="one")
     for i, weights in driver.mixes.items():
         assert weights == balance_weights(4, driver.by_id[i].generation, ("cost", "speed"))
-
-
-def test_the_switch_breeds_otherwise_than_one_mix_a_round(world, tmp_path):
-    a_run(tmp_path, run="one")
-    a_run(tmp_path, run="own", own_mixes=True)
+    monkeypatch.undo()
+    a_run(tmp_path, run="own")
     settings = [[r.get("params") for r in the_rows(tmp_path / run)] for run in ("one", "own")]
     assert settings[0][0] == settings[1][0] and settings[0] != settings[1]
 
@@ -130,11 +128,11 @@ def test_the_switch_breeds_otherwise_than_one_mix_a_round(world, tmp_path):
 @pytest.mark.parametrize("point", ["1 opened", "2 bred", "mid-round", "2 finished"])
 def test_a_run_with_own_mixes_killed_anywhere_goes_on_as_the_uninterrupted_one(point, world, tmp_path):
     film = {point: tmp_path / "killed"}
-    live = Filmed(a_config(tmp_path, **FILM), run_dir=tmp_path / "run", film=film, own_mixes=True)
+    live = Filmed(a_config(tmp_path, **FILM), run_dir=tmp_path / "run", film=film)
     live.run()
     at = {"1 opened": 1, "2 bred": 3, "mid-round": 3, "2 finished": 3}[point]
     shutil.copytree(tmp_path / "killed", tmp_path / "again")
-    driver = Filmed(a_config(tmp_path, **FILM), run_dir=tmp_path / "again", kill_at_breed=at, own_mixes=True)
+    driver = Filmed(a_config(tmp_path, **FILM), run_dir=tmp_path / "again", kill_at_breed=at)
     with pytest.raises(Killed):
         driver.run()
     for key, want in live.stands[at].items():

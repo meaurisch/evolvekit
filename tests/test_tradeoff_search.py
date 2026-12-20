@@ -199,6 +199,14 @@ def a_run(tmp_path, world=None, cls=Driver, config=None, run="run", **kw):
     return driver, driver.run()
 
 
+@pytest.fixture(autouse=True)
+def one_mix_a_round(monkeypatch):
+    """These tests are of what a round records (flat rounds, resume, the readers of a curve). Their toy world needs a
+    round that adds nothing to the curve, and the search that gives one is the one mix a round: a mix for every
+    combination (the default) keeps finding something. The default is tested in `test_tradeoff_mixes.py`."""
+    monkeypatch.setattr(Driver, "_breed_mixed", lambda self, generation, plan: self._breed_shared(generation, plan))
+
+
 def the_rows(run_dir):
     return [json.loads(line) for line in (Path(run_dir) / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
 
@@ -697,6 +705,7 @@ def filmed(tmp_path_factory):
     folder = tmp_path_factory.mktemp("filmed")
     with pytest.MonkeyPatch.context() as patch:
         World().install(patch)
+        patch.setattr(Driver, "_breed_mixed", lambda self, generation, plan: self._breed_shared(generation, plan))
         config = a_config(folder, **FILM)
         driver = Filmed(config, run_dir=folder / "run", film={name: folder / name for name in POINTS})
         driver.run()

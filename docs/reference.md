@@ -645,7 +645,11 @@ than three rounds or one with goals in order, where it is not measured yet
 about 24, and with them other shares when it searches without AI: half
 `param_tpe`, a quarter `param_local` (`OPERATORS_TRADED`); on
 `benchmarks/search_quality/tradeoff.py` the two together cover 0.04 more of
-the best possible trade-off at about 36 combinations (0.01 to 0.07). Measured on
+the best possible trade-off at about 36 combinations (0.01 to 0.07). In a study that
+trades measures every child of a round also aims at a mix of the measures of its own, and
+`param_tpe` splits good from bad by the best curve of the gains, not by the round's one
+weighted score; together they add 0.03 more at about 36 combinations (0.00 to 0.05), see the
+[2026-12-20 report](20261220-search-two-goals-own-mixes-and-curve-model.md). Measured on
 `benchmarks/search_quality` (250 studies a budget, against the search without
 it): at about 30 combinations the final pick is 0.08 points nearer the best
 (0.03 to 0.13), 0.34 where settings work together; at about 60 and 120

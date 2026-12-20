@@ -13,6 +13,8 @@ tables: 2
 
 # Two goals: the pick and its final check
 
+> **Since this report** (2026-12-20): the search changed again ([20261220-search-two-goals-own-mixes-and-curve-model.md](20261220-search-two-goals-own-mixes-and-curve-model.md)). The search measured here is `evolvekit-today` in the kept records, with its pick tables in `results/tradeoff/summary.md`.
+
 **Bottom line:** the two-goal benchmark now runs a trade-off study all the way to its answer, as the one-goal benchmark does. With today's search, **no "use" answer was wrong** (0 of 137). When the pick was truly better by its roles, the check said "use" **about half the time** (48 %): 72 % on the problem where the pick gains on both goals, 23 % where it buys one goal with the other. This is the baseline before the trade-off search changes (brief 6).
 
 ## What was measured

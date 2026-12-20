@@ -83,7 +83,6 @@ from evolvekit.search.scratchpad import Scratchpad
 from evolvekit.search.screening import SCREENING_FILE, ScreenControl
 from evolvekit.search.tried import counter as id_counter
 from evolvekit.search.tried import entry_for, parent_ledger
-from evolvekit.search import tuning
 from evolvekit.search.tuning import Observation
 from evolvekit.space import STEP_SCALE
 from evolvekit.stopping import RunStop, active_seconds, ai_seconds
@@ -190,14 +189,8 @@ class Driver:
         log: Callable[[str], None] | None = None,
         allow_changed_problem: bool = False,
         on_round: Callable[[int], str | None] | None = None,
-        own_mixes: bool = False,
     ) -> None:
         self.config = config
-        self.own_mixes = own_mixes
-        """A trade-off searched with a mix of its own for every child of a
-        round (`_breed_mixed`), instead of one mix for the whole round. Off by
-        default: an experiment, to be measured against the one mix a round
-        before either is kept. Nothing of a search with one score changes."""
         self.on_round = on_round
         """Called after every recorded round that did not end the run (never for
         the starting point or a round cut short) with its generation: a reason
@@ -2039,10 +2032,9 @@ class Driver:
         stage was cut short for a reason that says nothing about it, and as a
         failure it would steer the estimator away from a region on no evidence.
 
-        With `tuning.TRADEOFF_MODEL` on, in a study that trades measures, a
-        finished one also carries its gain on every measure at the final stage
-        (`Observation.goals`), for the model step to rank by the trade-off.
-        Off, the observations are exactly as they were."""
+        In a study that trades measures, a finished one also carries its gain on
+        every measure at the final stage (`Observation.goals`), for the model
+        step to rank by the trade-off. A study of one goal has none."""
         index = {stage.id: i for i, stage in enumerate(self.config.evaluate.stages)}
         final = self.config.final_stage.id
         finished: list[tuple[float, Candidate]] = []
@@ -2064,7 +2056,7 @@ class Driver:
                 if score is not None:
                     screened.append(((index.get(deepest, -1), float(score)), c))
         gains: dict[int, tuple[float, ...]] = {}
-        if tuning.TRADEOFF_MODEL and self.book is not None:
+        if self.book is not None:
             for _, c in finished:
                 found = self.book.gains(final, c.stage_measures.get(final) or {})
                 if found is not None:
@@ -2201,8 +2193,13 @@ class Driver:
 
     def _breed(self, generation: int, *, plateau: bool) -> list[Candidate]:
         plan = self._plan_operators(generation, plateau)
-        if self.own_mixes and self.book is not None and self.book.current is not None:
+        if self.book is not None and self.book.current is not None:
             return self._breed_mixed(generation, plan)
+        return self._breed_shared(generation, plan)
+
+    def _breed_shared(self, generation: int, plan: Sequence[str]) -> list[Candidate]:
+        """`_breed` of a search with one score, under the round's one mix: the way every round was bred before a
+        trade-off had a mix for every child (the benchmark swaps it in for `_breed_mixed` to rerun that)."""
         pool = self._parent_pool(self.config.search.parents_wanted(len(plan)))
         best = self.best
         children: list[Candidate] = []
@@ -2222,7 +2219,7 @@ class Driver:
 
     def _breed_mixed(self, generation: int, plan: Sequence[str]) -> list[Candidate]:
         """`_breed` of a trade-off where every child of the round aims at a mix
-        of its own (`own_mixes`, `balance.own_weights`): a round of six
+        of its own (`balance.own_weights`): a round of six
         children looks along the whole trade-off, where one balance a round
         looks at one mix of it, and a study of six rounds would see six.
 

@@ -1,6 +1,6 @@
 """The model step of a study that trades measures, ranking what was tried by the trade-off itself
-(`tuning.TRADEOFF_MODEL`): the good set is the best curve, its spread decides a tie, and a study of
-one goal, or the switch off, proposes exactly what it did before. All data is made up.
+: the good set is the best curve, its spread decides a tie, and a study of
+one goal proposes exactly what it did before. All data is made up.
 """
 
 from __future__ import annotations
@@ -33,15 +33,6 @@ def tried(seed: int = 3, n: int = 30) -> list[Observation]:
         goals = (x - lag, 1.0 - x * x - lag + (0.1 if mode == "b" else 0.0))
         out.append(Observation({"x": x, "mode": mode}, -float(i + 1), goals))
     return out
-
-
-@pytest.fixture
-def switched_on(monkeypatch):
-    monkeypatch.setattr(tuning, "TRADEOFF_MODEL", True)
-
-
-def test_the_switch_is_off_by_default():
-    assert tuning.TRADEOFF_MODEL is False
 
 
 def dominated(a, b) -> bool:
@@ -90,7 +81,7 @@ def test_those_without_both_goals_come_after_by_their_rank_score():
     assert [o.fitness for o in ranked[-4:]] == [-100.0, -101.0, -102.0, -103.0]
 
 
-def test_switched_on_the_proposal_follows_the_curve_not_the_score(switched_on):
+def test_the_proposal_follows_the_curve_not_the_score():
     # The rank score favours x near 0.1, the curve lies at x near 0.9: the good density sits on the curve.
     observations = [Observation({"x": 0.05 + 0.01 * i, "mode": "a"}, -float(i + 1), (-5.0 - i, -5.0 - i))
                     for i in range(10)]
@@ -103,7 +94,9 @@ def test_switched_on_the_proposal_follows_the_curve_not_the_score(switched_on):
     assert proposal["x"] < 0.5
 
 
-def test_switched_off_the_goals_change_nothing():
+def test_without_the_trade_off_ranking_the_goals_change_nothing(monkeypatch):
+    """The benchmark reruns the model step as it was by swapping `tradeoff_ranked` for the rank score's order."""
+    monkeypatch.setattr(tuning, "tradeoff_ranked", lambda usable, split: sorted(usable, key=lambda o: -o.fitness))
     observations = tried()
     without = [Observation(o.values, o.fitness) for o in observations]
     for seed in range(5):
@@ -111,12 +104,11 @@ def test_switched_off_the_goals_change_nothing():
                 == propose_tpe_scored(a_space(), without, random.Random(seed)))
 
 
-def test_switched_on_a_study_of_one_goal_proposes_what_it_did(monkeypatch):
-    # One goal: observations carry no goals (or one), and the switch changes no draw.
+def test_a_study_of_one_goal_proposes_what_it_did():
+    # One goal: observations carry no goals (or one), and the ranking changes no draw.
     one = [Observation(o.values, o.fitness) for o in tried()]
     single = [Observation(o.values, o.fitness, (o.fitness,)) for o in tried()]
     before = [propose_tpe_scored(a_space(), one, random.Random(seed)) for seed in range(5)]
-    monkeypatch.setattr(tuning, "TRADEOFF_MODEL", True)
     assert [propose_tpe_scored(a_space(), one, random.Random(seed)) for seed in range(5)] == before
     assert [propose_tpe_scored(a_space(), single, random.Random(seed)) for seed in range(5)] == before
 
@@ -129,18 +121,16 @@ def world(monkeypatch):
     return World().install(monkeypatch)
 
 
-def test_switched_off_the_driver_hands_the_model_step_what_it_did(tmp_path, world):
-    driver, _ = a_run(tmp_path, config=a_config(tmp_path, generations=3))
+def test_a_study_of_one_goal_hands_the_model_step_no_gains(tmp_path, world):
+    score = {"objective": "cost", "direction": "minimize"}
+    driver, _ = a_run(tmp_path, config=a_config(tmp_path, generations=3, score=score))
     observations = driver._observations()
     assert observations and all(o.goals is None for o in observations)
 
 
-def test_switched_on_each_finished_combination_carries_its_gains(tmp_path, world, monkeypatch):
+def test_each_finished_combination_of_a_trade_off_carries_its_gains(tmp_path, world):
     driver, _ = a_run(tmp_path, config=a_config(tmp_path, generations=3))
-    off = driver._observations()
-    monkeypatch.setattr(tuning, "TRADEOFF_MODEL", True)
     on = driver._observations()
-    assert [(o.values, o.fitness) for o in on] == [(o.values, o.fitness) for o in off]
     final = driver.config.final_stage.id
     finished = {id(c.params): c for c in driver.archive if c.competes and c.fitness is not None and c.params}
     carried = [o for o in on if o.goals is not None]
@@ -150,18 +140,16 @@ def test_switched_on_each_finished_combination_carries_its_gains(tmp_path, world
         assert o.goals == tuple(gains[m.kpi] for m in driver.book.measures)
 
 
-def test_a_one_goal_run_switched_on_is_the_same_run(tmp_path, world, monkeypatch):
+def test_a_one_goal_run_is_the_same_run_twice(tmp_path, world):
     score = {"objective": "cost", "direction": "minimize"}
     _, before = a_run(tmp_path, config=a_config(tmp_path, generations=4, score=score), run="before")
     observed_before = a_run(tmp_path, config=a_config(tmp_path, generations=4, score=score), run="again")[0]
-    monkeypatch.setattr(tuning, "TRADEOFF_MODEL", True)
     driver, after = a_run(tmp_path, config=a_config(tmp_path, generations=4, score=score), run="after")
     assert [(c.params, c.fitness) for c in driver.archive] == [(c.params, c.fitness) for c in observed_before.archive]
     assert after.generations == before.generations
 
 
-def test_a_trade_off_run_switched_on_runs_and_uses_the_model(tmp_path, world, monkeypatch):
-    monkeypatch.setattr(tuning, "TRADEOFF_MODEL", True)
+def test_a_trade_off_run_uses_the_model(tmp_path, world):
     driver, summary = a_run(tmp_path, config=a_config(tmp_path, generations=6))
     assert not summary.aborted
     assert any(c.operator == "param_tpe" for c in driver.archive)

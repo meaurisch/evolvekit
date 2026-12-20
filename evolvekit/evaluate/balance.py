@@ -105,7 +105,7 @@ def balance_weights(seed: int, round: int, kpis: Sequence[str]) -> dict[str, flo
 
 def own_weights(seed: int, round: int, slot: int, slots: int, kpis: Sequence[str]) -> dict[str, float]:
     """The weights child `slot` of the `slots` a round breeds aims at when
-    every combination of a round has a mix of its own (`Driver.own_mixes`),
+    every combination of a round has a mix of its own (`Driver._breed_mixed`),
     each at least 0.05 and 1 together, from `search.seed` alone (a stream of
     its own: neither the run's nor `balance_weights`' is drawn from).
 

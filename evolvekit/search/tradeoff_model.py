@@ -5,9 +5,9 @@ configurations and the rest, and proposes where the good ones are dense
 relative to the rest. In a study of one goal the split follows the rank score.
 In a study that trades two or three measures that score is one round's mix of
 them (`evaluate/balance.py`), so the good set is what that one mix favours,
-and a small study of six rounds sees six mixes. With `tuning.TRADEOFF_MODEL`
-on, the split follows the trade-off instead: what lies on the best curve is
-good, whatever mix the round has.
+and a small study of six rounds sees six mixes. So in such a study the split
+follows the trade-off instead: what lies on the best curve is good, whatever
+mix the round has.
 
 `tradeoff_ranked` orders the observations that carry their gains
 (`Observation.goals`, higher better on each) by curve: first those no other
