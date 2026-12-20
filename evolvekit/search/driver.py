@@ -83,6 +83,7 @@ from evolvekit.search.scratchpad import Scratchpad
 from evolvekit.search.screening import SCREENING_FILE, ScreenControl
 from evolvekit.search.tried import counter as id_counter
 from evolvekit.search.tried import entry_for, parent_ledger
+from evolvekit.search import tuning
 from evolvekit.search.tuning import Observation
 from evolvekit.space import STEP_SCALE
 from evolvekit.stopping import RunStop, active_seconds, ai_seconds
@@ -2036,7 +2037,12 @@ class Driver:
         without failing, being raced out, vetoed or gated (abandoned: a stop
         request, the time limit, the daily cap), is no observation at all: its
         stage was cut short for a reason that says nothing about it, and as a
-        failure it would steer the estimator away from a region on no evidence."""
+        failure it would steer the estimator away from a region on no evidence.
+
+        With `tuning.TRADEOFF_MODEL` on, in a study that trades measures, a
+        finished one also carries its gain on every measure at the final stage
+        (`Observation.goals`), for the model step to rank by the trade-off.
+        Off, the observations are exactly as they were."""
         index = {stage.id: i for i, stage in enumerate(self.config.evaluate.stages)}
         final = self.config.final_stage.id
         finished: list[tuple[float, Candidate]] = []
@@ -2057,6 +2063,12 @@ class Driver:
                 score = c.stage_scores.get(deepest, c.score)
                 if score is not None:
                     screened.append(((index.get(deepest, -1), float(score)), c))
+        gains: dict[int, tuple[float, ...]] = {}
+        if tuning.TRADEOFF_MODEL and self.book is not None:
+            for _, c in finished:
+                found = self.book.gains(final, c.stage_measures.get(final) or {})
+                if found is not None:
+                    gains[id(c)] = tuple(found[m.kpi] for m in self.book.measures)
         groups: list[list[Candidate]] = []
         for tier in (finished, screened):
             tier.sort(key=lambda pair: pair[0], reverse=True)
@@ -2070,7 +2082,7 @@ class Driver:
         position = 1
         for group in groups:
             rank = position + (len(group) - 1) / 2
-            observations += [Observation(c.params, -rank) for c in group]
+            observations += [Observation(c.params, -rank, gains.get(id(c))) for c in group]
             position += len(group)
         return observations
 
