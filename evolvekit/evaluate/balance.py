@@ -50,7 +50,7 @@ if TYPE_CHECKING:  # annotations only
 
 __all__ = [
     "BALANCE_FILE", "HELD_OPEN", "Balance", "BalanceBook", "balance_weights", "described_measures", "measures_of", "rescored",
-    "shown", "trades", "under_view", "unscored", "viewed",
+    "own_weights", "shown", "trades", "under_view", "unscored", "viewed",
 ]
 
 BALANCE_FILE = "balance.json"
@@ -97,6 +97,41 @@ def balance_weights(seed: int, round: int, kpis: Sequence[str]) -> dict[str, flo
         shares = (1.0 / 3.0,) * 3
     else:
         u, v = (u + (round - 4) / PLASTIC) % 1.0, (v + (round - 4) / PLASTIC**2) % 1.0
+        if u + v > 1.0:
+            u, v = 1.0 - u, 1.0 - v
+        shares = tuple(0.05 + 0.85 * part for part in (u, v, 1.0 - u - v))
+    return dict(zip(kpis, shares))
+
+
+def own_weights(seed: int, round: int, slot: int, slots: int, kpis: Sequence[str]) -> dict[str, float]:
+    """The weights child `slot` of the `slots` a round breeds aims at when
+    every combination of a round has a mix of its own (`Driver._breed_mixed`),
+    each at least 0.05 and 1 together, from `search.seed` alone (a stream of
+    its own: neither the run's nor `balance_weights`' is drawn from).
+
+    Two measures: the first measure's weights over [0.05, 0.95] cut in
+    `slots` equal stretches, one mix in each, at a place in its stretch that
+    moves by the golden ratio from round to round; which child takes which
+    stretch is shuffled per round, so that no operator of the plan always
+    gets the same end. One round so looks along the whole trade-off, where
+    one balance a round sees one mix of it. Three: points `round * slots +
+    slot` of the sequence of the plastic number over the triangle, as
+    `balance_weights` reads it."""
+    if not 2 <= len(kpis) <= 3:
+        raise ValueError(f"a balance is between two or three measures, got {len(kpis)}")
+    if not 0 <= slot < slots:
+        raise ValueError(f"child {slot} of {slots}")
+    stream = random.Random(f"{seed}/mixes")
+    u, v = stream.random(), stream.random()
+    if len(kpis) == 2:
+        order = list(range(slots))
+        random.Random(f"{seed}/mixes/{round}").shuffle(order)
+        place = (u + round * GOLDEN) % 1.0
+        first = 0.05 + 0.9 * (order[slot] + place) / slots
+        shares: tuple[float, ...] = (first, 1.0 - first)
+    else:
+        step = round * slots + slot
+        u, v = (u + step / PLASTIC) % 1.0, (v + step / PLASTIC**2) % 1.0
         if u + v > 1.0:
             u, v = 1.0 - u, 1.0 - v
         shares = tuple(0.05 + 0.85 * part for part in (u, v, 1.0 - u - v))

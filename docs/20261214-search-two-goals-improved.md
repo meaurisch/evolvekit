@@ -13,7 +13,7 @@ tables: 3
 
 # Two goals: the search improved
 
-> **Since this report** (2026-12-14): the benchmark now goes on to the search's own pick and its final check; see [20261214-search-two-goals-picks.md](20261214-search-two-goals-picks.md). The tables below did not move.
+> **Since this report** (2026-12-14): the benchmark now goes on to the search's own pick and its final check; see [20261214-search-two-goals-picks.md](20261214-search-two-goals-picks.md). The tables below did not move. A later change to the same search is in [20261220-search-two-goals-own-mixes-and-curve-model.md](20261220-search-two-goals-own-mixes-and-curve-model.md); its "today" is this report's "now".
 
 **Bottom line:** two changes to the search of a trade-off study take it from **59 % to 63 % of the best possible trade-off at about 36 combinations** (gain 4 points, range 1 to 7), from 74 % to 76 % at about 72 and from 83 % to 84 % at about 155. The gap to Optuna's multi-goal TPE shrinks from 10 points to 6 at the small budget, from 4 to 2 at the medium, and is within noise at the large. The false "better on both goals" points are almost gone. The small-budget gap is not closed.
 

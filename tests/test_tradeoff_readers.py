@@ -133,6 +133,9 @@ def films(tmp_path_factory):
     film = {name: base / name for name in ("0 finished", "mid-round", "2 recorded")}
     with pytest.MonkeyPatch.context() as patch:
         Shop().install(patch)
+        # The toy world needs a round that adds nothing to the curve: that is the one mix a round (a mix for every
+        # combination, the default, keeps finding something). The default is tested in `test_tradeoff_mixes.py`.
+        patch.setattr(Driver, "_breed_mixed", lambda self, generation, plan: self._breed_shared(generation, plan))
         Filmed(build_config(raw_config(), base_dir=base), run_dir=base / "done", film=film).run()
     for folder in (base / "done", *film.values()):
         (folder / "evolvekit.yaml").write_text(yaml.safe_dump(raw_config(), sort_keys=False), encoding="utf-8")

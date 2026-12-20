@@ -43,7 +43,7 @@ from evolvekit.candidate import (
 from evolvekit.config import TYPED_SPACE_OPERATORS, Config
 from evolvekit.deltas import change_summary
 from evolvekit.economics import GenerationPoint, series
-from evolvekit.evaluate.balance import BALANCE_FILE, Balance, rescored, viewed
+from evolvekit.evaluate.balance import BALANCE_FILE, Balance, own_weights, rescored, viewed
 from evolvekit.evaluate.cascade import Cascade, finished_final_stage, holdout_veto, race_warnings
 from evolvekit.evaluate.scoring import ranking_score
 from evolvekit.evaluate.signature import Behaviour, BehaviourIndex
@@ -2030,7 +2030,11 @@ class Driver:
         without failing, being raced out, vetoed or gated (abandoned: a stop
         request, the time limit, the daily cap), is no observation at all: its
         stage was cut short for a reason that says nothing about it, and as a
-        failure it would steer the estimator away from a region on no evidence."""
+        failure it would steer the estimator away from a region on no evidence.
+
+        In a study that trades measures, a finished one also carries its gain on
+        every measure at the final stage (`Observation.goals`), for the model
+        step to rank by the trade-off. A study of one goal has none."""
         index = {stage.id: i for i, stage in enumerate(self.config.evaluate.stages)}
         final = self.config.final_stage.id
         finished: list[tuple[float, Candidate]] = []
@@ -2051,6 +2055,12 @@ class Driver:
                 score = c.stage_scores.get(deepest, c.score)
                 if score is not None:
                     screened.append(((index.get(deepest, -1), float(score)), c))
+        gains: dict[int, tuple[float, ...]] = {}
+        if self.book is not None and not self.config.search.uses_llm:
+            for _, c in finished:
+                found = self.book.gains(final, c.stage_measures.get(final) or {})
+                if found is not None:
+                    gains[id(c)] = tuple(found[m.kpi] for m in self.book.measures)
         groups: list[list[Candidate]] = []
         for tier in (finished, screened):
             tier.sort(key=lambda pair: pair[0], reverse=True)
@@ -2064,7 +2074,7 @@ class Driver:
         position = 1
         for group in groups:
             rank = position + (len(group) - 1) / 2
-            observations += [Observation(c.params, -rank) for c in group]
+            observations += [Observation(c.params, -rank, gains.get(id(c))) for c in group]
             position += len(group)
         return observations
 
@@ -2183,6 +2193,20 @@ class Driver:
 
     def _breed(self, generation: int, *, plateau: bool) -> list[Candidate]:
         plan = self._plan_operators(generation, plateau)
+        if self._own_mixes():
+            return self._breed_mixed(generation, plan)
+        return self._breed_shared(generation, plan)
+
+    def _own_mixes(self) -> bool:
+        """A trade-off search without AI help gives every child a mix of its own and ranks by the curve. With AI
+        help it does not: that is not measured, so such a study is bred as it was, one mix a round."""
+        return (
+            self.book is not None and self.book.current is not None and not self.config.search.uses_llm
+        )
+
+    def _breed_shared(self, generation: int, plan: Sequence[str]) -> list[Candidate]:
+        """`_breed` of a search with one score, under the round's one mix: the way every round was bred before a
+        trade-off had a mix for every child (the benchmark swaps it in for `_breed_mixed` to rerun that)."""
         pool = self._parent_pool(self.config.search.parents_wanted(len(plan)))
         best = self.best
         children: list[Candidate] = []
@@ -2198,6 +2222,56 @@ class Driver:
             if operator in TYPED_SPACE_OPERATORS:
                 parent = self._tuning_parent(parent)
             children.append(self._breed_one(generation, operator, parent))
+        return children
+
+    def _breed_mixed(self, generation: int, plan: Sequence[str]) -> list[Candidate]:
+        """`_breed` of a trade-off where every child of the round aims at a mix
+        of its own (`balance.own_weights`): a round of six
+        children looks along the whole trade-off, where one balance a round
+        looks at one mix of it, and a study of six rounds would see six.
+
+        Before each child the round's balance takes that child's weights (the
+        ranges and the curve stay the round's), and every score in memory is
+        read under it (`_rescore`) and the grid built again: its parent, a
+        tuning parent and mate, the best a big step starts from, and the
+        scores the hint and a prompt show are all of its mix. A model step
+        that ranks by one weighted number (`param_tpe`, `_observations`) so
+        fits its model to the scores under the one child's mix it proposes
+        for: one scalar model per proposal, each along another direction of
+        the trade-off (the idea of ParEGO), and no change to the model step.
+        Once the round is bred the round's own balance is back, with its
+        scores and its grid: what happens to a child after it is bred (the
+        screening stages, the elite rule, the 1/5 rule of the local step,
+        the round's closing on the curve) is judged as with one mix a round.
+        A parent is drawn for each child alone, so the run's random stream is
+        drawn otherwise than with one mix a round."""
+        book = self.book
+        assert book is not None and book.current is not None
+        balance = book.current
+        kpis = [m.kpi for m in book.measures]
+        children: list[Candidate] = []
+        self._taken = []  # this generation's proposals so far (`_breed_one`)
+        try:
+            for slot, operator in enumerate(plan):
+                if not self.budget.check().allowed or self._provider_is_dead() or self.run_stop.triggered:
+                    break
+                if _role_of(operator) != "none" and not self._ai_room():
+                    break  # what is left could not pay for this call: the round ends here
+                weights = own_weights(self.config.search.seed, generation, slot, len(plan), kpis)
+                book.current = replace(balance, weights=weights)
+                self._rescore(book.current)
+                self.grid.rebuild(self.archive)
+                best = self.best
+                parent = self._parent_pool(1)[0]
+                if operator == "big_step":
+                    parent = best or parent
+                if operator in TYPED_SPACE_OPERATORS:
+                    parent = self._tuning_parent(parent)
+                children.append(self._breed_one(generation, operator, parent))
+        finally:
+            book.current = balance
+            self._rescore(balance)
+            self.grid.rebuild(self.archive)
         return children
 
     def _breed_one(

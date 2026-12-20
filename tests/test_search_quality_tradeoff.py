@@ -58,13 +58,32 @@ def test_one_study_gives_every_method_the_same_runs_and_a_curve():
     assert T.one_study("trade", 3, "short", methods=("evolvekit",))[0]["share"] == pytest.approx(ours["share"])
 
 
+def test_the_search_of_before_the_round_is_swapped_in_and_put_back():
+    from evolvekit.search import tuning
+    from evolvekit.search.driver import Driver
+
+    mixed, ranked = Driver._breed_mixed, tuning.tradeoff_ranked
+    with T.search_of_2026_12_14():
+        assert Driver._breed_mixed is not mixed and tuning.tradeoff_ranked is not ranked
+    assert Driver._breed_mixed is mixed and tuning.tradeoff_ranked is ranked
+    shares = {r["method"]: r["share"] for r in T.one_study("trade", 3, "short", methods=("evolvekit-today",))}
+    assert shares["evolvekit"] != shares["evolvekit-today"]
+
+
 def test_the_kept_tables_are_what_the_kept_records_say():
     records = read_records(T.RESULTS / "records.jsonl")
     assert len(records) == 2 * 3 * 50 * len(T.METHODS)
     assert (T.RESULTS / "summary.md").read_text(encoding="utf-8") == T.text(records) + "\n"
+    variants = read_records(T.VARIANTS)
+    assert len(variants) == 2 * 3 * 50 * 3 and {r["method"] for r in variants} == {
+        "evolvekit-weightings", "evolvekit-model", "evolvekit-both"}
+    assert (T.RESULTS / "variants.md").read_text(encoding="utf-8") == T.variants_text(records, variants) + "\n"
+    # The search kept is the one of the variants that did best, study for study.
+    both = {(r["budget"], r["problem"], r["seed"]): r["share"] for r in variants if r["method"] == "evolvekit-both"}
+    assert both == {(r["budget"], r["problem"], r["seed"]): r["share"] for r in records if r["method"] == "evolvekit"}
     # Only evolvekit as it is today goes on to its pick and final check, and every one of its studies says how.
-    assert all(("pick_decision" in r) == (r["method"] == "evolvekit") for r in records)
-    assert all("pick_right" in r or r["pick_skipped"] for r in records if r["method"] == "evolvekit")
+    assert all(("pick_decision" in r) == (r["method"] in ("evolvekit", "evolvekit-today")) for r in records)
+    assert all("pick_right" in r or r["pick_skipped"] for r in records if r["method"] in ("evolvekit", "evolvekit-today"))
 
 
 # -- the pick and its final check -------------------------------------------------
@@ -117,3 +136,13 @@ def test_the_pick_table_counts_use_among_right_picks_and_wrong_use_among_use():
     assert cells["both"][1:7] == ["5", "4", "2", "0.50 (0.00 to 1.00)", "2", "1 of 2"]
     assert cells["both"][9:11] == ["+0.50 / +0.00", "+1.00 / -0.50"]
     assert T.pick_table([], ["trade"]) == [], "no table for records without a pick"
+
+
+def test_the_report_of_2026_12_20_holds_the_kept_tables():
+    from pathlib import Path
+
+    records, variants = read_records(T.RESULTS / "records.jsonl"), read_records(T.VARIANTS)
+    report = (Path(__file__).parent.parent / "docs" / "20261220-search-two-goals-own-mixes-and-curve-model.md").read_text(encoding="utf-8")
+    assert T.before_after_text(records) in report
+    assert T.variants_text(records, variants) in report
+    assert (T.RESULTS / "before-after.md").read_text(encoding="utf-8") == T.before_after_text(records) + "\n"

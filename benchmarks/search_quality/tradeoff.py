@@ -18,7 +18,9 @@ the best possible curve (`reference`). The mark:
     false both  how many points of the curve are said to beat today's values on both measures and truly do not
 
 evolvekit's side is a real study of two measures (`study.py`'s engine, the automatic plan, the search with the
-round hook of a study that trades), and its curve is `tradeoff.json`'s.
+round hook of a study that trades), and its curve is `tradeoff.json`'s. It runs three ways: `evolvekit` as it is,
+`evolvekit-today` as it was before 2026-12-20 (one mix of the measures for a whole round, a model step that ranks
+by the round's score: `search_of_2026_12_14`), and `evolvekit-before` as it was before 2026-12-14.
 
 evolvekit's study then goes on to its answer, as a study whose `pick` is `bend` does: the search picks the bend of
 its curve by itself, with the roles the app fills in (`picks.first_pick`), and the engine's final check reads that
@@ -31,7 +33,8 @@ What is marked of it (`pick_marks`):
     wrong use   "use" for a pick whose roles do not truly hold
     checked     the gain the check measured on each measure, in percent, beside the claim and the truth
 
-`evolvekit-before` and the other methods stop at their curve: the pick and its check are evolvekit's as it is today.
+`evolvekit-before` and the other methods stop at their curve. `evolvekit-today` goes on to its pick too, so the
+baseline of the picks report stays in the kept records.
 """
 
 from __future__ import annotations
@@ -43,7 +46,9 @@ import random
 import shutil
 import tempfile
 import time
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -57,7 +62,7 @@ from .run import BUDGETS, read_records, write_records
 from .summary import interval
 
 MEASURES = ("cost", "late")
-METHODS = ("evolvekit", "evolvekit-before", "optuna-nsga2", "optuna-tpe", "random")
+METHODS = ("evolvekit", "evolvekit-today", "evolvekit-before", "optuna-nsga2", "optuna-tpe", "random")
 RESULTS = Path(__file__).parent / "results" / "tradeoff"
 
 Bowl = dict[str, tuple[float, float]]
@@ -278,15 +283,34 @@ def marks(problem: TwoGoal, curve: list[dict[str, Any]]) -> dict[str, Any]:
 
 BEFORE: dict[str, Any] = {"spread": 0, "search": {"operators": {"param_local": 0.5, "param_tpe": 0.25, "param_lhs": 0.15,
                                                                 "param_cross": 0.1}}}
-"""The trade-off search as it was before 2026-12-14: no spread at the start, the one-goal operator shares."""
+"""The trade-off search as it was before 2026-12-14: no spread at the start, the one-goal operator shares (and
+the one mix a round and the score's model step of `search_of_2026_12_14`)."""
+
+
+@contextmanager
+def search_of_2026_12_14() -> Iterator[None]:
+    """The trade-off search as it was before 2026-12-20, for the runs of `evolvekit-today` and `evolvekit-before`:
+    one mix of the two measures for a whole round (`Driver._breed_shared` in place of `_breed_mixed`), and a model
+    step that ranks by the round's score, not by the curve (`tuning.tradeoff_ranked` as the order of the score).
+    Both are two small seams of the search, swapped for the length of one study and put back."""
+    from evolvekit.search import tuning
+    from evolvekit.search.driver import Driver
+
+    mixed, ranked = Driver._breed_mixed, tuning.tradeoff_ranked
+    Driver._breed_mixed = lambda self, generation, plan: self._breed_shared(generation, plan)  # type: ignore[method-assign]
+    tuning.tradeoff_ranked = lambda usable, split: sorted(usable, key=lambda o: -o.fitness)  # type: ignore[assignment]
+    try:
+        yield
+    finally:
+        Driver._breed_mixed, tuning.tradeoff_ranked = mixed, ranked  # type: ignore[method-assign]
 
 
 def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: int | None = None,
                     shape: tuple[int, int] | None = None, search: dict[str, Any] | None = None,
-                    pick: bool = False) -> dict[str, Any]:
+                    pick: bool = False, as_before: bool = False) -> dict[str, Any]:
     """A real study of two measures on `world`; its curve is `tradeoff.json`'s. For trials: `spread` rounds at the
     start in place of the compiled ones (0: none), `shape` (rounds, combinations a round) in place of the plan's,
-    `search` keys over the compiled ones. With `pick`, the study's `pick` is `bend` and it goes on to its final
+    `search` keys over the compiled ones, `as_before` the search of before 2026-12-20 (`search_of_2026_12_14`). With `pick`, the study's `pick` is `bend` and it goes on to its final
     check: the search picks the bend and the engine checks it on the held-back cases (`pick` in what is returned,
     `_pick_of`). The pick changes no combination the search tries: `pick` changes the plan's words only."""
     from evolvekit.config import load_config
@@ -320,7 +344,7 @@ def evolvekit_curve(world: World, hours: float, folder: Path, *, spread: int | N
     (run_dir / CONFIG).write_text(yaml.safe_dump(compiled, sort_keys=False, allow_unicode=True), encoding="utf-8")
     job = execute.Job(run_dir, run_id="bench", study=study.name, plan=plan.to_json())
     said: list[str] = []
-    with bench.engine(world):  # type: ignore[arg-type]
+    with bench.engine(world), search_of_2026_12_14() if as_before else nullcontext():  # type: ignore[arg-type]
         config = load_config(run_dir / CONFIG)
         settled = execute._round_hook(run_dir, job, plan, min_rounds=execute._min_rounds(config),
                                       traded=execute._trades(config), log=said.append)
@@ -479,12 +503,13 @@ def one_study(problem_name: str, seed: int, budget: str, methods: tuple[str, ...
     scratch = Path(tempfile.mkdtemp(prefix="search-quality-two-"))
     try:
         combinations = 0
-        for method in ("evolvekit", "evolvekit-before"):
+        for method in ("evolvekit", "evolvekit-today", "evolvekit-before"):
             if method not in methods and method != "evolvekit":
                 continue
             world = World(problem, seed)
-            ours = evolvekit_curve(world, hours, scratch / method,
-                                   **(BEFORE if method.endswith("before") else {"pick": True}))
+            ours = evolvekit_curve(world, hours, scratch / method, **{
+                "evolvekit": {"pick": True}, "evolvekit-today": {"as_before": True, "pick": True},
+                "evolvekit-before": {**BEFORE, "as_before": True}}[method])
             bend = ours["bend"]
             records.append({**base, "method": method, **marks(problem, ours["curve"]), "runs": ours["runs"],
                             "combinations": ours["combinations"], "rounds": ours["rounds"], "stop": ours["stop"],
@@ -566,8 +591,61 @@ def text(records: list[dict[str, Any]]) -> str:
                 if pairs:
                     lines.append(f"| {problem} | {method} | {len(pairs)} | {_range(interval([[a - b for a, b in pairs]]))} | "
                                  f"{sum(a > b + 1e-9 for a, b in pairs)} | {sum(a < b - 1e-9 for a, b in pairs)} |")
-        lines += ["", *pick_table([r for (b, _p, m, _s), r in by.items() if b == budget and m == "evolvekit"], problems)]
+        for method in ("evolvekit", "evolvekit-today"):
+            table = pick_table([r for (b, _p, m, _s), r in by.items() if b == budget and m == method], problems)
+            if table:
+                lines += ["", f"Pick and final check of {method}:", "", *table]
         lines.append("")
+    return "\n".join(lines)
+
+
+VARIANTS = RESULTS / "variants.jsonl"
+"""What the two variants of the 2026-12-20 round and both together scored (`evolvekit-weightings`, `evolvekit-model`,
+`evolvekit-both`), on the studies of `records.jsonl`: one mix of the measures for each combination of a round, the
+model step ranking by the curve, and both. They ran on the commit that had them behind switches (the merge of
+claude/two-goal-search-weightings and claude/two-goal-search-model); the switches are gone, so this file is kept,
+not rerun. `evolvekit-both` is the search `evolvekit` is now, and its shares are the same."""
+
+
+def variants_text(records: list[dict[str, Any]], variants: list[dict[str, Any]]) -> str:
+    """Per budget, each variant's share of the best trade-off against `evolvekit-today` on the same studies, both
+    problems together (a paired 95 % bootstrap interval, resampled within each problem), with Optuna's multi-goal
+    TPE for reference."""
+    by = {(r["budget"], r["problem"], r["method"], r["seed"]): r["share"] for r in [*records, *variants]}
+    lines = ["| Budget | Method | Studies | Share of the best trade-off | Against evolvekit-today |", "|---|---|---|---|---|"]
+    for budget in BUDGETS:
+        for method in ("evolvekit-today", "evolvekit-weightings", "evolvekit-model", "evolvekit-both", "optuna-tpe"):
+            seeds = {p: sorted(k[3] for k in by if k[:3] == (budget, p, method)) for p in PROBLEMS}
+            share = interval([[by[(budget, p, method, s)] for s in seeds[p]] for p in PROBLEMS])
+            paired = "" if method == "evolvekit-today" else _range(interval(
+                [[by[(budget, p, method, s)] - by[(budget, p, "evolvekit-today", s)] for s in seeds[p]] for p in PROBLEMS]))
+            lines.append(f"| {budget} | {method} | {sum(len(v) for v in seeds.values())} | {_range(share)} | {paired} |")
+    return "\n".join(lines)
+
+
+def before_after_text(records: list[dict[str, Any]]) -> str:
+    """Per budget, both problems together: the share of the best trade-off of `evolvekit-today` and of `evolvekit`, the
+    change (paired, 95 % bootstrap), Optuna's multi-goal TPE, evolvekit minus it (today's minus it too), random search.
+    The table of a report (`docs/20261220-search-two-goals-own-mixes-and-curve-model.md`) is this text."""
+    by = {(r["budget"], r["problem"], r["method"], r["seed"]): r for r in records}
+
+    def level(budget: str, method: str) -> float:
+        return interval([[r["share"] for (b, p, m, _s), r in by.items() if (b, p, m) == (budget, problem, method)]
+                         for problem in PROBLEMS])[0]
+
+    def paired(budget: str, a: str, b: str) -> str:
+        return _range(interval([[by[(budget, p, a, s)]["share"] - by[(budget, p, b, s)]["share"]
+                                 for s in sorted(k[3] for k in by if k[:3] == (budget, p, a))] for p in PROBLEMS]))
+
+    lines = ["| Budget | Combinations | Today | Now | Change | Optuna multi-goal TPE | Today minus Optuna TPE | "
+             "Now minus Optuna TPE | Random search |", "|---|---|---|---|---|---|---|---|---|"]
+    for budget in BUDGETS:
+        combinations = sum(r["combinations"] for (b, _p, m, _s), r in by.items() if (b, m) == (budget, "evolvekit")) / (
+            sum(1 for (b, _p, m, _s) in by if (b, m) == (budget, "evolvekit")))
+        lines.append(f"| {budget} | {combinations:.0f} | {level(budget, 'evolvekit-today'):.2f} | {level(budget, 'evolvekit'):.2f} | "
+                     f"{paired(budget, 'evolvekit', 'evolvekit-today')} | {level(budget, 'optuna-tpe'):.2f} | "
+                     f"{paired(budget, 'evolvekit-today', 'optuna-tpe')} | {paired(budget, 'evolvekit', 'optuna-tpe')} | "
+                     f"{level(budget, 'random'):.2f} |")
     return "\n".join(lines)
 
 
@@ -625,6 +703,10 @@ def main(argv: list[str] | None = None) -> int:
     said = text(read_records(path))
     (args.out / "summary.md").write_text(said + "\n", encoding="utf-8", newline="\n")
     print(said)
+    (args.out / "before-after.md").write_text(before_after_text(read_records(path)) + "\n", encoding="utf-8", newline="\n")
+    if (args.out / "variants.jsonl").exists():
+        (args.out / "variants.md").write_text(variants_text(read_records(path), read_records(args.out / "variants.jsonl")) + "\n",
+                                              encoding="utf-8", newline="\n")
     return 0
 
 

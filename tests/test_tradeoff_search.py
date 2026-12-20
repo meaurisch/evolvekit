@@ -199,6 +199,15 @@ def a_run(tmp_path, world=None, cls=Driver, config=None, run="run", **kw):
     return driver, driver.run()
 
 
+@pytest.fixture
+def one_mix_a_round(monkeypatch):
+    """These tests are of what a round records (flat rounds, resume, the readers of a curve). Their toy world needs a
+    round that adds nothing to the curve, and the search that gives one is the one mix a round: a mix for every
+    combination (the default) keeps finding something. The default is tested in `test_tradeoff_mixes.py`.
+    Opt in by name, only for a test that needs a round that adds nothing."""
+    monkeypatch.setattr(Driver, "_breed_mixed", lambda self, generation, plan: self._breed_shared(generation, plan))
+
+
 def the_rows(run_dir):
     return [json.loads(line) for line in (Path(run_dir) / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
 
@@ -348,17 +357,21 @@ def test_a_search_of_one_measure_gets_none_of_it(world, tmp_path):
 
 
 def test_the_grid_is_built_again_with_the_noise_of_the_new_balance(world, tmp_path, monkeypatch):
-    real, seen = Archive.rebuild, []
+    real, seen, opening = Archive.rebuild, [], []
 
     class Judged(Driver):
         def _open_round(self, generation):
+            opening.append(True)
             super()._open_round(generation)
+            opening.pop()
             sd = self.cascade.noise.score_sd("full", self.config.evaluate.score, 2)
             assert seen[-1] == sd == self.grid.noise_sd
 
-    monkeypatch.setattr(Archive, "rebuild", lambda grid, pool: seen.append(grid.noise_sd) or real(grid, pool))
+    # Only the rebuilds that opening a round does: a round bred with a mix for every combination builds the grid
+    # again for each combination too (`_breed_mixed`), under the round's own noise.
+    monkeypatch.setattr(Archive, "rebuild", lambda grid, pool: (seen.append(grid.noise_sd) if opening else None) or real(grid, pool))
     a_run(tmp_path, cls=Judged)
-    assert len(seen) == 5 and len(set(seen[1:4])) == 3, "every round's own"
+    assert len(seen) == 4 and len(set(seen[1:4])) == 3, "every round's own"
 
 
 def test_the_balance_draws_nothing_from_the_run_s_stream(world, tmp_path):
@@ -697,6 +710,7 @@ def filmed(tmp_path_factory):
     folder = tmp_path_factory.mktemp("filmed")
     with pytest.MonkeyPatch.context() as patch:
         World().install(patch)
+        patch.setattr(Driver, "_breed_mixed", lambda self, generation, plan: self._breed_shared(generation, plan))
         config = a_config(folder, **FILM)
         driver = Filmed(config, run_dir=folder / "run", film={name: folder / name for name in POINTS})
         driver.run()
@@ -1083,7 +1097,7 @@ def test_three_measures_ask_for_a_flat_round_more(tmp_path):
     assert _min_rounds(one) == 3 and not _trades(one)
 
 
-def test_the_plateau_and_the_breadth_follow_the_curve(world, tmp_path):
+def test_the_plateau_and_the_breadth_follow_the_curve(world, one_mix_a_round, tmp_path):
     """`stop.patience: 2`, so one flat round is the plateau; `grow_after: 1`, so each flat round is one more child."""
     config = a_config(tmp_path, generations=5, stop={"patience": 2}, search={
         "seed": 16, "children_per_generation": 8,
