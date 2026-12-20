@@ -13,7 +13,7 @@ import pytest
 from evolvekit.evaluate.balance import balance_weights, own_weights
 from evolvekit.search.driver import Driver, _competes
 
-from test_tradeoff_search import FILM, Filmed, Killed, World, a_config, a_run, finished, the_rows
+from test_tradeoff_search import FILM, Filmed, Killed, World, a_config, a_model_run, a_run, finished, the_rows
 
 
 @pytest.fixture
@@ -137,3 +137,29 @@ def test_a_run_with_own_mixes_killed_anywhere_goes_on_as_the_uninterrupted_one(p
         driver.run()
     for key, want in live.stands[at].items():
         assert driver.stands[at][key] == want, key
+
+
+# -- a study with AI help is as it was ------------------------------------------
+
+
+def test_a_trade_off_with_ai_help_is_bred_under_one_mix_a_round_as_before(world, tmp_path):
+    """Studies with AI help are not part of this change (their own mixes are not measured): every child of a
+    round is bred under the round's one mix, and the model step ranks by the round's weighted score."""
+    driver, model = a_model_run(tmp_path, tmp_path / "ai", generations=4)
+    driver.mixes = {}
+    seen = []
+    real = driver._observations
+    driver._observations = lambda: seen.extend(real()) or real()
+    bred = driver._breed_one
+
+    def note(generation, operator, parent):
+        child = bred(generation, operator, parent)
+        driver.mixes[child.id] = dict(driver.cascade.book.current.weights)
+        return child
+
+    driver._breed_one = note
+    driver.run()
+    assert driver.config.search.uses_llm and model.prompts
+    for i, weights in driver.mixes.items():
+        assert weights == balance_weights(16, driver.by_id[i].generation, ("cost", "speed")), i
+    assert seen and all(o.goals is None for o in seen)

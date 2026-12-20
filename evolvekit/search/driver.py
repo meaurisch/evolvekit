@@ -2056,7 +2056,7 @@ class Driver:
                 if score is not None:
                     screened.append(((index.get(deepest, -1), float(score)), c))
         gains: dict[int, tuple[float, ...]] = {}
-        if self.book is not None:
+        if self.book is not None and not self.config.search.uses_llm:
             for _, c in finished:
                 found = self.book.gains(final, c.stage_measures.get(final) or {})
                 if found is not None:
@@ -2193,9 +2193,16 @@ class Driver:
 
     def _breed(self, generation: int, *, plateau: bool) -> list[Candidate]:
         plan = self._plan_operators(generation, plateau)
-        if self.book is not None and self.book.current is not None:
+        if self._own_mixes():
             return self._breed_mixed(generation, plan)
         return self._breed_shared(generation, plan)
+
+    def _own_mixes(self) -> bool:
+        """A trade-off search without AI help gives every child a mix of its own and ranks by the curve. With AI
+        help it does not: that is not measured, so such a study is bred as it was, one mix a round."""
+        return (
+            self.book is not None and self.book.current is not None and not self.config.search.uses_llm
+        )
 
     def _breed_shared(self, generation: int, plan: Sequence[str]) -> list[Candidate]:
         """`_breed` of a search with one score, under the round's one mix: the way every round was bred before a

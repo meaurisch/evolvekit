@@ -6,7 +6,7 @@ type: benchmark
 project: evolvekit
 read_time: 4 min
 verified: 300 seeded studies on the 2 made-up two-goal problems, 3 budgets, 50 studies each, the search before and after on the same studies; the 2 variants and both together on the same 300 studies; random search and Optuna 5.1.0's multi-goal TPE and NSGA-II at the same number of application runs; no model was called and nothing was spent
-not_verified: Picks and their final check as a goal (the tables moved a little, see below); three goals; goals in order; studies with AI help; more than two problems; any real application
+not_verified: Picks and their final check as a goal (the tables moved a little, see below); three goals; goals in order; studies with AI help (not changed, see above); more than two problems; any real application
 figures: 0
 tables: 3
 ---
@@ -17,7 +17,7 @@ tables: 3
 
 ## What was tried
 
-Both ideas are for studies that trade two or three measures and search without AI. One-goal studies are untouched, and a test shows it. Optuna stays out of evolvekit; it is only the benchmark's yardstick.
+Both ideas are for studies that trade two or three measures and search without AI. Studies with AI help are bred as before (one mix a round, the model step ranks by one weighted score); a test shows it, and their own mixes are not measured. One-goal studies are untouched: a test pins three seeded one-goal runs to the proposals master made before this change (3f43447). Optuna stays out of evolvekit; it is only the benchmark's yardstick.
 
 1. **A mix of its own for every combination.** Before, a round aimed at one mix of the two goals, and a small study has six rounds, so six mixes. Now each combination of a round aims at its own mix, spread over the whole trade-off, so one round already looks along all of it.
 2. **A model that knows both goals.** The model step (`param_tpe`) used to call the best tenth of what was tried "good" by one weighted score. Now it calls "good" what lies on the best curve of the gains on both goals, and spreads the good set along that curve. This is the idea behind Optuna's multi-goal TPE, built into evolvekit (see the module docstring of `search/tradeoff_model.py`: Optuna passed the borrow-first check and was the default; the maintainer chose on 2026-12-20 to build instead).
@@ -40,10 +40,11 @@ Two things to know about the choice:
 - "Today" is the search of the 2026-12-14 report: rerun on the same studies, it gives the same shares as that report's "now" (0.63, 0.76, 0.84).
 - The variants ran on the merge of the two variant branches, with the switches still in; the kept search is the same code with the switches taken away, and its shares equal the "both" variant's study for study.
 - $0 spent.
+- Optuna's TPE yardstick moved a little when it was rerun for this report: 0.70 at about 37 combinations in the 2026-12-14 report's records, 0.69 here (299 of the 300 studies differ, 152 of them at the same number of combinations). That is part of why "today minus Optuna TPE" is 5 points here and 6 there.
 
 **Not verified:**
 - **Chosen and measured on the same two problems** (as before). The 3-point gain at the small budget has a range from 0 to 5; it is partly fit to these problems.
-- **Picks and their final check** were not a goal and moved a little: the checked pick still never said "use" wrongly (0 wrong "use" in 3 budgets), but of the picks that were truly right the check said "use" a bit less often than with today's search (0.43, 0.35 and 0.41 against 0.49, 0.48 and 0.47; the ranges overlap). Look at this next.
+- **Picks and their final check** were not a goal and moved a little: the checked pick still never said "use" wrongly (0 wrong "use" in 3 budgets), but of the picks that were truly right the check said "use" less often than with today's search: 0.43, 0.35 and 0.41 against 0.49, 0.48 and 0.47 at about 37, 73 and 155 combinations. At about 73 (the medium budget) that is 0.48 (0.39 to 0.57) down to 0.35 (0.26 to 0.43), 13 points, and the two ranges only just overlap. The change errs on the safe side (fewer "use", none wrong). A study of about 120 combinations sits between the medium and the long budget. Look at this next.
 - **The claimed share grew more than the true share** (on `trade` at about 155, 1.01 claimed against 0.83 true; before 0.98 claimed): the curve says more than it shows.
 
 ## Evidence

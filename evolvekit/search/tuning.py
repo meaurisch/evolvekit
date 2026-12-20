@@ -25,7 +25,7 @@ stage's score), then the raced-out and vetoed ones, then the failed and gated
 ones. Only the order matters to a split into good and bad, so a configuration
 screened out early tells the estimator where not to look on any scale.
 
-In a study that trades measures the rank score is one round's mix of them, so
+In a study that trades measures and searches without AI the rank score is one round's mix of them, so
 there the split into good and bad follows the trade-off itself instead, the best
 curve of the gains (`search/tradeoff_model.py`).
 
