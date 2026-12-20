@@ -100,14 +100,15 @@ def _raw(score: dict) -> dict:
     }
 
 
-def _searched(score: dict, folder: Path) -> dict:
+def _searched(score: dict, folder: Path, **driver) -> dict:
     """The rows and the finished rounds of one search, in their JSON form, how often
-    each type of event was written, and the keys of what the run said it is."""
+    each type of event was written, and the keys of what the run said it is.
+    `driver`: keyword arguments of the `Driver`."""
     run = folder / "run"
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(stages, "run_bounded", _run_here)
         patch.setattr(stages, "_resolve_parameters", _configured_here)
-        Driver(build_config(_raw(score), base_dir=folder), run_dir=run, log=lambda line: None).run()
+        Driver(build_config(_raw(score), base_dir=folder), run_dir=run, log=lambda line: None, **driver).run()
     rows = [json.loads(line) for line in (run / "runs.jsonl").read_text(encoding="utf-8").splitlines()]
     events = list(read_events(run))
     rounds = [e for e in events if e.get("type") == "generation_finished"]
@@ -139,6 +140,14 @@ def _differences(want, got, where: str = "") -> list[str]:
 def test_one_measure_search_is_unchanged(name, tmp_path):
     want = json.loads(GOLDEN.read_text(encoding="utf-8"))[name]
     differences = _differences(want, _searched(SEARCHES[name], tmp_path), name)
+    assert not differences, "\n".join(differences[:20])
+
+
+@pytest.mark.parametrize("name", SEARCHES)
+def test_one_measure_search_is_unchanged_with_a_mix_for_every_combination(name, tmp_path):
+    """`own_mixes` is of a trade-off: a search with one score has no mix to give a combination."""
+    want = json.loads(GOLDEN.read_text(encoding="utf-8"))[name]
+    differences = _differences(want, _searched(SEARCHES[name], tmp_path, own_mixes=True), name)
     assert not differences, "\n".join(differences[:20])
 
 
