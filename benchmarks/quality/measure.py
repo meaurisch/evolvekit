@@ -221,7 +221,8 @@ def prepared(workers: Workers, attempt: Callable[..., Any], failed: dict[str, st
 def side_by_side(workers: Workers, able: list[str], attempt: Callable[..., Any],
                  seeds: int) -> tuple[dict[str, Any], dict[str, list[float]]]:
     """What does not depend on how busy the machine is, a few processes at a time: the memory of every job, and
-    evolvekit's search on the search-quality problems."""
+    evolvekit's search on the search-quality problems. The app's jobs take turns: they share one library, and a library
+    home has one app at a time (Windows refuses to replace a file that another one has open)."""
     memory: dict[str, Any] = {}
     problems: dict[str, list[float]] = {}
 
@@ -236,11 +237,14 @@ def side_by_side(workers: Workers, able: list[str], attempt: Callable[..., Any],
         if found is not None:
             problems[problem] = found
 
-    alone = "app.start"  # a library home has one app at a time; the other jobs only serve its pages
-    if alone in able:
-        remember(alone)
+    def in_turn(names: list[str]) -> None:
+        for name in names:
+            remember(name)
+
+    apps = [name for name in able if name.startswith("app.")]
     with ThreadPoolExecutor(max_workers=max(1, min(4, os.cpu_count() or 1))) as pool:
-        waiting = [pool.submit(remember, name) for name in reversed(able) if name != alone]  # the longest first
+        waiting = [pool.submit(in_turn, apps)]  # the longest first
+        waiting += [pool.submit(remember, name) for name in reversed(able) if name not in apps]
         waiting += [pool.submit(search, problem) for problem in PROBLEMS]
         for one in waiting:
             one.result()

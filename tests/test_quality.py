@@ -8,7 +8,10 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -109,6 +112,27 @@ def test_a_job_the_code_cannot_do_is_named_and_the_rest_is_measured(tmp_path):
     assert all("no app in this version" in why for why in document["failed"].values()), document["failed"]
     assert set(document["speed"]) == {"engine.start", "engine.try", "engine.final_check"} == set(document["memory"])
     assert document["results"]["problems"] and "no app in this version" in said
+
+
+def test_the_apps_jobs_never_measure_their_memory_at_the_same_time(tmp_path):
+    """They share one library, and Windows refuses to replace a file there that another app has open."""
+    lock, running, together, asked = threading.Lock(), [], [], []
+
+    def answer(_what, name, *_more, **_options):
+        with lock:
+            asked.append(name)
+            running.append(name)
+            together.append([one for one in running if one.startswith("app.")])
+        time.sleep(0.05)
+        with lock:
+            running.remove(name)
+        return 1
+
+    memory, problems = measure.side_by_side(SimpleNamespace(work=tmp_path, answer=answer), list(measure.JOBS),
+                                            lambda _what, step: step(), 1)
+    assert max(len(apps) for apps in together) == 1, "two apps on one library"
+    assert list(memory) == list(measure.JOBS) and list(problems) == list(measure.PROBLEMS)
+    assert sorted(asked) == sorted([*measure.JOBS, *measure.PROBLEMS])
 
 
 def test_a_folder_without_evolvekit_is_refused(tmp_path):
