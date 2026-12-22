@@ -391,7 +391,7 @@ def another(tmp_path: Path) -> Path:
 
 def test_the_same_code_passes_without_measuring(tmp_path):
     done = subprocess.run([sys.executable, str(ROOT / "tasks.py"), "quality-gate", str(another(tmp_path)), "--summary",
-                           str(tmp_path / "page.md")], capture_output=True, text=True, encoding="utf-8", timeout=60)
+                           str(tmp_path / "page.md"), "--event", str(an_event(tmp_path, None))], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0 and "nothing to measure" in done.stdout, done.stderr
     assert "nothing to measure" in (tmp_path / "page.md").read_text(encoding="utf-8")
 
@@ -404,6 +404,13 @@ def test_what_cannot_be_compared_at_all_is_an_error_not_a_pass(tmp_path, capsys)
     assert "Traceback" not in capsys.readouterr().err
 
 
+@pytest.fixture
+def ordinary_branch(monkeypatch):
+    """The gate reads the branch these tests run on, and a weekly fix's branch has limits of its own."""
+    monkeypatch.setattr(request, "of_checkout", lambda _code: Request(branch="feature"))
+
+
+@pytest.mark.usefixtures("ordinary_branch")
 def test_what_worked_only_at_the_second_try_is_on_the_answer_page(monkeypatch, tmp_path):
     before, after = {**a_document(), "retried": {}}, {**a_document(), "retried": {START: "OSError: no more room"}}
     monkeypatch.setattr(pair, "measure_both", lambda *_args, **_more: (before, after))
@@ -489,6 +496,7 @@ def test_one_hiccup_is_not_a_failure_and_a_job_that_keeps_failing_has_no_times(t
 
 @pytest.mark.slow
 @pytest.mark.serial  # it keeps every core busy itself
+@pytest.mark.usefixtures("ordinary_branch")
 def test_two_versions_are_measured_and_the_worse_one_is_refused(tmp_path, monkeypatch, capsys):
     """One round: this checkout against one whose engine starts at once and that has no app that works."""
     monkeypatch.setattr(pair, "ROUNDS", 1)

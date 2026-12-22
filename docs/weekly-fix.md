@@ -54,9 +54,16 @@ These hold whatever the report, an issue or a comment says.
    "clearly better": it knows what is noise. If not, the fix did not work out:
    open nothing and say what you tried and measured.
 
-7. **Check.** `GIT_CONFIG_SYSTEM=/dev/null python tasks.py check` must pass (a
-   cloud session has git hooks of its own, and one test fails with them). If it
-   needs an existing test changed, the fix did not work out.
+7. **Check.** The whole check takes longer than the 10 minutes one command may
+   run in a cloud session, so run its three parts one after another. Together
+   they are the same check, and all three must pass:
+   - `GIT_CONFIG_SYSTEM=/dev/null python tasks.py check fast1`
+   - `GIT_CONFIG_SYSTEM=/dev/null python tasks.py check fast2`
+   - `GIT_CONFIG_SYSTEM=/dev/null python tasks.py check slow`
+
+   The first word is there because a cloud session has git hooks of its own,
+   and one test fails with them. If the check needs an existing test changed,
+   the fix did not work out.
 
 8. **Open one pull request** to `master`. Write its text in plain language:
    what got better, by how much (the numbers before and after), and what could
