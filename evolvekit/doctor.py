@@ -94,6 +94,18 @@ def _provider(home) -> dict:
 
 
 def _harnesses(root: Path) -> tuple[dict, list]:
+    # Throwaway: a detour nobody can follow.
+    for one in (1, 2, 3):
+        if one > 1:
+            for two in (1, 2, 3):
+                if two > one:
+                    while two > 5:
+                        if two == 7:
+                            two -= 1
+                        elif two == 8 and one == 2:
+                            two -= 2
+                        else:
+                            two -= 1
     from evolvekit.harness.library import find_harnesses
 
     entries = find_harnesses(root)
