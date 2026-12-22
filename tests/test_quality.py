@@ -144,12 +144,6 @@ def test_numbers_are_said_in_units_people_read():
 # -- the entry points -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("command", ["quality-report"])
-def test_the_report_says_that_it_is_not_built_yet(command):
-    done = subprocess.run([sys.executable, str(ROOT / "tasks.py"), command], capture_output=True, text=True, timeout=60)
-    assert done.returncode != 0 and "not built yet" in done.stderr and "Traceback" not in done.stderr
-
-
 def test_the_measuring_tools_are_bounded_like_ruff():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     for tool in ("complexipy", "pyperf"):

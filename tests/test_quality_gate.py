@@ -164,6 +164,16 @@ def test_a_new_function_is_worse_above_the_hard_mark_only(tmp_path):
     assert harder(tmp_path, {}, more) == [("evolvekit/a.py::f", None, 26)]
 
 
+def test_a_function_that_got_easier_is_shown_with_its_scores(tmp_path):
+    """So that a pull request that makes one easier can prove it."""
+    before, after = a_document(), a_document()
+    before["complexity"]["scores"] = {"evolvekit/a.py::f": {"score": 40, "line": 1}, "evolvekit/a.py::g": {"score": 9, "line": 9}}
+    after["complexity"]["scores"] = {"evolvekit/a.py::f": {"score": 12, "line": 1}, "evolvekit/a.py::g": {"score": 8, "line": 9}}
+    shown = [n for n in judge.judge(before, after, tmp_path, tmp_path) if n.name.startswith("complexity")]
+    assert [(n.name, n.before, n.after, n.change, n.verdict) for n in shown] == [
+        ("complexity.evolvekit/a.py::f", "40", "12", "28 points easier", FINE)]
+
+
 def test_a_function_that_moved_or_was_renamed_is_not_new(tmp_path):
     before = {"a.py": a_function("f", 40) + a_function("other", 30, "b")}
     after = {"a.py": "", "deep/b.py": "class Page:\n    " + a_function("f", 41).replace("\n", "\n    ").rstrip(" "),
@@ -297,6 +307,26 @@ def test_the_changed_files_of_a_pull_request(tmp_path):
     git(code, "commit", "-qm", "two")
     assert sorted(request.changed_files(base, code)) == [
         ("A", "tests/test_b.py"), ("D", "tests/test_a.py"), ("M", "caf\u00e9.py")]
+    (code / "new.py").write_text("not committed\n", encoding="utf-8")
+    (code / "b.py").write_text("not committed\n", encoding="utf-8")
+    assert {("A", "new.py"), ("M", "b.py")} < set(request.changed_files(base, code))
+
+
+def test_on_your_own_machine_it_compares_with_where_the_branch_left_its_target(tmp_path):
+    code = tmp_path / "code"
+    code.mkdir()
+    git(code, "init", "-q", "-b", "master")
+    for name in ("one", "two"):
+        (code / "a.py").write_text(f"{name}\n", encoding="utf-8")
+        git(code, "add", "-A")
+        git(code, "commit", "-qm", name)
+        if name == "one":
+            git(code, "branch", FIX)
+    git(code, "switch", "-q", FIX)
+    with request.checked_out(code, "master") as base:
+        assert (base / "a.py").read_text(encoding="utf-8") == "one\n"
+    assert not base.exists() and len(request.git(code, "worktree", "list").splitlines()) == 1
+    assert request.of_checkout(code).weekly_fix, "the limits of a weekly fix hold there too"
 
 
 # -- the whole command ---------------------------------------------------------------
@@ -327,6 +357,7 @@ def test_the_same_code_passes_without_measuring(tmp_path):
 
 def test_what_cannot_be_compared_at_all_is_an_error_not_a_pass(tmp_path, capsys):
     assert gate.main([str(tmp_path)]) == 2
+    assert gate.main(["no-such-branch-or-folder"]) == 2
     (tmp_path / "event.json").write_text("{}", encoding="utf-8")
     assert gate.main([str(another(tmp_path)), "--event", str(tmp_path / "event.json")]) == 2
     assert "Traceback" not in capsys.readouterr().err

@@ -1,8 +1,8 @@
 """Refuses a version of evolvekit that is clearly slower, heavier, harder to follow or worse at searching than another one.
 
-    python tasks.py quality-gate ../older                     this checkout against the evolvekit in that folder
-    python tasks.py quality-gate ../older --event event.json   the same for a pull request: the text and the branch in GitHub's
-                                                              event file count too
+    python tasks.py quality-gate                    this checkout against the code it would be merged into (origin/master)
+    python tasks.py quality-gate ../older           ... against the evolvekit in that folder
+    python tasks.py quality-gate ../before --event event.json    a pull request: the text in GitHub's event file counts too
 
 Both are measured here and now, with this checkout's measuring code. `docs/reference.md`, "The gate", says what counts as
 worse. Exit code 0: it may pass; 1: refused; 2: nothing was compared.
@@ -11,6 +11,7 @@ worse. Exit code 0: it may pass; 1: refused; 2: nothing was compared.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import subprocess
 import sys
@@ -24,6 +25,8 @@ if str(ROOT) not in sys.path:
 from benchmarks.quality import judge, pair, request  # noqa: E402
 from benchmarks.quality.judge import BROKEN, FINE, UNCOMPARED, WORSE, Number  # noqa: E402
 from benchmarks.quality.request import LINE, WEEKLY_FIX, WHY, Reasons, Request, plain  # noqa: E402
+
+TARGET = "origin/master"
 
 
 @dataclass
@@ -156,25 +159,37 @@ def same_code(base: Path, code: Path) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python tasks.py quality-gate", description=__doc__.splitlines()[0])
-    parser.add_argument("base", type=Path, help="the checkout to compare this one with: what it would be merged into")
+    parser.add_argument("base", nargs="?", default=TARGET,
+                        help=f"what to compare this checkout with: a folder with another one, or a branch or commit it would be "
+                             f"merged into (default: {TARGET}); of a branch, the commit where this one left it")
     parser.add_argument("--event", type=Path, help="GitHub's event file of the pull request: its text and its branch count")
     parser.add_argument("--summary", type=Path, help="add the answer to this file, as Markdown")
     parser.add_argument("--out", type=Path, help="save all that was measured in this JSON file: {before, after}")
     parser.add_argument("--always", action="store_true", help="measure also when evolvekit/ is the same in both")
     args = parser.parse_args(argv)
-    if not (args.base / "evolvekit" / "__init__.py").is_file():
-        print(f"error: {args.base} is not a checkout of evolvekit: it has no evolvekit/__init__.py", file=sys.stderr)
+    folder = Path(args.base)
+    try:
+        with contextlib.nullcontext(folder) if folder.is_dir() else request.checked_out(ROOT, args.base) as base:
+            return compare(base, args)
+    except subprocess.CalledProcessError as exc:
+        print(f"error: {args.base} is no folder, and git cannot use it: {plain(exc.stderr)}", file=sys.stderr)
+        return 2
+
+
+def compare(base: Path, args: argparse.Namespace) -> int:
+    if not (base / "evolvekit" / "__init__.py").is_file():
+        print(f"error: {base} is not a checkout of evolvekit: it has no evolvekit/__init__.py", file=sys.stderr)
         return 2
     try:
-        asked = request.of_event(args.event) if args.event else Request()
-        changes = request.changed_files(args.base, ROOT) if asked.weekly_fix else []
+        asked = request.of_event(args.event) if args.event else request.of_checkout(ROOT)
+        changes = request.changed_files(base, ROOT) if asked.weekly_fix else []
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"error: the pull request could not be read: {type(exc).__name__}: {plain(str(exc))}", file=sys.stderr)
         return 2
-    numbers, same = [], not args.always and same_code(args.base, ROOT)
+    numbers, same = [], not args.always and same_code(base, ROOT)
     if not same:
-        before, after = pair.measure_both(args.base, ROOT, say=lambda line: print(plain(line), file=sys.stderr, flush=True))
-        numbers = judge.judge(before, after, args.base, ROOT)
+        before, after = pair.measure_both(base, ROOT, say=lambda line: print(plain(line), file=sys.stderr, flush=True))
+        numbers = judge.judge(before, after, base, ROOT)
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(json.dumps({"before": before, "after": after}) + "\n", encoding="utf-8", newline="\n")

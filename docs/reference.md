@@ -4759,8 +4759,44 @@ the code it would be merged into (`benchmarks/quality/gate.py`).
 
 ### The report: `python tasks.py quality-report`
 
-Not built yet: it says so and exits with 2. It will rank the weakest spots and
-show how the numbers move from week to week (`benchmarks/quality/report.py`).
+```
+python tasks.py quality-report                     # writes runs/quality-report.md
+python tasks.py quality-report --seeds 20          # fewer studies per search problem (default 100)
+python tasks.py quality-report --quick             # every job once, to see that it works; not for comparing
+python tasks.py quality-report --publish FILE      # measure nothing: put FILE in the report issue
+```
+
+It ranks the weakest spots of evolvekit and shows every number of the four goals
+now, a week ago and at the start (`benchmarks/quality/report.py`). No model is
+used.
+
+**What it measures.** Three commits, one after another on the same machine, with
+the measuring code of this checkout: today's `master` (`origin/master` where
+there is one), the last commit of `master` that is at least a week old (on its
+first-parent line), and the commit the measuring started from
+(`0f7357c`). Two of them that are the same commit are measured once. Nothing is
+kept between runs, because times from two machines cannot be compared. It needs
+the whole git history: in a shallow clone it says what to fetch and exits with 2.
+A job an older version cannot do shows as `cannot run`, with the reason under
+"Not measured". Exit code 1 means that nothing of today's code could be measured.
+
+**The ranking.** First come the spots that got clearly worse since a week ago: a
+function above 25 whose score rose (or that is new), a time more than 25 %
+longer, memory more than 5 % higher, or a search problem more than 0.05 points
+further from its best answer. Then the four goals take turns, each giving its
+worst spot, then its second worst: the hardest function, the slowest job, the
+heaviest job, and the search problem where the largest share of the possible
+gain is missed. Which goal goes first changes every week, so that a spot nothing
+can be done about does not stay on top. The list has ten spots.
+
+**The issue.** The workflow `.github/workflows/quality-report.yml` runs on Sunday
+evening (Amsterdam time), and by hand. It keeps the report in one issue: it opens
+it the first time and replaces its text after that, without comments. It only
+updates an issue that GitHub's own bot opened and that starts with the report's
+marker. The one job may write issues; it uses no secret besides GitHub's own
+token.
+
+**The weekly fix** reads this ranking: [weekly-fix.md](weekly-fix.md).
 
 ## What's inside
 

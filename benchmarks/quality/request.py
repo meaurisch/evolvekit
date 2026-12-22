@@ -6,11 +6,14 @@ and go out through `plain`.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Iterator
 
 from benchmarks.quality.jobs import NO_WINDOW
 
@@ -37,6 +40,14 @@ def of_event(path: Path) -> Request:
     """The pull request of GitHub's event file."""
     pull = json.loads(path.read_text(encoding="utf-8"))["pull_request"]
     return Request(pull.get("body") or "", pull["head"]["ref"])
+
+
+def of_checkout(code: Path) -> Request:
+    """The pull request this checkout would make: no text yet, and its branch."""
+    try:
+        return Request(branch=git(code, "branch", "--show-current").strip())
+    except (OSError, subprocess.SubprocessError):
+        return Request()  # not a git checkout
 
 
 def plain(text: str, most: int = 400) -> str:
@@ -80,15 +91,31 @@ def reasons(text: str, needed: list[str]) -> Reasons:
     return found
 
 
-def changed_files(base: Path, code: Path) -> list[tuple[str, str]]:
-    """`(A, M, D or T, path)` of every file that differs between the commits checked out in the two folders. A renamed file
-    is one that is gone and a new one."""
-    def git(folder: Path, *args: str) -> str:
-        return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, encoding="utf-8", check=True,
-                              timeout=60, creationflags=NO_WINDOW).stdout
+def git(folder: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, encoding="utf-8", check=True,
+                          timeout=60, creationflags=NO_WINDOW).stdout
 
-    parts = git(code, "diff", "--name-status", "--no-renames", "-z", git(base, "rev-parse", "HEAD").strip(), "HEAD").split("\0")
-    return list(zip(parts[::2], parts[1::2]))
+
+def changed_files(base: Path, code: Path) -> list[tuple[str, str]]:
+    """`(A, M, D or T, path)` of every file in `code` that differs from the commit checked out in `base`, committed or not.
+    A renamed file is one that is gone and a new one."""
+    commit = git(base, "rev-parse", "HEAD").strip()
+    parts = git(code, "diff", "--name-status", "--no-renames", "-z", commit).split("\0")
+    new = git(code, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
+    return list(zip(parts[::2], parts[1::2])) + [("A", path) for path in new if path]
+
+
+@contextlib.contextmanager
+def checked_out(code: Path, target: str) -> Iterator[Path]:
+    """The commit where the branch of `code` left `target`, in a folder of its own while it is needed."""
+    commit = git(code, "merge-base", "HEAD", target).strip()
+    with tempfile.TemporaryDirectory(prefix="evolvekit-gate-", ignore_cleanup_errors=True) as folder:
+        where = Path(folder) / "before"
+        git(code, "worktree", "add", "--detach", str(where), commit)
+        try:
+            yield where
+        finally:
+            git(code, "worktree", "remove", "--force", str(where))
 
 
 def not_for_a_weekly_fix(changes: list[tuple[str, str]]) -> list[str]:

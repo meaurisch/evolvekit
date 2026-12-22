@@ -110,11 +110,13 @@ def _results(before: dict[str, Any], after: dict[str, Any]) -> list[Number]:
 
 
 def _complexities(before: dict[str, Any], after: dict[str, Any], base: Path, code: Path) -> list[Number]:
-    """Only the functions that are clearly harder to follow: the thousands of others are not worth a line."""
+    """The functions that are clearly harder to follow, and those not easy to follow whose score changed at all: the thousands
+    of others are not worth a line."""
     if not before["complexity"] or not after["complexity"]:
         return [_uncompared("complexity", "How hard every function is to follow", before, after)]
-    found = []
-    for one in functions.harder(before["complexity"]["scores"], after["complexity"]["scores"], base, code):
+    found, old, new = [], before["complexity"]["scores"], after["complexity"]["scores"]
+    harder = functions.harder(old, new, base, code)
+    for one in harder:
         file = one.name.split("::")[0]
         says = f"How hard this function is to follow ({file}, line {one.line})"
         if one.was is None:
@@ -125,10 +127,15 @@ def _complexities(before: dict[str, Any], after: dict[str, Any], base: Path, cod
         found.append(Number(f"complexity.{one.name}", says, WORSE, str(one.was), str(one.score),
                             f"{one.score - one.was} points harder",
                             f"above {functions.EASY}, less than {functions.HARDER} points harder is let through{moved}"))
+    for name in sorted(old.keys() & new.keys() - {one.name for one in harder}):
+        was, score = old[name]["score"], new[name]["score"]
+        if was != score and max(was, score) > functions.EASY:
+            found.append(Number(f"complexity.{name}", "How hard this function is to follow", FINE, str(was), str(score),
+                                f"{abs(score - was)} points {'harder' if score > was else 'easier'}"))
     return found
 
 
 def judge(before: dict[str, Any], after: dict[str, Any], base: Path, code: Path) -> list[Number]:
-    """Every number of the two versions with its verdict; of complexity only the functions that got worse."""
+    """Every number of the two versions with its verdict; of complexity only functions that changed."""
     parts: tuple[Callable[..., list[Number]], ...] = (_speeds, _memories, _results)
     return _complexities(before, after, base, code) + [number for part in parts for number in part(before, after)]
