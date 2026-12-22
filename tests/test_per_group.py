@@ -577,7 +577,10 @@ def test_per_group_end_to_end(tmp_path, capsys):
         groups.write_tag(root, case, "small")
     for case in large:
         groups.write_tag(root, case, "large")
+    # 1 s a case, not the template's 2: with one worker, a run that starts 0.6 s late would leave each group's 90 s
+    # too short for 3 rounds, and the study then refuses to start.
     save_study(replace(study, training=small[:2] + large[:2], test=small[2:] + large[2:], per_group=True,
+                       limits=replace(study.limits, time_per_case_s=1.0),
                        budget=replace(study.budget, hours=0.05)), root)
     code = main(["study", "start", slug, "--wait", "--json", "--timeout", "900", "--home", str(home)])
     out = capsys.readouterr().out
