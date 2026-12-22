@@ -47,6 +47,9 @@ python tasks.py check fast1   # half the test files of fast, with lint (fast2: t
 python tasks.py check slow    # the slow tests: the other half (CI runs both side by side)
 python tasks.py stats         # the statistical simulations at full strength (weekly in CI)
 python tasks.py dist          # Windows: the app's zip and pyvrp-1.0.0.zip beside it (packaging/README.md)
+python tasks.py quality       # evolvekit's own code in numbers: complexity, speed, memory, search quality
+python tasks.py quality-gate  # refuses this branch when one of those numbers is clearly worse than on origin/master
+python tasks.py quality-report  # the weakest spots of evolvekit's own code, and each number now, a week ago and at the start
 
 python -m evolvekit init my-problem/                     # scaffold a config
 python -m evolvekit preflight --config examples/binpacking/evolvekit.yaml
@@ -4675,6 +4678,243 @@ and there is no solver.
 This run has not been bought. When it is, the honest comparison is against the
 2.5414 seed and against the published figures above — not a claim of having
 matched them.
+
+## The quality of evolvekit's own code
+
+For people who work on evolvekit: is its code easier to follow, faster, lighter
+and as good at searching as it was? Everything here runs offline on made-up
+data, without keys and without a model. It needs the `dev` extra
+(`pip install -e ".[dev]"`: complexipy and pyperf are in it).
+
+### The numbers: `python tasks.py quality`
+
+```
+python tasks.py quality                              # this checkout; saved as runs/quality.json
+python tasks.py quality ../older --out older.json    # the evolvekit in another folder
+python tasks.py quality --seeds 50                   # a larger part of the search-quality benchmark (default 10)
+python tasks.py quality --quick                      # every job once, to see that it works; not for comparing
+```
+
+It measures four goals; lower is better for every number.
+
+| Goal | What is measured | With |
+|---|---|---|
+| Easier to understand | how hard every function in `evolvekit/` is to follow (cognitive complexity) | complexipy; its ignore comments are not obeyed |
+| Faster | how long seven everyday jobs take | pyperf, in several processes, one job at a time |
+| Lighter | the most memory Python had in use during the same jobs | Python's own `tracemalloc`, in a separate process |
+| Better results | how far evolvekit's search ends from the known best answer, in percentage points, over the five problems of [benchmarks/search_quality](../benchmarks/search_quality/README.md) (the `short` budget, as a study ships, ten studies each) | the benchmark's own code; its kept records are not touched |
+
+The jobs (`benchmarks/quality/jobs.py`):
+
+| Job | What happens |
+|---|---|
+| `engine.start` | `evolvekit run` on a search that is already complete: it starts, reads the run and has nothing to do |
+| `engine.try` | a small study's search on an application that answers at once, divided by the combinations it ran. Each combination runs on two cases, a process each, so this is evolvekit's own time, its waiting and the harness SDK included. Its memory is that of the whole search |
+| `engine.final_check` | the final check of that study: 2 held-back cases, 3 runs each, for the best and the starting point |
+| `app.start` | `evolvekit app` on a library of 20 finished studies, until it has served its page |
+| `app.home_first` | opening Home right after the app started |
+| `app.home` | opening Home again |
+| `app.study` | opening the page of a study that was not opened before, after Home |
+
+Opening a page is every request the page makes to the app; drawing it in the
+browser is not measured. Memory is what Python allocated in evolvekit's own
+process: not the processes it starts, nor what a C library allocates by itself.
+
+**Another version.** With a folder, the evolvekit in that folder is measured
+with *this* checkout's measuring code, so two versions are held against the same
+ruler (`git worktree add ../older <commit>` makes such a folder). Nothing is
+written into it. It runs with this Python and the packages installed for it.
+Compare times and memory only between runs on the same machine and the same
+Python, close together. A job the other version cannot do is listed under `failed` with the
+reason, the rest is measured, and the command exits with 1. Exit code 2 means
+that nothing was measured (no evolvekit in the folder, a wrong option).
+
+**The file** is one JSON object:
+
+| Key | What it holds |
+|---|---|
+| `format` | `evolvekit-quality/1` |
+| `made_at`, `seconds` | when, and how long the measuring took |
+| `code` | `folder`, `version`, `commit`, `changed` (uncommitted changes in `evolvekit/`); the last two are null when the folder is not a git checkout |
+| `machine` | `system`, `python`, `cpus`, and the versions of `complexipy` and `pyperf` |
+| `settings` | `quick`, `seeds` |
+| `failed` | `{"<goal>.<job>": reason}`: `complexity`, `speed.app.home`, `memory.engine.try`, `results.far`, …; empty when all went well |
+| `complexity` | `functions`, `total`, `worst`, `hard` (functions above `hard_above`, 25), and `scores`: `{"evolvekit/cli.py::cmd_run": {"score", "line"}}`, a method as `file::Class::method` |
+| `speed` | per job `says`, `unit` (`second`), `median`, `mean`, `stdev`, `values` |
+| `memory` | per job `says`, `unit` (`byte`), `peak` |
+| `results` | `unit`, `short_of_best` (the mean over the problems), and per problem in `problems`: `short_of_best`, `best_gain`, `studies` (one number per study) |
+| `pyperf` | the timings as a pyperf file; `benchmarks.quality.measure.pyperf_suite(document)` gives pyperf's `BenchmarkSuite`, to compare two files with pyperf |
+
+`complexity` and `results` are null when they could not be measured.
+
+**How steady it is.** Three runs on the same code (2026-12-22, Linux, 4 cores)
+took 111 s each. Complexity and search quality came out exactly the same,
+memory within 1 %. Times moved more: most medians by 1 to 5 %, the start of the
+search engine by 11 % and the study page by 20 %, because the machine itself
+was faster or slower for seconds at a time. So one pair of runs does not prove a
+small change in time.
+
+### The gate: `python tasks.py quality-gate`
+
+```
+python tasks.py quality-gate                      # this checkout against the code it would be merged into (origin/master)
+python tasks.py quality-gate origin/other         # ... against another branch, from the commit where this one left it
+python tasks.py quality-gate ../older             # ... against the checkout in another folder
+python tasks.py quality-gate --out both.json      # also save everything that was measured, as {"before", "after"}
+```
+
+It compares two versions and refuses the new one when a number is **clearly
+worse**. It says which number, by how much and where, and prints every number
+before and after. The workflow `quality-gate` runs it on every pull request, on
+Linux, beside `test`. There it compares the pull request, merged into its target,
+with that target. Both versions are measured on the same machine in the same
+run, with the pull request's own measuring code.
+
+| Number | Clearly worse means |
+|---|---|
+| `complexity.<file>::<function>` | an existing function scores at least 10 points more than it did and ends above 25, or a new function scores above 25 |
+| `speed.<job>` | more than 10 % slower, and pyperf finds the difference significant |
+| `memory.<job>` | more than 5 % more memory |
+| `results.<problem>` | the search ends further from the best answer than before by more than 0.11 percentage points (`far`, `ridge`), 0.085 (`mature`), 0.08 (`many`) or 0.035 (`nothing`) |
+| `results.all` | the same for the mean of the five problems: more than 0.04 points |
+
+A number is **clearly better** from the same limits on: a time 10 % faster (pyperf
+divides the old mean by the new one) and significant, 5 % less memory, a function
+that scored above 25 at least 10 points easier, a search that much closer. The
+gate marks such a number, so nobody has to judge what is noise.
+
+A function that moved to another file or class, or got another name, is found
+back when at least 60 % of its lines are the same, and is then held against what
+it was. A bigger code base alone never counts. When `evolvekit/` is the same in
+both, there is nothing to measure and it passes in seconds (`--always` measures
+anyway).
+
+**When a number has to be worse,** say so in the pull request's text, one line
+for each number:
+
+```
+Worse on purpose: speed.engine.start: it now checks every setting before it starts
+```
+
+The gate prints this line with the number filled in. Saving the text runs the
+check again; it then passes and shows the reason. Put an empty line above the
+first such line. A line without a reason, with another number, inside another
+paragraph, or in text the page does not show at once (an HTML comment, a tag, a
+folded part) does not count.
+
+**What cannot be measured.** A job that works in the old version and fails in the
+new one is refused, and a written reason does not help: make it work, or change
+`benchmarks/quality/jobs.py` in the same pull request when evolvekit is now
+called in another way. A job that fails in the old version or in both is listed
+as "not compared" and passes. A job that fails is tried a second time first;
+when that works, the answer says what went wrong the first time.
+
+**A weekly fix** ([weekly-fix.md](weekly-fix.md)), a pull request from a branch
+that starts with `claude/weekly-fix`, is also refused when its text has a line
+"Worse on purpose:", when anything is not compared, or when it changes any file
+other than these: `evolvekit/`, `docs/` except `weekly-fix.md`, `README.md`, and
+new test files `tests/test_*.py`.
+
+Exit code 0: passed. 1: refused. 2: nothing was compared (no evolvekit in the
+folder, a commit git does not know, an event file that cannot be read).
+
+**How the times are taken** (`benchmarks/quality/pair.py`). Six rounds; in each,
+every job of the one version runs right beside the same job of the other, in a
+process of its own, and the order changes every round. A time that looks clearly
+worse or better after that gets six more rounds, and all twelve count.
+
+**How the search is compared.** Both versions first do 50 studies a problem. The
+same search gives exactly the same numbers. When any number differs, the search
+was changed: both then do 200 studies a problem, and only those count. That
+makes the check about 11 minutes long instead of 6 to 9.
+
+**Where the limits come from.** On 2026-12-22 the same code was compared with
+itself on ten of GitHub's machines (`ubuntu-latest`, Python 3.12, eight rounds).
+Complexity and search quality came out exactly the same and memory within
+0.03 %. The two means of a time differed by:
+
+| Job | Typical difference (standard deviation) | Largest of the ten |
+|---|---|---|
+| `engine.start` | 4.2 % | 12.7 % |
+| `engine.try` | 1.2 % | 3.0 % |
+| `engine.final_check` | 0.6 % | 1.4 % |
+| `app.start` | 0.5 % | 1.2 % |
+| `app.home_first` | 1.4 % | 4.0 % |
+| `app.home` | 0.8 % | 1.2 % |
+| `app.study` | 0.7 % | 1.3 % |
+
+The 12.7 % was one start that took three times as long as the others; pyperf did
+not find the difference significant. The rule was then tried on rounds drawn from
+these measurements, 2,000 times a job. It refused the same code at most 2 times
+in 2,000. It let through at least 92 % of the slowdowns of 8 %, and caught 73 to
+93 % of those of 11 % and at least 87 % of those of 13 %. So **a slowdown of up to
+about 10 % slips through**. Memory has no noise to speak
+of: its 5 % leaves room for what a normal feature adds.
+
+Search quality has luck instead of noise: a change can make the search draw other
+random numbers. With other random numbers, on 400 studies a problem, the mean of
+200 studies moved by 0.012 points for all problems together (standard deviation)
+and by 0.010 to 0.035 for one. The limits are about 3.3 times that. Broken on
+purpose, over 200 studies a problem, the search (now 0.52 points short) did this:
+
+| What was broken | All problems | The gate |
+|---|---|---|
+| the model step and the local step both guess at random | +0.099 | refused |
+| the model step guesses at random in the lower half of every range | +0.069 | refused |
+| the model step guesses at random | +0.048 | refused |
+| the model step is left out | +0.025 | **passes** |
+
+So **a search that ends up to about 0.04 points further from the best answer
+slips through**, 8 % of what it is short of now; luck alone can look like that.
+
+**What it does not see.** Up to 9 points a pull request, a function can get
+harder bit by bit; the weekly report ranks it once it is above 25. Code outside a function has no
+score. Both versions run with the packages installed for the new one, so a
+dependency that got slower is not seen. A new function above 25 counts as worse
+even when it was taken out of a harder one: split it further. A pull request
+brings its own copy of the gate and of the workflow, so look twice at one that
+changes `benchmarks/quality/` or `.github/`.
+
+### The report: `python tasks.py quality-report`
+
+```
+python tasks.py quality-report                     # writes runs/quality-report.md
+python tasks.py quality-report --seeds 20          # fewer studies per search problem (default 100)
+python tasks.py quality-report --quick             # every job once, to see that it works; not for comparing
+python tasks.py quality-report --publish FILE      # measure nothing: put FILE in the report issue
+```
+
+It ranks the weakest spots of evolvekit and shows every number of the four goals
+now, a week ago and at the start (`benchmarks/quality/report.py`). No model is
+used.
+
+**What it measures.** Three commits, one after another on the same machine, with
+the measuring code of this checkout: today's `master` (`origin/master` where
+there is one), the last commit of `master` that is at least a week old (on its
+first-parent line), and the commit the measuring started from
+(`0f7357c`). Two of them that are the same commit are measured once. Nothing is
+kept between runs, because times from two machines cannot be compared. It needs
+the whole git history: in a shallow clone it says what to fetch and exits with 2.
+A job an older version cannot do shows as `cannot run`, with the reason under
+"Not measured". Exit code 1 means that nothing of today's code could be measured.
+
+**The ranking.** First come the spots that got clearly worse since a week ago: a
+function above 25 whose score rose (or that is new), a time more than 25 %
+longer, memory more than 5 % higher, or a search problem more than 0.05 points
+further from its best answer. Then the four goals take turns, each giving its
+worst spot, then its second worst: the hardest function, the slowest job, the
+heaviest job, and the search problem where the largest share of the possible
+gain is missed. Which goal goes first changes every week, so that a spot nothing
+can be done about does not stay on top. The list has ten spots.
+
+**The issue.** The workflow `.github/workflows/quality-report.yml` runs on Sunday
+evening (Amsterdam time), and by hand. It keeps the report in one issue: it opens
+it the first time and replaces its text after that, without comments. It only
+updates an issue that GitHub's own bot opened and that starts with the report's
+marker. The one job may write issues; it uses no secret besides GitHub's own
+token.
+
+**The weekly fix** reads this ranking: [weekly-fix.md](weekly-fix.md).
 
 ## What's inside
 

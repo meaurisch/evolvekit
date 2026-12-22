@@ -1,4 +1,4 @@
-"""Uniform entry points: python tasks.py test|full|run|check|lint|stats|dist.
+"""Uniform entry points: python tasks.py test|full|run|check|lint|stats|dist|quality|quality-gate|quality-report.
 
 `test` is the fast loop for local iteration: everything except tests marked
 `slow` (driver-level runs and a couple of timing-sensitive ones). `full` runs
@@ -26,6 +26,14 @@ provider: no network, no keys, a few seconds, and a leaderboard at the end.
 `dist/evolvekit-app/`, its zip `dist/evolvekit-app-<version>-win64.zip`, and the
 PyVRP harness's zip beside it (packaging/README.md). It is never part of
 `check`.
+
+`quality` measures evolvekit's own code -- how hard its functions are to follow,
+how fast and how light its everyday jobs are, how good its search is -- of this
+checkout or of the folder given to it, and saves the numbers as one JSON file
+(benchmarks/quality). `quality-gate FOLDER` measures this checkout beside the one
+in FOLDER and fails when a number is clearly worse: a CI workflow calls it on
+every pull request. `quality-report` ranks the weakest spots and shows each
+number now, a week ago and at the start: a CI workflow calls it every week.
 """
 
 import importlib.metadata
@@ -221,7 +229,26 @@ def dist():
     )
 
 
+def _quality(module, args):
+    # By path, in the caller's folder: a folder or file it names is its own.
+    return subprocess.call([sys.executable, str(ROOT / "benchmarks" / "quality" / module), *args])
+
+
+def quality(*args):
+    return _quality("measure.py", args)
+
+
+def quality_gate(*args):
+    return _quality("gate.py", args)
+
+
+def quality_report(*args):
+    return _quality("report.py", args)
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
-    tasks = {"test": test, "full": full, "run": run, "check": check, "lint": lint, "stats": stats, "dist": dist}
-    sys.exit(tasks[cmd](*sys.argv[2:3]) if cmd == "check" else tasks[cmd]())
+    tasks = {"test": test, "full": full, "run": run, "check": check, "lint": lint, "stats": stats, "dist": dist,
+             "quality": quality, "quality-gate": quality_gate, "quality-report": quality_report}
+    given = {"check": sys.argv[2:3]}.get(cmd, sys.argv[2:] if cmd.startswith("quality") else [])
+    sys.exit(tasks[cmd](*given))

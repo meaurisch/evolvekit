@@ -5,8 +5,8 @@ Rules for any coding agent.
 - Never push to `master`: branch, push, open a PR, and let a maintainer merge.
   The `.githooks/pre-push` hook enforces it — enable it once per clone with
   `git config core.hooksPath .githooks` (needs `gitleaks` on `PATH`).
-- Entry points: `python tasks.py test | full | run | check | lint | dist` — never invent
-  others: CI uses these. `check` (lint, then every test) is the CI gate; run it
+- Entry points: `python tasks.py test | full | run | check | lint | dist | quality | quality-gate | quality-report`
+  — never invent others: CI uses these. `check` (lint, then every test) is the CI gate; run it
   before a PR.
 - No console windows on Windows. Never use `DETACHED_PROCESS` or
   `CREATE_NEW_CONSOLE`: Windows then opens visible console windows. Product

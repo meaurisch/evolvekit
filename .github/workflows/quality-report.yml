@@ -1,0 +1,35 @@
+name: quality report
+# Ranks the weakest spots of evolvekit's code and keeps them in one issue
+# (docs/reference.md, "The quality of evolvekit's own code"). Sunday evening, so
+# that a late start (GitHub has started a schedule hours late) is still in time
+# for Monday morning.
+on:
+  schedule:
+    - cron: "23 19 * * 0"
+      timezone: "Europe/Amsterdam"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-report  # two runs at once could open two issues
+jobs:
+  report:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # last week's and the starting code are measured too
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[dev]"
+      - run: python tasks.py quality-report --out runs/quality-report.md
+      - name: Keep the report issue up to date
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tasks.py quality-report --publish runs/quality-report.md

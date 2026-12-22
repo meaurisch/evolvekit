@@ -1,0 +1,28 @@
+name: quality-gate
+# Is evolvekit clearly slower, heavier, harder to follow or worse at searching with
+# this pull request than without it? docs/reference.md, "The gate". Linux only:
+# `test` runs beside it on Windows too.
+on:
+  pull_request:
+    # `edited`: a reason written in the pull request's text counts at once.
+    types: [opened, synchronize, reopened, edited]
+permissions:
+  contents: read
+concurrency:
+  group: quality-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # The pull request merged into its target, and that target: the merge's first parent.
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 2, persist-credentials: false}
+      - run: git worktree add ../before HEAD^1
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install -e ".[dev]"
+      # The text and the branch name are written by strangers too: the gate reads them
+      # from GitHub's event file, and no command here holds them.
+      - run: python tasks.py quality-gate ../before --event "$GITHUB_EVENT_PATH" --summary "$GITHUB_STEP_SUMMARY"

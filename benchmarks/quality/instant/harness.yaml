@@ -1,0 +1,22 @@
+# The application of the timed search and final check: it answers at once, so what a run takes is evolvekit's own time.
+# The harness SDK (evk_harness.py) is copied beside it from the evolvekit that is measured.
+harness: 1
+id: instant
+version: 1.0.0
+title: Instant
+summary: A made-up application that answers at once, to time evolvekit itself on.
+application: {kind: python, label: Any Python, help: Nothing is started.}
+cases: {label: case, formats: [.json], describe: A JSON object with a number.}
+time_limit: {accepts: true, default_s: 5, min_s: 1}
+seeds: true
+settings:
+  depth: {type: int, low: 1, high: 60, default: 6, label: Depth, group: Settings, help: Depth., recommended: true}
+  rate: {type: float, low: 0.0, high: 1.0, default: 0.1, label: Rate, group: Settings, help: Rate., recommended: true}
+  careful: {type: bool, default: false, label: Careful, group: Settings, help: Careful., recommended: true}
+tables:
+  summary:
+    source: solution
+    columns: {cost: {type: float, describe: The cost}}
+kpis:
+  cost: {label: Cost, direction: lower, positive: true, sql: "SELECT cost FROM summary"}
+defaults: {time_per_case_s: 5, retries: 1, budget_hours: 1, test_share: 0.3, runs_per_case: 1}
