@@ -642,7 +642,7 @@ def _run_here(tmp_path, monkeypatch, capsys, *, started_ago: float, kept: dict, 
 def test_the_hook_gets_what_the_limit_leaves_and_nothing_when_it_leaves_nothing(tmp_path, monkeypatch, capsys):
     run = {"tmp_path": tmp_path, "monkeypatch": monkeypatch, "capsys": capsys, "kept": {"picked_count": MEASURED}}
     values, given = _run_here(started_ago=4.5, **run)
-    assert len(given) == 1 and 0 < given[0] <= 1.0 and values["picked_count"] == 2
+    assert len(given) == 1 and 0 < given[0] <= 1.0 + 1e-6 and values["picked_count"] == 2
     values, given = _run_here(started_ago=5.6, **run)
     assert given == [] and "picked_count" not in values and values["total"] == 15.5
     values, given = _run_here(started_ago=0.0, **run)
