@@ -131,7 +131,7 @@ def _complexities(before: dict[str, Any], after: dict[str, Any], base: Path, cod
         moved = f"; it was {one.was_named}" if one.was_named != one.name else ""
         found.append(Number(f"complexity.{one.name}", says, WORSE, str(one.was), str(one.score),
                             f"{one.score - one.was} points harder",
-                            f"above {functions.EASY}, less than {functions.HARDER} points harder is let through{moved}"))
+                            f"above {functions.EASY}, up to {functions.HARDER - 1} points harder is let through{moved}"))
     for name in sorted(old.keys() & new.keys() - {one.name for one in harder}):
         was, score = old[name]["score"], new[name]["score"]
         if was != score and max(was, score) > functions.EASY:
