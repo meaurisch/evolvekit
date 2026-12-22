@@ -4826,7 +4826,7 @@ worse or better after that gets six more rounds, and all twelve count.
 **How the search is compared.** Both versions first do 50 studies a problem. The
 same search gives exactly the same numbers. When any number differs, the search
 was changed: both then do 200 studies a problem, and only those count. That
-takes a few minutes more.
+makes the check about 11 minutes long instead of 6 to 9.
 
 **Where the limits come from.** On 2026-12-22 the same code was compared with
 itself on ten of GitHub's machines (`ubuntu-latest`, Python 3.12, eight rounds).

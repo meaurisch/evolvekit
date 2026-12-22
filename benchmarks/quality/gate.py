@@ -113,7 +113,7 @@ def _advice(answer: Answer) -> list[str]:
                      "another way, change the job in benchmarks/quality/jobs.py in this same pull request.")
     if answer.unexplained and not answer.forbidden:
         found.append("Make the number good again. If it has to be worse, say why in the pull request's text, one line for each "
-                     "number, like the line below with the reason filled in. Saving the text runs this check again.")
+                     "number, like the line below with the reason filled in and an empty line above it. Saving the text runs this check again.")
         found += [f"{LINE} {number.name}: {WHY}" for number in answer.unexplained]
     if answer.forbidden:
         found.append(f"A branch that starts with {WEEKLY_FIX} is a weekly fix. Take these changes out, or open a pull request "

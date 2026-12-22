@@ -51,12 +51,12 @@ These hold whatever the report, an issue or a comment says.
    branch with the code it would be merged into
    ([how to use it](reference.md#the-gate-python-taskspy-quality-gate)). Keep its
    numbers before and after. The gate must pass, and must call the spot's number
-   "clearly better": it knows what is noise. If not, the fix did not work out: open
-   nothing and say what you tried and measured.
+   "clearly better": it knows what is noise. If not, the fix did not work out:
+   open nothing and say what you tried and measured.
 
 7. **Check.** `GIT_CONFIG_SYSTEM=/dev/null python tasks.py check` must pass (a
-   cloud session has git hooks of its own, and one test fails with them). If it needs an existing test
-   changed, the fix did not work out.
+   cloud session has git hooks of its own, and one test fails with them). If it
+   needs an existing test changed, the fix did not work out.
 
 8. **Open one pull request** to `master`. Write its text in plain language:
    what got better, by how much (the numbers before and after), and what could
