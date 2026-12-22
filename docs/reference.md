@@ -4779,8 +4779,9 @@ run, with the pull request's own measuring code.
 
 A function that moved to another file or class, or got another name, is found
 back when at least 60 % of its lines are the same, and is then held against what
-it was. A bigger code base alone never counts. When `evolvekit/` is the same in both, there
-is nothing to measure and it passes in seconds (`--always` measures anyway).
+it was. A bigger code base alone never counts. When `evolvekit/` is the same in
+both, there is nothing to measure and it passes in seconds (`--always` measures
+anyway).
 
 **When a number has to be worse,** say so in the pull request's text, one line
 for each number:
@@ -4829,11 +4830,12 @@ Complexity and search quality came out exactly the same and memory within
 | `app.home` | 0.8 % | 1.2 % |
 | `app.study` | 0.7 % | 1.3 % |
 
-The 12.7 % was one start that took several times as long as the others; pyperf did not find it
-significant. Drawing rounds from these measurements 2,000 times a job, the rule
-refused the same code never. It let through nearly every slowdown up to 8 %
-(at worst 92 % of them), caught 73 to 93 % of those of 11 % and at least 87 % of those of 13 %.
-So **a slowdown of up to about 10 % slips through**. Memory has no noise to speak
+The 12.7 % was one start that took three times as long as the others; pyperf did
+not find the difference significant. The rule was then tried on rounds drawn from
+these measurements, 2,000 times a job. It refused the same code at most 2 times
+in 2,000. It let through at least 92 % of the slowdowns of 8 %, and caught 73 to
+93 % of those of 11 % and at least 87 % of those of 13 %. So **a slowdown of up to
+about 10 % slips through**. Memory has no noise to speak
 of: its 5 % leaves room for what a normal feature adds. The search-quality limits
 are about 3.5 times what luck alone moves a mean of 50 studies when a change
 makes the search draw other random numbers (measured on 150 studies a problem).
