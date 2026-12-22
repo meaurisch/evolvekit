@@ -49,6 +49,7 @@ python tasks.py stats         # the statistical simulations at full strength (we
 python tasks.py dist          # Windows: the app's zip and pyvrp-1.0.0.zip beside it (packaging/README.md)
 python tasks.py quality       # evolvekit's own code in numbers: complexity, speed, memory, search quality
 python tasks.py quality-gate  # refuses this branch when one of those numbers is clearly worse than on origin/master
+python tasks.py quality-report  # the weakest spots of evolvekit's own code, and each number now, a week ago and at the start
 
 python -m evolvekit init my-problem/                     # scaffold a config
 python -m evolvekit preflight --config examples/binpacking/evolvekit.yaml
@@ -4771,11 +4772,16 @@ run, with the pull request's own measuring code.
 
 | Number | Clearly worse means |
 |---|---|
-| `complexity.<file>::<function>` | an existing function scores at least 5 points more than it did and ends above 15, or a new function scores above 25 |
+| `complexity.<file>::<function>` | an existing function scores at least 10 points more than it did and ends above 25, or a new function scores above 25 |
 | `speed.<job>` | more than 10 % slower, and pyperf finds the difference significant |
 | `memory.<job>` | more than 5 % more memory |
-| `results.<problem>` | the search ends further from the best answer than before by more than 0.25 percentage points (`far`, `ridge`), 0.2 (`mature`), 0.17 (`many`) or 0.08 (`nothing`) |
-| `results.all` | the same for the mean of the five problems: more than 0.09 points |
+| `results.<problem>` | the search ends further from the best answer than before by more than 0.11 percentage points (`far`, `ridge`), 0.085 (`mature`), 0.08 (`many`) or 0.035 (`nothing`) |
+| `results.all` | the same for the mean of the five problems: more than 0.04 points |
+
+A number is **clearly better** from the same limits on: a time 10 % faster (pyperf
+divides the old mean by the new one) and significant, 5 % less memory, a function
+that scored above 25 at least 10 points easier, a search that much closer. The
+gate marks such a number, so nobody has to judge what is noise.
 
 A function that moved to another file or class, or got another name, is found
 back when at least 60 % of its lines are the same, and is then held against what
@@ -4791,21 +4797,23 @@ Worse on purpose: speed.engine.start: it now checks every setting before it star
 ```
 
 The gate prints this line with the number filled in. Saving the text runs the
-check again; it then passes and shows the reason. A line without a reason, with
-another number, or in an HTML comment does not count.
+check again; it then passes and shows the reason. Put an empty line above the
+first such line. A line without a reason, with another number, inside another
+paragraph, or in text the page does not show at once (an HTML comment, a tag, a
+folded part) does not count.
 
 **What cannot be measured.** A job that works in the old version and fails in the
 new one is refused, and a written reason does not help: make it work, or change
 `benchmarks/quality/jobs.py` in the same pull request when evolvekit is now
 called in another way. A job that fails in the old version or in both is listed
-as "not compared" and passes. A job that fails is tried a second time first.
+as "not compared" and passes. A job that fails is tried a second time first;
+when that works, the answer says what went wrong the first time.
 
 **A weekly fix** ([weekly-fix.md](weekly-fix.md)), a pull request from a branch
 that starts with `claude/weekly-fix`, is also refused when its text has a line
-"Worse on purpose:", when anything is not compared, or when it changes
-`benchmarks/`, `.github/`, an existing test file, or what starts the measuring
-and the tests (`tasks.py`, `pyproject.toml` and the settings files of pytest and
-ruff). A new test file is fine.
+"Worse on purpose:", when anything is not compared, or when it changes any file
+other than these: `evolvekit/`, `docs/` except `weekly-fix.md`, `README.md`, and
+new test files `tests/test_*.py`.
 
 Exit code 0: passed. 1: refused. 2: nothing was compared (no evolvekit in the
 folder, a commit git does not know, an event file that cannot be read).
@@ -4813,7 +4821,12 @@ folder, a commit git does not know, an event file that cannot be read).
 **How the times are taken** (`benchmarks/quality/pair.py`). Six rounds; in each,
 every job of the one version runs right beside the same job of the other, in a
 process of its own, and the order changes every round. A time that looks clearly
-worse after that gets six more rounds, and all twelve count.
+worse or better after that gets six more rounds, and all twelve count.
+
+**How the search is compared.** Both versions first do 50 studies a problem. The
+same search gives exactly the same numbers. When any number differs, the search
+was changed: both then do 200 studies a problem, and only those count. That
+takes a few minutes more.
 
 **Where the limits come from.** On 2026-12-22 the same code was compared with
 itself on ten of GitHub's machines (`ubuntu-latest`, Python 3.12, eight rounds).
@@ -4836,12 +4849,26 @@ these measurements, 2,000 times a job. It refused the same code at most 2 times
 in 2,000. It let through at least 92 % of the slowdowns of 8 %, and caught 73 to
 93 % of those of 11 % and at least 87 % of those of 13 %. So **a slowdown of up to
 about 10 % slips through**. Memory has no noise to speak
-of: its 5 % leaves room for what a normal feature adds. The search-quality limits
-are about 3.5 times what luck alone moves a mean of 50 studies when a change
-makes the search draw other random numbers (measured on 150 studies a problem).
+of: its 5 % leaves room for what a normal feature adds.
 
-**What it does not see.** Up to 4 points a pull request, a function can get
-harder bit by bit; the weekly report shows that. Code outside a function has no
+Search quality has luck instead of noise: a change can make the search draw other
+random numbers. With other random numbers, on 400 studies a problem, the mean of
+200 studies moved by 0.012 points for all problems together (standard deviation)
+and by 0.010 to 0.035 for one. The limits are about 3.3 times that. Broken on
+purpose, over 200 studies a problem, the search (now 0.52 points short) did this:
+
+| What was broken | All problems | The gate |
+|---|---|---|
+| the model step and the local step both guess at random | +0.099 | refused |
+| the model step guesses at random in the lower half of every range | +0.069 | refused |
+| the model step guesses at random | +0.048 | refused |
+| the model step is left out | +0.025 | **passes** |
+
+So **a search that ends up to about 0.04 points further from the best answer
+slips through**, 8 % of what it is short of now; luck alone can look like that.
+
+**What it does not see.** Up to 9 points a pull request, a function can get
+harder bit by bit; the weekly report ranks it once it is above 25. Code outside a function has no
 score. Both versions run with the packages installed for the new one, so a
 dependency that got slower is not seen. A new function above 25 counts as worse
 even when it was taken out of a harder one: split it further. A pull request

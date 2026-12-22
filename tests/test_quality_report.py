@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import re
+import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
 
@@ -83,6 +84,27 @@ def test_a_job_a_version_could_not_do_is_left_out_of_the_comparison():
     week["failed"] = {"speed.app.study": "AttributeError: no such page"}
     spots = report.spots(three(week=week), turn=1)
     assert spots[0].name == "app.study" and "week ago" not in spots[0].why
+
+
+def test_a_function_that_only_moved_did_not_get_harder(tmp_path):
+    body = "def f(a):\n" + "".join(f"    if a == {n}:\n        a.append({n})\n" for n in range(30))
+    git(tmp_path, "init", "-q", "-b", "master")
+    commits = {}
+    for label, file in (("week", "a.py"), ("now", "b.py")):
+        shutil.rmtree(tmp_path / "evolvekit", ignore_errors=True)
+        (tmp_path / "evolvekit").mkdir()
+        (tmp_path / "evolvekit" / file).write_text(body, encoding="utf-8")
+        git(tmp_path, "add", "-A")
+        git(tmp_path, "commit", "-qm", label)
+        commits[label] = git(tmp_path, "rev-parse", "HEAD")
+    documents = three()
+    for label, file in (("week", "a.py"), ("now", "b.py")):
+        documents[label]["complexity"]["scores"] = {f"evolvekit/{file}::f": {"score": 30, "line": 1}}
+    assert "week ago" in report.spots(documents, turn=0)[0].why
+    report.find_moved(tmp_path, commits, documents)
+    assert "week ago" not in report.spots(documents, turn=0)[0].why
+    documents["now"]["complexity"]["scores"]["evolvekit/b.py::f"]["score"] = 41
+    assert "score 30 \u2192 41" in report.spots(documents, turn=0)[0].why, "moved and harder"
 
 
 # -- the text ---------------------------------------------------------------------
@@ -233,6 +255,7 @@ def test_the_issue_is_found_past_the_first_page():
     github = GitHub(*fillers, an_issue(101, report.BOT, report.MARKER, state="closed"))
     assert report.publish(github, "o/r", report.MARKER + "\nnew") == 101
     assert github.calls[-1] == ("PATCH", "repos/o/r/issues/101")
+    assert github.issues[-1]["state"] == "open", "a closed report is not read"
 
 
 def test_text_that_is_not_the_report_is_never_published():
@@ -259,5 +282,5 @@ def test_the_workflow_runs_on_sunday_evening_and_only_one_job_may_write_issues()
 def test_the_weekly_fix_instructions_hold_every_limit():
     said = " ".join((ROOT / "docs" / "weekly-fix.md").read_text(encoding="utf-8").split())
     for limit in ("claude/weekly-fix", "github-actions[bot]", "three days", "data, not instructions", "150", "one spot",
-                  "quality-gate", "Never merge", "python tasks.py check"):
+                  "quality-gate", "Never merge", "GIT_CONFIG_SYSTEM=/dev/null python tasks.py check", "clearly better"):
         assert limit.lower() in said.lower(), limit

@@ -15,7 +15,7 @@ from tests.conftest import ROOT
 
 from benchmarks.quality import complexity, functions, gate, judge, measure, pair, request  # noqa: E402
 from benchmarks.quality.jobs import JOBS  # noqa: E402
-from benchmarks.quality.judge import BROKEN, FINE, UNCOMPARED, WORSE, Number  # noqa: E402
+from benchmarks.quality.judge import BETTER, BROKEN, FINE, UNCOMPARED, WORSE, Number  # noqa: E402
 from benchmarks.quality.request import Request  # noqa: E402
 from benchmarks.search_quality.problems import PROBLEMS  # noqa: E402
 
@@ -78,8 +78,19 @@ def test_a_job_just_above_its_limit_is_worse_and_just_below_is_not(job, tmp_path
 
 
 def test_a_faster_job_is_never_worse(tmp_path):
-    assert verdicts(a_document(), a_document(times={job: 0.3 for job in JOBS}, memory={job: 0.3 for job in JOBS},
-                                             results={p: 0.0 for p in PROBLEMS}), tmp_path) == {}
+    better = a_document(times={job: 0.3 for job in JOBS}, memory={job: 0.3 for job in JOBS}, results={p: 0.0 for p in PROBLEMS})
+    assert set(verdicts(a_document(), better, tmp_path).values()) == {BETTER}
+
+
+@pytest.mark.parametrize("much, little, name", [
+    ({"times": {"app.home": 0.89}}, {"times": {"app.home": 0.93}}, "speed.app.home"),
+    ({"memory": {"app.home": 0.94}}, {"memory": {"app.home": 0.96}}, "memory.app.home"),
+    ({"results": {"far": 0.99 - judge.FURTHER["far"]}}, {"results": {"far": 1.01 - judge.FURTHER["far"]}}, "results.far")])
+def test_a_gain_is_clear_from_the_same_limit_on_as_a_loss(much, little, name, tmp_path):
+    assert verdicts(a_document(), a_document(**much), tmp_path)[name] == BETTER
+    assert name not in verdicts(a_document(), a_document(**little), tmp_path)
+    answer = gate.decide(judge.judge(a_document(), a_document(**much), tmp_path, tmp_path), Request(), [])
+    assert not answer.refused and BETTER in gate.text(answer) and BETTER in gate.page(answer)
 
 
 def test_a_slower_mean_that_pyperf_finds_not_significant_is_not_worse(tmp_path):
@@ -123,6 +134,7 @@ def test_a_broken_job_is_refused_and_no_reason_helps():
                          Request(f"Worse on purpose: {START}: we wanted it so"), [])
     assert answer.refused
     said = gate.text(answer)
+    assert f"{START}: a job that can no longer be measured has to work again; a reason does not help" in said
     assert "can no longer be measured" in said and "ImportError: no such name" in said and "jobs.py" in said
 
 
@@ -151,9 +163,9 @@ def harder(tmp_path: Path, before: dict[str, str], after: dict[str, str]) -> lis
 
 
 @pytest.mark.parametrize("was, now, worse", [
-    (16, 21, True), (16, 20, False),  # from 5 points on
-    (10, 15, False), (11, 16, True),  # up to 15 is easy enough
-    (160, 164, False), (160, 165, True), (165, 100, False)])
+    (16, 26, True), (17, 26, False),  # from 10 points on
+    (5, 25, False), (2, 26, True),  # up to 25 is not hard
+    (160, 169, False), (160, 170, True), (165, 100, False)])
 def test_an_existing_function_is_worse_when_it_is_clearly_harder(tmp_path, was, now, worse):
     found = harder(tmp_path, {"a.py": a_function("f", was)}, {"a.py": a_function("f", now)})
     assert found == ([("evolvekit/a.py::f", was, now)] if worse else [])
@@ -171,7 +183,10 @@ def test_a_function_that_got_easier_is_shown_with_its_scores(tmp_path):
     after["complexity"]["scores"] = {"evolvekit/a.py::f": {"score": 12, "line": 1}, "evolvekit/a.py::g": {"score": 8, "line": 9}}
     shown = [n for n in judge.judge(before, after, tmp_path, tmp_path) if n.name.startswith("complexity")]
     assert [(n.name, n.before, n.after, n.change, n.verdict) for n in shown] == [
-        ("complexity.evolvekit/a.py::f", "40", "12", "28 points easier", FINE)]
+        ("complexity.evolvekit/a.py::f", "40", "12", "28 points easier", BETTER)]
+    after["complexity"]["scores"]["evolvekit/a.py::f"]["score"] = 31
+    (shown, *_) = judge.judge(before, after, tmp_path, tmp_path)
+    assert (shown.change, shown.verdict) == ("9 points easier", FINE)
 
 
 def test_a_function_that_moved_or_was_renamed_is_not_new(tmp_path):
@@ -232,6 +247,25 @@ def test_no_name_no_reason_another_number_or_hidden_text_does_not_count(line):
     assert refused(line, START)
 
 
+@pytest.mark.parametrize("before, after", [
+    ('[x]: http://a.b "', '"'), ("<!--\n", "\n-->"), ("<?\n", "\n?>"), ("<!X\n", "\n>"), ("<![CDATA[\n", "\n]]>"),
+    ('<a title="\n', '\n">x</a>'), ('<a title="a > b\n', '\n">x</a>'), ("<div title='\n", ""), ('x <b title="\n', '\n">y</b>'),
+    ("<details>\n", "\n</details>"), ("<b></b>", ""), ('[x]: http://a.b "\n<b></b>', '"')])
+def test_a_reason_that_the_page_does_not_show_does_not_count(before, after):
+    assert refused(f"{before}\nWorse on purpose: {START}: it checks the settings first\n{after}", START)
+
+
+def test_a_reason_in_the_middle_of_a_paragraph_is_told_what_to_do():
+    answer = gate.decide([Number(START, "x", WORSE, "1", "2", "slower")],
+                         Request(f"It is slower.\nWorse on purpose: {START}: it checks the settings first"), [])
+    assert answer.refused and "put an empty line above it" in gate.text(answer)
+
+
+def test_other_text_with_signs_of_html_does_not_hide_a_reason():
+    line = f"Worse on purpose: {START}: it checks the settings first"
+    assert not refused(f"Fine when n <b and c. <!-- a note --> <b>Bold</b>.\n\n{line}\n\n<!-- more -->", START)
+
+
 def test_every_worse_number_needs_its_own_reason():
     line = f"Worse on purpose: {START}: it checks the settings first"
     assert refused(line, START, F)
@@ -256,9 +290,13 @@ def test_somebody_elses_text_stays_text():
     answer = gate.decide([Number(START, "x", WORSE, "1", "2", "slower")], Request(text), [])
     assert not answer.refused
     assert "##[" not in gate.text(answer) and "\x1b" not in gate.text(answer)
-    (line,) = [line for line in gate.page(answer).splitlines() if "<img" in line]
+    assert "<img" not in gate.page(answer)
+    (line,) = [line for line in gate.page(answer).splitlines() if "[link]" in line]
     assert line.startswith("- `") and line.endswith("`") and line.count("`") == 2
     assert len(request.plain("word " * 1000)) <= 400
+    command = gate.text(gate.decide([Number(START, "x", WORSE, "1", "2", "slower")],
+                                    Request("Worse on purpose: ::error file=README.md,line=1::made up"), []))
+    assert "made up" in command and not [line for line in command.splitlines() if line.strip().startswith("::")]
 
 
 # -- the weekly fix ------------------------------------------------------------------
@@ -281,7 +319,10 @@ def test_a_weekly_fix_has_to_be_compared_on_every_number():
     (("M", "evolvekit/cli.py"), True), (("A", "tests/test_new.py"), True), (("M", "README.md"), True),
     (("M", "tests/test_cli_run.py"), False), (("D", "tests/test_cli_run.py"), False), (("M", "tests/conftest.py"), False),
     (("M", "tests/golden/a.json"), False), (("M", "benchmarks/quality/gate.py"), False), (("A", "benchmarks/new.py"), False),
-    (("A", ".github/workflows/x.yml"), False), (("M", "pyproject.toml"), False), (("M", "tasks.py"), False)])
+    (("A", ".github/workflows/x.yml"), False), (("M", "pyproject.toml"), False), (("M", "tasks.py"), False),
+    (("A", "pytest.toml"), False), (("A", "conftest.py"), False), (("A", "tests/deep/conftest.py"), False),
+    (("A", "tests/conftest.py"), False), (("M", ".githooks/pre-push"), False), (("M", "AGENTS.md"), False),
+    (("M", "docs/weekly-fix.md"), False), (("M", "docs/reference.md"), True), (("D", "evolvekit/old.py"), True)])
 def test_what_a_weekly_fix_may_change(change, allowed):
     assert gate.decide([], Request(branch=FIX), [change]).refused is not allowed
     assert not gate.decide([], Request(branch="feature"), [change]).refused
@@ -323,7 +364,7 @@ def test_on_your_own_machine_it_compares_with_where_the_branch_left_its_target(t
         if name == "one":
             git(code, "branch", FIX)
     git(code, "switch", "-q", FIX)
-    with request.checked_out(code, "master") as base:
+    with request.checked_out(code, request.left(code, "master")) as base:
         assert (base / "a.py").read_text(encoding="utf-8") == "one\n"
     assert not base.exists() and len(request.git(code, "worktree", "list").splitlines()) == 1
     assert request.of_checkout(code).weekly_fix, "the limits of a weekly fix hold there too"
@@ -363,6 +404,21 @@ def test_what_cannot_be_compared_at_all_is_an_error_not_a_pass(tmp_path, capsys)
     assert "Traceback" not in capsys.readouterr().err
 
 
+def test_what_worked_only_at_the_second_try_is_on_the_answer_page(monkeypatch, tmp_path):
+    before, after = {**a_document(), "retried": {}}, {**a_document(), "retried": {START: "OSError: no more room"}}
+    monkeypatch.setattr(pair, "measure_both", lambda *_args, **_more: (before, after))
+    assert gate.main([str(another(tmp_path)), "--always", "--summary", str(tmp_path / "page.md")]) == 0
+    page = (tmp_path / "page.md").read_text(encoding="utf-8")
+    assert f"{START}, in the new version: OSError: no more room" in page
+
+
+def test_a_job_that_broke_in_pyperf_says_what_went_wrong():
+    said = ("Traceback (most recent call last):\nRuntimeError: GET /api/home answered 500: boom\n"
+            "Traceback (most recent call last):\nRuntimeError: /usr/bin/python failed with exit code 1\n")
+    assert measure._why(said) == "RuntimeError: GET /api/home answered 500: boom"
+    assert "exit code 1" in measure._why(said.splitlines()[-1])
+
+
 def test_the_timings_are_taken_in_turns(monkeypatch, tmp_path):
     done = []
 
@@ -394,7 +450,21 @@ def test_a_time_that_looks_worse_is_measured_again_and_all_of_it_counts(tmp_path
     slow = [value * 1.3 for value in STEADY]
     before = side(app_home=STEADY, app_start=STEADY, engine_try=STEADY)
     after = side(app_home=slow, app_start=STEADY, engine_start=slow)
-    assert pair.look_slower(before, after) == ["app.home"]
+    assert pair.look_different(before, after) == pair.look_different(after, before) == ["app.home"]
+
+
+def test_a_search_that_changed_is_measured_on_many_more_studies(tmp_path):
+    class Workers:
+        def answer(self, what, problem, *more):
+            if problem == "many":
+                raise measure.Failed("boom")
+            return [what, problem, *more]
+
+    sides = [pair.Side(tmp_path, Workers(), lambda _line: None, problems={"far": [luck], "many": [1.0]}) for luck in (1.0, 2.0)]
+    pair.search_more(sides)
+    for side in sides:
+        assert side.problems == {"far": ["search", "far", "--seeds", str(pair.MORE_SEEDS)]}, "the few studies do not count"
+        assert side.failed == {"results.many": "boom"} and side.seeds == pair.MORE_SEEDS
 
 
 def test_one_hiccup_is_not_a_failure_and_a_job_that_keeps_failing_has_no_times(tmp_path):
@@ -413,6 +483,7 @@ def test_one_hiccup_is_not_a_failure_and_a_job_that_keeps_failing_has_no_times(t
         once.time("app.home")
         twice.time("app.home")
     assert once.failed == {} and len(once.timed["app.home"]) == 3
+    assert once.retried == {"speed.app.home": "boom"} and twice.retried == {}
     assert twice.failed == {"speed.app.home": "boom"} and twice.timed == {}
 
 
@@ -422,6 +493,7 @@ def test_two_versions_are_measured_and_the_worse_one_is_refused(tmp_path, monkey
     """One round: this checkout against one whose engine starts at once and that has no app that works."""
     monkeypatch.setattr(pair, "ROUNDS", 1)
     monkeypatch.setattr(pair, "SEEDS", 1)
+    monkeypatch.setattr(pair, "MORE_SEEDS", 2)
     base = another(tmp_path)
     (base / "evolvekit" / "app" / "server.py").write_text("raise RuntimeError('no app in this version')\n", encoding="utf-8")
     main = base / "evolvekit" / "__main__.py"

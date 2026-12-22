@@ -13,10 +13,8 @@ from pathlib import Path
 
 from benchmarks.quality.complexity import HARD, Scores
 
-HARDER = 5
-"""An existing function is clearly harder to follow when its score rises by at least this much..."""
-EASY = 15
-"""...and ends above this: up to here a function is easy enough, whatever it was."""
+HARDER = 10
+"""An existing function is clearly harder to follow when its score rises by at least this much and ends above `HARD`."""
 SAME = 0.6
 """A function that is gone and a new one are the same function when at least this share of their lines is."""
 
@@ -68,10 +66,11 @@ def _alone(scores: Scores, other: Scores) -> set[str]:
     return {name for name in scores if here[re.sub(r"#\d+$", "", name)] != there.get(re.sub(r"#\d+$", "", name))}
 
 
-def _found_back(before: Scores, after: Scores, old: Bodies, new: Bodies) -> dict[str, str]:
+def found_back(before: Scores, after: Scores, base: Path, code: Path) -> dict[str, str]:
     """`{new name: old name}` of the functions that moved or were renamed, the most alike first, each used once. Only the
     new ones that could be complained about are looked for."""
-    gone, came = _alone(before, after), {name for name in _alone(after, before) if after[name]["score"] > EASY}
+    old, new = Bodies(base), Bodies(code)
+    gone, came = _alone(before, after), {name for name in _alone(after, before) if after[name]["score"] > HARD}
     alike = []
     for name in sorted(came):
         body = SequenceMatcher(None, autojunk=False)
@@ -89,12 +88,12 @@ def _found_back(before: Scores, after: Scores, old: Bodies, new: Bodies) -> dict
 
 def harder(before: Scores, after: Scores, base: Path, code: Path) -> list[Harder]:
     """The functions of `code` that are clearly harder to follow than in `base`, the hardest first."""
-    back = _found_back(before, after, Bodies(base), Bodies(code))
+    back = found_back(before, after, base, code)
     new = _alone(after, before)
     found = []
     for name, function in after.items():
         was_named = back.get(name) if name in new else name
         was, score = before[was_named]["score"] if was_named else None, function["score"]
-        if score > HARD if was is None else score > EASY and score - was >= HARDER:
+        if score > HARD and (was is None or score - was >= HARDER):
             found.append(Harder(name, function["line"], score, was, was_named or name))
     return sorted(found, key=lambda one: (-one.score, one.name))

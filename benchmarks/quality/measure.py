@@ -60,10 +60,12 @@ class Failed(Exception):
 
 
 def _why(stderr: str) -> str:
-    """The error in what a process said: the last line of a traceback, else the last line."""
+    """The error in what a process said: the last line of a traceback, else the last line. pyperf's own last line only says
+    that a process of its own failed, so what that process said comes first."""
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
     errors = [line for line in lines if re.match(r"[\w.]*(Error|Exception|Exit|Interrupt|Expired|Failed)\b.*:", line)]
-    return (errors or lines or ["it said nothing"])[-1]
+    told = [line for line in errors if not re.search(r"failed with exit code \d+$", line)]
+    return (told or errors or lines or ["it said nothing"])[-1]
 
 
 class Workers:

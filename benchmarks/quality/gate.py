@@ -39,6 +39,8 @@ class Answer:
     """What this weekly fix did and may not."""
     same: bool = False
     """There was nothing to measure: `evolvekit/` is the same in both."""
+    retried: list[str] = field(default_factory=list)
+    """What failed at first and worked at the second try."""
 
     def of(self, verdict: str) -> list[Number]:
         return [number for number in self.numbers if number.verdict == verdict]
@@ -53,7 +55,8 @@ class Answer:
 
 
 def decide(numbers: list[Number], asked: Request, changes: list[tuple[str, str]], same: bool = False) -> Answer:
-    given = request.reasons(asked.text, [number.name for number in numbers if number.verdict == WORSE])
+    worse, broken = ([number.name for number in numbers if number.verdict == verdict] for verdict in (WORSE, BROKEN))
+    given = request.reasons(asked.text, worse, broken)
     answer = Answer(numbers, given, same=same)
     if asked.weekly_fix:
         answer.forbidden = request.not_for_a_weekly_fix(changes)
@@ -97,6 +100,7 @@ def _parts(answer: Answer) -> list[tuple[str, list[str]]]:
          [f"{worse(number)}. Reason: {answer.reasons.given[number.name]}" for number in explained]),
         ("Not compared, so nothing is known about it",
          [f"{number.name}: {plain(number.why)}. {number.says}" for number in answer.of(UNCOMPARED)]),
+        ("Failed at first, worked at the second try", answer.retried),
         ("Lines in the pull request's text that do not count", answer.reasons.ignored),
         ("What to do", _advice(answer)),
     ) if part[1]]
@@ -169,7 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     folder = Path(args.base)
     try:
-        with contextlib.nullcontext(folder) if folder.is_dir() else request.checked_out(ROOT, args.base) as base:
+        with contextlib.nullcontext(folder) if folder.is_dir() else request.checked_out(
+                ROOT, request.left(ROOT, args.base)) as base:
             return compare(base, args)
     except subprocess.CalledProcessError as exc:
         print(f"error: {args.base} is no folder, and git cannot use it: {plain(exc.stderr)}", file=sys.stderr)
@@ -186,14 +191,17 @@ def compare(base: Path, args: argparse.Namespace) -> int:
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"error: the pull request could not be read: {type(exc).__name__}: {plain(str(exc))}", file=sys.stderr)
         return 2
-    numbers, same = [], not args.always and same_code(base, ROOT)
+    numbers, retried, same = [], [], not args.always and same_code(base, ROOT)
     if not same:
         before, after = pair.measure_both(base, ROOT, say=lambda line: print(plain(line), file=sys.stderr, flush=True))
         numbers = judge.judge(before, after, base, ROOT)
+        retried = [f"{name}, in the {which} version: {plain(why)}" for which, found in (("older", before), ("new", after))
+                   for name, why in found["retried"].items()]
         if args.out:
             args.out.parent.mkdir(parents=True, exist_ok=True)
             args.out.write_text(json.dumps({"before": before, "after": after}) + "\n", encoding="utf-8", newline="\n")
     answer = decide(numbers, asked, changes, same)
+    answer.retried = retried
     print(text(answer))
     if args.summary:
         with open(args.summary, "a", encoding="utf-8", newline="\n") as handle:

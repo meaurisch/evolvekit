@@ -26,8 +26,9 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from benchmarks.quality import measure as measuring, words  # noqa: E402
+from benchmarks.quality import functions, measure as measuring, words  # noqa: E402
 from benchmarks.quality.jobs import JOBS, NO_WINDOW  # noqa: E402
+from benchmarks.quality.request import checked_out  # noqa: E402
 from benchmarks.search_quality.problems import PROBLEMS  # noqa: E402
 
 START = "0f7357c2d3bf8899172320d55e91c84104168c93"
@@ -102,6 +103,19 @@ def measure_versions(repository: Path, commits: dict[str, str], *, seeds: int, q
     return {label: found[commit] for label, commit in commits.items()}
 
 
+def find_moved(repository: Path, commits: dict[str, str], documents: Documents) -> None:
+    """Put in today's document which functions are last week's under another name: `complexity.moved`, `{now: then}`. They
+    did not get harder by moving."""
+    now, week = (_get(documents[label], "complexity", "scores") for label in ("now", "week"))
+    if not now or not week or commits["now"] == commits["week"]:
+        return
+    try:
+        with checked_out(repository, commits["now"]) as code, checked_out(repository, commits["week"]) as base:
+            documents["now"]["complexity"]["moved"] = functions.found_back(week, now, base, code)
+    except subprocess.CalledProcessError as exc:
+        raise ReportError(f"could not check out the versions again: {exc.stderr.strip()}") from None
+
+
 # -- the weakest spots ------------------------------------------------------------
 
 
@@ -148,12 +162,12 @@ def _worse(documents: Documents) -> list[Spot]:
     now, week = documents["now"], documents["week"]
     found: list[tuple[float, Spot]] = []
     scores = _get(now, "complexity", "scores") or {}
-    before = _get(week, "complexity", "scores")
+    before, moved = _get(week, "complexity", "scores"), _get(now, "complexity", "moved") or {}
     if before:
         for name, f in scores.items():
-            was = before.get(name, {}).get("score")
+            was = before.get(moved.get(name, name), {}).get("score")
             if f["score"] > f.get("hard_above", 25) and (was is None or f["score"] > was):
-                said = f"new, renamed or moved; score {f['score']}" if was is None else f"score {was} → {f['score']}"
+                said = f"new; score {f['score']}" if was is None else f"score {was} → {f['score']}"
                 found.append(((f["score"] - max(was or 0, 25)) / 25, Spot(
                     "complexity", name, _function(now, name), f"Got harder since a week ago: {said}.")))
     for goal, key, noise, say in (("speed", "median", NOISE_SPEED, words.seconds),
@@ -339,7 +353,7 @@ def publish(api: Api, repository: str, body: str) -> int:
     number = _issue(api, repository)
     if number is None:
         return api("POST", f"repos/{repository}/issues", {"title": TITLE, "body": body})["number"]
-    api("PATCH", f"repos/{repository}/issues/{number}", {"body": body})
+    api("PATCH", f"repos/{repository}/issues/{number}", {"body": body, "state": "open"})
     return number
 
 
@@ -368,6 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         commits = versions(ROOT, made_at)
         seeds = 1 if args.quick else args.seeds
         documents = measure_versions(ROOT, commits, seeds=seeds, quick=args.quick, say=say)
+        find_moved(ROOT, commits, documents)
         text = render(documents, commits, made_at=made_at, seeds=seeds)
     except ReportError as exc:
         print(f"error: {exc}", file=sys.stderr)

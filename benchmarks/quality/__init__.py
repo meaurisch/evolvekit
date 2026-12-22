@@ -14,5 +14,5 @@ writes one JSON file. The measuring code is always this checkout's, so two versi
     judge.py        which numbers are clearly worse, and the limits
     request.py      what counts of a pull request besides its code: the written reasons, and what a weekly fix may not do
     gate.py         `python tasks.py quality-gate`: refuses a version that is clearly worse
-    report.py       `python tasks.py quality-report`: not built yet
+    report.py       `python tasks.py quality-report`: ranks the weakest spots and shows how the numbers move; the weekly workflow runs it
 """

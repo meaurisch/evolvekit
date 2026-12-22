@@ -32,7 +32,8 @@ how fast and how light its everyday jobs are, how good its search is -- of this
 checkout or of the folder given to it, and saves the numbers as one JSON file
 (benchmarks/quality). `quality-gate FOLDER` measures this checkout beside the one
 in FOLDER and fails when a number is clearly worse: a CI workflow calls it on
-every pull request. `quality-report` is the weekly report; it is not built yet.
+every pull request. `quality-report` ranks the weakest spots and shows each
+number now, a week ago and at the start: a CI workflow calls it every week.
 """
 
 import importlib.metadata
