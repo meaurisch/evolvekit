@@ -179,6 +179,18 @@ class RunSummary:
         return f"{self.near} flagged, evaluated anyway{suffix}"
 
 
+def _tied_groups(tier: list[tuple[Any, Candidate]]) -> list[list[Candidate]]:
+    """One tier's candidates, best key first, those with equal keys together."""
+    tier = sorted(tier, key=lambda pair: pair[0], reverse=True)
+    groups: list[list[Candidate]] = []
+    for i, (key, c) in enumerate(tier):
+        if i and key == tier[i - 1][0]:
+            groups[-1].append(c)
+        else:
+            groups.append([c])
+    return groups
+
+
 class Driver:
     def __init__(
         self,
@@ -2035,6 +2047,28 @@ class Driver:
         In a study that trades measures, a finished one also carries its gain on
         every measure at the final stage (`Observation.goals`), for the model
         step to rank by the trade-off. A study of one goal has none."""
+        finished, screened, behind, failed = self._observation_tiers()
+        gains = self._observed_gains(finished)
+        groups = _tied_groups(finished) + _tied_groups(screened)
+        groups += [tier for tier in (behind, failed) if tier]
+        observations: list[Observation] = []
+        position = 1
+        for group in groups:
+            rank = position + (len(group) - 1) / 2
+            observations += [Observation(c.params, -rank, gains.get(id(c))) for c in group]
+            position += len(group)
+        return observations
+
+    def _observation_tiers(
+        self,
+    ) -> tuple[
+        list[tuple[float, Candidate]],
+        list[tuple[tuple[int, float], Candidate]],
+        list[Candidate],
+        list[Candidate],
+    ]:
+        """The four tiers of `_observations`, the first two with what each is
+        ordered by inside its tier."""
         index = {stage.id: i for i, stage in enumerate(self.config.evaluate.stages)}
         final = self.config.final_stage.id
         finished: list[tuple[float, Candidate]] = []
@@ -2055,28 +2089,22 @@ class Driver:
                 score = c.stage_scores.get(deepest, c.score)
                 if score is not None:
                     screened.append(((index.get(deepest, -1), float(score)), c))
+        return finished, screened, behind, failed
+
+    def _observed_gains(
+        self, finished: list[tuple[float, Candidate]]
+    ) -> dict[int, tuple[float, ...]]:
+        """By `id()`, each finished candidate's gain on every traded measure at
+        the final stage; empty in a study of one goal."""
         gains: dict[int, tuple[float, ...]] = {}
-        if self.book is not None and not self.config.search.uses_llm:
-            for _, c in finished:
-                found = self.book.gains(final, c.stage_measures.get(final) or {})
-                if found is not None:
-                    gains[id(c)] = tuple(found[m.kpi] for m in self.book.measures)
-        groups: list[list[Candidate]] = []
-        for tier in (finished, screened):
-            tier.sort(key=lambda pair: pair[0], reverse=True)
-            for i, (key, c) in enumerate(tier):
-                if i and key == tier[i - 1][0]:
-                    groups[-1].append(c)
-                else:
-                    groups.append([c])
-        groups += [tier for tier in (behind, failed) if tier]
-        observations: list[Observation] = []
-        position = 1
-        for group in groups:
-            rank = position + (len(group) - 1) / 2
-            observations += [Observation(c.params, -rank, gains.get(id(c))) for c in group]
-            position += len(group)
-        return observations
+        if self.book is None or self.config.search.uses_llm:
+            return gains
+        final = self.config.final_stage.id
+        for _, c in finished:
+            found = self.book.gains(final, c.stage_measures.get(final) or {})
+            if found is not None:
+                gains[id(c)] = tuple(found[m.kpi] for m in self.book.measures)
+        return gains
 
     def _parent_pool(self, wanted: int) -> list[Candidate]:
         parents = self.grid.sample_parents(wanted, self.rng)
