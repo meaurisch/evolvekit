@@ -153,9 +153,9 @@ def _worse(documents: Documents) -> list[Spot]:
         for name, f in scores.items():
             was = before.get(name, {}).get("score")
             if f["score"] > f.get("hard_above", 25) and (was is None or f["score"] > was):
-                said = "new, renamed or moved" if was is None else f"score {was} → {f['score']}"
+                said = f"new, renamed or moved; score {f['score']}" if was is None else f"score {was} → {f['score']}"
                 found.append(((f["score"] - max(was or 0, 25)) / 25, Spot(
-                    "complexity", name, _function(now, name), f"Got harder since a week ago ({said}; now {f['score']}).")))
+                    "complexity", name, _function(now, name), f"Got harder since a week ago: {said}.")))
     for goal, key, noise, say in (("speed", "median", NOISE_SPEED, words.seconds),
                                   ("memory", "peak", NOISE_MEMORY, words.megabytes)):
         for job, entry in (now.get(goal) or {}).items():
