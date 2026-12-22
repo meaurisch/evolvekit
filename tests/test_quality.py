@@ -1,0 +1,152 @@
+"""`python tasks.py quality` (`benchmarks/quality`): the four goals of a checkout, printed and saved as one file."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import tasks
+from tests.conftest import ROOT
+
+from benchmarks.quality import complexity, measure, words  # noqa: E402
+
+KEPT = ROOT / "benchmarks" / "search_quality" / "results"
+
+
+def a_checkout(folder: Path, source: str) -> Path:
+    (folder / "evolvekit" / "app").mkdir(parents=True)
+    (folder / "evolvekit" / "app" / "page.py").write_text(source, encoding="utf-8")
+    return folder
+
+
+# -- easier to understand ---------------------------------------------------------
+
+NESTED = "def f(a, b):\n    if a:\n        if b:\n            return 1\n    return 0\n"
+
+
+def test_every_function_has_its_score_under_its_file_and_name(tmp_path):
+    code = a_checkout(tmp_path, NESTED + "\n\nclass Page:\n    def show(self):\n        return 1\n")
+    assert complexity.scores(code) == {
+        "evolvekit/app/page.py::Page::show": {"score": 0, "line": 9},
+        "evolvekit/app/page.py::f": {"score": 3, "line": 1},
+    }
+
+
+def test_a_comment_cannot_hide_a_function_from_its_score(tmp_path):
+    code = a_checkout(tmp_path, NESTED.replace("b):", "b):  # complexipy: ignore", 1))
+    assert complexity.scores(code)["evolvekit/app/page.py::f"]["score"] == 3
+
+
+def test_two_functions_of_one_name_are_both_kept(tmp_path):
+    code = a_checkout(tmp_path, NESTED + "\n\ndef f():\n    return 2\n")
+    assert {name: found["score"] for name, found in complexity.scores(code).items()} == {
+        "evolvekit/app/page.py::f": 3, "evolvekit/app/page.py::f#2": 0}
+
+
+def test_the_summary_counts_the_hard_functions():
+    scores = {"a": {"score": 26, "line": 1}, "b": {"score": 25, "line": 1}, "c": {"score": 0, "line": 1}}
+    assert complexity.summary(scores) == {"functions": 3, "total": 51, "worst": 26, "hard": 1, "hard_above": 25}
+
+
+# -- the whole command ------------------------------------------------------------
+
+
+def quality(*args: object) -> tuple[int, str]:
+    done = subprocess.run([sys.executable, str(ROOT / "tasks.py"), "quality", *map(str, args)], capture_output=True,
+                          text=True, encoding="utf-8", timeout=600)
+    return done.returncode, done.stdout + done.stderr
+
+
+def kept_records() -> dict[str, bytes]:
+    return {p.name: p.read_bytes() for p in sorted(KEPT.iterdir()) if p.is_file()}
+
+
+@pytest.mark.slow
+def test_one_command_measures_another_folder_on_all_four_goals(tmp_path):
+    """Quick: every job once. The other folder is this code with one more function, so its numbers are its own."""
+    other, before = tmp_path / "other", kept_records()
+    shutil.copytree(ROOT / "evolvekit", other / "evolvekit", ignore=shutil.ignore_patterns("__pycache__"))
+    (other / "evolvekit" / "extra.py").write_text(NESTED, encoding="utf-8")
+    out = tmp_path / "numbers.json"
+    code, said = quality(other, "--quick", "--out", out)
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert document["failed"] == {} and code == 0, said
+    assert document["format"] == measure.FORMAT and document["settings"]["quick"] is True
+    assert document["code"]["folder"] == str(other.resolve())
+    assert document["complexity"]["scores"]["evolvekit/extra.py::f"]["score"] == 3
+    names = {"engine.start", "engine.try", "engine.final_check", "app.start", "app.home_first", "app.home", "app.study"}
+    assert set(document["speed"]) == set(document["memory"]) == names
+    assert all(job["median"] > 0 and job["values"] for job in document["speed"].values())
+    assert all(job["peak"] > 100_000 for job in document["memory"].values())
+    assert set(document["results"]["problems"]) == {"far", "ridge", "mature", "nothing", "many"}
+    assert {b.get_name() for b in measure.pyperf_suite(document)} == names, "pyperf can read its part back"
+    assert kept_records() == before, "the benchmark's kept records are not touched"
+    assert not list(other.rglob("__pycache__")), "nothing is written into the folder that is measured"
+    for goal in ("Easier to understand", "Faster", "Lighter", "Better results"):
+        assert goal in said
+
+
+@pytest.mark.slow
+def test_a_job_the_code_cannot_do_is_named_and_the_rest_is_measured(tmp_path):
+    """It also proves that the other folder's evolvekit is the one that runs: this checkout's app works."""
+    other, out = tmp_path / "other", tmp_path / "numbers.json"
+    shutil.copytree(ROOT / "evolvekit", other / "evolvekit", ignore=shutil.ignore_patterns("__pycache__"))
+    (other / "evolvekit" / "app" / "server.py").write_text("raise RuntimeError('no app in this version')\n", encoding="utf-8")
+    code, said = quality(other, "--quick", "--out", out)
+    document = json.loads(out.read_text(encoding="utf-8"))
+    assert code == 1
+    apps = {"app.start", "app.home_first", "app.home", "app.study"}
+    assert set(document["failed"]) == {f"{goal}.{job}" for goal in ("speed", "memory") for job in apps}
+    assert all("no app in this version" in why for why in document["failed"].values()), document["failed"]
+    assert set(document["speed"]) == {"engine.start", "engine.try", "engine.final_check"} == set(document["memory"])
+    assert document["results"]["problems"] and "no app in this version" in said
+
+
+def test_a_folder_without_evolvekit_is_refused(tmp_path):
+    code, said = quality(tmp_path)
+    assert code == 2 and "evolvekit" in said and "Traceback" not in said
+
+
+def test_secrets_do_not_reach_what_is_measured(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "x")
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    env = measure.environment(tmp_path / "code", tmp_path / "scratch")
+    assert not {"OPENROUTER_API_KEY", "GITHUB_TOKEN"} & set(env)
+    assert env["PYTHONPATH"] == str(tmp_path / "code")
+
+
+# -- the words --------------------------------------------------------------------
+
+
+def test_numbers_are_said_in_units_people_read():
+    assert words.seconds(0.0123) == "12.3 ms" and words.seconds(2.345) == "2.35 s"
+    assert words.megabytes(35_400_000) == "35.4 MB"
+
+
+# -- the entry points -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("command", ["quality-gate", "quality-report"])
+def test_the_gate_and_the_report_say_that_they_are_not_built_yet(command):
+    done = subprocess.run([sys.executable, str(ROOT / "tasks.py"), command], capture_output=True, text=True, timeout=60)
+    assert done.returncode != 0 and "not built yet" in done.stderr and "Traceback" not in done.stderr
+
+
+def test_the_measuring_tools_are_bounded_like_ruff():
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    for tool in ("complexipy", "pyperf"):
+        assert re.search(rf'"{tool}>=[\d.]+,<[\d.]+"', pyproject), tool
+
+
+def test_the_new_entry_points_are_in_agents_md_and_the_manual():
+    line = next(line for line in (ROOT / "AGENTS.md").read_text(encoding="utf-8").splitlines() if "Entry points" in line)
+    manual = (ROOT / "docs" / "reference.md").read_text(encoding="utf-8")
+    for command in ("quality", "quality-gate", "quality-report"):
+        assert command in line and f"`python tasks.py {command}" in manual
+    assert tasks.quality and tasks.quality_gate and tasks.quality_report

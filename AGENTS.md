@@ -5,8 +5,8 @@ Conventions for ANY coding agent (vendor-neutral).
 - Never push to `master`: branch, push, open a PR, and let a maintainer merge.
   The `.githooks/pre-push` hook enforces it — enable it once per clone with
   `git config core.hooksPath .githooks` (needs `gitleaks` on `PATH`).
-- Entry points: `python tasks.py test | full | run | check | lint | dist` — never invent
-  others. `check` (lint, then every test) is the CI gate; run it before a PR.
+- Entry points: `python tasks.py test | full | run | check | lint | dist | quality | quality-gate | quality-report`
+  — never invent others. `check` (lint, then every test) is the CI gate; run it before a PR.
 - No console windows on Windows. A process with no console (started with
   `DETACHED_PROCESS`, or under `pythonw.exe`) makes Windows open a visible
   window for every console program it starts, even the interpreter a venv's

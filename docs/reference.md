@@ -47,6 +47,7 @@ python tasks.py check fast1   # half the test files of fast, with lint (fast2: t
 python tasks.py check slow    # the slow tests: the other half (CI runs both side by side)
 python tasks.py stats         # the statistical simulations at full strength (weekly in CI)
 python tasks.py dist          # Windows: the app's zip and pyvrp-1.0.0.zip beside it (packaging/README.md)
+python tasks.py quality       # evolvekit's own code in numbers: complexity, speed, memory, search quality
 
 python -m evolvekit init my-problem/                     # scaffold a config
 python -m evolvekit preflight --config examples/binpacking/evolvekit.yaml
@@ -4675,6 +4676,91 @@ and there is no solver.
 This run has not been bought. When it is, the honest comparison is against the
 2.5414 seed and against the published figures above — not a claim of having
 matched them.
+
+## The quality of evolvekit's own code
+
+For people who work on evolvekit: is its code easier to follow, faster, lighter
+and as good at searching as it was? Everything here runs offline on made-up
+data, without keys and without a model. It needs the `dev` extra
+(`pip install -e ".[dev]"`: complexipy and pyperf are in it).
+
+### The numbers: `python tasks.py quality`
+
+```
+python tasks.py quality                              # this checkout; saved as runs/quality.json
+python tasks.py quality ../older --out older.json    # the evolvekit in another folder
+python tasks.py quality --seeds 50                   # a larger part of the search-quality benchmark (default 10)
+python tasks.py quality --quick                      # every job once, to see that it works; not for comparing
+```
+
+It measures four goals; lower is better for every number.
+
+| Goal | What is measured | With |
+|---|---|---|
+| Easier to understand | how hard every function in `evolvekit/` is to follow (cognitive complexity) | complexipy; its ignore comments are not obeyed |
+| Faster | how long seven everyday jobs take | pyperf, in several processes, one job at a time |
+| Lighter | the most memory Python had in use during the same jobs | Python's own `tracemalloc`, in a separate process |
+| Better results | how far evolvekit's search ends from the known best answer, in percentage points, over the five problems of [benchmarks/search_quality](../benchmarks/search_quality/README.md) (the `short` budget, as a study ships, ten studies each) | the benchmark's own code; its kept records are not touched |
+
+The jobs (`benchmarks/quality/jobs.py`):
+
+| Job | What happens |
+|---|---|
+| `engine.start` | `evolvekit run` on a search that is already complete: it starts, reads the run and has nothing to do |
+| `engine.try` | a small study's search on an application that answers at once, divided by the combinations it ran. Each combination runs on two cases, a process each, so this is evolvekit's own time, its waiting and the harness SDK included. Its memory is that of the whole search |
+| `engine.final_check` | the final check of that study: 2 held-back cases, 3 runs each, for the best and the starting point |
+| `app.start` | `evolvekit app` on a library of 20 finished studies, until it has served its page |
+| `app.home_first` | opening Home right after the app started |
+| `app.home` | opening Home again |
+| `app.study` | opening the page of a study that was not opened before, after Home |
+
+Opening a page is every request the page makes to the app; drawing it in the
+browser is not measured. Memory is what Python allocated in evolvekit's own
+process: not the processes it starts, nor what a C library allocates by itself.
+
+**Another version.** With a folder, the evolvekit in that folder is measured
+with *this* checkout's measuring code, so two versions are held against the same
+ruler (`git worktree add ../older <commit>` makes such a folder). Nothing is
+written into it. It runs with this Python and the packages installed for it.
+Compare times and memory only between runs on the same machine and the same
+Python, close together. A job the other version cannot do is listed under `failed` with the
+reason, the rest is measured, and the command exits with 1. Exit code 2 means
+that nothing was measured (no evolvekit in the folder, a wrong option).
+
+**The file** is one JSON object:
+
+| Key | What it holds |
+|---|---|
+| `format` | `evolvekit-quality/1` |
+| `made_at`, `seconds` | when, and how long the measuring took |
+| `code` | `folder`, `version`, `commit`, `changed` (uncommitted changes in `evolvekit/`); the last two are null when the folder is not a git checkout |
+| `machine` | `system`, `python`, `cpus`, and the versions of `complexipy` and `pyperf` |
+| `settings` | `quick`, `seeds` |
+| `failed` | `{"<goal>.<job>": reason}`: `complexity`, `speed.app.home`, `memory.engine.try`, `results.far`, …; empty when all went well |
+| `complexity` | `functions`, `total`, `worst`, `hard` (functions above `hard_above`, 25), and `scores`: `{"evolvekit/cli.py::cmd_run": {"score", "line"}}`, a method as `file::Class::method` |
+| `speed` | per job `says`, `unit` (`second`), `median`, `mean`, `stdev`, `values` |
+| `memory` | per job `says`, `unit` (`byte`), `peak` |
+| `results` | `unit`, `short_of_best` (the mean over the problems), and per problem in `problems`: `short_of_best`, `best_gain`, `studies` (one number per study) |
+| `pyperf` | the timings as a pyperf file; `benchmarks.quality.measure.pyperf_suite(document)` gives pyperf's `BenchmarkSuite`, to compare two files with pyperf |
+
+`complexity` and `results` are null when they could not be measured.
+
+**How steady it is.** Three runs on the same code (2026-12-22, Linux, 4 cores)
+took 111 s each. Complexity and search quality came out exactly the same,
+memory within 1 %. Times moved more: most medians by 1 to 5 %, the start of the
+search engine by 11 % and the study page by 20 %, because the machine itself
+was faster or slower for seconds at a time. So one pair of runs does not prove a
+small change in time.
+
+### The gate: `python tasks.py quality-gate`
+
+Not built yet: it says so and exits with 2. It will compare a pull request with
+the code it would be merged into (`benchmarks/quality/gate.py`).
+
+### The report: `python tasks.py quality-report`
+
+Not built yet: it says so and exits with 2. It will rank the weakest spots and
+show how the numbers move from week to week (`benchmarks/quality/report.py`).
 
 ## What's inside
 
