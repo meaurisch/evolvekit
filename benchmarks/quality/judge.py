@@ -15,8 +15,7 @@ from benchmarks.quality.complexity import HARD
 from benchmarks.quality.jobs import JOBS
 from benchmarks.search_quality.problems import PROBLEMS
 
-SLOWER = {"engine.start": 10.0, "engine.try": 10.0, "engine.final_check": 10.0, "app.start": 10.0, "app.home_first": 10.0,
-          "app.home": 10.0, "app.study": 10.0}
+SLOWER = dict.fromkeys(JOBS, 10.0)
 """How many percent slower a job may be."""
 HEAVIER = 5.0
 """How many percent more memory a job may use."""
@@ -50,9 +49,16 @@ def _uncompared(name: str, says: str, before: dict[str, Any], after: dict[str, A
     return Number(name, says, UNCOMPARED, why=both)
 
 
-def _speeds(before: dict[str, Any], after: dict[str, Any]) -> list[Number]:
+def compared(job: str, before: Any, after: Any) -> tuple[bool, float]:
+    """Whether pyperf finds that a job (its two `Benchmark`s) got slower by more than its limit, and how many times as long
+    it takes."""
     from pyperf._compare import CompareData, CompareResult  # what `pyperf compare_to --min-speed` uses; pyperf is bounded
 
+    result = CompareResult(CompareData("before", before), CompareData("after", after), SLOWER[job])
+    return result.significant and result.norm_mean > 1, result.norm_mean
+
+
+def _speeds(before: dict[str, Any], after: dict[str, Any]) -> list[Number]:
     def timings(document: dict[str, Any]) -> dict[str, Any]:
         return {b.get_name(): b for b in measure.pyperf_suite(document)} if document["pyperf"] else {}
 
@@ -62,10 +68,9 @@ def _speeds(before: dict[str, Any], after: dict[str, Any]) -> list[Number]:
         if job not in old or job not in new:
             found.append(_uncompared(name, says, before, after))
             continue
-        result = CompareResult(CompareData("before", old[job]), CompareData("after", new[job]), SLOWER[job])
-        found.append(Number(name, says, WORSE if result.significant and result.norm_mean > 1 else FINE,
-                            words.seconds(old[job].mean()), words.seconds(new[job].mean()),
-                            _percent(result.norm_mean, "slower", "faster"), f"up to {SLOWER[job]:g} % slower is let through"))
+        worse, ratio = compared(job, old[job], new[job])
+        found.append(Number(name, says, WORSE if worse else FINE, words.seconds(old[job].mean()), words.seconds(new[job].mean()),
+                            _percent(ratio, "slower", "faster"), f"up to {SLOWER[job]:g} % slower is let through"))
     return found
 
 

@@ -380,6 +380,23 @@ def test_the_timings_are_taken_in_turns(monkeypatch, tmp_path):
     assert [name for _, name in done] == ["app.home"] * 2 + ["app.study"] * 2 + ["app.home"] * 2 + ["app.study"] * 2
 
 
+def test_a_time_that_looks_worse_is_measured_again_and_all_of_it_counts(tmp_path):
+    def side(**times: list[float]) -> pair.Side:
+        found = pair.Side(tmp_path, None, lambda _line: None)
+        for job, values in times.items():
+            job = job.replace("_", ".", 1)
+            found.timed[job] = [_as_json(pyperf.BenchmarkSuite([pyperf.Benchmark(
+                [pyperf.Run([value], metadata={"name": job}, collect_metadata=False)])])) for value in values]
+        return found
+
+    import pyperf
+
+    slow = [value * 1.3 for value in STEADY]
+    before = side(app_home=STEADY, app_start=STEADY, engine_try=STEADY)
+    after = side(app_home=slow, app_start=STEADY, engine_start=slow)
+    assert pair.look_slower(before, after) == ["app.home"]
+
+
 def test_one_hiccup_is_not_a_failure_and_a_job_that_keeps_failing_has_no_times(tmp_path):
     class Workers:
         def __init__(self, *bad):

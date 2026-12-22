@@ -2,7 +2,8 @@
 
 A machine gets faster and slower for seconds at a time, so the timings are taken in turns: `ROUNDS` rounds, and in every
 round every job of the one version right beside the same job of the other, each in a process of its own, the first of the
-two changing from round to round. Complexity and search quality are exact and are measured once.
+two changing from round to round. A time that looks worse after that gets as many rounds again, and all of them count: one
+slow moment of the machine is a small part of so many. Complexity and search quality are exact and are measured once.
 """
 
 from __future__ import annotations
@@ -14,10 +15,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
-from benchmarks.quality import complexity, measure
+from benchmarks.quality import complexity, judge, measure
 from benchmarks.quality.jobs import JOBS
 
-ROUNDS = 8
+ROUNDS = 6
 SEEDS = 50
 """Studies per problem of the search-quality benchmark: more than a plain measurement does, so that luck moves the mean less."""
 VALUES = {"engine.start": (1, 3), "engine.try": (1, 2), "engine.final_check": (1, 2), "app.start": (1, 3),
@@ -90,12 +91,25 @@ def measure_both(base: Path, code: Path, say: measure.Say = lambda _line: None) 
             side.scores = side.attempt("complexity", lambda side=side: complexity.scores(side.code))
             side.able = measure.prepared(side.workers, side.attempt, side.failed, side.say)
         time_in_turns(sides, list(JOBS), ROUNDS, say)
+        again = look_slower(*sides)
+        if again:
+            say(f"looks slower, so timed again: {', '.join(again)}")
+            time_in_turns(sides, again, ROUNDS, say)
         for side in sides:
             side.say("every job's memory, and the search on problems with a known best answer")
             side.memory, side.problems = measure.side_by_side(side.workers, side.able, side.attempt, SEEDS)
         took = time.perf_counter() - began
         before, after = (side.document(took) for side in sides)
     return before, after
+
+
+def look_slower(before: Side, after: Side) -> list[str]:
+    """The jobs whose times would be refused as they are now."""
+    def timings(side: Side, job: str) -> Any:
+        return measure.pyperf_suite({"pyperf": _joined(side.timed[job])}).get_benchmark(job)
+
+    return [job for job in JOBS if job in before.timed and job in after.timed
+            and judge.compared(job, timings(before, job), timings(after, job))[0]]
 
 
 def time_in_turns(sides: list[Side], names: list[str], rounds: int, say: measure.Say) -> None:

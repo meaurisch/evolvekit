@@ -48,6 +48,7 @@ python tasks.py check slow    # the slow tests: the other half (CI runs both sid
 python tasks.py stats         # the statistical simulations at full strength (weekly in CI)
 python tasks.py dist          # Windows: the app's zip and pyvrp-1.0.0.zip beside it (packaging/README.md)
 python tasks.py quality       # evolvekit's own code in numbers: complexity, speed, memory, search quality
+python tasks.py quality-gate  # refuses this branch when one of those numbers is clearly worse than on origin/master
 
 python -m evolvekit init my-problem/                     # scaffold a config
 python -m evolvekit preflight --config examples/binpacking/evolvekit.yaml
@@ -4754,8 +4755,96 @@ small change in time.
 
 ### The gate: `python tasks.py quality-gate`
 
-Not built yet: it says so and exits with 2. It will compare a pull request with
-the code it would be merged into (`benchmarks/quality/gate.py`).
+```
+python tasks.py quality-gate                      # this checkout against the code it would be merged into (origin/master)
+python tasks.py quality-gate origin/other         # ... against another branch, from the commit where this one left it
+python tasks.py quality-gate ../older             # ... against the checkout in another folder
+python tasks.py quality-gate --out both.json      # also save everything that was measured, as {"before", "after"}
+```
+
+It compares two versions and refuses the new one when a number is **clearly
+worse**. It says which number, by how much and where, and prints every number
+before and after. The workflow `quality-gate` runs it on every pull request, on
+Linux, beside `test`. There it compares the pull request, merged into its target,
+with that target. Both versions are measured on the same machine in the same
+run, with the pull request's own measuring code.
+
+| Number | Clearly worse means |
+|---|---|
+| `complexity.<file>::<function>` | an existing function scores at least 5 points more than it did and ends above 15, or a new function scores above 25 |
+| `speed.<job>` | more than 10 % slower, and pyperf finds the difference significant |
+| `memory.<job>` | more than 5 % more memory |
+| `results.<problem>` | the search ends further from the best answer than before by more than 0.25 percentage points (`far`, `ridge`), 0.2 (`mature`), 0.17 (`many`) or 0.08 (`nothing`) |
+| `results.all` | the same for the mean of the five problems: more than 0.09 points |
+
+A function that moved to another file or class, or got another name, is found
+back when at least 60 % of its lines are the same, and is then held against what
+it was. A bigger code base alone never counts. When `evolvekit/` is the same in both, there
+is nothing to measure and it passes in seconds (`--always` measures anyway).
+
+**When a number has to be worse,** say so in the pull request's text, one line
+for each number:
+
+```
+Worse on purpose: speed.engine.start: it now checks every setting before it starts
+```
+
+The gate prints this line with the number filled in. Saving the text runs the
+check again; it then passes and shows the reason. A line without a reason, with
+another number, or in an HTML comment does not count.
+
+**What cannot be measured.** A job that works in the old version and fails in the
+new one is refused, and a written reason does not help: make it work, or change
+`benchmarks/quality/jobs.py` in the same pull request when evolvekit is now
+called in another way. A job that fails in the old version or in both is listed
+as "not compared" and passes. A job that fails is tried a second time first.
+
+**A weekly fix** ([weekly-fix.md](weekly-fix.md)), a pull request from a branch
+that starts with `claude/weekly-fix`, is also refused when its text has a line
+"Worse on purpose:", when anything is not compared, or when it changes
+`benchmarks/`, `.github/`, an existing test file, or what starts the measuring
+and the tests (`tasks.py`, `pyproject.toml` and the settings files of pytest and
+ruff). A new test file is fine.
+
+Exit code 0: passed. 1: refused. 2: nothing was compared (no evolvekit in the
+folder, a commit git does not know, an event file that cannot be read).
+
+**How the times are taken** (`benchmarks/quality/pair.py`). Six rounds; in each,
+every job of the one version runs right beside the same job of the other, in a
+process of its own, and the order changes every round. A time that looks clearly
+worse after that gets six more rounds, and all twelve count.
+
+**Where the limits come from.** On 2026-12-22 the same code was compared with
+itself on ten of GitHub's machines (`ubuntu-latest`, Python 3.12, eight rounds).
+Complexity and search quality came out exactly the same and memory within
+0.03 %. The two means of a time differed by:
+
+| Job | Typical difference (standard deviation) | Largest of the ten |
+|---|---|---|
+| `engine.start` | 4.2 % | 12.7 % |
+| `engine.try` | 1.2 % | 3.0 % |
+| `engine.final_check` | 0.6 % | 1.4 % |
+| `app.start` | 0.5 % | 1.2 % |
+| `app.home_first` | 1.4 % | 4.0 % |
+| `app.home` | 0.8 % | 1.2 % |
+| `app.study` | 0.7 % | 1.3 % |
+
+The 12.7 % was one start that took several times as long as the others; pyperf did not find it
+significant. Drawing rounds from these measurements 2,000 times a job, the rule
+refused the same code never. It let through nearly every slowdown up to 8 %
+(at worst 92 % of them), caught 73 to 93 % of those of 11 % and at least 87 % of those of 13 %.
+So **a slowdown of up to about 10 % slips through**. Memory has no noise to speak
+of: its 5 % leaves room for what a normal feature adds. The search-quality limits
+are about 3.5 times what luck alone moves a mean of 50 studies when a change
+makes the search draw other random numbers (measured on 150 studies a problem).
+
+**What it does not see.** Up to 4 points a pull request, a function can get
+harder bit by bit; the weekly report shows that. Code outside a function has no
+score. Both versions run with the packages installed for the new one, so a
+dependency that got slower is not seen. A new function above 25 counts as worse
+even when it was taken out of a harder one: split it further. A pull request
+brings its own copy of the gate and of the workflow, so look twice at one that
+changes `benchmarks/quality/` or `.github/`.
 
 ### The report: `python tasks.py quality-report`
 
