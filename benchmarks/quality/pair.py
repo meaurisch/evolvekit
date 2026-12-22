@@ -1,0 +1,106 @@
+"""Two versions of evolvekit measured on one machine in one run, with this checkout's measuring code.
+
+A machine gets faster and slower for seconds at a time, so the timings are taken in turns: `ROUNDS` rounds, and in every
+round every job of the one version right beside the same job of the other, each in a process of its own, the first of the
+two changing from round to round. Complexity and search quality are exact and are measured once.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from benchmarks.quality import complexity, measure
+from benchmarks.quality.jobs import JOBS
+
+ROUNDS = 8
+SEEDS = 50
+"""Studies per problem of the search-quality benchmark: more than a plain measurement does, so that luck moves the mean less."""
+VALUES = {"engine.start": (1, 3), "engine.try": (1, 2), "engine.final_check": (1, 2), "app.start": (1, 3),
+          "app.home_first": (0, 1), "app.home": (1, 4), "app.study": (1, 4)}
+"""What one process does of a job in one round: how often without counting it, and how often counted."""
+
+
+@dataclass
+class Side:
+    """One of the two versions, while it is measured."""
+
+    code: Path
+    workers: measure.Workers
+    say: measure.Say
+    failed: dict[str, str] = field(default_factory=dict)
+    timed: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    memory: dict[str, Any] = field(default_factory=dict)
+    problems: dict[str, list[float]] = field(default_factory=dict)
+    scores: complexity.Scores | None = None
+    able: list[str] = field(default_factory=list)
+
+    def attempt(self, name: str, do: Callable[[], Any]) -> Any:
+        """What `do` answers. It gets a second chance: one hiccup of the machine is no reason to refuse a pull request."""
+        first: dict[str, str] = {}
+        found = measure.attempts(first, self.say)(name, do)
+        return measure.attempts(self.failed, self.say)(name, do) if first else found
+
+    def time(self, name: str) -> None:
+        """One round of one job. A job that failed is not tried again, and what it had is not a measurement."""
+        number, (warmups, values) = f"speed.{name}", VALUES[name]
+        if name not in self.able or number in self.failed:
+            return
+        how = ["--processes=1", f"--warmups={warmups}", f"--values={values}"]
+        part = self.attempt(number, lambda: self.workers.timed(name, False, how))
+        if part is None:
+            self.timed.pop(name, None)
+        else:
+            self.timed.setdefault(name, []).append(part)
+
+    def document(self, took: float) -> dict[str, Any]:
+        timed = {name: _joined(self.timed[name]) for name in JOBS if name in self.timed}
+        return measure.document(self.code, scores=self.scores, timed=timed, memory=self.memory, problems=self.problems,
+                                failed=self.failed, quick=False, seeds=SEEDS, took=took)
+
+
+def _joined(parts: list[dict[str, Any]]) -> dict[str, Any]:
+    """The rounds of one job as one pyperf file."""
+    import pyperf
+
+    first, *rest = [pyperf.BenchmarkSuite.loads(json.dumps(part)) for part in parts]
+    for suite in rest:
+        first.add_runs(suite)
+    with tempfile.TemporaryDirectory(prefix="quality-") as folder:
+        path = Path(folder) / "suite.json"
+        first.dump(str(path))
+        return json.loads(path.read_text(encoding="utf-8"))
+
+
+def measure_both(base: Path, code: Path, say: measure.Say = lambda _line: None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The documents (`measure.py`) of the evolvekit in `base` and of the one in `code`, measured side by side."""
+    began = time.perf_counter()
+    with tempfile.TemporaryDirectory(prefix="evolvekit-quality-", ignore_cleanup_errors=True) as folder:
+        sides = []
+        for name, where in (("before", base), ("after", code)):
+            scratch = Path(folder).resolve() / f"{name:_<6}"  # as long as the other: paths are in what is read
+            scratch.mkdir()
+            sides.append(Side(where.resolve(), measure.Workers(where.resolve(), scratch),
+                              lambda line, name=name: say(f"{name}: {line}")))
+        for side in sides:
+            side.scores = side.attempt("complexity", lambda side=side: complexity.scores(side.code))
+            side.able = measure.prepared(side.workers, side.attempt, side.failed, side.say)
+        time_in_turns(sides, list(JOBS), ROUNDS, say)
+        for side in sides:
+            side.say("every job's memory, and the search on problems with a known best answer")
+            side.memory, side.problems = measure.side_by_side(side.workers, side.able, side.attempt, SEEDS)
+        took = time.perf_counter() - began
+        before, after = (side.document(took) for side in sides)
+    return before, after
+
+
+def time_in_turns(sides: list[Side], names: list[str], rounds: int, say: measure.Say) -> None:
+    for turn in range(rounds):  # one process at a time, with nothing else running
+        say(f"timing, round {turn + 1} of {rounds}")
+        for name in names:
+            for side in sides if turn % 2 == 0 else reversed(sides):
+                side.time(name)

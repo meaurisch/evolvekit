@@ -144,8 +144,8 @@ def test_numbers_are_said_in_units_people_read():
 # -- the entry points -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("command", ["quality-gate", "quality-report"])
-def test_the_gate_and_the_report_say_that_they_are_not_built_yet(command):
+@pytest.mark.parametrize("command", ["quality-report"])
+def test_the_report_says_that_it_is_not_built_yet(command):
     done = subprocess.run([sys.executable, str(ROOT / "tasks.py"), command], capture_output=True, text=True, timeout=60)
     assert done.returncode != 0 and "not built yet" in done.stderr and "Traceback" not in done.stderr
 

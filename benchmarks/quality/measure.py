@@ -92,10 +92,11 @@ class Workers:
         self.run(what, job, *more, "--out", str(out), python=python)
         return json.loads(out.read_text(encoding="utf-8"))
 
-    def timed(self, name: str, quick: bool) -> dict[str, Any]:
-        """One job's part of a pyperf file."""
+    def timed(self, name: str, quick: bool, how: list[str] | None = None) -> dict[str, Any]:
+        """One job's part of a pyperf file. `how` it is timed, in pyperf's options, is the job's own when not given."""
         job, out = JOBS[name], self.scratch / f"time-{name}.json"
-        how = ["--debug-single-value"] if quick else [
+        out.unlink(missing_ok=True)  # pyperf does not write over a file, and a job may be timed more than once
+        how = ["--debug-single-value"] if quick else how or [
             f"--processes={job.processes}", f"--values={job.values}", f"--warmups={job.warmups}"]
         self.run("time", name, "--work", str(self.work), "--copy-env", "--quiet", "-o", str(out), *how)
         return json.loads(out.read_text(encoding="utf-8"))
@@ -148,12 +149,8 @@ def _code(folder: Path) -> dict[str, Any]:
             "changed": bool(git("status", "--porcelain", "--", "evolvekit")) if own else None}
 
 
-def measure(code: Path, *, quick: bool = False, seeds: int = SEEDS, say: Say = lambda _line: None) -> dict[str, Any]:
-    """The whole document (`docs/reference.md`) of the evolvekit in the folder `code`. What does not work is in its
-    `failed`, by goal and job, and left out of its goal."""
-    began, code = time.perf_counter(), code.resolve()
-    failed: dict[str, str] = {}
-
+def attempts(failed: dict[str, str], say: Say) -> Callable[[str, Callable[[], Any]], Any]:
+    """`attempt(name, do)`: what `do` answers, or None with the reason in `failed[name]` when it does not work."""
     def attempt(name: str, do: Callable[[], Any]) -> Any:
         try:
             return do()
@@ -162,11 +159,20 @@ def measure(code: Path, *, quick: bool = False, seeds: int = SEEDS, say: Say = l
             say(f"failed: {name}: {exc}")
             return None
 
+    return attempt
+
+
+def measure(code: Path, *, quick: bool = False, seeds: int = SEEDS, say: Say = lambda _line: None) -> dict[str, Any]:
+    """The whole document (`docs/reference.md`) of the evolvekit in the folder `code`. What does not work is in its
+    `failed`, by goal and job, and left out of its goal."""
+    began, code = time.perf_counter(), code.resolve()
+    failed: dict[str, str] = {}
+    attempt = attempts(failed, say)
     say("easier to understand: the score of every function")
     scores = attempt("complexity", lambda: complexity.scores(code))
     with tempfile.TemporaryDirectory(prefix="evolvekit-quality-", ignore_cleanup_errors=True) as folder:
         workers = Workers(code, Path(folder).resolve())
-        able = _prepared(workers, attempt, failed, say)
+        able = prepared(workers, attempt, failed, say)
         timed: dict[str, dict[str, Any]] = {}
         for name in able:  # one at a time, with nothing else running
             say(f"faster: {JOBS[name].says}")
@@ -174,12 +180,19 @@ def measure(code: Path, *, quick: bool = False, seeds: int = SEEDS, say: Say = l
             if part is not None:
                 timed[name] = part
         say("lighter and better results: every job's memory, and the search on problems with a known best answer")
-        memory, problems = _side_by_side(workers, able, attempt, seeds)
+        memory, problems = side_by_side(workers, able, attempt, seeds)
+    return document(code, scores=scores, timed=timed, memory=memory, problems=problems, failed=failed, quick=quick,
+                    seeds=seeds, took=time.perf_counter() - began)
+
+
+def document(code: Path, *, scores: complexity.Scores | None, timed: dict[str, dict[str, Any]], memory: dict[str, Any],
+             problems: dict[str, list[float]], failed: dict[str, str], quick: bool, seeds: int, took: float) -> dict[str, Any]:
+    """What was found of the evolvekit in `code`, as the file holds it. `timed` is one pyperf file per job."""
     return {
         "format": FORMAT, "made_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "code": _code(code),
         "machine": {"system": platform.system(), "python": platform.python_version(), "cpus": os.cpu_count(),
                     "complexipy": version("complexipy"), "pyperf": version("pyperf")},
-        "settings": {"quick": quick, "seeds": seeds}, "seconds": round(time.perf_counter() - began, 1), "failed": failed,
+        "settings": {"quick": quick, "seeds": seeds}, "seconds": round(took, 1), "failed": failed,
         "complexity": None if scores is None else {**complexity.summary(scores), "scores": scores},
         "speed": {name: _speed(name, part) for name, part in timed.items()},
         "memory": memory,
@@ -188,7 +201,7 @@ def measure(code: Path, *, quick: bool = False, seeds: int = SEEDS, say: Say = l
     }
 
 
-def _prepared(workers: Workers, attempt: Callable[..., Any], failed: dict[str, str], say: Say) -> list[str]:
+def prepared(workers: Workers, attempt: Callable[..., Any], failed: dict[str, str], say: Say) -> list[str]:
     """The jobs that have what they work on."""
     able = []
     for part in ("engine", "app"):
@@ -203,8 +216,8 @@ def _prepared(workers: Workers, attempt: Callable[..., Any], failed: dict[str, s
     return able
 
 
-def _side_by_side(workers: Workers, able: list[str], attempt: Callable[..., Any],
-                  seeds: int) -> tuple[dict[str, Any], dict[str, list[float]]]:
+def side_by_side(workers: Workers, able: list[str], attempt: Callable[..., Any],
+                 seeds: int) -> tuple[dict[str, Any], dict[str, list[float]]]:
     """What does not depend on how busy the machine is, a few processes at a time: the memory of every job, and
     evolvekit's search on the search-quality problems."""
     memory: dict[str, Any] = {}

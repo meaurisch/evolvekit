@@ -72,6 +72,12 @@ class Job:
 # -- what the jobs work on ----------------------------------------------------------
 
 
+def _clear(work: Path, *names: str) -> None:
+    """What an earlier try left half made is made again."""
+    for name in names:
+        shutil.rmtree(work / name, ignore_errors=True)
+
+
 def prepare_engine(work: Path) -> None:
     """`work/finished`: a study whose search and final check are done; `work/new`: the same, compiled and not yet run."""
     from evolvekit.harness import compile as compiling, execute
@@ -79,6 +85,7 @@ def prepare_engine(work: Path) -> None:
     from evolvekit.harness.sdk import SDK_PATH
     from evolvekit.harness.study import Study, save_study
 
+    _clear(work, "instant", "finished", "new")
     harness, study = work / "instant", work / "finished"
     shutil.copytree(HERE / "instant", harness)
     shutil.copy(SDK_PATH, harness / "evk_harness.py")
@@ -109,13 +116,18 @@ def prepare_engine(work: Path) -> None:
 
 
 def prepare_app(work: Path) -> None:
-    """`work/library`: a library home of `STUDIES` finished studies."""
+    """`work/library`: a library home of `STUDIES` finished studies, the same ones every time: another search has more or
+    fewer events, and pages that take up to 8 % longer to open."""
+    from evolvekit.harness import compile as compiling
+
     sys.path.insert(0, str(HERE.parents[1] / "tests"))
     import made_up_studies
 
+    _clear(work, "library")
     library = made_up_studies.Library(work / "library")
     try:
-        library.write(["use"])
+        with mock.patch.object(compiling, "new_seed", lambda: SEARCH_SEED):
+            library.write(["use"])
     finally:
         library.close()
     for n in range(1, STUDIES):

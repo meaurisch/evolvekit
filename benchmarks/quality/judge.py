@@ -1,0 +1,134 @@
+"""Which numbers of a new version are clearly worse than those of the older one, out of the two files of `pair.py`.
+
+A time counts as worse when pyperf finds the difference significant and the mean is more than the job's limit slower. The
+limits come from comparing the same code with itself on GitHub's machines: `docs/reference.md`, "The gate".
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from benchmarks.quality import functions, measure, words
+from benchmarks.quality.complexity import HARD
+from benchmarks.quality.jobs import JOBS
+from benchmarks.search_quality.problems import PROBLEMS
+
+SLOWER = {"engine.start": 10.0, "engine.try": 10.0, "engine.final_check": 10.0, "app.start": 10.0, "app.home_first": 10.0,
+          "app.home": 10.0, "app.study": 10.0}
+"""How many percent slower a job may be."""
+HEAVIER = 5.0
+"""How many percent more memory a job may use."""
+FURTHER = {"far": 0.25, "ridge": 0.25, "mature": 0.20, "nothing": 0.08, "many": 0.17}
+"""How many percentage points further from the best answer the search may end, by problem."""
+FURTHER_ALL = 0.09
+"""The same for the mean of the problems."""
+
+WORSE, FINE, BROKEN, UNCOMPARED = "worse", "fine", "cannot be measured", "not compared"
+
+
+@dataclass(frozen=True)
+class Number:
+    name: str
+    """`speed.engine.start`: what a written reason names."""
+    says: str
+    verdict: str
+    before: str = ""
+    after: str = ""
+    change: str = ""
+    why: str = ""
+    """What the limit is, or why there is no comparison."""
+
+
+def _uncompared(name: str, says: str, before: dict[str, Any], after: dict[str, Any]) -> Number:
+    """A number that one of the versions does not have. Only what worked before and does not now is held against it."""
+    old, new = before["failed"].get(name), after["failed"].get(name)
+    if old is None and new is not None:
+        return Number(name, says, BROKEN, why=new)
+    both = f"it fails in both versions: {new}" if new is not None else f"it fails in the older version: {old}"
+    return Number(name, says, UNCOMPARED, why=both)
+
+
+def _speeds(before: dict[str, Any], after: dict[str, Any]) -> list[Number]:
+    from pyperf._compare import CompareData, CompareResult  # what `pyperf compare_to --min-speed` uses; pyperf is bounded
+
+    def timings(document: dict[str, Any]) -> dict[str, Any]:
+        return {b.get_name(): b for b in measure.pyperf_suite(document)} if document["pyperf"] else {}
+
+    old, new, found = timings(before), timings(after), []
+    for job in JOBS:
+        name, says = f"speed.{job}", JOBS[job].says
+        if job not in old or job not in new:
+            found.append(_uncompared(name, says, before, after))
+            continue
+        result = CompareResult(CompareData("before", old[job]), CompareData("after", new[job]), SLOWER[job])
+        found.append(Number(name, says, WORSE if result.significant and result.norm_mean > 1 else FINE,
+                            words.seconds(old[job].mean()), words.seconds(new[job].mean()),
+                            _percent(result.norm_mean, "slower", "faster"), f"up to {SLOWER[job]:g} % slower is let through"))
+    return found
+
+
+def _percent(ratio: float, more: str, less: str) -> str:
+    percent = (ratio - 1) * 100
+    return f"{abs(percent):.1f} % {more if percent > 0 else less}" if abs(percent) >= 0.05 else "the same"
+
+
+def _memories(before: dict[str, Any], after: dict[str, Any]) -> list[Number]:
+    found = []
+    for job in JOBS:
+        name, says = f"memory.{job}", JOBS[job].memory_of or JOBS[job].says
+        if job not in before["memory"] or job not in after["memory"]:
+            found.append(_uncompared(name, says, before, after))
+            continue
+        old, new = before["memory"][job]["peak"], after["memory"][job]["peak"]
+        found.append(Number(name, says, WORSE if new > old * (1 + HEAVIER / 100) else FINE, words.megabytes(old),
+                            words.megabytes(new), _percent(new / old, "more", "less"), f"up to {HEAVIER:g} % more is let through"))
+    return found
+
+
+def _results(before: dict[str, Any], after: dict[str, Any]) -> list[Number]:
+    old, new = ((document["results"] or {"problems": {}})["problems"] for document in (before, after))
+    found = []
+
+    def held(name: str, says: str, was: float, now: float, limit: float) -> None:
+        change = f"{abs(now - was):.3f} points {'worse' if now > was else 'better'}" if now != was else "the same"
+        found.append(Number(name, says, WORSE if now - was > limit else FINE, f"{was:.3f}", f"{now:.3f}", change,
+                            f"up to {limit:g} points worse is let through"))
+
+    says = "Search quality: percentage points short of the best answer, problem {}"
+    for problem in PROBLEMS:
+        if problem in old and problem in new:
+            held(f"results.{problem}", says.format(problem), old[problem]["short_of_best"], new[problem]["short_of_best"],
+                 FURTHER[problem])
+        else:
+            found.append(_uncompared(f"results.{problem}", says.format(problem), before, after))
+    if len(old) == len(new) == len(PROBLEMS):
+        held("results.all", "Search quality: percentage points short of the best answer, all problems",
+             before["results"]["short_of_best"], after["results"]["short_of_best"], FURTHER_ALL)
+    return found
+
+
+def _complexities(before: dict[str, Any], after: dict[str, Any], base: Path, code: Path) -> list[Number]:
+    """Only the functions that are clearly harder to follow: the thousands of others are not worth a line."""
+    if not before["complexity"] or not after["complexity"]:
+        return [_uncompared("complexity", "How hard every function is to follow", before, after)]
+    found = []
+    for one in functions.harder(before["complexity"]["scores"], after["complexity"]["scores"], base, code):
+        file = one.name.split("::")[0]
+        says = f"How hard this function is to follow ({file}, line {one.line})"
+        if one.was is None:
+            found.append(Number(f"complexity.{one.name}", says, WORSE, "new", str(one.score), "a new function",
+                                f"a new function may score up to {HARD}"))
+            continue
+        moved = f"; it was {one.was_named}" if one.was_named != one.name else ""
+        found.append(Number(f"complexity.{one.name}", says, WORSE, str(one.was), str(one.score),
+                            f"{one.score - one.was} points harder",
+                            f"above {functions.EASY}, less than {functions.HARDER} points harder is let through{moved}"))
+    return found
+
+
+def judge(before: dict[str, Any], after: dict[str, Any], base: Path, code: Path) -> list[Number]:
+    """Every number of the two versions with its verdict; of complexity only the functions that got worse."""
+    parts: tuple[Callable[..., list[Number]], ...] = (_speeds, _memories, _results)
+    return _complexities(before, after, base, code) + [number for part in parts for number in part(before, after)]

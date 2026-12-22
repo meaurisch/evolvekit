@@ -9,6 +9,10 @@ writes one JSON file. The measuring code is always this checkout's, so two versi
     peak.py         evolvekit's command line, with the most memory it used written down
     measure.py      all of it, the file it makes, and the command
     words.py        the file in plain words
-    gate.py         `python tasks.py quality-gate`: not built yet
+    pair.py         two versions measured side by side, for the gate
+    functions.py    which functions got clearly harder to follow
+    judge.py        which numbers are clearly worse, and the limits
+    request.py      what counts of a pull request besides its code: the written reasons, and what a weekly fix may not do
+    gate.py         `python tasks.py quality-gate`: refuses a version that is clearly worse
     report.py       `python tasks.py quality-report`: not built yet
 """
