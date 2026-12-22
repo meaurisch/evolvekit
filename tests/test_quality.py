@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -68,6 +69,7 @@ def kept_records() -> dict[str, bytes]:
 
 
 @pytest.mark.slow
+@pytest.mark.serial  # it keeps every core busy itself
 def test_one_command_measures_another_folder_on_all_four_goals(tmp_path):
     """Quick: every job once. The other folder is this code with one more function, so its numbers are its own."""
     other, before = tmp_path / "other", kept_records()
@@ -93,6 +95,7 @@ def test_one_command_measures_another_folder_on_all_four_goals(tmp_path):
 
 
 @pytest.mark.slow
+@pytest.mark.serial
 def test_a_job_the_code_cannot_do_is_named_and_the_rest_is_measured(tmp_path):
     """It also proves that the other folder's evolvekit is the one that runs: this checkout's app works."""
     other, out = tmp_path / "other", tmp_path / "numbers.json"
@@ -111,6 +114,15 @@ def test_a_job_the_code_cannot_do_is_named_and_the_rest_is_measured(tmp_path):
 def test_a_folder_without_evolvekit_is_refused(tmp_path):
     code, said = quality(tmp_path)
     assert code == 2 and "evolvekit" in said and "Traceback" not in said
+
+
+def test_what_it_says_is_utf8_whatever_the_system_writes_in(tmp_path):
+    """Windows gives a pipe the system's code page, which broke on the first sign outside ASCII."""
+    folder = tmp_path / "caf\u00e9 \u2713"
+    folder.mkdir()
+    done = subprocess.run([sys.executable, str(ROOT / "tasks.py"), "quality", str(folder)], capture_output=True, timeout=60,
+                          env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+    assert done.returncode == 2 and folder.name in done.stderr.decode("utf-8"), done.stderr
 
 
 def test_secrets_do_not_reach_what_is_measured(monkeypatch, tmp_path):
