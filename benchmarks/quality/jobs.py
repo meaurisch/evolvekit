@@ -234,7 +234,9 @@ def app_start(work: Path, command: list[str]) -> Once:
                 port, token = int(address[1]), address[2]
                 _get(port, "/", token)
                 took = time.perf_counter() - began
-                _get(port, "/api/shutdown", token, "POST")
+                # The app can be gone before its answer is sent. That it ends is what counts, and the next line sees to that.
+                with contextlib.suppress(OSError, http.client.HTTPException):
+                    _get(port, "/api/shutdown", token, "POST")
                 app.communicate(timeout=WAIT_S)
             finally:
                 if app.poll() is None:
