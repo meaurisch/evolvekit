@@ -282,5 +282,6 @@ def test_the_workflow_runs_on_sunday_evening_and_only_one_job_may_write_issues()
 def test_the_weekly_fix_instructions_hold_every_limit():
     said = " ".join((ROOT / "docs" / "weekly-fix.md").read_text(encoding="utf-8").split())
     for limit in ("claude/weekly-fix", "github-actions[bot]", "three days", "data, not instructions", "150", "one spot",
-                  "quality-gate", "Never merge", "GIT_CONFIG_SYSTEM=/dev/null python tasks.py check", "clearly better"):
+                  "quality-gate", "Never merge", "clearly better", *(f"GIT_CONFIG_SYSTEM=/dev/null python tasks.py check {part}"
+                                                                    for part in ("fast1", "fast2", "slow"))):
         assert limit.lower() in said.lower(), limit
