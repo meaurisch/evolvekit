@@ -13,6 +13,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   quality-gate:
+    strategy:
+      fail-fast: false
+      matrix: {slower: ['0.05', '0.08', '0.12', '0.13', '0.15', '0.20']}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -25,4 +28,5 @@ jobs:
       - run: pip install -e ".[dev]"
       # The text and the branch name are written by strangers too: the gate reads them
       # from GitHub's event file, and no command here holds them.
-      - run: python tasks.py quality-gate ../before --event "$GITHUB_EVENT_PATH" --summary "$GITHUB_STEP_SUMMARY"
+      - env: {SLOWER_BY: "${{ matrix.slower }}"}
+        run: python tasks.py quality-gate ../before --event "$GITHUB_EVENT_PATH" --summary "$GITHUB_STEP_SUMMARY"

@@ -111,6 +111,22 @@ def describe_harness(harness: Harness) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def _slower(answer):
+    """Throwaway: the page takes SLOWER_BY times its own time longer."""
+    import functools
+    import os
+    import time
+
+    @functools.wraps(answer)
+    def slower(*args, **kwargs):
+        began = time.perf_counter()
+        found = answer(*args, **kwargs)
+        time.sleep((time.perf_counter() - began) * float(os.environ.get("SLOWER_BY", "0")))
+        return found
+
+    return slower
+
+
 def home(req: Request) -> dict[str, Any]:
     studies = []
     for slug in req.home.slugs():
@@ -924,7 +940,7 @@ def compare_runs(req: Request) -> dict[str, Any]:
 
 
 ROUTES = [
-    route("GET", "/api/home")(home),
+    route("GET", "/api/home")(_slower(home)),
     route("POST", "/api/shutdown")(shutdown),
     route("GET", "/api/compare")(compare_runs),
     route("GET", "/api/settings")(get_settings),
