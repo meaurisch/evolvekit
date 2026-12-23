@@ -18,7 +18,7 @@ import pytest
 import tasks
 from tests.conftest import ROOT
 
-from benchmarks.quality import complexity, measure, words  # noqa: E402
+from benchmarks.quality import complexity, jobs, measure, words  # noqa: E402
 
 KEPT = ROOT / "benchmarks" / "search_quality" / "results"
 
@@ -133,6 +133,45 @@ def test_the_apps_jobs_never_measure_their_memory_at_the_same_time(tmp_path):
     assert max(len(apps) for apps in together) == 1, "two apps on one library"
     assert list(memory) == list(measure.JOBS) and list(problems) == list(measure.PROBLEMS)
     assert sorted(asked) == sorted([*measure.JOBS, *measure.PROBLEMS])
+
+
+AN_APP = """
+import socket, sys, time
+answer, ends = sys.argv[1:3]
+door = socket.create_server(("127.0.0.1", 0))
+print(f"http://127.0.0.1:{door.getsockname()[1]}/?token=key", flush=True)
+for said in (b"HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\n\\r\\nhi", answer.encode().decode("unicode_escape").encode()):
+    caller, _ = door.accept()
+    caller.recv(65536)
+    caller.sendall(said)
+    caller.close()
+if ends == "stays":
+    time.sleep(60)
+"""
+CUT_OFF = r"HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\n"
+
+
+def an_app(tmp_path, answer: str, ends: str):
+    """`app.start` on an app that gives this answer when it is asked to stop, and then ends or stays."""
+    (tmp_path / "app.py").write_text(AN_APP, encoding="utf-8")
+    return jobs.app_start(tmp_path, [sys.executable, str(tmp_path / "app.py"), answer, ends])
+
+
+@pytest.mark.parametrize("answer", [CUT_OFF, ""], ids=["cut off", "none"])
+def test_an_app_that_is_gone_before_its_last_answer_is_sent_has_stopped(tmp_path, answer):
+    assert an_app(tmp_path, answer, "ends")() > 0
+
+
+@pytest.mark.parametrize("answer", [CUT_OFF, "", CUT_OFF + "x" * 18], ids=["cut off", "none", "whole"])
+def test_an_app_that_does_not_end_fails_its_job(monkeypatch, tmp_path, answer):
+    monkeypatch.setattr(jobs, "WAIT_S", 2)
+    with pytest.raises(subprocess.TimeoutExpired):
+        an_app(tmp_path, answer, "stays")()
+
+
+def test_an_app_that_refuses_to_stop_fails_its_job(tmp_path):
+    with pytest.raises(RuntimeError, match="answered 403"):
+        an_app(tmp_path, r"HTTP/1.1 403 No\r\nContent-Length: 0\r\n\r\n", "stays")()
 
 
 def test_a_folder_without_evolvekit_is_refused(tmp_path):
