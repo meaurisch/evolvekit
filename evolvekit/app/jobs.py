@@ -2962,20 +2962,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
         checking = _checking(job, picked)
         if checking is not None and _pick_left(checking, plan, job)[0] is not None:  # a pick's own time
             left, finish_at = _pick_left(checking, plan, job)
-        planned = facts["rounds"]["planned"]
-        where = ""
-        if checking is not None:
-            where = f" · checking pick {checking.get('ordinal') or checking['n']} of {PICKS_ALLOWED}"
-        elif state == "check":
-            where = " · comparing branches" if bakeoff_refs_of(run_dir, job) else " · final check"
-        elif isinstance(last, int):
-            current = max(1, last + 1)
-            current = min(current, planned) if planned else current
-            where = f" · round {current}" + (f" of {planned}" if planned else "")
-        elif not _continued(job) and not job.get("resumed_at") and (
-                document_of is not None or not (run_dir / "events.jsonl").exists()):
-            # Live, and no round has reported yet (known: the status was read, or there are no events).
-            where = " · starting" + (f" round 1 of {planned}" if planned else "")
+        where = _where(run_dir, job, state, checking, last, facts["rounds"]["planned"], document_of)
         line = ("running" + (" · continued" if _continued(job) else "") + where
                 + (f" · {_duration(left)} left" if left is not None else ""))
         if document_of is not None and (run_dir / "events.jsonl").exists():
@@ -3053,31 +3040,7 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                           "signs": verdict_doc.tied_words(size, int(facts.get("n") or 0), unit or "percent")})
         if final.get("pick") is not None:
             facts["pick"] = final["pick"]  # a trade-off: its standing pick, whose check this card says
-        if same:
-            facts.update({"decision": "keep", "mean": None, "ci95": None, "range90": None, "chance": None, "same": True})
-            card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · no difference in any run",
-                    **facts}
-        elif final.get("pick") is not None:
-            # A pick is judged on several measures: no one figure says it, its line does (`verdict.pick_line`).
-            said, tone = {"use": ("probably better on the terms you set", None),
-                          "worse": ("worse on the held-back cases", "bad")}.get(
-                decision, ("not proven on the held-back cases", "warn"))
-            place = ((comparison or {}).get("pick") or {}).get("ordinal") or final["pick"]  # in words: its place (`ordinal`)
-            left = facts.get("picks_left")
-            more = f" · {left} pick{'s' if left != 1 else ''} left" if isinstance(left, int) and left > 0 else ""
-            # Held-back cases one side finished none of the runs of are left out of a pick's check (question A).
-            out = verdict_doc._left_out_count(own["measures"]) if isinstance(own.get("measures"), dict) else 0
-            if out:
-                more = f" · {out} held-back case{'s' if out != 1 else ''} left out{more}"
-            card = {"kind": "finished", "run": run_dir.name, "line": f"finished · {said} (pick {place}){more}", **facts,
-                    **({"tone": tone} if tone else {})}
-        elif decision == "use":
-            amount = f": {_pct(mean)} {_better_word(goal['direction'])} {goal['says']}" if isinstance(mean, (int, float)) else ""
-            card = {"kind": "finished", "run": run_dir.name, "line": "finished · probably better" + amount, **facts}
-        elif decision == "worse":
-            card = {"kind": "finished", "tone": "bad", "run": run_dir.name, "line": "finished · worse on the held-back cases", **facts}
-        else:
-            card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · not proven on the held-back cases", **facts}
+        card = _finished_card(run_dir, final, facts, goal, comparison, decision, mean, same)
         return _with_verdict(root, run_dir, document_of, card, job)
     if state == "stopped":
         stood = _pick_stands(run_dir, job, picked)
@@ -3090,6 +3053,62 @@ def _run_line(root: Path, study: Study | None, run_dir: Path, document_of: Docum
                 "check_stopped": bool((job.get("final") or {}).get("stopped"))}
     return {"kind": "failed", "run": run_dir.name, "line": "failed · " + str(job.get("error") or "see the run")[:80], **facts,
             "error": str(job.get("error") or "")}
+
+
+def _where(run_dir: Path, job: dict[str, Any], state: Any, checking: dict[str, Any] | None, last: Any,
+           planned: int, document_of: DocumentOf | None) -> str:
+    """Where a live run is, for its state line: the pick or the final check, or the round; "" when unknown."""
+    if checking is not None:
+        return f" · checking pick {checking.get('ordinal') or checking['n']} of {PICKS_ALLOWED}"
+    elif state == "check":
+        return " · comparing branches" if bakeoff_refs_of(run_dir, job) else " · final check"
+    elif isinstance(last, int):
+        current = max(1, last + 1)
+        current = min(current, planned) if planned else current
+        return f" · round {current}" + (f" of {planned}" if planned else "")
+    elif not _continued(job) and not job.get("resumed_at") and (
+            document_of is not None or not (run_dir / "events.jsonl").exists()):
+        # Live, and no round has reported yet (known: the status was read, or there are no events).
+        return " · starting" + (f" round 1 of {planned}" if planned else "")
+    return ""
+
+
+def _pick_card(run_dir: Path, final: dict[str, Any], facts: dict[str, Any], comparison: dict[str, Any] | None,
+               own: dict[str, Any], decision: str) -> dict[str, Any]:
+    """The card of a compared run whose answer is a pick from a trade-off."""
+    # A pick is judged on several measures: no one figure says it, its line does (`verdict.pick_line`).
+    said, tone = {"use": ("probably better on the terms you set", None),
+                  "worse": ("worse on the held-back cases", "bad")}.get(
+        decision, ("not proven on the held-back cases", "warn"))
+    place = ((comparison or {}).get("pick") or {}).get("ordinal") or final["pick"]  # in words: its place (`ordinal`)
+    left = facts.get("picks_left")
+    more = f" · {left} pick{'s' if left != 1 else ''} left" if isinstance(left, int) and left > 0 else ""
+    # Held-back cases one side finished none of the runs of are left out of a pick's check (question A).
+    out = verdict_doc._left_out_count(own["measures"]) if isinstance(own.get("measures"), dict) else 0
+    if out:
+        more = f" · {out} held-back case{'s' if out != 1 else ''} left out{more}"
+    return {"kind": "finished", "run": run_dir.name, "line": f"finished · {said} (pick {place}){more}", **facts,
+            **({"tone": tone} if tone else {})}
+
+
+def _finished_card(run_dir: Path, final: dict[str, Any], facts: dict[str, Any], goal: dict[str, Any],
+                   comparison: dict[str, Any] | None, decision: str, mean: Any, same: bool) -> dict[str, Any]:
+    """A compared run's card: its line and tone, with `facts`, which get the figures a `same` run lacks."""
+    own = ((comparison or {}).get("per_candidate") or {}).get(final.get("candidate") or "") or {}
+    if same:
+        facts.update({"decision": "keep", "mean": None, "ci95": None, "range90": None, "chance": None, "same": True})
+        card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · no difference in any run",
+                **facts}
+    elif final.get("pick") is not None:
+        card = _pick_card(run_dir, final, facts, comparison, own, decision)
+    elif decision == "use":
+        amount = f": {_pct(mean)} {_better_word(goal['direction'])} {goal['says']}" if isinstance(mean, (int, float)) else ""
+        card = {"kind": "finished", "run": run_dir.name, "line": "finished · probably better" + amount, **facts}
+    elif decision == "worse":
+        card = {"kind": "finished", "tone": "bad", "run": run_dir.name, "line": "finished · worse on the held-back cases", **facts}
+    else:
+        card = {"kind": "finished", "tone": "warn", "run": run_dir.name, "line": "finished · not proven on the held-back cases", **facts}
+    return card
 
 
 _PER_GROUP_CARD = {
